@@ -81,6 +81,7 @@ type Props = {
   doc: BoardDoc
   selection: Set<string>
   readOnly: boolean
+  isOriginalReferenceView?: boolean
   commit: ReturnType<typeof useBoardHistory>['commit']
   isFullscreen: boolean
   activeRightPanel: RightPanelMode
@@ -119,6 +120,7 @@ export const PointMapInspector = memo(function PointMapInspector({
   doc,
   selection,
   readOnly,
+  isOriginalReferenceView = false,
   commit,
   isFullscreen,
   activeRightPanel,
@@ -503,11 +505,12 @@ export const PointMapInspector = memo(function PointMapInspector({
                     counts={summary.byType}
                     armed={armedDevice}
                     onArm={(t) => {
+                      if (isOriginalReferenceView) return
                       setTool('select')
                       setArmed(t ? deviceTpl(t) : null)
                       setMobilePlaceOpen(false)
                     }}
-                    disabled={!snap.sheets.length}
+                    disabled={!snap.sheets.length || isOriginalReferenceView}
                   />
                 </div>
               ) : null}
@@ -520,11 +523,12 @@ export const PointMapInspector = memo(function PointMapInspector({
                   <LightingPanel
                     armedId={armed && !armedDevice ? armed.symbolId : null}
                     onArm={(tpl) => {
+                      if (isOriginalReferenceView) return
                       setTool('select')
                       setArmed(tpl)
                       setMobilePlaceOpen(false)
                     }}
-                    disabled={!snap.sheets.length}
+                    disabled={!snap.sheets.length || isOriginalReferenceView}
                     calibrated={!!activeSheet?.mmPerUnit}
                   />
                 </div>
@@ -546,7 +550,7 @@ export const PointMapInspector = memo(function PointMapInspector({
                 selectedAreaId={selectedArea?.id ?? null}
                 onAdd={addArea}
                 onFocus={focusArea}
-                readOnly={readOnly}
+                readOnly={readOnly || isOriginalReferenceView}
               />
             </div>
           ) : null}
@@ -613,8 +617,9 @@ export const PointMapInspector = memo(function PointMapInspector({
                       key={t}
                       type={t}
                       count={summary.byType.get(t) ?? 0}
-                      readOnly={readOnly}
+                      readOnly={readOnly || isOriginalReferenceView}
                       onArm={(dt) => {
+                        if (isOriginalReferenceView) return
                         setArmed(deviceTpl(dt))
                         setTab('devices')
                       }}

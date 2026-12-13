@@ -100,6 +100,14 @@ export function mapEeveeAreaTypeToTwinRoomType(
   const lower = areaType.trim().toLowerCase()
   const hint = `${lower} ${roomName}`.trim()
   if (/living.*dining|客餐|кухн\p{L}*[-\s–]+гостин/iu.test(hint)) return 'living_dining'
+  if (/vestidor|衣帽间/iu.test(hint)) return 'closet'
+  if (/lavander[ií]a|lavadero|洗衣房?/iu.test(hint)) return 'laundry'
+  if (/despensa|pantry|储藏间?|家政间?|杂物间?/iu.test(hint)) return 'utility'
+  if (/parqueo|garaje|cochera|车库/iu.test(hint)) return 'garage'
+  if (/churrasquera|terraza|露台/iu.test(hint)) return 'terrace'
+  if (/porche|galer[ií]a|门廊/iu.test(hint)) return 'porch'
+  if (/ba[nñ]o|aseo/iu.test(hint)) return 'bathroom'
+  if (/cocina/iu.test(hint)) return 'kitchen'
   const inferred = inferAreaType(hint)
   if (DIRECT_INFERRED_TYPES.has(inferred)) return inferred as Twin3dRoomSpec['type']
   if (lower === 'bedroom' || inferred === 'bedroom') {
@@ -410,14 +418,14 @@ export function buildTwin3dVisionPrompt(opts: {
   lines.push(
     '硬性单位与字段规范（严格遵守，保持极简输出以缩短耗时）：',
     '1. 统一使用整数毫米（mm）与 camelCase 字段：例如 [0, 0] 到 [10500, 0]、wall thickness=240、height=2800，严禁使用米（m）或小数坐标。',
-    '2. outerBoundsNorm（{west, east, north, south} 0~1 比例）必须贴合原图建筑与庭院的真实像素外框（如 west=0.31, east=0.69）；排除右下角房号面积图例表（如 Общая площадь）、尺寸链和图注，不纳入 outerBoundsNorm 或 rooms。坐标以外框西北角为 [0, 0]，X 向东，Y 向南。',
+    '2. outerBoundsNorm（{west, east, north, south} 0~1 比例）必须贴合原图建筑与庭院的真实像素外框（如 west=0.31, east=0.69）；严禁把图面外缘杂块、图例栏/电气符号说明表（如 INSTALACIONES ELECTRICAS / LEGEND / 图例 / Общая площадь）、尺寸链、指北针与图注纳入 outerBoundsNorm、walls、rooms 或 furniture。坐标以外框西北角为 [0, 0]，X 向东，Y 向南。',
     '3. 外墙与承重分隔墙完整闭合（exterior/interior/partition），按图上比例尺实测外墙厚度（通常 200–600mm）。庭院围墙、露台栏板与矮隔断用 type="half"（height=900~1200）。',
     '4. openings 必须用 wallId（指向 walls[].id）与 offsetAlongWall（洞口中心距墙 start 的 mm 距离），勿写 start/end 或 wall_id；type 只能取 entry_door|interior_door|sliding_door|garage_door|archway|standard_window|bay_window|floor_window。',
-    '住宅主入口必须用 entry_door 标注，便于引擎绑定入户门锁；室内房门、阳台门和院门按各自类型，勿猜测图上没有的门洞。',
+    '门洞分类强约束：住宅主入口用 entry_door（便于引擎绑定入户门锁）；客厅、餐厅、主卧朝向露台/阳台/庭院的大跨度落地玻璃推拉门（含双扇/多扇移门）必须强制标为 type="sliding_door"（通透双扇玻璃推拉门），严禁错认成实心平开门 interior_door / entry_door / hinged；车库车辆出入口必须标为 type="garage_door" 并按图实测净宽（单车位约 2600–3200mm，双车位约 4800–6000mm）；室内普通单扇房门用 interior_door，勿猜测图上没有的门洞。',
     `5. rooms[].type 只能取 ${Array.from(ALLOWED_ROOM_TYPES).join('|')}；furniture[].assetId 只能取 ${SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS.join(', ')}，且必须使用 placement 对象（不要扁平写 position）。`,
-    '房号与多语言图例配对，房名译为中文：Гараж→garage，Веранда→terrace，Крыльцо→porch，Котельная→utility，Постирочная→laundry，Гардероб→closet，Кухня-гостиная→living_dining。仅 bathroom、kitchen、laundry 是湿区。',
-    `6. 按图放家具并严格输出每件家具按图面比例实测估算的 size: { width, depth }（整数 mm）与靠实墙朝向：placement.position 为家具几何中心 [cx, cy]，rotationDeg 严格取 0/90/180/270（0=背靠北墙朝南+Y，90=背靠西墙朝东+X，180=背靠南墙朝北-Y，270=背靠东墙朝西-X），确保背靠实墙、避开门窗且四角完全落在所属房间内墙净空内不穿墙。按床体图面实宽与房间尺度严格区分 4 款床型（${TWIN3D_BED_ASSET_IDS.join(' / ')}）：图面床宽 ≤1200mm 或面积 <10㎡/短边 <2600mm 小次卧/书房兼卧必须用 bed_single（900–1200×1900–2050mm）；1400–1650mm 常规次卧/客房用 bed_double / bed_guest_minimal；宽裕主卧（≥10㎡ 且短边 ≥2800mm、床宽 1800–2000mm）用 bed_master_king。衣柜 wardrobe 实测墙段净宽（depth=500–600mm，绝不超墙段净宽穿出外墙）。可确认的双车位车库输出实测宽度的 garage_door 和 2 台并排、纵轴垂直门洞的 car_sedan；露台用 outdoor_dining_table、outdoor_armchair；洗衣房用 washer_dryer，设备间用 wall_boiler。厨房中岛用 kitchen_island 配 bar_stool，卫浴按图放 bathtub、double_vanity、mirror_cabinet，玄关用 entry_cabinet 与 shoe_bench；楼梯用 staircase_straight / staircase_u_shape（按楼梯间实际净宽净深填 size），庭院可用 courtyard_tree、pergola_slatted。`,
-    `7. 默认 lightingDesignMode="no_main_light"。全平台已收集 ${TWIN3D_GLB_ALL_IDS.length} 件精致 GLB 资产，图中家具必须优先选用这 ${TWIN3D_GLB_FURNISHING_IDS.length} 件独立收集精模 ID：${TWIN3D_GLB_FURNISHING_IDS.join(', ')}；仅在无固定精模匹配时才回退临时自建/随墙拉伸构件（${TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS.join(', ')}）。开关、照明点位、传感器、充电桩与窗帘电轨等机电设备由点位图单源提供，勿写入 furniture。`,
+    '房号与多语言图例配对，房名译为中文：Гараж / PARQUEO / GARAJE→garage，Веранда / TERRAZA / CHURRASQUERA→terrace，Крыльцо / PORCHE→porch，Котельная / DESPENSA→utility，Постирочная / LAVANDERÍA / LAVADERO→laundry，Гардероб / VESTIDOR→closet，Кухня-гостиная→living_dining，COCINA→kitchen，BAÑO→bathroom。仅 bathroom、kitchen、laundry 是湿区。',
+    `6. 按图放家具并严格输出每件家具按图面比例实测估算的 size: { width, depth }（整数 mm）与靠实墙朝向：placement.position 为家具几何中心 [cx, cy]，rotationDeg 严格取 0/90/180/270（0=背靠北墙朝南+Y，90=背靠西墙朝东+X，180=背靠南墙朝北-Y，270=背靠东墙朝西-X），确保背靠实墙、避开门窗且四角完全落在所属房间内墙净空内不穿墙。按床体图面实宽与房间尺度严格区分 4 款床型（${TWIN3D_BED_ASSET_IDS.join(' / ')}）：图面床宽 ≤1200mm 或面积 <10㎡/短边 <2600mm 小次卧/书房兼卧必须用 bed_single（900–1200×1900–2050mm）；1400–1650mm 常规次卧/客房用 bed_double / bed_guest_minimal；宽裕主卧（≥10㎡ 且短边 ≥2800mm、床宽 1800–2000mm）用 bed_master_king。衣柜 wardrobe 实测墙段净宽（depth=500–600mm，绝不超墙段净宽穿出外墙）。可确认的车库输出实测宽度的 garage_door 和纵轴垂直门洞的 car_sedan（双车库 2 台并排）；露台用 outdoor_dining_table、outdoor_armchair；洗衣房/家政间用 washer_dryer 与 pantry_shelving，储藏间（Despensa / 储藏间）用 pantry_shelving（储藏间置物架/家政高柜），锅炉设备间用 wall_boiler；独栋玄关外/门廊室外踏步用 entry_steps（室外入户台阶）。厨房中岛用 kitchen_island 配 bar_stool，卫浴按图放 bathtub、double_vanity、mirror_cabinet，玄关用 entry_cabinet 与 shoe_bench；楼梯用 staircase_straight / staircase_u_shape（按楼梯间实际净宽净深填 size），庭院可用 courtyard_tree、pergola_slatted。`,
+    `7. 默认 lightingDesignMode="no_main_light"。全平台已收集 ${TWIN3D_GLB_ALL_IDS.length} 件精致 GLB 资产，图中家具必须优先选用这 ${TWIN3D_GLB_FURNISHING_IDS.length} 件独立收集精模 ID：${TWIN3D_GLB_FURNISHING_IDS.join(', ')}；储藏间置物架（pantry_shelving）、独栋室外入户台阶（entry_steps）及随墙拉伸/建筑构件选用 ${TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS.join(', ')}。开关、照明点位、传感器、充电桩（ev_charger_wallbox）与窗帘电轨等机电设备由点位图单源提供，勿写入 furniture。`,
     '8. 严禁输出 metadata、structural_columns、ceiling_features、smart_devices_observed、points、products、sku、unitPrice 或任何解释文本。',
     `唯一允许的返回 JSON 结构示例（请保持同样精简的 camelCase 格式）：${COMPACT_SCHEMA_EXAMPLE}`,
   )

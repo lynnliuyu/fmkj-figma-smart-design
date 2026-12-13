@@ -765,7 +765,7 @@ export function usePointMapSession({
         body:
           mode === 'standardized'
             ? '已切换为规范建筑白底图（0 扣费）'
-            : '已切回原上传户型图（0 扣费）',
+            : '已切回原上传户型图（0 扣费，点位已按规范图临时隐藏）',
       })
     },
     [readOnly, activeSheet, activeBackdrop, boardState, filesRef, setFiles, commit, showToast],

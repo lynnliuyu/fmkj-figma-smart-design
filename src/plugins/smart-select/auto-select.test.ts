@@ -12,7 +12,9 @@ import {
 import {
   autoSelectProducts,
   isAutoSelectMismatchedProduct,
+  isHighPowerLivingCeilingLight,
   isMultiUnitBundleProduct,
+  isSmallOrUtilityRoom,
   type SelectableProduct,
 } from './auto-select'
 
@@ -497,5 +499,187 @@ describe('SKU 自动选型防错配：拦截灯带纯配件与吸顶灯风扇灯
     expect(merged.defaults['light-strip']).toBeUndefined()
     expect(merged.cleared).toEqual(['light-strip'])
     expect(merged.persisted['light-strip']).toBeNull()
+  })
+})
+
+describe('Issue #584：小空间/功能间禁止默认匹配大功率客厅主吸顶灯（>=80W / 客厅灯）', () => {
+  const LIVING_160W_CEILING: SelectableProduct = {
+    id: 'prod-yeelight-160w-living',
+    name: 'Yeelight YLXDD-0292 160W 客厅灯',
+    price: 899,
+    status: 'active',
+    deviceType: 'ceiling-light',
+    platforms: ['米家'],
+    brand: { name: '易来/yeelight' },
+    image: { url: '/media/ylxdd-0292.png' },
+  }
+
+  const SMALL_24W_CEILING: SelectableProduct = {
+    id: 'prod-yeelight-24w-small',
+    name: 'Yeelight 纤玉智能吸顶灯 24W',
+    price: 229,
+    status: 'active',
+    deviceType: 'ceiling-light',
+    platforms: ['米家'],
+    brand: { name: '易来/yeelight' },
+    image: { url: '/media/ylxdd-24w.png' },
+  }
+
+  it('准确识别大功率客厅主灯与小空间/功能间，不误杀常规中小功率通用吸顶灯', () => {
+    expect(isHighPowerLivingCeilingLight(LIVING_160W_CEILING)).toBe(true)
+    expect(isHighPowerLivingCeilingLight({ name: '米家智能吸顶灯 96W' })).toBe(true)
+    expect(isHighPowerLivingCeilingLight({ name: 'Aqara 客厅主吸顶灯 60W' })).toBe(true)
+    expect(isHighPowerLivingCeilingLight(SMALL_24W_CEILING)).toBe(false)
+    expect(isHighPowerLivingCeilingLight(SINGLE_CEILING)).toBe(false)
+    expect(isHighPowerLivingCeilingLight({ name: '客厅/卧室吸顶灯 36W' })).toBe(false)
+
+    for (const room of [
+      { areaType: 'laundry', name: '洗衣房' },
+      { areaType: 'utility', name: '储藏间' },
+      { areaType: 'other', name: '家政间' },
+      { areaType: 'bathroom', name: '主卫' },
+      { areaType: 'balcony', name: '阳台' },
+      { areaType: 'corridor', name: '过道' },
+      { areaType: 'entrance', name: '玄关' },
+      { areaType: 'closet', name: '衣帽间' },
+      { areaType: 'other', name: 'Despensa' },
+      { areaType: 'other', name: 'Lavadero' },
+    ]) {
+      expect(isSmallOrUtilityRoom(room), JSON.stringify(room)).toBe(true)
+      expect(
+        isAutoSelectMismatchedProduct(LIVING_160W_CEILING, 'ceiling-light', { room }),
+        room.name,
+      ).toBe(true)
+      expect(
+        isAutoSelectMismatchedProduct(SMALL_24W_CEILING, 'ceiling-light', { room }),
+        room.name,
+      ).toBe(false)
+    }
+
+    expect(isSmallOrUtilityRoom({ areaType: 'living', name: '客厅' })).toBe(false)
+    expect(
+      isAutoSelectMismatchedProduct(LIVING_160W_CEILING, 'ceiling-light', {
+        room: { areaType: 'living', name: '客厅' },
+      }),
+    ).toBe(false)
+  })
+
+  it('洗衣房/储藏间自动选型绝不匹配 160W ¥899 客厅灯；仅有大客厅灯时留待选型', () => {
+    // 1) 库内同时有 24W 与 160W 客厅灯：即便选 premium 档次，小空间也只能命中 24W/36W 吸顶灯
+    const { chosen } = autoSelectProducts(
+      [SMALL_24W_CEILING, SINGLE_CEILING, LIVING_160W_CEILING],
+      ['ceiling-light'],
+      {
+        platform: '米家',
+        tier: 'premium',
+        roomContextsByType: {
+          'ceiling-light': [
+            { areaType: 'laundry', name: '洗衣房' },
+            { areaType: 'utility', name: '储藏间' },
+          ],
+        },
+      },
+    )
+    expect(chosen).toHaveLength(1)
+    expect(chosen[0]!.product.id).not.toBe(LIVING_160W_CEILING.id)
+
+    // 2) 库内仅有 160W 客厅灯时：小空间宁可留作待选型也不硬塞 ¥899 客厅灯
+    const onlyBig = autoSelectProducts([LIVING_160W_CEILING], ['ceiling-light'], {
+      platform: '米家',
+      tier: 'standard',
+      roomContextsByType: {
+        'ceiling-light': [{ areaType: 'laundry', name: '洗衣房' }],
+      },
+    })
+    expect(onlyBig.chosen).toEqual([])
+    expect(onlyBig.missing).toEqual(['ceiling-light'])
+
+    // 3) 仅客厅有吸顶灯时：客厅正常可选 160W 客厅灯
+    const livingOnly = autoSelectProducts(
+      [SMALL_24W_CEILING, LIVING_160W_CEILING],
+      ['ceiling-light'],
+      {
+        platform: '米家',
+        tier: 'premium',
+        roomContextsByType: {
+          'ceiling-light': [{ areaType: 'living', name: '客厅' }],
+        },
+      },
+    )
+    expect(livingOnly.chosen[0]!.product.id).toBe(LIVING_160W_CEILING.id)
+  })
+
+  it('resolvePoint 与 fillDefaultProducts 在项目默认已设为 160W 客厅灯时仍保护洗衣房/储藏间不误配', () => {
+    const byId = new Map<string, ResolvableProduct>(
+      [LIVING_160W_CEILING, SMALL_24W_CEILING].map((p) => [
+        p.id,
+        {
+          id: p.id,
+          name: p.name,
+          deviceType: p.deviceType,
+          status: p.status,
+          price: p.price,
+          image: p.image,
+        },
+      ]),
+    )
+    const defaultsWithLivingLamp = { 'ceiling-light': LIVING_160W_CEILING.id }
+
+    // 客厅点位正常沿用客厅主灯
+    expect(
+      resolvePoint(
+        { deviceType: 'ceiling-light', room: { areaType: 'living', name: '客厅' } },
+        byId,
+        defaultsWithLivingLamp,
+      ),
+    ).toEqual({
+      deviceType: 'ceiling-light',
+      productId: LIVING_160W_CEILING.id,
+      source: 'default',
+    })
+
+    // 洗衣房/储藏间自动拒绝 160W 客厅灯，自动改选 24W 吸顶灯
+    expect(
+      resolvePoint(
+        { deviceType: 'ceiling-light', room: { areaType: 'laundry', name: '洗衣房' } },
+        byId,
+        defaultsWithLivingLamp,
+      ),
+    ).toEqual({
+      deviceType: 'ceiling-light',
+      productId: SMALL_24W_CEILING.id,
+      source: 'default',
+    })
+
+    // 设计师手工在点位上指定型号时仍完全尊重
+    expect(
+      resolvePoint(
+        {
+          deviceType: 'ceiling-light',
+          productId: LIVING_160W_CEILING.id,
+          room: { areaType: 'laundry', name: '洗衣房' },
+        },
+        byId,
+        defaultsWithLivingLamp,
+      ),
+    ).toEqual({
+      deviceType: 'ceiling-light',
+      productId: LIVING_160W_CEILING.id,
+      source: 'point',
+    })
+
+    // fillDefaultProducts 对全小空间项目自动覆盖陈旧的 160W 客厅灯默认值
+    const filled = fillDefaultProducts(
+      defaultsWithLivingLamp,
+      [LIVING_160W_CEILING, SMALL_24W_CEILING],
+      '米家',
+      'standard',
+      {
+        roomContextsByType: {
+          'ceiling-light': [{ areaType: 'utility', name: '储藏间' }],
+        },
+      },
+    )
+    expect(filled['ceiling-light']).toBe(SMALL_24W_CEILING.id)
   })
 })

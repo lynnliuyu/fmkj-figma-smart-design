@@ -14,6 +14,8 @@ const NARROW_BEDROOM_SPAN_MM = 2600
 const MASTER_KING_MIN_SPAN_MM = 2800
 const SMALL_OR_KIDS_ROOM_RE = /(?:儿童|小孩|保姆|单人|kids?|child|single|nursery)/i
 const STUDY_WITH_BED_RE = /(?:卧|床|客房|多功|榻榻米|guest|bed|tatami)/i
+const PANTRY_UTILITY_RE = /(?:储藏|家政|杂物|pantry|despensa|storage)/i
+const BOILER_UTILITY_RE = /(?:锅炉|设备|热泵|boiler|котельн)/i
 
 const BED_FURNISHINGS: Record<Twin3dBedAssetId, Furnishing> = {
   bed_master_king: ['bed_master_king', 1800, 2100],
@@ -213,6 +215,17 @@ export function selectBedroomBedAsset(
   return regularBedroomIndex === 0 ? 'bed_double' : 'bed_guest_minimal'
 }
 
+function resolveSpecialFurnishingsForRoom(room: Twin3dRoomSpec): Furnishing[] {
+  if (
+    room.type === 'utility' &&
+    PANTRY_UTILITY_RE.test(room.name) &&
+    !BOILER_UTILITY_RE.test(room.name)
+  ) {
+    return [['pantry_shelving', 1100, 420]]
+  }
+  return SPECIAL_FURNISHINGS[room.type] ?? []
+}
+
 function resolveFallbackFurnishingsForRoom(
   room: Twin3dRoomSpec,
   regularBedroomIndex: number,
@@ -255,7 +268,10 @@ export function furnishEmptyTwin3dRooms(
         wall,
         start: locate(Math.max(0, opening.offsetAlongWall - width / 2)),
         end: locate(Math.min(length, opening.offsetAlongWall + width / 2)),
-        clearance: opening.type === 'garage_door' ? 850 : Math.max(850, width),
+        clearance:
+          opening.type === 'garage_door' || opening.type === 'sliding_door'
+            ? 850
+            : Math.max(850, width),
       },
     ]
   })
@@ -313,7 +329,7 @@ export function furnishEmptyTwin3dRooms(
     const options = occupied.has(room.id)
       ? []
       : resolveFallbackFurnishingsForRoom(room, bedroomOrdinal)
-    const special = SPECIAL_FURNISHINGS[room.type] ?? []
+    const special = resolveSpecialFurnishingsForRoom(room)
     if ((!options.length && !special.length && room.type !== 'garage') || room.polygon.length < 3) {
       continue
     }

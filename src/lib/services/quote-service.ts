@@ -10,6 +10,8 @@ import {
   summarizePoints,
   type PointCustomData,
 } from '@/lib/point-map-items'
+import { analyzeScene, type StoredScene } from '@/lib/point-scene'
+import type { RoomContext } from '@/plugins/smart-select/auto-select'
 import {
   inferScopeFromTitle,
   inPointScope,
@@ -59,12 +61,26 @@ function scopedPoints(
   byId: Map<string, { id: string; deviceType: string | null; status?: string }>,
 ) {
   const elements = ((pointMap as { elements?: unknown[] } | null)?.elements ?? []) as {
+    id?: string
     isDeleted?: boolean
     customData?: PointCustomData
   }[]
+  // 提取每个点位所属房间上下文（用于小空间/功能间吸顶灯选型护栏，不改变未画区域场景的兼容行为）
+  const roomByPointId = new Map<string, RoomContext>()
+  if (elements.length > 0) {
+    const analyzed = analyzeScene(pointMap as Partial<StoredScene> | null)
+    const areaById = new Map(analyzed.areas.map((a) => [a.id, a]))
+    for (const pt of analyzed.points) {
+      const area = pt.areaId ? areaById.get(pt.areaId) : undefined
+      if (area) roomByPointId.set(pt.id, { areaType: area.areaType, name: area.name })
+    }
+  }
   return elements
     .filter((el) => !el?.isDeleted && isPointData(el?.customData))
-    .map((el) => el.customData!)
+    .map((el): PointCustomData => {
+      const room = el.id ? roomByPointId.get(el.id) : undefined
+      return room ? { ...el.customData!, room } : el.customData!
+    })
     .filter((cd) => inPointScope(pointDeviceType(cd, byId), scope))
 }
 
@@ -77,8 +93,23 @@ export function summarizePointMapForQuote(
   scope: PointScope,
 ) {
   const byId = new Map(catalog.map((p) => [p.id, p]))
-  const defaults = fillDefaultProducts(parseDefaults(defaultProducts), catalog, platform)
-  const summary = summarizePoints(scopedPoints(pointMap, scope, byId), byId, defaults)
+  const points = scopedPoints(pointMap, scope, byId)
+  const roomContextsByType: Partial<Record<string, RoomContext[]>> = {}
+  for (const pt of points) {
+    if (!pt.room) continue
+    const dt = pointDeviceType(pt, byId)
+    ;(roomContextsByType[dt] ??= []).push(pt.room)
+  }
+  const defaults = fillDefaultProducts(
+    parseDefaults(defaultProducts),
+    catalog,
+    platform,
+    'standard',
+    {
+      roomContextsByType,
+    },
+  )
+  const summary = summarizePoints(points, byId, defaults)
   const entries = [...summary.products.entries()]
     .map(([id, row]) => ({ p: byId.get(id)!, row }))
     .sort(

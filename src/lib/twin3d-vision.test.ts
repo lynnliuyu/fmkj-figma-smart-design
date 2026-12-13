@@ -92,7 +92,10 @@ describe('twin3d-credits & twin3d-vision', () => {
     expect(TWIN3D_GLB_MEP_IDS).toEqual(['ev_charger_wallbox', 'pendant_light', 'smart_camera'])
     expect(TWIN3D_GLB_ALL_IDS).toHaveLength(55)
     expect(new Set(TWIN3D_GLB_ALL_IDS).size).toBe(55)
-    expect(TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS).toHaveLength(13)
+    expect(TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS).toHaveLength(15)
+    expect(TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS).toEqual(
+      expect.arrayContaining(['pantry_shelving', 'entry_steps']),
+    )
     expect(TWIN3D_BED_ASSET_IDS).toEqual([
       'bed_master_king',
       'bed_double',
@@ -1281,8 +1284,8 @@ describe('twin3d-credits & twin3d-vision', () => {
       'dressing_table',
     ] as const
 
-    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(65)
-    expect(new Set(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).size).toBe(65)
+    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(67)
+    expect(new Set(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).size).toBe(67)
     for (const id of [...new16Ids, 'bed_master_king', 'bed_guest_minimal']) {
       expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toContain(id)
       expect(resolveTwin3dFurnitureAssetId({ assetId: id })).toBe(id)
@@ -1600,5 +1603,269 @@ describe('twin3d-credits & twin3d-vision', () => {
     for (const item of placed) {
       expect(glbSet.has(item.assetId), `${item.roomId}:${item.assetId}`).toBe(true)
     }
+  })
+
+  it('Issue #584：落地玻璃推拉门强映射 sliding_door、新增 pantry_shelving / entry_steps 识别与外缘杂块过滤', () => {
+    // 1. 提示词必须显式包含落地玻璃推拉门、pantry_shelving、entry_steps、ev_charger_wallbox 与 garage_door 约束
+    const prompt = buildTwin3dVisionPrompt({
+      sheet: {
+        id: 'sh-villa',
+        name: '西班牙独栋一层',
+        imageUrl: '/api/media/file/villa-std.png',
+        fileId: 'f1',
+        mediaId: 'm1',
+        width: 1600,
+        height: 1100,
+        x: 0,
+        y: 0,
+        mmPerUnit: 12,
+        sourceWidth: 1600,
+        sourceHeight: 1100,
+        contentBox: null,
+      },
+      areas: [],
+      sourceWidth: 1600,
+      sourceHeight: 1100,
+    })
+    expect(prompt).toContain('sliding_door')
+    expect(prompt).toContain('pantry_shelving')
+    expect(prompt).toContain('entry_steps')
+    expect(prompt).toContain('ev_charger_wallbox')
+    expect(prompt).toContain('garage_door')
+
+    // 2. 资产词表精准解析 pantry_shelving / entry_steps，排除 ev_charger_wallbox / cargador
+    expect(resolveTwin3dFurnitureAssetId({ assetId: 'pantry_shelving' })).toBe('pantry_shelving')
+    expect(resolveTwin3dFurnitureAssetId({ label: '储藏间置物架' })).toBe('pantry_shelving')
+    expect(resolveTwin3dFurnitureAssetId({ label: 'Despensa 家政高柜' })).toBe('pantry_shelving')
+    expect(resolveTwin3dFurnitureAssetId({ label: 'Lavadero 置物架' })).toBe('pantry_shelving')
+    expect(resolveTwin3dFurnitureAssetId({ assetId: 'entry_steps' })).toBe('entry_steps')
+    expect(resolveTwin3dFurnitureAssetId({ label: '玄关外踏步' })).toBe('entry_steps')
+    expect(resolveTwin3dFurnitureAssetId({ label: '室外入户台阶' })).toBe('entry_steps')
+    expect(resolveTwin3dFurnitureAssetId({ label: 'Porch Steps' })).toBe('entry_steps')
+    expect(resolveTwin3dFurnitureAssetId({ label: 'EV Charger Wallbox' })).toBeNull()
+    expect(resolveTwin3dFurnitureAssetId({ label: 'Cargador 充电桩' })).toBeNull()
+
+    // 3. 完整解析与后处理：
+    //    - 客厅朝向露台被错标为 hinged / interior_door 的大跨度落地门自动强制纠正为 sliding_door
+    //    - 主卧朝向室外外墙 2400mm 落地玻璃移门被错标为 hinged 自动纠正为 sliding_door
+    //    - 普通次卧室内 850mm 平开门保持 interior_door 不误改
+    //    - 车库外墙 5200mm 宽门洞（即使被错标为 interior_door）自动纠正为 garage_door
+    //    - 图例外缘杂块房间（INSTALACIONES ELECTRICAS）与远离户型的浮空杂块家具被滤除
+    //    - 储藏间（Despensa）无家具时兜底摆放 pantry_shelving；室外玄关 entry_steps 保留不误删
+    const villaVisionOutput = JSON.stringify({
+      outerBoundsNorm: { west: 0.1, east: 0.9, north: 0.1, south: 0.9 },
+      walls: [
+        // 客厅 + 露台 + 主卧 + 储藏间 + 车库外框与隔墙
+        { id: 'w_north', start: [0, 0], end: [12000, 0], type: 'exterior', thickness: 240 },
+        { id: 'w_east', start: [12000, 0], end: [12000, 8000], type: 'exterior', thickness: 240 },
+        {
+          id: 'w_south_living',
+          start: [0, 5000],
+          end: [6000, 5000],
+          type: 'exterior',
+          thickness: 240,
+        },
+        {
+          id: 'w_south_terrace',
+          start: [0, 8000],
+          end: [6000, 8000],
+          type: 'half',
+          thickness: 200,
+          height: 1000,
+        },
+        {
+          id: 'w_terrace_west',
+          start: [0, 5000],
+          end: [0, 8000],
+          type: 'half',
+          thickness: 200,
+          height: 1000,
+        },
+        { id: 'w_west', start: [0, 0], end: [0, 5000], type: 'exterior', thickness: 240 },
+        {
+          id: 'w_living_master',
+          start: [6000, 0],
+          end: [6000, 5000],
+          type: 'interior',
+          thickness: 200,
+        },
+        {
+          id: 'w_south_master',
+          start: [6000, 5000],
+          end: [9000, 5000],
+          type: 'exterior',
+          thickness: 240,
+        },
+        {
+          id: 'w_master_garage',
+          start: [9000, 0],
+          end: [9000, 8000],
+          type: 'interior',
+          thickness: 200,
+        },
+        {
+          id: 'w_garage_south',
+          start: [9000, 8000],
+          end: [12000, 8000],
+          type: 'exterior',
+          thickness: 240,
+        },
+        {
+          id: 'w_pantry_south',
+          start: [6000, 8000],
+          end: [9000, 8000],
+          type: 'exterior',
+          thickness: 240,
+        },
+      ],
+      openings: [
+        // 客厅朝向露台 2400mm 落地玻璃移门被错标为 hinged → 必须纠正为 sliding_door
+        {
+          id: 'op_living_patio',
+          wallId: 'w_south_living',
+          type: 'hinged',
+          offsetAlongWall: 2200,
+          width: 2400,
+        },
+        // 主卧朝北庭院外墙 2200mm 落地玻璃门被错标为 interior_door → 必须纠正为 sliding_door
+        {
+          id: 'op_master_patio',
+          wallId: 'w_north',
+          type: 'interior_door',
+          offsetAlongWall: 7500,
+          width: 2200,
+        },
+        // 客厅与主卧之间的普通室内门 850mm → 必须保持 interior_door
+        {
+          id: 'op_bed_normal',
+          wallId: 'w_living_master',
+          type: 'interior_door',
+          offsetAlongWall: 2500,
+          width: 850,
+        },
+        // 车库外墙 2800mm 车库门被错标为 interior_door → 必须纠正为 garage_door
+        {
+          id: 'op_garage_wide',
+          wallId: 'w_garage_south',
+          type: 'interior_door',
+          offsetAlongWall: 1500,
+          width: 2800,
+        },
+      ],
+      rooms: [
+        {
+          id: 'r_living',
+          name: '客厅',
+          type: 'living',
+          polygon: [
+            [200, 200],
+            [5800, 200],
+            [5800, 4800],
+            [200, 4800],
+          ],
+        },
+        {
+          id: 'r_terrace',
+          name: '南露台',
+          type: 'terrace',
+          polygon: [
+            [200, 5200],
+            [5800, 5200],
+            [5800, 7800],
+            [200, 7800],
+          ],
+        },
+        {
+          id: 'r_master',
+          name: '主卧',
+          type: 'master_bedroom',
+          polygon: [
+            [6200, 200],
+            [8800, 200],
+            [8800, 4800],
+            [6200, 4800],
+          ],
+        },
+        {
+          id: 'r_pantry',
+          name: 'Despensa 储藏间',
+          type: 'utility',
+          polygon: [
+            [6200, 5200],
+            [8800, 5200],
+            [8800, 7800],
+            [6200, 7800],
+          ],
+        },
+        {
+          id: 'r_garage',
+          name: 'PARQUEO 车库',
+          type: 'garage',
+          polygon: [
+            [9200, 200],
+            [11800, 200],
+            [11800, 7800],
+            [9200, 7800],
+          ],
+        },
+        // 图例框伪房间：必须被外缘杂块过滤剔除
+        {
+          id: 'r_legend',
+          name: 'INSTALACIONES ELECTRICAS 图例',
+          type: 'utility',
+          polygon: [
+            [12500, 6000],
+            [15000, 6000],
+            [15000, 8000],
+            [12500, 8000],
+          ],
+        },
+      ],
+      furniture: [
+        {
+          id: 'f_steps',
+          assetId: 'entry_steps',
+          label: '室外入户台阶',
+          placement: { mode: 'world', position: [3000, -500], rotationDeg: 180 },
+          size: { width: 1800, depth: 900 },
+        },
+        {
+          id: 'f_ev_wrong',
+          assetId: 'ev_charger_wallbox',
+          label: '充电桩',
+          roomId: 'r_garage',
+          placement: { mode: 'world', position: [9400, 3000], rotationDeg: 90 },
+        },
+        {
+          id: 'f_outer_clutter',
+          assetId: 'sideboard',
+          label: '图例杂块误识别柜',
+          placement: { mode: 'world', position: [14800, 7000], rotationDeg: 0 },
+          size: { width: 1200, depth: 450 },
+        },
+      ],
+    })
+
+    const shell = parseAndAlignTwin3dVisionResult(villaVisionOutput, {
+      imageUrl: '/api/media/file/villa-std.png',
+      sourceWidth: 1600,
+      sourceHeight: 1100,
+      areas: [],
+    })
+
+    expect(shell.openings.find((o) => o.id === 'op_living_patio')?.type).toBe('sliding_door')
+    expect(shell.openings.find((o) => o.id === 'op_master_patio')?.type).toBe('sliding_door')
+    expect(shell.openings.find((o) => o.id === 'op_bed_normal')?.type).toBe('interior_door')
+    expect(shell.openings.find((o) => o.id === 'op_garage_wide')?.type).toBe('garage_door')
+    // 图例框伪房间被过滤
+    expect(shell.rooms?.some((r) => r.id === 'r_legend')).toBe(false)
+    // 室外入户台阶保留，充电桩 MEP 与外缘浮空杂块被过滤
+    expect(shell.furniture?.some((f) => f.assetId === 'entry_steps')).toBe(true)
+    expect(shell.furniture?.some((f) => f.id === 'f_ev_wrong')).toBe(false)
+    expect(shell.furniture?.some((f) => f.id === 'f_outer_clutter')).toBe(false)
+    // 储藏间空房自动补全 pantry_shelving
+    expect(
+      shell.furniture?.some((f) => f.roomId === 'r_pantry' && f.assetId === 'pantry_shelving'),
+    ).toBe(true)
   })
 })

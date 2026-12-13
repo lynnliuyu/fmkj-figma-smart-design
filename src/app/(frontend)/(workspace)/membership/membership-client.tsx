@@ -34,13 +34,24 @@ type LedgerRow = {
   createdAt: string
 }
 
-const fmtDateTime = (iso: string) =>
-  new Date(iso).toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
+const pad2 = (n: number) => String(n).padStart(2, '0')
+
+/** 跨时区/跨 ICU 确定性时间格式化（固定东八区 MM-DD HH:mm），彻底杜绝 SSR/CSR 水合文本漂移（React #418）。 */
+export function formatMembershipDateTime(iso: string): string {
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return '—'
+  const d = new Date(ms + BEIJING_OFFSET_MS)
+  return `${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`
+}
+
+/** 跨环境确定性千分位格式化，不依赖宿主 ICU locale 实现。 */
+export function formatMembershipCredits(credits: number): string {
+  if (!Number.isFinite(credits)) return '0'
+  const rounded = Math.trunc(credits)
+  const sign = rounded < 0 ? '-' : ''
+  return sign + String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+}
 
 /** 积分与账单：积分余额 → 兑换码充值 → 任务领分 → 积分明细 */
 export function MembershipClient({
@@ -118,7 +129,7 @@ export function MembershipClient({
               AI 积分余额
             </p>
             <p className="text-3xl font-semibold tabular-nums">
-              {initial.aiCredits.toLocaleString('zh-CN')}
+              {formatMembershipCredits(initial.aiCredits)}
             </p>
           </div>
         </div>
@@ -297,7 +308,7 @@ export function MembershipClient({
                           {row.balanceAfter}
                         </TableCell>
                         <TableCell className="max-w-none pr-6 text-right text-xs text-muted-foreground tabular-nums">
-                          {fmtDateTime(row.createdAt)}
+                          {formatMembershipDateTime(row.createdAt)}
                         </TableCell>
                       </TableRow>
                     ))}
