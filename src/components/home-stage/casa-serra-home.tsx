@@ -540,11 +540,9 @@ export function CasaSerraHome({
           }}
           desktopAllowed={desktopAllowed}
           desktopReleases={desktopReleases}
-        />
-        {!failed && <TriggerLogFeed entries={triggerLogs} playing={playing || Boolean(preview)} />}
-        {!failed && (
-          <section className="gallery-console" aria-label="空间演示">
-            <fieldset disabled={!ready} aria-label="时间、天气与场景">
+        >
+          {!failed && (
+            <fieldset className="gallery-controls" disabled={!ready} aria-label="时间、天气与场景">
               <SolarTimePicker
                 solarHour={solarHour}
                 onPresetSelect={handlePresetTime}
@@ -589,9 +587,13 @@ export function CasaSerraHome({
                 }}
               />
             </fieldset>
-            <p className="gallery-hint">拖拽旋转 · 滚轮缩放 · 点击设备查看 3D</p>
-            <p className="gallery-touch-hint">单指旋转 · 双指缩放 · 轻触设备查看 3D</p>
-            <p className="sr-only" role="status">
+          )}
+        </GalleryHeader>
+        {!failed && <TriggerLogFeed entries={triggerLogs} playing={playing || Boolean(preview)} />}
+        {!failed && (
+          <section className="sr-only" aria-label="空间演示">
+            <p>拖拽旋转 · 滚轮缩放 · 点击设备查看 3D</p>
+            <p role="status">
               {preview ? preview.title : `${scene.label}，${scene.summary}`}
               {playing && '。自动播放从户型图生成 3D 空间，随后约每五秒切换场景。'}
             </p>

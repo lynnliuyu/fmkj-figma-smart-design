@@ -1,11 +1,8 @@
 'use client'
 
 import { Badge } from '@astryxdesign/core/Badge'
-import { Button } from '@astryxdesign/core/Button'
 import { Divider } from '@astryxdesign/core/Divider'
 import { Heading } from '@astryxdesign/core/Heading'
-import { IconButton } from '@astryxdesign/core/IconButton'
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { Slider } from '@astryxdesign/core/Slider'
 import { HStack, VStack } from '@astryxdesign/core/Stack'
 import { Text } from '@astryxdesign/core/Text'
@@ -28,7 +25,8 @@ import {
   Sun,
   type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import Link from 'next/link'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import { APP_NAME } from '@/lib/brand'
 import {
@@ -155,12 +153,13 @@ export function SolarTimePicker({
           }
         }}
       >
-        <PeriodIcon aria-hidden className="size-4.5" strokeWidth={1.6} />
         <small>时间</small>
+        <PeriodIcon aria-hidden className="size-3.5" strokeWidth={1.5} />
         <strong className="tabular-nums">
-          {period.label} · {timeText}
+          {timeText}
+          <em>{period.label}</em>
         </strong>
-        <ChevronDown aria-hidden className="size-3.5 opacity-60" />
+        <ChevronDown aria-hidden className="size-3" strokeWidth={1.5} />
       </button>
 
       {open && (
@@ -188,7 +187,7 @@ export function SolarTimePicker({
               <Badge variant={isDark ? 'blue' : 'orange'} label={period.label} />
             </HStack>
 
-            <VStack gap={1.5}>
+            <VStack gap={1.5} className="pb-3">
               <i aria-hidden className="gallery-solar-spectrum" />
               <Slider
                 label="日照时间"
@@ -312,10 +311,10 @@ export function GallerySelect<
           }
         }}
       >
-        <value.icon aria-hidden className="size-4.5" strokeWidth={1.6} />
         <small>{label}</small>
+        <value.icon aria-hidden className="size-3.5" strokeWidth={1.5} />
         <strong>{value.label}</strong>
-        <ChevronDown aria-hidden className="size-3.5 opacity-60" />
+        <ChevronDown aria-hidden className="size-3" strokeWidth={1.5} />
       </button>
       {open && (
         <ul ref={list} id={listId} className="gallery-menu" role="listbox" aria-label={label}>
@@ -355,20 +354,26 @@ export function GallerySelect<
   )
 }
 
+/** 顶栏一线无框「演示」：纯图标 + 文字，播放中以主色与呼吸点提示（#579） */
 export function PlaybackButton({ playing, onToggle }: { playing: boolean; onToggle: () => void }) {
   const Icon = playing ? Pause : Play
   const label = playing ? '暂停播放' : '自动播放'
   return (
-    <IconButton
-      variant="primary"
-      size="md"
-      label={label}
-      tooltip={label}
-      aria-pressed={playing}
+    <button
+      type="button"
       className="gallery-play"
-      icon={<Icon className="size-4" fill="currentColor" aria-hidden />}
+      aria-label={label}
+      title={label}
+      aria-pressed={playing}
       onClick={onToggle}
-    />
+    >
+      {playing ? (
+        <i aria-hidden className="gallery-play-pulse" />
+      ) : (
+        <Icon aria-hidden className="size-3" fill="currentColor" strokeWidth={1.5} />
+      )}
+      <strong aria-hidden>{playing ? '暂停' : '演示'}</strong>
+    </button>
   )
 }
 
@@ -384,29 +389,27 @@ function DownloadLink({ releases }: { releases: DesktopReleaseManifest }) {
   ].filter(({ asset }) => asset)
   return (
     <section id="desktop" aria-label="桌面客户端" className="gallery-download-group">
-      <Button
-        variant="primary"
-        size="md"
-        label="下载桌面端"
-        icon={<ArrowDownToLine className="size-4" aria-hidden />}
-        href="/download"
-        className="gallery-download-btn"
-      />
+      <Link href="/download" className="gallery-link" data-tone="accent">
+        <ArrowDownToLine aria-hidden className="size-3.5" strokeWidth={1.5} />
+        下载桌面端
+      </Link>
       {platforms.length > 0 && (
         <>
-          <IconButton
-            variant="primary"
-            size="md"
-            label="选择安装包"
-            icon={<ChevronDown className="size-4" aria-hidden />}
+          <button
+            type="button"
+            aria-label="选择安装包"
+            title="选择安装包"
+            className="gallery-link gallery-download-caret"
+            data-tone="accent"
             onClick={() => {
               const el = document.getElementById('gallery-installers') as
                 | (HTMLElement & { togglePopover?: () => void })
                 | null
               el?.togglePopover?.()
             }}
-            className="gallery-download-caret"
-          />
+          >
+            <ChevronDown aria-hidden className="size-3" strokeWidth={1.5} />
+          </button>
           <nav
             id="gallery-installers"
             className="gallery-menu"
@@ -426,61 +429,63 @@ function DownloadLink({ releases }: { releases: DesktopReleaseManifest }) {
   )
 }
 
+/**
+ * 方案 B · 顶栏一线无框直显（#579）：左段品牌 + 户型，中段时间 / 天气 / 场景 / 演示，
+ * 右段报价与下载。全部为浮于画布之上的纯文字 + 细线图标，零边框、零底板、零实心按钮。
+ */
 export function GalleryHeader({
   demo,
   onDemo,
   onProposal,
   desktopAllowed,
   desktopReleases,
+  children,
 }: {
   demo: HomeDemoId
   onDemo: (demo: HomeDemoId) => void
   onProposal: () => void
   desktopAllowed: boolean
   desktopReleases: DesktopReleaseManifest
+  /** 顶栏中段：时间 / 天气 / 场景 / 演示 */
+  children?: ReactNode
 }) {
   return (
-    <header className="gallery-header">
-      <HStack vAlign="center" gap={2} className="gallery-brand">
-        <i aria-hidden className="gallery-brand-mark">
-          <Box className="size-4.5" strokeWidth={1.7} />
-        </i>
-        <Heading level={1} weight="semibold" className="gallery-brand-title">
-          {APP_NAME}
-        </Heading>
-      </HStack>
+    <header className="gallery-header" data-slot="gallery-topbar">
+      <section className="gallery-topbar-start">
+        <HStack vAlign="center" gap={1.5} className="gallery-brand">
+          <Box aria-hidden className="gallery-brand-mark size-4" strokeWidth={1.5} />
+          <Heading level={1} weight="semibold" className="gallery-brand-title">
+            {APP_NAME}
+          </Heading>
+        </HStack>
 
-      <nav aria-label="切换样板" className="gallery-demos">
-        <SegmentedControl
-          label="切换样板"
-          size="sm"
-          value={demo}
-          onChange={(next) => onDemo(next as HomeDemoId)}
-        >
+        <nav aria-label="切换样板" className="gallery-demos">
           {HOME_DEMOS.map(({ id, label }) => (
-            <SegmentedControlItem key={id} value={id} label={label} data-demo-select={id} />
+            <button
+              key={id}
+              type="button"
+              className="gallery-demo"
+              aria-pressed={id === demo}
+              data-demo-select={id}
+              onClick={() => onDemo(id)}
+            >
+              {label}
+            </button>
           ))}
-        </SegmentedControl>
-      </nav>
+        </nav>
+      </section>
 
-      <HStack vAlign="center" gap={2} className="gallery-header-actions">
-        <Button
-          variant="secondary"
-          size="md"
-          label="报价 / 方案"
-          endContent={<ArrowUpRight aria-hidden className="size-4" />}
-          aria-haspopup="dialog"
-          className="gallery-proposal-btn"
-          onClick={onProposal}
-        />
+      {children}
+
+      <HStack vAlign="center" gap={0} className="gallery-header-actions">
+        <button type="button" className="gallery-link" aria-haspopup="dialog" onClick={onProposal}>
+          报价 / 方案
+          <ArrowUpRight aria-hidden className="size-3.5" strokeWidth={1.5} />
+        </button>
         {desktopAllowed ? (
-          <Button
-            variant="primary"
-            size="md"
-            label="进入工作台"
-            href="/projects"
-            className="gallery-download-btn"
-          />
+          <Link href="/projects" className="gallery-link" data-tone="accent">
+            进入工作台
+          </Link>
         ) : (
           <DownloadLink releases={desktopReleases} />
         )}

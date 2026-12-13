@@ -12,10 +12,10 @@
   max-height: min(56dvh, 23rem);
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--color-border-emphasized);
+  border: 0;
   border-radius: var(--radius-container);
   color: var(--color-text-primary);
-  background: color-mix(in srgb, var(--color-background-popover) 90%, transparent);
+  background: color-mix(in srgb, var(--color-background-popover) 86%, transparent);
   -webkit-backdrop-filter: blur(20px) saturate(145%);
   backdrop-filter: blur(20px) saturate(145%);
   box-shadow: var(--shadow-high);
@@ -55,16 +55,17 @@
 }
 
 .gallery-picker .gallery-menu {
+  --offset: -0.375rem;
   position: absolute;
-  bottom: calc(100% + 0.875rem);
+  top: calc(100% + 0.75rem);
   left: 50%;
   translate: -50% 0;
 }
 
 #gallery-installers {
   --offset: -0.4rem;
-  inset: max(3vh, env(safe-area-inset-top)) var(--edge) auto auto;
-  margin: 3.25rem 0 0;
+  inset: calc(max(env(safe-area-inset-top), 1.25rem) + 2.5rem) var(--edge) auto auto;
+  margin: 0;
 }
 
 .gallery-menu :is(li, a) {
@@ -89,7 +90,6 @@
 }
 
 .gallery-menu [aria-selected='true'] {
-  background: var(--color-accent-muted);
   color: var(--color-text-accent);
 }
 
@@ -111,7 +111,7 @@
 }
 
 .gallery-menu [aria-selected='true']:is(:hover, :focus-visible) {
-  background: var(--color-accent-muted);
+  background: var(--color-overlay-hover);
 }
 
 .gallery-menu li:focus-visible {
@@ -137,84 +137,50 @@
   }
 }
 
-@keyframes trigger-dot-pulse {
+@keyframes trigger-dot-breathe {
   0%,
   100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-info) 45%, transparent);
+    opacity: 1;
+    transform: scale(1);
   }
   50% {
-    box-shadow: 0 0 0 0.35rem transparent;
+    opacity: 0.35;
+    transform: scale(0.7);
   }
 }
 
-/* ── Live Trigger Log Feed (bottom-left restrained Astryx feed) ── */
+/* ── Live Trigger Log Feed (#579 frameless telemetry stream) ──
+ * 无容器、无边框、无底色、无卡片阴影：直接浮于画布左下角的纯文字流。
+ * 文字光晕取自当前主题 body 色，昼夜切换时自动在深/浅之间翻转，保证可读。 */
 .home-trigger-log {
+  --log-halo: color-mix(in srgb, var(--color-background-body) 82%, transparent);
   position: absolute;
   left: var(--edge);
-  bottom: max(2.5vh, env(safe-area-inset-bottom));
-  width: clamp(14.5rem, 22vw, 18.75rem);
-  max-width: calc(50vw - 16.5rem);
+  bottom: max(2.25vh, env(safe-area-inset-bottom));
+  width: clamp(16rem, 26vw, 23rem);
+  max-width: calc(100vw - 2 * var(--edge) - 14rem);
   z-index: 15;
   pointer-events: none;
-}
-
-.home-trigger-log-shell {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-container);
-  background: color-mix(in srgb, var(--color-background-surface) 66%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
-  box-shadow: var(--shadow-med);
-  padding: 0.5rem 0.625rem 0.5rem 0.75rem;
-  transition:
-    background-color 180ms ease,
-    border-color 180ms ease;
-}
-
-.home-trigger-log[data-collapsed='true'] .home-trigger-log-shell {
-  padding-block: 0.3125rem;
-  border-radius: var(--radius-full);
-}
-
-.home-trigger-log-toggle {
-  pointer-events: auto;
-  flex-shrink: 0;
-}
-
-.home-trigger-dot {
-  width: 0.4375rem;
-  height: 0.4375rem;
-  border-radius: var(--radius-full);
-  flex-shrink: 0;
-  background: var(--color-info);
-}
-
-.home-trigger-dot[data-tone='device'] {
-  background: var(--color-success);
-}
-
-.home-trigger-dot[data-tone='scene'],
-.home-trigger-dot[data-tone='environment'] {
-  background: var(--color-warning);
-}
-
-.home-trigger-dot[data-pulse='true'] {
-  animation: trigger-dot-pulse 1.8s ease-in-out infinite;
+  text-shadow:
+    0 0 1px var(--log-halo),
+    0 1px 2px var(--log-halo),
+    0 0 14px var(--log-halo);
 }
 
 .home-trigger-log-list {
-  margin: 0.375rem 0 0;
-  padding: 0.375rem 0 0;
+  margin: 0;
+  padding: 0;
   list-style: none;
-  border-top: 1px solid var(--color-border);
 }
 
 .home-trigger-log-item {
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
-  animation: trigger-log-enter 220ms cubic-bezier(0.22, 1, 0.36, 1);
-  transition: opacity 220ms ease;
+  display: grid;
+  grid-template-columns: 0.3125rem auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.625rem;
+  row-gap: 0.0625rem;
+  animation: trigger-log-enter 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 260ms ease;
 }
 
 .home-trigger-log-item[data-age='0'] {
@@ -222,23 +188,47 @@
 }
 
 .home-trigger-log-item[data-age='1'] {
-  opacity: 0.8;
+  opacity: 0.72;
 }
 
 .home-trigger-log-item[data-age='2'] {
-  opacity: 0.6;
+  opacity: 0.45;
 }
 
 .home-trigger-log-item[data-age='3'] {
-  opacity: 0.42;
+  opacity: 0.25;
+}
+
+.home-trigger-log-time {
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  letter-spacing: 0.02em;
+}
+
+.home-trigger-log-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  letter-spacing: 0.02em;
+}
+
+.home-trigger-log-detail {
+  grid-column: 3;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.6875rem;
+  line-height: 1.35;
 }
 
 .home-trigger-item-dot {
   width: 0.3125rem;
   height: 0.3125rem;
   border-radius: var(--radius-full);
-  flex-shrink: 0;
   background: var(--color-info);
+  opacity: 0.55;
 }
 
 .home-trigger-item-dot[data-tone='device'] {
@@ -250,10 +240,13 @@
   background: var(--color-warning);
 }
 
-.home-trigger-log-detail {
-  padding-inline-start: 0.875rem;
-  font-size: 0.6875rem;
-  line-height: 1.35;
+.home-trigger-item-dot[data-pulse='true'] {
+  opacity: 1;
+  animation: trigger-dot-breathe 2.4s ease-in-out infinite;
+}
+
+.home-trigger-log[data-playing='true'] .home-trigger-item-dot[data-pulse='true'] {
+  animation-duration: 1.4s;
 }
 
 /* ── Proposal Drawer (Astryx architectural monograph styling) ── */
@@ -390,7 +383,7 @@
 
 @media (max-width: 64rem) {
   .home-trigger-log {
-    max-width: calc(50vw - 12rem);
+    width: clamp(16rem, 34vw, 22rem);
   }
 }
 
@@ -413,9 +406,9 @@
   .home-trigger-log {
     left: 1rem;
     right: 1rem;
-    bottom: calc(8.75rem + env(safe-area-inset-bottom));
+    bottom: calc(2.25rem + env(safe-area-inset-bottom));
     width: auto;
-    max-width: calc(100vw - 2rem);
+    max-width: none;
   }
   .proposal-eco-grid {
     grid-template-columns: 1fr;
@@ -423,8 +416,7 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .gallery-menu,
-  .home-trigger-log-shell {
+  .gallery-menu {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background: var(--color-background-popover);

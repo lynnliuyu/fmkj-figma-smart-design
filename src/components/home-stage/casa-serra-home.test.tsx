@@ -138,6 +138,14 @@ describe('首页画廊', () => {
     expect(html).toContain('报价 / 方案')
     expect(html).toContain('自动播放')
     expect(html).toContain('点击设备查看 3D')
+    // #579 方案 B：底部中央控制栏与可见操作提示彻底移除，时间 / 天气 / 场景 / 演示并入顶栏
+    expect(html).not.toMatch(/gallery-console|gallery-hint|gallery-touch-hint/)
+    const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
+    for (const label of ['时间', '天气', '场景', '自动播放', '报价 / 方案', '下载桌面端']) {
+      expect(header).toContain(label)
+    }
+    // 顶栏零实心按钮 / 分段胶囊：不再使用 Astryx Button / IconButton / SegmentedControl 盒子
+    expect(header).not.toMatch(/astryx-button|astryx-icon-button|astryx-segmented-control/)
     expect(html).toContain(ICP_FILING_NUMBER)
     expect(html).toContain(ICP_FILING_URL)
     expect(html).not.toMatch(/参考预算|¥|29,?535|50,?203|proposal-drawer|进入工作台/)

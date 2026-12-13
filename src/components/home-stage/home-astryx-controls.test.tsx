@@ -233,11 +233,12 @@ describe('CasaSerraHome Astryx solar slider & live trigger log feed (#558)', () 
     expect(items.length).toBeLessThanOrEqual(MAX_VISIBLE_TRIGGER_LOGS)
     expect(feed?.textContent).toMatch(/全屋家具与智能机电就位|全屋暖光依次点亮|场景触发/)
 
-    // Collapse & expand trigger log toggle works cleanly
-    const toggleBtn = feed!.querySelector<HTMLButtonElement>('[aria-label="收起触发日志"]')!
-    act(() => toggleBtn.click())
-    expect(feed?.getAttribute('data-collapsed')).toBe('true')
-    act(() => feed!.querySelector<HTMLButtonElement>('[aria-label="展开触发日志"]')!.click())
-    expect(feed?.getAttribute('data-collapsed')).toBe('false')
+    // #579 frameless telemetry stream: no card shell, no toggle; newest at bottom, older fade upward
+    expect(feed?.querySelector('button, .home-trigger-log-shell')).toBeNull()
+    const ages = Array.from(items, (item) => Number(item.getAttribute('data-age')))
+    expect(ages).toEqual([...ages].sort((a, b) => b - a))
+    expect(ages.at(-1)).toBe(0)
+    expect(items[items.length - 1].querySelector('[data-pulse="true"]')).not.toBeNull()
+    expect(feed?.querySelectorAll('.home-trigger-log-detail')).toHaveLength(1)
   })
 })
