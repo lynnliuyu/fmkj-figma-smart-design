@@ -5,6 +5,7 @@ import type { CompiledFloorPlan, ResolvedItem, RoomSpec, StudioTheme } from '../
 import { buildInteriorFx } from './poweredEffectsInterior';
 import { buildOpticalFx } from './poweredEffectsOptics';
 import { createPoweredFxLifecycleTracker, getLocalBoundsFromSpec } from './poweredEffectsLifecycle';
+import { kelvinToHex } from '../smart/smartHomeEngine';
 import type { SmartHomeState } from '../smart/smartHomeTypes';
 
 const NO_RAYCAST = () => {};
@@ -34,6 +35,10 @@ export interface ModelSpecialsFxSubsystem {
 }
 
 export const MODEL_SPECIAL_GROUPS: Readonly<Record<string, string>> = {
+  downlight_fixture: 'aperture',
+  spotlight_fixture: 'aperture',
+  track_light_bar: 'aperture',
+  panel_light_fixture: 'aperture',
   tv_wall: 'tv',
   fridge_double: 'fridge',
   air_purifier: 'purifier',
@@ -121,7 +126,7 @@ export function createModelSpecialsFxSubsystem(opts: {
   deviceSpecialsGroup.name = 'fx_device_specials';
   const updates: Array<ModelSpecialsFxSubsystem['update']> = [];
   const disposers: Array<() => void> = [];
-  const litRoomIds = new Set<string>();
+  const lightsByRoom = new Map<string, SmartHomeState['lights'][number]>();
   const applianceByItemId = new Map<string, SmartHomeState['appliances'][number]>();
   const activeTvIds = new Set<string>();
   const dusk = new THREE.Color(0xffb56b),
@@ -136,6 +141,34 @@ export function createModelSpecialsFxSubsystem(opts: {
     const bounds = getLocalBoundsFromSpec(resolved.asset, resolved.size);
     const g = makeItemGroup('fx_' + kind, resolved);
     (kind === 'tv' ? tvGroup : deviceSpecialsGroup).add(g);
+
+    if (kind === 'aperture') {
+      // The architectural fixtures share a room circuit. Only light the
+      // aperture, never the cap seen from the roofless overview.
+      const track = assetId === 'track_light_bar';
+      const panel = assetId === 'panel_light_fixture';
+      const { w, d, minY } = bounds;
+      const mat = fxBasicMat(0xffe8cb, 0, { blending: THREE.AdditiveBlending });
+      for (const x of track ? [-w * 0.26, w * 0.26] : [0]) {
+        const geo = panel
+          ? new THREE.PlaneGeometry(w - 0.014, d - 0.014)
+          : new THREE.CircleGeometry(Math.min(w, d) * (track ? 0.31 : 0.355), 24);
+        fxMesh(g, geo, mat, 4, [x, minY - 0.0002, 0], { rotX: Math.PI / 2 });
+      }
+      const lifecycle = createPoweredFxLifecycleTracker();
+      g.visible = false;
+      updates.push((_state, dt, _elapsed, _theme, _cut, _height, _fast, _smooth, first) => {
+        const light = lightsByRoom.get(roomId);
+        lifecycle.setActive(Boolean(light?.on), first);
+        const { powerLevel } = lifecycle.step(dt);
+        g.visible = powerLevel > 0;
+        if (light && g.visible) {
+          mat.color.setHex(kelvinToHex(light.kelvin));
+          mat.opacity = 0.58 * powerLevel * light.brightness / 100;
+        }
+      });
+      continue;
+    }
 
     if (assetId === 'fridge_double') {
       // Issue #501: 卡萨帝/博世顶奢极简克制冷感（发丝中缝微光 + 极简温控细条 + 贴地极淡无颗粒冰雾）
@@ -242,7 +275,7 @@ export function createModelSpecialsFxSubsystem(opts: {
           on = activeTvIds.has(itemId);
           break;
         case 'switch':
-          on = litRoomIds.has(roomId);
+          on = Boolean(lightsByRoom.get(roomId)?.on);
           break;
         case 'panel':
           on = true;
@@ -287,8 +320,8 @@ export function createModelSpecialsFxSubsystem(opts: {
   ) => {
     activeTvIds.clear();
     for (const tv of state.tvs) if (tv.on) activeTvIds.add(tv.itemId);
-    litRoomIds.clear();
-    for (const light of state.lights) if (light.on) litRoomIds.add(light.roomId);
+    lightsByRoom.clear();
+    for (const light of state.lights) lightsByRoom.set(light.roomId, light);
     applianceByItemId.clear();
     if (state.appliances)
       for (const app of state.appliances) if (app.itemId) applianceByItemId.set(app.itemId, app);
@@ -301,7 +334,7 @@ export function createModelSpecialsFxSubsystem(opts: {
     for (const material of trackedMats) material.dispose();
     updates.length = disposers.length = trackedGeos.length = trackedMats.length = 0;
     activeTvIds.clear();
-    litRoomIds.clear();
+    lightsByRoom.clear();
     applianceByItemId.clear();
     tvGroup.clear();
     deviceSpecialsGroup.clear();

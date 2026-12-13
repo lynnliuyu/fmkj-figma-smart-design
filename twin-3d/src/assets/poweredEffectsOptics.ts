@@ -202,7 +202,7 @@ export function buildOpticalFx(id: string, parent: THREE.Group, b: ModelLocalBou
       float trim=1.-smoothstep(.047,.056,length(corner));
       float glaze=.038*exp(-pow(abs(p.x-.56*p.y+.25+viewDir.x)*2.,2.));
       vec3 image=texture2D(uDisplay,vUv).rgb;
-      emit(image+vec3(.73,.84,1.)*(glaze+.065*fresnel),.94*trim);
+      emit(max(image-vec3(.21,.26,.29),0.)+vec3(.73,.84,1.)*(glaze+.065*fresnel),.86*trim);
     `,
       'uniform sampler2D uDisplay;'
     );

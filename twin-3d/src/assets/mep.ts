@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, mm } from '../core/geometryUtils';
+import { clamp, disposeObjectGeometries, mm } from '../core/geometryUtils';
 import type { AssetBuildContext, AssetDefinition } from '../core/types';
 import { buildEntryDoorWithSmartLockAssembly } from '../core/wallBuilder';
 import { buildApplianceFallback, createFallbackHelpers, defineAsset, type SizeTuple } from './parametricPlaceholder';
@@ -10,15 +10,18 @@ function buildWallSwitch(ctx: AssetBuildContext, gangs: 1 | 2 | 3 | 4): THREE.Gr
   const { box, complete } = industrialParts(ctx);
   const cols = gangs === 4 ? 2 : gangs, rows = gangs === 4 ? 2 : 1;
   const pitchX = w * 0.9 / cols, pitchY = h * 0.9 / rows;
-  const gap = Math.min(w, h) * 0.012;
-  box(w, h, d * 0.8, 0, 0, d * 0.4, 'applianceGunmetal', 4);
-  box(w * 0.985, h * 0.985, d * 0.08, 0, 0, d * 0.81, 'metal', 0.75);
-  box(w * 0.96, h * 0.96, d * 0.08, 0, 0, d * 0.83, 'deviceAccent', 0.65);
+  const gap = Math.min(w, h) * 0.009;
+  box(w * 0.95, h * 0.95, d * 0.35, 0, 0, d * 0.175, 'titanium', 1.5);
+  box(w, h, d * 0.53, 0, 0, d * 0.52, 'champagne', 1.6);
+  box(w * 0.974, h * 0.974, d * 0.43, 0, 0, d * 0.61, 'porcelain', 1.35);
+  box(w * 0.913, h * 0.913, d * 0.09, 0, 0, d * 0.81, 'titanium', 0.3);
   for (let i = 0; i < gangs; i++) {
     const x = (i % cols - (cols - 1) / 2) * pitchX;
     const y = ((rows - 1) / 2 - Math.floor(i / cols)) * pitchY;
-    box(pitchX - gap, pitchY - gap, d * 0.15, x, y, d * 0.92, 'mep', 1.1);
-    box(Math.min(pitchX * 0.34, w * 0.18), h * 0.009, d * 0.01, x, y - pitchY * 0.30, d * 0.995, 'metal');
+    box(pitchX - gap, pitchY - gap, d * 0.25, x, y, d * 0.865, 'porcelain', 0.78);
+    const led = pitchX * 0.15;
+    box(led + 0.5, 0.98, 0.24, x, y - pitchY * 0.30, d * 0.99, 'titanium', 0.12);
+    box(led, 0.56, 0.2, x, y - pitchY * 0.30, d * 0.99 + 0.12, 'pilot', 0.1);
   }
   return complete();
 }
@@ -33,12 +36,12 @@ function buildWallSocket(
   const hood = kind === 'splash';
   const face = d * (hood ? 0.48 : 0.98);
   const pitch = w / (dual ? 2 : 1);
-  box(w, h, face * 0.86, 0, 0, face * 0.43, 'applianceGunmetal', 5);
+  box(w, h, face * 0.86, 0, 0, face * 0.43, 'champagne', 2.6);
   for (let i = 0; i < (dual ? 2 : 1); i++) {
     const x = dual ? (i - 0.5) * pitch : 0;
-    box(pitch * 0.96, h * 0.94, face * 0.16, x, 0, face * 0.92, 'sanitaryCeramic', 1.8);
+    box(pitch * 0.96, h * 0.94, face * 0.16, x, 0, face * 0.92, 'porcelain', 1.6);
     if (kind === 'bedside' && i === 0) {
-      box(pitch * 0.2, 1.2, 0.4, x, -h * 0.28, face, 'metal');
+      box(pitch * 0.2, 1.2, 0.4, x, -h * 0.28, face, 'pilot');
       continue;
     }
     const offset = kind === 'counter' ? -pitch * 0.125 : 0;
@@ -46,36 +49,40 @@ function buildWallSocket(
     const scale = Math.min(h, pitch) * (large ? 1.25 : 1);
     const plugY = large ? 0 : kind === 'usb' ? -h * 0.04 : -h * 0.13;
     function pin(px: number, py: number, angle = 0) {
-      box(scale * 0.033, scale * 0.107, 0.55, x + offset + px * scale, py, face, 'deviceAccent', 0.23).rotation.z = angle;
+      box(scale * 0.033, scale * 0.107, 0.55, x + offset + px * scale, py, face, 'slot', 0.23).rotation.z = angle;
     }
     pin(0, plugY + scale * 0.10);
     for (const s of [-1, 1]) {
       pin(s * 0.139, plugY - scale * 0.10, s * 0.52);
       if (!large) pin(s * 0.082, h * (kind === 'usb' ? 0.29 : 0.21));
       if (kind === 'usb') {
-        box(w * 0.16, h * 0.056, 0.65, s * w * 0.14, -h * 0.33, face, 'deviceAccent', 0.3);
+        box(w * 0.16, h * 0.056, 0.65, s * w * 0.14, -h * 0.33, face, 'slot', 0.3);
       }
     }
   }
   if (hood) {
     box(w * 0.96, h * 0.94, d - face, 0, 0, (d + face) / 2, 'glass', 6);
-    box(w * 0.88, 6, d * 0.36, 0, h * 0.43, face * 1.42, 'metal', 2);
+    box(w * 0.88, 6, d * 0.36, 0, h * 0.43, face * 1.42, 'champagne', 2);
   } else if (kind === 'counter') {
-    box(w * 0.21, h * 0.75, 1.4, w * 0.31, 0, face, 'applianceGunmetal', 0.65);
+    box(w * 0.21, h * 0.75, 1.4, w * 0.31, 0, face, 'pearl', 0.65);
   }
   return complete();
 }
 
-function buildSmartScreen(ctx: AssetBuildContext, variant: '10in' | '4in'): THREE.Group {
+function buildSmartScreen(ctx: AssetBuildContext, variant: '10in' | '4in' | 'thermostat'): THREE.Group {
   const { width: w, depth: d, height: h } = ctx.size;
-  const { box, disc, complete } = industrialParts(ctx);
-  const r = variant === '10in' ? 6 : 4;
-  box(w * 0.94, h * 0.94, d * 0.55, 0, 0, d * 0.275, 'device', r);
-  box(w, h, d * 0.45, 0, 0, d * 0.72, 'applianceGunmetal', r);
-  box(w - 1.5, h - 1.5, d * 0.22, 0, 0, d * 0.845, 'metal', 2);
-  box(w - 2.8, h - 2.8, d * 0.27, 0, 0, d * 0.865, 'deviceAccent', 2.5);
-  for (let i = -2; i <= 2; i++) {
-    disc(0.5, 0.32, i * 3.2, h * 0.5 - 3.6, d, 'applianceGunmetal').rotation.x = Math.PI / 2;
+  const parts = industrialParts(ctx);
+  const { box, disc, complete } = parts;
+  const r = variant === '10in' ? 5 : 3;
+  box(w * 0.94, h * 0.94, d * 0.5, 0, 0, d * 0.25, 'titanium', r);
+  box(w, h, d * 0.64, 0, 0, d * 0.62, 'champagne', r);
+  box(w - 1.8, h - 1.8, d * 0.42, 0, 0, d * 0.76, 'pearl', r * 0.6);
+  box(w - 3.5, h - 3.5, d * 0.39, 0, 0, d * 0.805, 'display', r * 0.45);
+  parts.readout(w * 0.924, h * 0.9, 0, d, variant === 'thermostat' ? 'thermostat' : 'standby');
+  if (parts.studio && variant !== 'thermostat') {
+    for (let i = -2; i <= 2; i++) {
+      disc(0.41, 0.24, i * 3.2, h * 0.466, d, 'slot').rotation.x = Math.PI / 2;
+    }
   }
   return complete();
 }
@@ -100,21 +107,26 @@ function buildLightFixture(
 ): THREE.Group {
   const { width: w, depth: d, height: h } = ctx.size;
   const { box, turn, disc, studio, complete } = industrialParts(ctx);
-  // Scene compiler identifies separately driven lamp diffusers by the mep material.
+  // Only the ceiling and pendant use the scene compiler’s room-driven diffuser.
   const diffuser = studio ? 'lightingDiffuser' : 'mep';
   function reflector(r: number, top: number, length: number, x: number) {
     const lip = top - length;
-    turn([[r * 0.72, lip], [r * 0.975, lip], [r, lip + length * 0.035],
-      [r, top - length * 0.05], [r * 0.96, top], [0, top]], 'applianceGunmetal', x);
-    turn([[r * 0.29, lip + length * 0.48], [r * 0.42, lip + length * 0.43],
-      [r * 0.65, lip + length * 0.15], [r * 0.72, lip]], 'deviceAccent', x);
-    disc(r * 0.325, length * 0.05, x, lip + length * 0.48, 0, diffuser);
+    const recess = Math.min(r * 0.44, length * 0.64);
+    const seat = lip + recess;
+    // The cutaway looks down on the mounting plate. Close the back with a
+    // porcelain cap, with the same narrow rolled edge as the visible lip.
+    turn([[r * 0.8, lip], [r * 0.964, lip], [r, lip + 0.7], [r, top - 1.2],
+      [r * 0.97, top], [0, top]], 'porcelain', x);
+    turn([[r * 0.766, lip + 0.45], [r * 0.79, lip - 0.12], [r * 0.853, lip - 0.12],
+      [r * 0.867, lip + 0.35]], 'champagne', x);
+    turn([[r * 0.42, seat], [r * 0.54, lip + recess * 0.86],
+      [r * 0.66, lip + recess * 0.54], [r * 0.78, lip + 0.24]], 'reflector', x);
+    turn([[0, seat - 0.9], [r * 0.34, seat - 0.66], [r * 0.46, seat - 0.22]], 'opal', x);
     if (studio) {
-      disc(r * 1.003, length * 0.012, x, top - length * 0.12, 0, 'lightingMetal');
-      for (let i = 0; i < 3; i++) {
-        const ring = r * (0.70 - i * 0.04);
-        const y = lip + length * (0.042 + i * 0.08);
-        turn([[ring, y + length * 0.04], [ring * 0.95, y], [ring * 1.03, y]], 'applianceGunmetal', x);
+      for (const f of [0.18, 0.3]) {
+        const radius = r * (0.78 - f * 0.22);
+        const y = lip + recess * f;
+        turn([[radius, y + 0.48], [radius - 0.34, y], [radius + 0.68, y]], 'champagne', x);
       }
     }
   }
@@ -127,30 +139,34 @@ function buildLightFixture(
       break;
     }
     case 'panel':
-      box(w, h * 0.89, d, 0, -h * 0.445, 0, 'metal', 3);
-      box(w - 16, h * 0.16, d - 16, 0, -h * 0.84, 0, 'deviceAccent', 1);
-      box(w - 20, h * 0.2, d - 20, 0, -h * 0.9, 0, diffuser, 2);
+      box(w, h * 0.87, d, 0, -h * 0.435, 0, 'porcelain', 2.8);
+      box(w - 9, h * 0.22, d - 9, 0, -h * 0.81, 0, 'champagne', 1);
+      box(w - 14, h * 0.18, d - 14, 0, -h * 0.91, 0, 'opal', 1);
       break;
     case 'downlight':
     case 'spotlight': {
       const r = Math.min(w, d) * 0.5;
-      const isSpot = kind === 'spotlight';
-      disc(r * (isSpot ? 0.85 : 0.72), h * 0.24, 0, -h * 0.12, 0, 'metal');
-      reflector(r * (isSpot ? 1 : 0.82), -h * 0.22, h * 0.78, 0);
-      if (!isSpot) turn([[0.80 * r, -h], [0.98 * r, -h], [r, -h * 0.98], [r, -h * 0.91], [0.80 * r, -h * 0.90]], 'sanitaryCeramic');
+      const spot = kind === 'spotlight';
+      const collar = h * (spot ? 0.26 : 0.12);
+      disc(r * 0.86, collar, 0, -collar / 2, 0, 'pearl');
+      disc(r * 0.94, collar * 0.28, 0, -collar * 0.88, 0, 'champagne');
+      reflector(r, -collar, h - collar, 0);
       break;
     }
     case 'track':
-      box(w, h * 0.27, d, 0, -h * 0.135, 0, 'applianceGunmetal', 2);
-      box(w * 0.99, h * 0.08, d * 0.65, 0, -h * 0.25, 0, 'deviceAccent');
-      for (const x of [-w * 0.26, w * 0.26]) reflector(d * 0.42, -h * 0.28, h * 0.72, x);
+      box(w, h * 0.22, d, 0, -h * 0.11, 0, 'porcelain', 2);
+      box(w * 0.99, h * 0.08, d * 0.68, 0, -h * 0.21, 0, 'titanium', 1);
+      for (const x of [-w * 0.26, w * 0.26]) {
+        disc(d * 0.26, h * 0.18, x, -h * 0.31, 0, 'champagne');
+        reflector(d * 0.44, -h * 0.38, h * 0.62, x);
+      }
       break;
     case 'wall':
-      box(w * 0.78, h * 0.8, d * 0.32, 0, 0, d * 0.16, 'device', 4);
-      box(w, h, d * 0.72, 0, 0, d * 0.64, 'applianceGunmetal', 8);
+      box(w * 0.78, h * 0.8, d * 0.32, 0, 0, d * 0.16, 'pearl', 4);
+      box(w, h, d * 0.72, 0, 0, d * 0.64, 'porcelain', 8);
       for (const side of [-1, 1]) {
-        box(w * 0.82, h * 0.02, d * 0.35, 0, side * h * 0.49, d * 0.61, 'deviceAccent');
-        box(w * 0.76, h * 0.025, d * 0.27, 0, side * h * 0.49, d * 0.61, diffuser);
+        box(w * 0.82, h * 0.02, d * 0.35, 0, side * h * 0.49, d * 0.61, 'titanium');
+        box(w * 0.76, h * 0.025, d * 0.27, 0, side * h * 0.49, d * 0.61, 'opal');
       }
       break;
     case 'pendant':
@@ -176,13 +192,14 @@ function buildSmartHardware(
   kind: 'gateway' | 'speaker' | 'router' | 'ceiling_ap' | 'ap_panel' | 'network_panel' | 'thermostat'
 ): THREE.Group {
   const { width: w, depth: d, height: h } = ctx.size;
+  if (kind === 'thermostat') return buildSmartScreen(ctx, 'thermostat');
   const { box, turn, disc, studio, complete } = industrialParts(ctx);
   const r = Math.min(w, d) / 2;
   switch (kind) {
     case 'gateway':
-      box(w, h, d * 0.77, 0, 0, d * 0.385, 'applianceGunmetal', 10);
-      box(w * 0.985, h * 0.985, d * 0.3, 0, 0, d * 0.845, 'sanitaryCeramic', 5);
-      box(w * 0.23, h * 0.015, d * 0.01, 0, -h * 0.29, d * 0.995, 'metal', 0.15);
+      box(w, h, d * 0.77, 0, 0, d * 0.385, 'porcelain', 10);
+      box(w * 0.985, h * 0.985, d * 0.3, 0, 0, d * 0.845, 'porcelain', 5);
+      box(w * 0.23, h * 0.015, d * 0.01, 0, -h * 0.29, d * 0.995, 'champagne', 0.15);
       break;
     case 'speaker':
       disc(r * 0.81, h * 0.07, 0, h * 0.035, 0, 'deviceAccent');
@@ -218,28 +235,25 @@ function buildSmartHardware(
       break;
     }
     case 'ceiling_ap':
-      disc(r * 0.75, h * 0.20, 0, -h * 0.10, 0, 'applianceGunmetal');
+      disc(r * 0.75, h * 0.20, 0, -h * 0.10, 0, 'porcelain');
       turn([[0, -h], [r * 0.27, -h], [r * 0.32, -h * 0.98], [r * 0.52, -h * 0.95],
         [r * 0.74, -h * 0.83], [r * 0.91, -h * 0.64], [r * 0.98, -h * 0.48],
-        [r, -h * 0.36], [r * 0.99, -h * 0.25], [r * 0.94, -h * 0.17], [0, -h * 0.17]], 'sanitaryCeramic');
-      turn([[r * 0.28, -h], [r * 0.32, -h * 0.985]], 'applianceGunmetal');
+        [r, -h * 0.36], [r * 0.99, -h * 0.25], [r * 0.94, -h * 0.17], [0, -h * 0.17]], 'porcelain');
+      turn([[r * 0.28, -h], [r * 0.32, -h * 0.985]], 'pilot');
       break;
     case 'ap_panel':
-    case 'network_panel':
-    case 'thermostat': {
-      const screen = kind === 'thermostat';
-      box(w, h, d * 0.85, 0, 0, d * 0.425, 'applianceGunmetal', 5);
-      box(w * 0.97, h * 0.97, d * 0.2, 0, 0, d * 0.89, screen ? 'deviceAccent' : 'sanitaryCeramic', 2.5);
-      if (screen) {
-        for (const s of [-1, 0, 1]) disc(1.1, 0.4, w * 0.21 * s, -h * 0.32, d * 0.99, 'metal').rotation.x = Math.PI / 2;
-      } else {
-        const ap = kind === 'ap_panel';
-        if (ap) box(w * 0.14, 1.2, 0.4, 0, h * 0.28, d * 0.99, 'metal');
-        for (const side of [-1, 1]) {
-          const x = side * w * 0.15, y = ap ? -h * 0.31 : 0;
-          box(w * 0.22, h * 0.19, 0.5, x, y, d * 0.99, 'applianceGunmetal');
-          box(w * 0.16, h * 0.12, 0.6, x, y, d * 0.99, 'deviceAccent');
-          box(w * 0.07, h * 0.06, 0.6, x, y - h * 0.06, d * 0.99, 'deviceAccent');
+    case 'network_panel': {
+      const ap = kind === 'ap_panel';
+      box(w, h, d * 0.79, 0, 0, d * 0.395, 'champagne', 3);
+      box(w - 2.4, h - 2.4, d * 0.55, 0, 0, d * 0.725, 'porcelain', 2.4);
+      if (ap) box(w * 0.14, 0.85, 0.4, 0, h * 0.28, d, 'pilot', 0.18);
+      for (const side of [-1, 1]) {
+        const x = side * w * 0.15, y = ap ? -h * 0.31 : 0;
+        box(w * 0.22, h * 0.19, 0.5, x, y, d, 'titanium', 0.24);
+        box(w * 0.16, h * 0.12, 0.6, x, y, d, 'slot');
+        box(w * 0.07, h * 0.06, 0.6, x, y - h * 0.06, d, 'slot');
+        if (studio) for (let i = 0; i < 8; i++) {
+          box(w * 0.007, h * 0.037, 0.24, x + (i - 3.5) * w * 0.016, y + h * 0.032, d + 0.24, 'champagne');
         }
       }
       break;
@@ -248,23 +262,99 @@ function buildSmartHardware(
   return complete();
 }
 
+type Tooling = ReturnType<typeof industrialParts>;
+
+// A turned bezel, recessed iris and convex front element shared by both cameras.
+// The lens faces local +Z, the same axis used by the scanning fan.
+function objective({ disc, turn, studio }: Tooling, radius: number, y: number, z: number) {
+  const forward = (mesh: THREE.Mesh) => { mesh.rotation.x = Math.PI / 2; };
+  const r = radius;
+  forward(turn([[r * 0.98, -r * 0.26], [r, 0], [r * 0.94, r * 0.11],
+    [r * 0.84, r * 0.13], [r * 0.79, r * 0.08], [0, r * 0.08]], 'titanium', 0, y, z));
+  forward(disc(r * 0.82, r * 0.06, 0, y, z + r * 0.105, 'champagne'));
+  forward(turn([[r * 0.76, r * 0.13], [r * 0.69, r * 0.175],
+    [r * 0.51, r * 0.19], [0, r * 0.19]], 'sapphire', 0, y, z));
+  forward(turn([[r * 0.47, r * 0.19], [r * 0.34, r * 0.23],
+    [r * 0.21, r * 0.25], [0, r * 0.26]], 'iris', 0, y, z));
+  if (studio) {
+    forward(turn([[r * 0.59, r * 0.184], [r * 0.58, r * 0.19],
+      [r * 0.558, r * 0.19]], 'display', 0, y, z));
+    forward(disc(r * 0.056, 0.15, -r * 0.21, y + r * 0.22, z + r * 0.244, 'opal'));
+  }
+}
+
+function buildCamera(ctx: AssetBuildContext) {
+  const { width, height, depth } = ctx.size;
+  // Normalized camera GLB has a 140 × 117 mm shell and a single finish.
+  // Keep the original mesh and its cache intact. Fit the rings in its
+  // local coordinates so the lab and the installed model share one lens.
+  const scale = Math.min(width / 140, depth / 140, height / 117);
+  const body = industrialParts(ctx);
+  body.disc(69, 17, 0, 50, 0, 'porcelain');
+  body.turn([[0, -58], [18, -54], [33, -42], [44, -17], [44, 4],
+    [53, 19], [55, 39], [0, 39]], 'pearl');
+  function hardware(parts: Tooling) {
+    parts.disc(70.1, 2.4, 0, 44, 0, 'champagne');
+    parts.disc(56.5, 4.2, 0, 37, 0, 'titanium');
+    for (const s of [-1, 1]) {
+      parts.disc(10, 5, s * 44, -14, 0, 'champagne').rotation.z = Math.PI / 2;
+      parts.disc(7, 6, s * 44, -14, 0, 'pearl').rotation.z = Math.PI / 2;
+    }
+    objective(parts, 27, -14, 44);
+    parts.disc(1.6, 2, 0, 27, 54, 'pilot').rotation.x = Math.PI / 2;
+    const result = parts.complete();
+    result.scale.setScalar(scale);
+    return result;
+  }
+  const fallback = hardware(body);
+  // Both the house and the turntable replace the procedural child with the
+  // loaded GLB synchronously. Listen only for that replacement on this host.
+  const mounted = () => {
+    fallback.removeEventListener('added', mounted);
+    const host = fallback.parent!;
+    const onSwap = ({ child }: { child: THREE.Object3D }) => {
+      host.removeEventListener('childadded', onSwap);
+      if (!child.userData.isGlbAsset || !child.userData.glbUrl?.endsWith('/smart_camera.glb')) return;
+      const shell = new THREE.MeshStandardMaterial({ color: 0xeeeae2, metalness: 0.08, roughness: 0.41 });
+      child.traverse((node) => {
+        if (node instanceof THREE.Mesh) node.material = shell;
+      });
+      const trim = hardware(industrialParts(ctx));
+      trim.name = 'camera_optics';
+      child.add(trim);
+      child.userData.ownedMaterials.push(shell, ...(trim.userData.ownedMaterials ?? []));
+      child.userData.ownedTextures = [...(child.userData.ownedTextures ?? []), ...(trim.userData.ownedTextures ?? [])];
+      // GLB teardown skips cached geometries. Only this instance owns the trim.
+      shell.addEventListener('dispose', () => disposeObjectGeometries(trim));
+    };
+    fallback.addEventListener('removed', () => {
+      host.addEventListener('childadded', onSwap);
+      queueMicrotask(() => host.removeEventListener('childadded', onSwap));
+    });
+  };
+  fallback.addEventListener('added', mounted);
+  return fallback;
+}
+
 function buildSensorOrNode(
   ctx: AssetBuildContext,
   kind: 'doorbell' | 'ceiling_disc' | 'smoke' | 'floor_puck' | 'wall_tile' | 'contact'
 ): THREE.Group {
   const { width: w, depth: d, height: h } = ctx.size;
-  const { box, turn, disc, studio, complete } = industrialParts(ctx);
+  const parts = industrialParts(ctx);
+  const { box, turn, disc, studio, complete } = parts;
   const r = Math.min(w, d) / 2;
   switch (kind) {
     case 'doorbell':
-      box(w, h, d * 0.82, 0, 0, d * 0.41, 'metal', 9);
-      box(w * 0.975, h * 0.99, d * 0.4, 0, 0, d * 0.72, 'deviceAccent', 6);
-      for (const [y, radius] of [[h * 0.2, w * 0.29], [-h * 0.22, w * 0.305]]) {
-        disc(radius, d * 0.08, 0, y, d * 0.95, 'metal').rotation.x = Math.PI / 2;
-        disc(radius * 0.90, d * 0.06, 0, y, d * 0.97, y < 0 ? 'applianceGunmetal' : 'deviceAccent').rotation.x = Math.PI / 2;
+      box(w, h, d * 0.7, 0, 0, d * 0.35, 'champagne', 7);
+      box(w - 1.8, h - 1.8, d * 0.63, 0, 0, d * 0.535, 'porcelain', 6);
+      objective(parts, Math.min(w * 0.294, d * 0.58), h * 0.2, d * 0.862);
+      disc(w * 0.3, d * 0.13, 0, -h * 0.22, d * 0.91, 'champagne').rotation.x = Math.PI / 2;
+      disc(w * 0.267, d * 0.09, 0, -h * 0.22, d * 0.94, 'pilot').rotation.x = Math.PI / 2;
+      disc(w * 0.243, d * 0.09, 0, -h * 0.22, d * 0.955, 'pearl').rotation.x = Math.PI / 2;
+      if (studio) for (let i = -3; i <= 3; i++) {
+        disc(0.5, 0.3, i * 2.5, -h * 0.018, d * 0.85, 'slot').rotation.x = Math.PI / 2;
       }
-      disc(w * 0.15, d * 0.02, 0, h * 0.2, d, 'glass').rotation.x = Math.PI / 2;
-      if (studio) for (let i = -3; i <= 3; i++) disc(0.56, 0.4, i * 2.5, -h * 0.018, d * 0.92, 'applianceGunmetal').rotation.x = Math.PI / 2;
       break;
     case 'smoke':
     case 'ceiling_disc':
@@ -274,32 +364,44 @@ function buildSensorOrNode(
       const profile: Profile = [[0, height], [r * 0.53, height], [r * 0.76, height * 0.97],
         [r * 0.9, height * 0.88], [r * 0.96, height * 0.73], [r, height * 0.38],
         [r * 0.96, height * 0.22], [0, height * 0.22]];
-      turn(floor ? profile.reverse() : profile, 'sanitaryCeramic');
-      disc(r * 0.93, h * 0.14, 0, height * 0.21, 0, 'applianceGunmetal');
-      disc(r * 0.9, h * 0.17, 0, height * 0.085, 0, 'metal');
-      disc(r * (smoke ? 0.28 : 0.38), h * 0.045, 0, height * 0.982, 0, floor ? 'lightingMetal' : 'applianceMist');
+      turn(floor ? profile.reverse() : profile, 'porcelain');
+      disc(r * 0.969, h * 0.068, 0, height * 0.213, 0, 'champagne');
+      disc(r * 0.92, h * 0.2, 0, height * 0.1, 0, 'pearl');
+      const bezel = r * (smoke ? 0.28 : 0.43);
+      disc(bezel, h * 0.047, 0, height * 0.984, 0, 'champagne');
+      if (smoke || floor) {
+        disc(bezel * 0.92, h * 0.06, 0, height * 0.986, 0, 'pearl');
+      } else {
+        turn([[0, -h * 1.085], [bezel * 0.42, -h * 1.073], [bezel * 0.78, -h * 1.046],
+          [bezel * 0.94, -h * 1.005]], 'opal');
+      }
+      disc(0.86, 0.9, 0, height * 0.977, r * 0.68, 'pilot');
       if (smoke && studio) {
         for (let i = 0; i < 48; i++) {
           const a = Math.PI * 2 * i / 48;
-          box(2.5, 2, r * 0.23, Math.sin(a) * r * 0.52, height * 0.974, Math.cos(a) * r * 0.52, 'deviceAccent', 0.65).rotation.y = a;
+          box(1.68, 1.6, r * 0.21, Math.sin(a) * r * 0.51, height * 0.987, Math.cos(a) * r * 0.51, 'slot', 0.65).rotation.y = a;
         }
       } else if (floor) {
-        for (const side of [-1, 1]) disc(2.5, h * 0.06, side * r * 0.59, h * 0.035, 0, 'lightingMetal');
+        for (const side of [-1, 1]) disc(2.5, h * 0.06, side * r * 0.59, h * 0.035, 0, 'champagne');
       }
       break;
     }
     case 'contact':
       for (const side of [-1, 1]) {
         const width = w * (side < 0 ? 0.62 : 0.32), x = side * (w - width) / 2;
-        box(width, h, d * 0.33, x, 0, d * 0.165, 'applianceGunmetal', 2);
-        box(width, h, d * 0.78, x, 0, d * 0.61, 'sanitaryCeramic', 4);
-        box(w * 0.08, h * 0.045, 0.25, w * (0.15 + side * 0.11), 0, d, 'metal');
+        box(width - 0.7, h - 0.7, d * 0.37, x, 0, d * 0.185, 'champagne', 2.1);
+        box(width, h, d * 0.79, x, 0, d * 0.605, 'porcelain', 4);
+        box(w * 0.066, h * 0.04, 0.22, w * (0.15 + side * 0.11), 0, d, 'titanium');
       }
+      disc(0.77, 0.2, -w * 0.21, 0, d, 'pilot').rotation.x = Math.PI / 2;
       break;
     case 'wall_tile':
-      box(w, h, d * 0.93, 0, 0, d * 0.465, 'sanitaryCeramic', 7);
-      box(w * 0.77, h * 0.59, d * 0.18, 0, h * 0.04, d * 0.91, 'deviceAccent', 1.5);
-      for (let i = -2; i <= 2; i++) box(w * 0.035, 0.7, 0.45, i * w * 0.085, -h * 0.35, d * 0.93, 'metal');
+      box(w - 1, h - 1, d * 0.44, 0, 0, d * 0.22, 'champagne', 3);
+      box(w, h, d * 0.75, 0, 0, d * 0.575, 'porcelain', 6);
+      box(w * 0.764, h * 0.602, d * 0.14, 0, h * 0.04, d * 0.93, 'titanium', 1);
+      box(w * 0.74, h * 0.58, d * 0.14, 0, h * 0.04, d * 0.936, 'pearl', 0.8);
+      parts.readout(w * 0.732, h * 0.572, h * 0.04, d * 1.006, 'climate');
+      for (let i = -2; i <= 2; i++) box(w * 0.035, 0.62, 0.3, i * w * 0.07, -h * 0.35, d * 0.95, i ? 'titanium' : 'pilot', 0.14);
       break;
   }
   return complete();
@@ -307,19 +409,18 @@ function buildSensorOrNode(
 
 function buildCurtainMotor(ctx: AssetBuildContext) {
   const { width: w, depth: d, height: h } = ctx.size;
-  const g = new THREE.Group();
-  const hlp = createFallbackHelpers(g, ctx.materials, ctx.showEdges);
-  hlp.box(w, 18, d, 0, -9, 0, 'windowFrame', { subtleEdges: true, radiusMm: 3 });
+  const { box, disc, complete } = industrialParts(ctx);
+  box(w, 18, d, 0, -9, 0, 'porcelain', 3);
   for (const side of [-1, 1]) {
-    hlp.box(w * 0.98, 16, d * 0.33, 0, -24, side * d * 0.24, 'applianceGunmetal', { edges: false, radiusMm: 3 });
-    hlp.box(w * 0.93, 2, d * 0.13, 0, -32, side * d * 0.24, 'metal', { edges: false, exact: true });
+    box(w * 0.98, 16, d * 0.33, 0, -24, side * d * 0.24, 'pearl', 3);
+    box(w * 0.93, 2, d * 0.13, 0, -32, side * d * 0.24, 'titanium');
   }
   const motorX = w * 0.30;
   const r = Math.min(21, d * 0.40);
-  hlp.box(2.2 * r, 32, 2.2 * r, motorX, -34, 0, 'windowFrame', { edges: false, radiusMm: 4 });
-  hlp.cyl(r, r, h - 52, motorX, -46 - (h - 52) * 0.5, 0, 'applianceGunmetal', { segs: 16 });
-  hlp.cyl(r * 0.94, r * 0.92, 7, motorX, -h + 3.5, 0, 'metal');
-  return g;
+  box(2.2 * r, 32, 2.2 * r, motorX, -34, 0, 'pearl', 4);
+  disc(r, h - 52, motorX, -46 - (h - 52) * 0.5, 0, 'porcelain');
+  disc(r * 0.94, 7, motorX, -h + 3.5, 0, 'champagne');
+  return complete();
 }
 
 function buildEntryLock(ctx: AssetBuildContext) {
@@ -384,8 +485,8 @@ function buildEvChargerWallbox(ctx: AssetBuildContext): THREE.Group {
   return g;
 }
 
-const S86: [SizeTuple, SizeTuple, SizeTuple] = [[86, 24, 86], [70, 16, 70], [110, 36, 110]];
-const S86_SLIM: [SizeTuple, SizeTuple, SizeTuple] = [[86, 22, 86], [70, 14, 70], [110, 34, 110]];
+const S86: [SizeTuple, SizeTuple, SizeTuple] = [[86, 9, 86], [70, 6, 70], [110, 36, 110]];
+const S86_SLIM: [SizeTuple, SizeTuple, SizeTuple] = [[86, 10, 86], [70, 7, 70], [110, 34, 110]];
 
 const mep = (
   id: string, nameZh: string, nameEn: string,
@@ -407,7 +508,7 @@ export const MEP_ASSETS: AssetDefinition[] = [
   mep('socket_general', '86型普通五孔插座', '5-Pin Wall Socket', S86, ['插座', '五孔插座', '普通插座', '电源插座', 'socket'],
     '标准86型五孔墙面插座，含内凹面板与二三插孔结构。', (ctx) => buildWallSocket(ctx, 'five_pin'),
     { defaultElevationKey: 'mep.generalSocketHeight', defaultElevationMm: 300 }),
-  mep('socket_bedside', '床头开关+五孔双联面板', 'Bedside Switch & Socket Combo', [[172, 24, 86], [140, 16, 70], [200, 36, 110]],
+  mep('socket_bedside', '床头开关+五孔双联面板', 'Bedside Switch & Socket Combo', [[172, 10, 86], [140, 7, 70], [200, 36, 110]],
     ['床头插座', '床头开关', '双联面板', 'bedside socket'], '172mm横向双联床头面板，左侧照明开关+右侧五孔插座。',
     (ctx) => buildWallSocket(ctx, 'bedside'), { defaultElevationKey: 'mep.bedsideSocketHeight', defaultElevationMm: 680 }),
   mep('socket_counter', '台面带开关插座', 'Countertop Switched Socket', S86, ['台面插座', '带开关插座', '厨房插座', '书桌插座', 'counter socket'],
@@ -416,7 +517,7 @@ export const MEP_ASSETS: AssetDefinition[] = [
   mep('socket_splash', '厨卫防溅盒插座', 'Splashproof Wall Socket', [[106, 48, 110], [90, 36, 94], [130, 64, 136]],
     ['防溅盒', '防水插座', '厨卫插座', '浴室插座', 'splash socket'], '加厚上翻式防溅盒保护罩插座，专用于卫生间与厨房湿区。',
     (ctx) => buildWallSocket(ctx, 'splash'), { defaultElevationKey: 'mep.vanitySocketHeight', defaultElevationMm: 1150 }),
-  mep('socket_ac', '16A空调专用插座', '16A AC Wall Socket', [[86, 28, 86], [70, 18, 70], [110, 40, 110]],
+  mep('socket_ac', '16A空调专用插座', '16A AC Wall Socket', [[86, 12, 86], [70, 8, 70], [110, 40, 110]],
     ['空调插座', '16A插座', '大三孔插座', 'ac socket'], '16A 大电流三孔空调专用高位插座面板。',
     (ctx) => buildWallSocket(ctx, 'ac_16a'), { defaultElevationKey: 'mep.acWallSocketHeight', defaultElevationMm: 2100 }),
   mep('ac_wall_indoor', '壁挂式空调室内机', 'Wall-Mounted AC Indoor Unit', [[900, 220, 300], [740, 180, 250], [1200, 280, 360]],
@@ -443,16 +544,16 @@ export const MEP_ASSETS: AssetDefinition[] = [
   mep('socket_usb', 'USB 智能插座面板', 'USB Smart Wall Socket', S86_SLIM, ['USB插座', '快充插座', 'Type-C'],
     '86型五孔+双USB快充墙面插座。', (ctx) => buildWallSocket(ctx, 'usb'),
     { defaultElevationKey: 'mep.socketHeight', defaultElevationMm: 350 }),
-  mep('socket_double_panel', '146型双联插座', 'Dual-Gang Wall Socket', [[146, 22, 86], [120, 14, 70], [180, 34, 110]],
+  mep('socket_double_panel', '146型双联插座', 'Dual-Gang Wall Socket', [[146, 10, 86], [120, 7, 70], [180, 34, 110]],
     ['双插', '双联插座', '146面板'], '146型双联五孔墙面电源插座。', (ctx) => buildWallSocket(ctx, 'double_panel'),
     { defaultElevationKey: 'mep.socketHeight', defaultElevationMm: 350 }),
-  mep('smart_control_panel', '智能中控屏', 'Smart Wall Control Panel', [[118, 22, 118], [86, 14, 86], [280, 36, 210]],
+  mep('smart_control_panel', '智能中控屏', 'Smart Wall Control Panel', [[118, 12, 118], [86, 8, 86], [280, 36, 210]],
     ['中控屏', '超级面板', '智能触控屏', 'touch-panel'], '金属倒角边框全面屏壁挂智能中控面板，内置微光UI视窗与语音麦克风开孔。',
     (ctx) => buildSmartScreen(ctx, '10in'), { defaultElevationMm: 1350 }),
-  mep('smart_panel_10', '10寸智能中控屏', '10-Inch Smart Central Control Screen', [[256, 22, 172], [210, 16, 140], [320, 36, 220]],
+  mep('smart_panel_10', '10寸智能中控屏', '10-Inch Smart Central Control Screen', [[256, 13, 172], [210, 9, 140], [320, 36, 220]],
     ['10寸中控屏', '智能中控屏', '全屋中控', '超级面板', 'touch-panel'], '10 寸横屏全屋智能中控终端，配 CNC 阳极金属窄边框、多卡片情景 UI 屏显与全向远场阵列麦克风。',
     (ctx) => buildSmartScreen(ctx, '10in'), { defaultElevationMm: 1400 }),
-  mep('smart_panel_4', '4寸智能智慧屏', '4-Inch Smart Touch Panel', [[86, 20, 86], [76, 14, 76], [116, 32, 116]],
+  mep('smart_panel_4', '4寸智能智慧屏', '4-Inch Smart Touch Panel', [[86, 10, 86], [76, 7, 76], [116, 32, 116]],
     ['4寸智慧屏', '智能智慧屏', '86中控屏', '触控屏', 'touch-panel'], '86 型 4 寸全贴合高清智慧屏，配倒角金属中框、快捷情景滑块与语音本地中枢交互。',
     (ctx) => buildSmartScreen(ctx, '4in'), { defaultElevationMm: 1350 }),
   mep('smart_gateway', '智能主机网关', 'Smart Home Zigbee/Matter Hub', [[120, 32, 120], [86, 20, 86], [180, 50, 180]],
@@ -467,25 +568,25 @@ export const MEP_ASSETS: AssetDefinition[] = [
   mep('wifi_ceiling_ap', '吸顶 Wi-Fi AP', 'Ceiling Wi-Fi Access Point', [[256, 256, 44], [160, 160, 24], [320, 320, 64]],
     ['吸顶AP', 'Wi-Fi', '无线覆盖', 'ceiling-ap'], 'UniFi 极简流线飞碟吸顶 Wi-Fi AP，带钛灰安装背环、双层弧面机身与底部光学呼吸灯环。',
     (ctx) => buildSmartHardware(ctx, 'ceiling_ap'), { mountType: 'ceiling' }),
-  mep('wifi_ap_panel', '86 面板 AP', 'In-Wall Wi-Fi AP Panel', [[108, 30, 108], [76, 18, 76], [132, 44, 132]],
+  mep('wifi_ap_panel', '86 面板 AP', 'In-Wall Wi-Fi AP Panel', [[108, 14, 108], [76, 9, 76], [132, 44, 132]],
     ['AP节点', '面板AP', '无线AP', 'ap-node'], '86型嵌入式墙面千兆面板 AP，含倒角外框、底部千兆网口槽与顶部光学状态灯条。',
     (ctx) => buildSmartHardware(ctx, 'ap_panel'), { defaultElevationKey: 'mep.socketHeight', defaultElevationMm: 1120 }),
-  mep('network_panel', '千兆信息面板', 'Gigabit RJ45 Network Panel', [[86, 20, 86], [70, 14, 70], [110, 32, 110]],
+  mep('network_panel', '千兆信息面板', 'Gigabit RJ45 Network Panel', [[86, 10, 86], [70, 7, 70], [110, 32, 110]],
     ['网络面板', 'RJ45', '网口', 'network-panel'], '86型双口超六类屏蔽网线信息插座面板。',
     (ctx) => buildSmartHardware(ctx, 'network_panel'), { defaultElevationKey: 'mep.socketHeight', defaultElevationMm: 350 }),
-  mep('vrf_thermostat', '中央空调温控器', 'VRF Smart Thermostat', [[86, 18, 86], [70, 14, 70], [110, 30, 110]],
-    ['VRF', '温控器', '中央空调面板', 'vrf-controller'], '黑曜玻璃镜面中央空调 VRF 温控面板。',
+  mep('vrf_thermostat', '中央空调温控器', 'VRF Smart Thermostat', [[86, 11, 86], [70, 7, 70], [110, 30, 110]],
+    ['VRF', '温控器', '中央空调面板', 'vrf-controller'], '雾银玻璃微光中央空调 VRF 温控面板。',
     (ctx) => buildSmartHardware(ctx, 'thermostat'), { defaultElevationMm: 1350 }),
-  mep('panel_light_fixture', '嵌入式平板灯', 'Recessed LED Panel Light', [[600, 300, 28], [300, 300, 18], [1200, 600, 60]],
+  mep('panel_light_fixture', '嵌入式平板灯', 'Recessed LED Panel Light', [[600, 300, 14], [300, 300, 9], [1200, 600, 60]],
     ['面板灯', '平板灯', '铝扣板灯'], '超薄铝框厨卫集成吊顶平板照明灯。',
     (ctx) => buildLightFixture(ctx, 'panel'), { mountType: 'ceiling' }),
-  mep('downlight_fixture', '防眩深杯筒灯', 'Anti-Glare Recessed Downlight', [[96, 96, 55], [65, 65, 30], [160, 160, 90]],
+  mep('downlight_fixture', '防眩深杯筒灯', 'Anti-Glare Recessed Downlight', [[96, 96, 18], [65, 65, 12], [160, 160, 90]],
     ['筒灯', '防眩筒灯', '无主灯', 'downlight'], '无主灯嵌入式防眩光深杯筒灯，含铝合金面环与内杯光芯。',
     (ctx) => buildLightFixture(ctx, 'downlight'), { mountType: 'ceiling' }),
-  mep('spotlight_fixture', '明装防眩射灯', 'Architectural Spotlight', [[96, 96, 92], [65, 65, 55], [150, 150, 150]],
+  mep('spotlight_fixture', '明装防眩射灯', 'Architectural Spotlight', [[96, 96, 54], [65, 65, 38], [150, 150, 150]],
     ['射灯', '重点照明', 'spotlight'], '建筑明装铝合金可调角筒射灯灯头。',
     (ctx) => buildLightFixture(ctx, 'spotlight'), { mountType: 'ceiling' }),
-  mep('track_light_bar', '嵌入式磁吸轨道灯', 'Magnetic Track Light System', [[900, 56, 78], [400, 36, 48], [2000, 90, 120]],
+  mep('track_light_bar', '嵌入式磁吸轨道灯', 'Magnetic Track Light System', [[900, 56, 56], [400, 36, 38], [2000, 90, 120]],
     ['轨道灯', '磁吸轨道', '无主灯', 'track-light'], '超薄铝合金磁吸导轨配双可调聚光射灯模组。',
     (ctx) => buildLightFixture(ctx, 'track'), { mountType: 'ceiling' }),
   mep('wall_light_fixture', '建筑氛围壁灯', 'Architectural Wall Sconce', [[180, 75, 68], [90, 45, 45], [320, 140, 180]],
@@ -498,8 +599,8 @@ export const MEP_ASSETS: AssetDefinition[] = [
     ['窗帘电轨', '智能窗帘电机', 'curtain-track'], '静音智能窗帘顶轨短段与立式电驱马达机身。',
     buildCurtainMotor, { pivotY: 'top', pivotZ: 'center', defaultElevationMm: 2520 }),
   mep('smart_camera', '智能监控摄像头', 'Smart Security PTZ Camera', [[92, 108, 118], [64, 72, 80], [160, 180, 200]],
-    ['摄像头', '安防监控', '云台摄像机', 'camera'], '旗舰双轴云台监控摄像机，含底座云环与黑曜广角镜头模组。',
-    (ctx) => buildApplianceFallback(ctx, 'smart_camera'), { pivotZ: 'center', defaultElevationMm: 2250 }),
+    ['摄像头', '安防监控', '云台摄像机', 'camera'], '旗舰双轴云台监控摄像机，含底座云环与蓝膜广角镜头模组。',
+    buildCamera, { pivotZ: 'center', defaultElevationMm: 2250 }),
   mep('smart_doorbell', '可视智能门铃', 'Smart Video Doorbell', [[48, 24, 132], [36, 16, 90], [80, 40, 180]],
     ['门铃', '可视猫眼', 'doorbell'], '超广角高清可视门铃面板，上嵌广角镜头、下置门铃背光圆键。',
     (ctx) => buildSensorOrNode(ctx, 'doorbell'), { defaultElevationMm: 1450 }),
