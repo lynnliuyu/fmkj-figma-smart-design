@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeBoxPart, makeCylinderPart, mm } from './geometryUtils';
+import { getDoorFinishes } from './materials';
 import { mergeGroupMeshesByMaterial } from './meshMerge';
 import {
   buildSwimmingPoolAssembly,
@@ -555,6 +556,85 @@ function buildSingleSeamlessWall(
   };
 }
 
+function windowOutwardSign(
+  opening: OpeningSpec, geo: WallGeometryInfo, rooms: RoomSpec[], bounds: { centerX: number; centerY: number }
+): number {
+  const centerX = geo.wall.start[0] + geo.tx * opening.offsetAlongWall;
+  const centerY = geo.wall.start[1] + geo.ty * opening.offsetAlongWall;
+  const [normalX, normalY] = geo.normalRight;
+  const insideRoom = (side: number) => {
+    const distance = side * (geo.thickness / 2 + 60);
+    const probeX = centerX + distance * normalX;
+    const probeY = centerY + distance * normalY;
+    return rooms.some(({ type, polygon }) => {
+      if (type === 'terrace' || type === 'porch' || type === 'balcony' || type === 'pool') return false;
+      let inside = false;
+      for (const [index, [startX, startY]] of polygon.entries()) {
+        const [endX, endY] = polygon[(index + 1) % polygon.length];
+        if ((startY > probeY) === (endY > probeY)) continue;
+        if (probeX < startX + (probeY - startY) * (endX - startX) / (endY - startY)) inside = !inside;
+      }
+      return inside;
+    });
+  };
+  const right = insideRoom(1);
+  if (right !== insideRoom(-1)) return right ? -1 : 1;
+  return (centerX - bounds.centerX) * normalX + (centerY - bounds.centerY) * normalY > 0 ? 1 : -1;
+}
+
+function addWindowSash(
+  group: THREE.Group, materials: WhiteModelMaterials, opening: OpeningSpec, role: MaterialRole,
+  widthMm: number, frameWidth: number, clearHeight: number, centerY: number, centerZ: number, frameDepth: number, outward: number
+) {
+  const contact = { selectableType: 'smart_device', deviceKind: 'contact', entityId: `contact_${opening.id}` };
+  const clearWidth = widthMm - 2 * frameWidth;
+  const panes = widthMm >= 2200 ? 3 : widthMm >= 1200 ? 2 : 1;
+  const mullion = 16;
+  const netWidth = clearWidth - (panes - 1) * mullion;
+  const sideWidth = panes === 1 ? netWidth : Math.min(820, netWidth / panes);
+  const left = -clearWidth / 2;
+  const pivot = new THREE.Group();
+  pivot.name = `opening_pivot_${opening.id}`;
+  pivot.position.set(mm(left + 3), mm(centerY), mm(centerZ + outward * frameDepth / 2));
+  pivot.userData = {
+    openingPivot: true, openingId: opening.id, openingKind: 'window', closedRad: 0,
+    openRad: -outward * THREE.MathUtils.degToRad(40), ...contact,
+  };
+  const width = sideWidth - 6;
+  const height = clearHeight - 6;
+  const stile = Math.min(22, width / 4, height / 4);
+  const depth = Math.min(28, frameDepth);
+  const sashZ = -outward * depth / 2;
+  for (const side of [-1, 1]) {
+    addBox(pivot, materials, stile, height, depth, width / 2 + side * (width - stile) / 2, 0, sashZ, role);
+    addBox(pivot, materials, width - 2 * stile, stile, depth, width / 2, side * (height - stile) / 2, sashZ, role);
+  }
+  addBox(pivot, materials, width - 2 * stile, height - 2 * stile, 8, width / 2, 0, sashZ, 'glass', { receiveShadow: false });
+  if (height > 170) {
+    const latchX = width - stile / 2;
+    addBox(pivot, materials, 14, 36, 18, latchX, 35, -outward * (depth + 9), role);
+    addBox(pivot, materials, 12, 110, 12, latchX, 0, -outward * (depth + 24), role, { radiusMm: 3 });
+  }
+  mergeGroupMeshesByMaterial(pivot);
+  for (const part of pivot.children) part.userData = { ...contact };
+  group.add(pivot);
+
+  if (panes === 1) return;
+  const fixed = new THREE.Group();
+  fixed.name = `fixed_glazing_${opening.id}`;
+  const fixedWidth = (netWidth - sideWidth) / (panes - 1);
+  for (let pane = 0; pane < panes - 1; pane++) {
+    const start = left + sideWidth + pane * (fixedWidth + mullion);
+    addBox(group, materials, mullion, clearHeight, frameDepth, start + mullion / 2, centerY, centerZ, role);
+    addBox(fixed, materials, fixedWidth, clearHeight, 10, start + mullion + fixedWidth / 2, centerY, centerZ, 'glass', { receiveShadow: false });
+  }
+  mergeGroupMeshesByMaterial(fixed);
+  const glazing = fixed.children[0];
+  glazing.userData = { ...contact };
+  group.add(fixed);
+  pivot.raycast = (raycaster, hits) => glazing.raycast(raycaster, hits);
+}
+
 function buildOpeningFixture(
   opening: OpeningSpec,
   dim: { width: number; height: number; sillHeight: number },
@@ -578,27 +658,16 @@ function buildOpeningFixture(
   if (opening.type === 'standard_window' || opening.type === 'bay_window' || opening.type === 'floor_window') {
     if (isCutMode && sill >= wallVisibleHeight - 20) return g;
     const visH = isCutMode ? Math.max(0, Math.min(h, wallVisibleHeight - sill)) : h;
-    if (visH < 20) return g;
+    const clearHeight = visH - 18 - frameW;
+    if (clearHeight < 20 || w < 2 * frameW + 20) return g;
 
     const winRole: MaterialRole = opening.type === 'standard_window' ? 'windowFrameUtility' : 'windowFrame';
     const isBay = opening.type === 'bay_window';
     addBox(g, materials, w + 8, 18, isBay ? wallThickness + 260 : wallThickness + 10, 0, sill + 9, isBay ? zCenterMm + 120 : zCenterMm, winRole);
     for (const sx of [-w / 2 + frameW / 2, w / 2 - frameW / 2]) addBox(g, materials, frameW, visH, frameD, sx, sill + visH / 2, zCenterMm, winRole);
     if (!isCutMode || sill + h <= wallVisibleHeight) addBox(g, materials, w, frameW, frameD, 0, sill + visH - frameW / 2, zCenterMm, winRole);
-    const panes = w >= 2200 ? 3 : w >= 1200 ? 2 : 1;
-    for (let i = 1; i < panes; i++) addBox(g, materials, 11, visH - frameW, 20, -w / 2 + (w * i) / panes, sill + visH / 2, zCenterMm, winRole);
-
-    const sashW = Math.max(200, w - frameW * 2);
-    const sashH = Math.max(20, visH - frameW);
-    const contactMeta = { selectableType: 'smart_device', deviceKind: 'contact', entityId: `contact_${opening.id}` };
-    const sashPivot = new THREE.Group();
-    sashPivot.name = `opening_pivot_${opening.id}`;
-    sashPivot.position.set(mm(-sashW / 2), mm(sill + visH / 2), mm(zCenterMm));
-    sashPivot.userData = { openingPivot: true, openingId: opening.id, openingKind: 'window', closedRad: 0, openRad: THREE.MathUtils.degToRad(26), ...contactMeta };
-
-    addBox(sashPivot, materials, sashW, sashH, 10, sashW / 2, 0, 0, 'glass', { receiveShadow: false, userData: { ...contactMeta } });
-    addBox(sashPivot, materials, 16, Math.min(110, sashH * 0.2), 26, sashW - 26, 0, 14, 'metal', { radiusMm: 3, userData: { ...contactMeta } });
-    g.add(sashPivot);
+    addWindowSash(g, materials, opening, winRole, w, frameW, clearHeight, sill + 18 + clearHeight / 2,
+      zCenterMm, frameD, windowOutwardSign(opening, wallGeo, rooms, boundsMm));
     return g;
   }
 
@@ -614,25 +683,36 @@ function buildOpeningFixture(
   if (opening.type === 'sliding_door') {
     const visH = isCutMode ? Math.min(h, wallVisibleHeight) : h;
     if (visH < 20) return g;
-    const casingW = 26;
-    const casingD = wallThickness + 12;
+    const casingW = 14;
+    const casingD = wallThickness + 8;
     for (const sx of [-w / 2 + casingW / 2, w / 2 - casingW / 2]) addBox(g, materials, casingW, visH, casingD, sx, visH / 2, zCenterMm, 'windowFrame', { castShadow: true });
     const clearW = Math.max(400, w - casingW * 2);
-    if (!isCutMode || h <= wallVisibleHeight) addBox(g, materials, clearW, 34, casingD + 2, 0, visH - 17, zCenterMm, 'windowFrame', { castShadow: true });
+    if (!isCutMode || h <= wallVisibleHeight) {
+      addBox(g, materials, clearW, 12, casingD, 0, visH - 6, zCenterMm, 'windowFrame', { castShadow: true });
+      for (const side of [-1, 1]) {
+        addBox(g, materials, clearW, 22, 5, 0, visH - 23, zCenterMm + side * (casingD - 5) / 2, 'windowFrame', { castShadow: true });
+      }
+    }
 
     if (!isCutMode) {
       const maxOuterX = clearW / 2 - 3;
-      const leafW = Math.max(260, clearW / 2 + 14);
-      const stileW = 14;
-      const coreW = Math.max(120, leafW - stileW * 2);
-      const leafH = Math.max(400, visH - 42);
+      const leafW = clearW / 2 + 7;
+      const leafH = Math.max(400, visH - 36);
       const leafY = 6 + leafH / 2;
-      const leafD = 22;
-      for (const spec of [{ x: -maxOuterX + leafW / 2, z: zCenterMm - 16, handleDir: -1 }, { x: maxOuterX - leafW / 2, z: zCenterMm + 16, handleDir: 1 }]) {
-        addBox(g, materials, coreW, leafH, leafD, spec.x, leafY, spec.z, 'doorInterior', { castShadow: true, radiusMm: 1, renderOrder: 3 });
-        for (const off of [-leafW / 2 + stileW / 2, leafW / 2 - stileW / 2]) addBox(g, materials, stileW, leafH, leafD + 2, spec.x + off, leafY, spec.z, 'windowFrame');
-        const pullX = spec.x + spec.handleDir * (leafW / 2 - 42);
-        for (const s of [-1, 1] as const) addBox(g, materials, 8, 160, 6, pullX, 1030, spec.z + s * (leafD / 2 + 3), 'sanitaryMetal', { radiusMm: 2 });
+      const { bronze, smokedGlass, champagne } = getDoorFinishes(materials);
+      for (const side of [-1, 1]) {
+        const outer = side * maxOuterX;
+        const trackZ = zCenterMm + side * 16;
+        const centerX = outer - side * (leafW / 2 + 4);
+        const glassW = leafW - 28;
+        addBox(g, materials, glassW, leafH - 28, 8, centerX, leafY, trackZ, 'glass', { receiveShadow: false }).material = smokedGlass;
+        addBox(g, materials, 18, leafH, 22, outer - side * 9, leafY, trackZ, 'windowFrame').material = bronze;
+        addBox(g, materials, 10, leafH, 22, outer - side * (leafW - 5), leafY, trackZ, 'windowFrame').material = bronze;
+        for (const face of [-1, 1]) {
+          addBox(g, materials, glassW, 14, 22, centerX, leafY + face * (leafH / 2 - 7), trackZ, 'windowFrame').material = bronze;
+          addBox(g, materials, 10, 310, 3, outer - side * 9, 1030, trackZ + face * 12.5, 'lightingMetal').material = champagne;
+          addBox(g, materials, 5, 294, 1, outer - side * 9, 1030, trackZ + face * 14.5, 'windowFrame').material = bronze;
+        }
       }
     }
     return g;
@@ -662,24 +742,24 @@ function buildOpeningFixture(
   // 室内平开门
   const visH = isCutMode ? Math.min(h, wallVisibleHeight) : h;
   if (visH < 20) return g;
-  const jambW = 28;
-  const headerH = 28;
-  const revealW = 5;
-  const revealH = 4;
+  const jambW = 35;
+  const headerH = 32;
+  const revealW = 3;
   const casingD = wallThickness + 14;
-  const innerClearW = Math.max(420, w - (jambW + revealW) * 2);
+  const leafWidth = Math.max(410, w - (jambW + revealW) * 2);
+  const liner = jambW - 10.5;
 
   for (const side of [-1, 1] as const) {
-    addBox(g, materials, jambW, visH, casingD, side * (w / 2 - jambW / 2), visH / 2, zCenterMm, 'doorInterior', { castShadow: true });
-    const revH = Math.max(20, visH - headerH);
-    addBox(g, materials, revealW, revH, casingD - 8, side * (w / 2 - jambW - revealW / 2), revH / 2, zCenterMm, 'windowFrame');
+    addBox(g, materials, liner, visH, wallThickness, side * (w - liner) / 2, visH / 2, zCenterMm, 'doorInterior', { castShadow: true });
+    addBox(g, materials, 10, visH, casingD, side * (w / 2 - jambW + 5), visH / 2, zCenterMm, 'doorInterior', { castShadow: true });
+    addBox(g, materials, 1.5, visH, casingD - 12, side * (w / 2 - jambW - 0.75), visH / 2, zCenterMm, 'windowFrame');
   }
   if (!isCutMode || h <= wallVisibleHeight) {
-    addBox(g, materials, Math.max(200, w - jambW * 2), headerH, casingD, 0, visH - headerH / 2, zCenterMm, 'doorInterior', { castShadow: true });
-    addBox(g, materials, innerClearW, revealH, casingD - 8, 0, visH - headerH - revealH / 2, zCenterMm, 'windowFrame');
+    addBox(g, materials, w - jambW * 2, headerH - 10.5, wallThickness, 0, visH - (headerH - 10.5) / 2, zCenterMm, 'doorInterior', { castShadow: true });
+    addBox(g, materials, w - jambW * 2, 10, casingD, 0, visH - headerH + 5, zCenterMm, 'doorInterior', { castShadow: true });
+    addBox(g, materials, leafWidth, revealW, casingD - 12, 0, visH - headerH - revealW / 2, zCenterMm, 'windowFrame');
   }
 
-  const leafWidth = Math.max(400, innerClearW - 10);
   const dirFromHinge = (opening.hingeAt ?? 'start') === 'start' ? 1 : -1;
   const swingSign = (opening.swingSide ?? 'right') === 'right' ? 1 : -1;
   const hingeX = dirFromHinge > 0 ? -leafWidth / 2 : leafWidth / 2;
@@ -695,23 +775,36 @@ function buildOpeningFixture(
       openRad: -dirFromHinge * swingSign * THREE.MathUtils.degToRad(62), ...selectMeta,
     };
 
-    const leafHeight = Math.max(400, h - headerH - revealH - 12);
+    const leafHeight = Math.max(400, h - headerH - revealW - 6);
     const leafDepth = 36;
     const leafCenterZ = -swingSign * (leafDepth / 2);
-    addBox(pivot, materials, leafWidth, leafHeight, leafDepth, (dirFromHinge * leafWidth) / 2, 6 + leafHeight / 2, leafCenterZ, 'doorInterior', {
-      castShadow: true, radiusMm: 1, renderOrder: 3, userData: { ...selectMeta },
-    });
+    const joint = leafWidth - 144;
+    const leafY = 6 + leafHeight / 2;
+    for (const [start, end] of [[0, joint - 1.5], [joint + 1.5, leafWidth]]) {
+      addBox(pivot, materials, end - start, leafHeight, leafDepth, dirFromHinge * (start + end) / 2, leafY, leafCenterZ, 'doorInterior', {
+        castShadow: true, radiusMm: 3, renderOrder: 3,
+      });
+    }
+    mergeGroupMeshesByMaterial(pivot);
+    for (const part of pivot.children) part.userData = { ...selectMeta };
 
     const handleGroup = new THREE.Group();
     handleGroup.name = 'interior_lever_handle';
+    addBox(handleGroup, materials, 3, leafHeight, leafDepth - 5, dirFromHinge * joint, leafY, leafCenterZ, 'lightingMetal');
     const latchX = dirFromHinge * (leafWidth - 72);
-    for (const s of [-1, 1] as const) {
-      addCyl(handleGroup, materials, 20, 20, 7, latchX, 1020, leafCenterZ + s * (leafDepth / 2 + 3.5), 'lightingMetal', 8);
-      addCyl(handleGroup, materials, 6.5, 6.5, 16, latchX, 1020, leafCenterZ + s * (leafDepth / 2 + 12), 'lightingMetal', 6);
-      addBox(handleGroup, materials, 112, 11, 10, latchX - dirFromHinge * 42, 1020, leafCenterZ + s * (leafDepth / 2 + 23), 'lightingMetal');
+    for (const side of [-1, 1]) {
+      const faceZ = leafCenterZ + side * leafDepth / 2;
+      addCyl(handleGroup, materials, 17, 17, 4, latchX, 1020, faceZ + side * 2, 'lightingMetal', 14);
+      addCyl(handleGroup, materials, 9, 9, 32, latchX, 1020, faceZ + side * 20, 'lightingMetal', 12);
+      addBox(handleGroup, materials, 138, 16, 16, latchX - dirFromHinge * 55, 1020, faceZ + side * 44, 'lightingMetal', { radiusMm: 4 });
+      addCyl(handleGroup, materials, 14, 14, 4, latchX, 953, faceZ + side * 2, 'lightingMetal', 14);
+      addBox(handleGroup, materials, 15, 3, 2, latchX, 953, faceZ + side * 5, 'lightingMetal');
+      addBox(handleGroup, materials, 1, 84, 16, -dirFromHinge * 0.5, leafY + side * (leafHeight / 2 - 230), leafCenterZ, 'lightingMetal');
     }
+    addBox(handleGroup, materials, 1, 128, 18, dirFromHinge * (leafWidth + 0.5), 1015, leafCenterZ, 'lightingMetal');
     mergeGroupMeshesByMaterial(handleGroup);
     for (const child of handleGroup.children) {
+      if (child instanceof THREE.Mesh) child.material = getDoorFinishes(materials).champagne;
       child.renderOrder = 4;
       child.userData = { ...selectMeta };
     }
@@ -741,7 +834,62 @@ export interface EntryDoorLockAssemblyOptions {
   materials: WhiteModelMaterials;
 }
 
-/** 构建「装甲入户门 + 极窄建筑门套 + 旗舰智能门锁」一体化 3D 组合体 */
+function addArmoredLeaf(
+  pivot: THREE.Group, materials: WhiteModelMaterials, width: number, height: number, depth: number,
+  direction: number, centerY: number, centerZ: number, showEdges: boolean, selectMeta: Record<string, unknown>
+) {
+  const { champagne } = getDoorFinishes(materials);
+  const panelEnd = width - 202;
+  const trim = new THREE.Group();
+  trim.name = 'entry_leaf_trim';
+  for (const [start, end] of [[0, panelEnd], [width - 157, width]]) {
+    addBox(pivot, materials, end - start, height, depth, direction * (start + end) / 2, centerY, centerZ, 'doorEntry', {
+      edges: showEdges, subtleEdges: true, castShadow: true, radiusMm: 5, renderOrder: 3,
+    });
+  }
+  const field = { castShadow: true, renderOrder: 3 };
+  addBox(pivot, materials, 45, height, depth - 8, direction * (panelEnd + 22.5), centerY, centerZ, 'doorEntry', field);
+  for (let rib = 0; rib < 5; rib++) {
+    addBox(pivot, materials, 4, height, depth - 2, direction * (panelEnd + 10 + rib * 7), centerY, centerZ, 'doorEntry', field);
+  }
+  for (const offset of [panelEnd + 3, width - 160]) {
+    addBox(trim, materials, 5, height, depth - 1, direction * offset, centerY, centerZ, 'lightingMetal').material = champagne;
+  }
+  addBox(trim, materials, 4, height - 100, depth + 1, direction * 54, centerY, centerZ, 'lightingMetal').material = champagne;
+  if (!showEdges) mergeGroupMeshesByMaterial(pivot);
+  mergeGroupMeshesByMaterial(trim);
+  for (const part of [...pivot.children, ...trim.children]) {
+    part.renderOrder = 3;
+    part.userData = { ...selectMeta };
+  }
+  pivot.add(trim);
+}
+
+function addLockHardware(
+  lock: THREE.Group, materials: WhiteModelMaterials, leafCenterZ: number, leafDepth: number, showEdges: boolean,
+  selectMeta: Record<string, unknown>
+) {
+  const { champagne, biometric } = getDoorFinishes(materials);
+  for (const side of [-1, 1]) {
+    const at = (offset: number) => leafCenterZ + side * (leafDepth / 2 + offset);
+    addBox(lock, materials, 68, 352, 8, 0, 0, at(4), 'lightingMetal', { radiusMm: 4 }).material = champagne;
+    addBox(lock, materials, 62, 346, 8, 0, 0, at(9), 'applianceGunmetal', { radiusMm: 4, edges: showEdges, subtleEdges: true });
+    addCyl(lock, materials, 18, 18, 2, 0, 122, at(14), 'sanitaryMetal', 14);
+    addCyl(lock, materials, 15, 15, 1, 0, 122, at(15.5), 'device', 14).material = biometric;
+    addCyl(lock, materials, 12, 12, 1, 0, 122, at(16.5), 'applianceGunmetal', 14);
+    for (const bridgeY of [41, -109]) {
+      addBox(lock, materials, 22, 14, 4, 0, bridgeY, at(15), 'sanitaryMetal');
+    }
+    addBox(lock, materials, 26, 174, 8, 0, -34, at(21), 'lightingMetal', { radiusMm: 4 }).material = champagne;
+    addBox(lock, materials, 14, 2, 1, 0, -146, at(13.5), 'sanitaryMetal');
+  }
+  if (!showEdges) mergeGroupMeshesByMaterial(lock);
+  for (const part of lock.children) {
+    part.renderOrder = 4;
+    part.userData = { ...selectMeta };
+  }
+}
+
 export function buildEntryDoorWithSmartLockAssembly(opts: EntryDoorLockAssemblyOptions): THREE.Group {
   const {
     widthMm: w, heightMm: h, frameDepthMm, casingDepthMm, centerClosedLeafOnZ = false, zCenterMm = 0,
@@ -763,13 +911,15 @@ export function buildEntryDoorWithSmartLockAssembly(opts: EntryDoorLockAssemblyO
   const innerClearW = Math.max(420, w - (jambW + revealW) * 2);
 
   for (const side of [-1, 1] as const) {
-    addBox(group, materials, jambW, visH, casingD, side * (w / 2 - jambW / 2), visH / 2, zCenterMm, 'windowFrame', { edges: showEdges, subtleEdges: true, castShadow: true });
+    addBox(group, materials, jambW - 9, visH, casingD, side * (w / 2 - (jambW - 9) / 2), visH / 2, zCenterMm, 'windowFrame', { radiusMm: 3, edges: showEdges, subtleEdges: true, castShadow: true });
+    addBox(group, materials, 9, visH, casingD - 6, side * (w / 2 - jambW + 4.5), visH / 2, zCenterMm, 'windowFrame');
     const revH = Math.max(20, visH - headerH);
-    addBox(group, materials, revealW, revH, casingD - 10, side * (w / 2 - jambW - revealW / 2), revH / 2, zCenterMm, 'applianceGunmetal');
+    addBox(group, materials, revealW - 0.5, revH, casingD - 10, side * (w / 2 - jambW - revealW / 2 - 0.25), revH / 2, zCenterMm, 'windowFrame');
   }
   if (!isCutMode || h <= wallVisibleHeightMm) {
-    addBox(group, materials, Math.max(200, w - jambW * 2), headerH, casingD, 0, visH - headerH / 2, zCenterMm, 'windowFrame', { edges: showEdges, subtleEdges: true, castShadow: true });
-    addBox(group, materials, innerClearW, revealH, casingD - 10, 0, visH - headerH - revealH / 2, zCenterMm, 'applianceGunmetal');
+    addBox(group, materials, w - jambW * 2, headerH - 9, casingD, 0, visH - (headerH - 9) / 2, zCenterMm, 'windowFrame', { radiusMm: 3, edges: showEdges, subtleEdges: true, castShadow: true });
+    addBox(group, materials, w - jambW * 2, 9, casingD - 6, 0, visH - headerH + 4.5, zCenterMm, 'windowFrame');
+    addBox(group, materials, innerClearW, revealH, casingD - 10, 0, visH - headerH - revealH / 2, zCenterMm, 'windowFrame');
   }
 
   if (!isCutMode) {
@@ -792,20 +942,7 @@ export function buildEntryDoorWithSmartLockAssembly(opts: EntryDoorLockAssemblyO
     pivot.rotation.y = -dirFromHinge * swingSign * THREE.MathUtils.degToRad(openAngleDeg);
     pivot.userData = { closedRad: 0, openRad: -dirFromHinge * swingSign * THREE.MathUtils.degToRad(targetOpenAngleDeg), ...pivotUserData };
 
-    addBox(pivot, materials, leafWidth, leafHeight, leafDepth, (dirFromHinge * leafWidth) / 2, leafCenterY, leafCenterZ, 'doorEntry', {
-      edges: showEdges, subtleEdges: true, castShadow: true, radiusMm: 2, renderOrder: 3, userData: { ...selectMeta },
-    });
-
-    const trimGroup = new THREE.Group();
-    trimGroup.name = 'entry_leaf_trim';
-    for (const offset of [leafWidth - 132, 84]) addBox(trimGroup, materials, 4, leafHeight - 140, leafDepth + 3, dirFromHinge * offset, leafCenterY, leafCenterZ, 'lightingMetal');
-    addBox(trimGroup, materials, 6, leafHeight, leafDepth + 2, dirFromHinge * (leafWidth - 3), leafCenterY, leafCenterZ, 'lightingMetal');
-    mergeGroupMeshesByMaterial(trimGroup);
-    for (const child of trimGroup.children) {
-      child.renderOrder = 3;
-      child.userData = { ...selectMeta };
-    }
-    pivot.add(trimGroup);
+    addArmoredLeaf(pivot, materials, leafWidth, leafHeight, leafDepth, dirFromHinge, leafCenterY, leafCenterZ, showEdges, selectMeta);
 
     const latchX = dirFromHinge * (leafWidth - 78);
     const handleY = Math.min(1040, Math.max(420, leafHeight * 0.52));
@@ -816,20 +953,7 @@ export function buildEntryDoorWithSmartLockAssembly(opts: EntryDoorLockAssemblyO
     smartLockGroup.position.set(mm(latchX), mm(handleY), 0);
     smartLockGroup.userData = { ...selectMeta, smartLockNode: true, lockAnchorLocal: new THREE.Vector3(0, 0, mm(anchorOffsetLocalZ)) };
 
-    for (const s of [-1, 1] as const) {
-      const zFace = leafCenterZ + s * (leafDepth / 2);
-      addBox(smartLockGroup, materials, 62, 336, 11, 0, 0, zFace + s * 5.5, 'applianceGunmetal', { edges: showEdges, subtleEdges: true, renderOrder: 4 });
-      addCyl(smartLockGroup, materials, 11, 12, 4, 0, 122, zFace + s * 12, 'applianceGunmetal', 8, 4);
-      addCyl(smartLockGroup, materials, 6, 6, 2, 0, 122, zFace + s * 14.5, 'sanitaryMetal', 8, 4);
-      addBox(smartLockGroup, materials, 26, 4, 2, 0, 84, zFace + s * 12, 'sanitaryMetal', { renderOrder: 4 });
-      addBox(smartLockGroup, materials, 22, 174, 10, 0, -34, zFace + s * 20, 'sanitaryMetal', { renderOrder: 4 });
-      for (const bridgeY of [40, -108]) addBox(smartLockGroup, materials, 18, 12, 5, 0, bridgeY, zFace + s * 13.5, 'applianceGunmetal', { radiusMm: 2, renderOrder: 4 });
-    }
-
-    if (!showEdges) mergeGroupMeshesByMaterial(smartLockGroup);
-    smartLockGroup.traverse((child) => {
-      if (child instanceof THREE.Mesh) child.userData = { ...selectMeta };
-    });
+    addLockHardware(smartLockGroup, materials, leafCenterZ, leafDepth, showEdges, selectMeta);
 
     pivot.add(smartLockGroup);
     group.add(pivot);

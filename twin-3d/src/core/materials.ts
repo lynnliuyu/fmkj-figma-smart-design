@@ -58,7 +58,7 @@ interface ThemePalette {
  * 「暖石灰建筑雕塑 · Architectural Maquette」统一通用材质体系（方案 A 旗舰重构）：
  * 1. 六区实心建筑地坪全收束进同一暖石灰 / 深钛炭灰单色族（彻底告别偏黄鱼骨木纹与红棕柚木），
  *    仅以微明度阶差（±4%–9%）与极细低对比建筑拼缝 / 线性压纹优雅区分空间，恒保持 transparent=false, opacity=1, depthWrite=true；
- * 2. 门体与窗框收束为极简哑光曜石深钛灰装甲门（doorEntry）+ 同色族哑光中深暖钛灰隐形门（doorInterior）+ 拉丝香槟金极细饰件（lightingMetal）；
+ * 2. 石墨装甲门（doorEntry）与暖白竖纹隐形门（doorInterior）始终实心，推拉玻璃独立于窗玻璃；
  * 3. 全屋软装、柜体与洁具统一在素雅暖白瓷 / 雾面暖灰织物 / 烟熏灰玻璃 / 哑光深钛金属 / 淡灰鼠尾草绿植的雕塑色板内，浑然一体绝不撞色。
  */
 const PALETTES: Record<StudioTheme, ThemePalette> = {
@@ -79,8 +79,8 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     windowFrame: 0x484e59,
     windowFrameUtility: 0x5d6067,
     // 门体实心材质（与墙体清晰分层，告别突兀棕色木门）
-    doorEntry: 0x4c5056,
-    doorInterior: 0x696663,
+    doorEntry: 0x686b70,
+    doorInterior: 0xede6da,
     // 灯具 / 五金香槟金 / 卫浴暖白瓷 / 烟熏家电
     lightingMetal: 0xbba584, // 拉丝暖香槟金（门框细线/执手/灯具金属）
     lightingDiffuser: 0xc2beb6,
@@ -134,8 +134,8 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     baseboard: 0x62605d,
     windowFrame: 0x494b50,
     windowFrameUtility: 0x8f9298,
-    doorEntry: 0x34363c,
-    doorInterior: 0x787570,
+    doorEntry: 0x50545a,
+    doorInterior: 0xd9d1c4,
     lightingMetal: 0xcab698,
     lightingDiffuser: 0xf5f3ee,
     sanitaryCeramic: 0xf6f5f1,
@@ -185,8 +185,8 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     baseboard: 0x6b6965,
     windowFrame: 0x47494e,
     windowFrameUtility: 0x94979d,
-    doorEntry: 0x515359,
-    doorInterior: 0x817e78,
+    doorEntry: 0x53575c,
+    doorInterior: 0xded7ca,
     lightingMetal: 0xcfbba0,
     lightingDiffuser: 0xf8f6f1,
     sanitaryCeramic: 0xf9f8f4,
@@ -236,8 +236,8 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     baseboard: 0x4c4641,
     windowFrame: 0x464546,
     windowFrameUtility: 0x858485,
-    doorEntry: 0x333234,
-    doorInterior: 0x746f69,
+    doorEntry: 0x524f4e,
+    doorInterior: 0xdad0c2,
     lightingMetal: 0xd2b994,
     lightingDiffuser: 0xf5ede1,
     sanitaryCeramic: 0xf5f1eb,
@@ -290,6 +290,63 @@ function createSeededRand(initialSeed: number): () => number {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
+}
+
+function createDoorGrain(): THREE.DataTexture {
+  const width = 256;
+  const height = 128;
+  const random = createSeededRand(543);
+  const fibres = Array.from({ length: width }, () => random() * 15);
+  const data = new Uint8Array(width * height * 4);
+  for (let row = 0; row < height; row++) {
+    const phase = 2 * Math.PI * row / height;
+    for (let col = 0; col < width; col++) {
+      const sample = col + width + 0.64 * Math.sin(phase + col * 0.047) + 0.23 * Math.sin(phase * 3);
+      const index = Math.floor(sample);
+      const fibre = THREE.MathUtils.lerp(fibres[index % width], fibres[(index + 1) % width], sample - index);
+      const tone = 224 + fibre + 3 * Math.sin(sample * 0.31) + random() * 6;
+      const offset = (row * width + col) * 4;
+      data[offset] = data[offset + 1] = data[offset + 2] = tone;
+      data[offset + 3] = 255;
+    }
+  }
+  const grain = new THREE.DataTexture(data, width, height);
+  grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+  grain.generateMipmaps = true;
+  grain.minFilter = THREE.LinearMipmapLinearFilter;
+  grain.magFilter = THREE.LinearFilter;
+  grain.needsUpdate = true;
+  return grain;
+}
+
+function createDoorFinishes() {
+  return {
+    champagne: new THREE.MeshStandardMaterial({
+      color: 0xd5bc97, metalness: 0.64, roughness: 0.33, emissive: 0x6e5c43,
+    }),
+    bronze: new THREE.MeshStandardMaterial({
+      color: 0x504941, metalness: 0.54, roughness: 0.36, emissive: 0x181513,
+    }),
+    smokedGlass: new THREE.MeshPhysicalMaterial({
+      color: 0x81918f, metalness: 0.06, roughness: 0.19, clearcoat: 0.56, clearcoatRoughness: 0.17,
+      transparent: true, depthWrite: false, opacity: 0.34,
+    }),
+    biometric: new THREE.MeshStandardMaterial({
+      color: 0x768d8b, emissive: 0x94e0d2, emissiveIntensity: 0.65, roughness: 0.3,
+    }),
+  };
+}
+
+const doorFinishes = new WeakMap<THREE.Material, ReturnType<typeof createDoorFinishes>>();
+
+export function getDoorFinishes(materials: WhiteModelMaterials) {
+  const owner = materials.get('doorEntry');
+  let finishes = doorFinishes.get(owner);
+  if (!finishes) {
+    finishes = createDoorFinishes();
+    doorFinishes.set(owner, finishes);
+  }
+  return finishes;
 }
 
 function makeCanvasPair(size: number): {
@@ -733,15 +790,16 @@ export function createWhiteModelMaterials(
   });
   const doorEntryMat = new THREE.MeshPhysicalMaterial({
     color: p.doorEntry,
-    roughness: 0.34,
-    metalness: 0.28,
-    clearcoat: 0.24,
-    clearcoatRoughness: 0.34,
+    roughness: 0.43,
+    metalness: 0.36,
+    clearcoat: 0.32,
+    clearcoatRoughness: 0.38,
+    emissive: 0x2b2e33,
     transparent: false,
     opacity: 1,
     depthWrite: true,
   });
-  const doorInteriorMat = makeStd(p.doorInterior, 0.58, 0.08, {
+  const doorInteriorMat = makeStd(p.doorInterior, 0.69, 0.025, {
     transparent: false,
     opacity: 1,
     depthWrite: true,
@@ -935,6 +993,11 @@ export function createWhiteModelMaterials(
   applyMepState();
 
   const ensureRoleTextures = (role: WhiteMaterialRole) => {
+    if (role === 'doorInterior' && !doorInteriorMat.map) {
+      const grain = createDoorGrain();
+      doorInteriorMat.map = doorInteriorMat.roughnessMap = doorInteriorMat.bumpMap = grain;
+      doorInteriorMat.bumpScale = 0.00085;
+    }
     const floorCfg = lazyFloorConfigs[role];
     if (floorCfg && !floorSetLoaded[floorCfg.idx]) {
       floorSetLoaded[floorCfg.idx] = true;
@@ -1005,6 +1068,12 @@ export function createWhiteModelMaterials(
       applyTranslucentState();
     },
     dispose() {
+      doorInteriorMat.map?.dispose();
+      const finishes = doorFinishes.get(doorEntryMat);
+      if (finishes) {
+        Object.values(finishes).forEach((material) => material.dispose());
+        doorFinishes.delete(doorEntryMat);
+      }
       new Set<THREE.Material>(Object.values(map)).forEach((m) => m.dispose());
       floorSets.forEach(disposeFloorPbrSet);
       rugTex?.dispose();
