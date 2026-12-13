@@ -81,10 +81,10 @@ const field = /* glsl */ `
   float offset=phase+sound*(.023*sin(5.*a+uTime*2.)+.012*cos(8.*a-uTime*3.));
   float dist=fract(r*mix(4.5,3.5,sound)-offset+.5)-.5;
   float stroke=line(dist,.013)+.14*exp(-abs(dist)*21.);
-  float lobe=mix(.12+.88*pow(abs(cos(a+.25)),1.6),.82+.18*sin(4.*a+uTime),sound);
-  float env=smoothstep(.16,.31,r)*(1.-smoothstep(.66,.99,r));
-  vec3 tint=mix(vec3(.67,.85,.93),vec3(.97,.83,.65),sound);
-  emit(tint,env*lobe*(stroke*(.54+.43*fresnel)+.028*fresnel));
+  float lobe=mix(.08+.92*pow(abs(cos(a+.25)),.85),.82+.18*sin(4.*a+uTime),sound);
+  float env=smoothstep(mix(.12,.16,sound),mix(.25,.31,sound),r)*(1.-smoothstep(mix(.58,.66,sound),.99,r));
+  vec3 tint=mix(vec3(.75,.88,.92),vec3(.97,.83,.65),sound);
+  emit(tint,env*lobe*mix(.84,1.,sound)*(stroke*(.54+.43*fresnel)+.028*fresnel));
 `;
 
 // Arcs live on a bowed surface, giving parallax in profile and an angle-dependent
@@ -156,7 +156,84 @@ const beam = /* glsl */ `
 
 type Position = [number, number, number];
 
+export function buildHazardOptics(
+  parent: THREE.Group, kind: 'smoke' | 'water_leak', origin: Position, radius: number, plumeHeight = 0
+) {
+  const smoke = kind === 'smoke';
+  const surface = makeOpticalMaterial(smoke ? 'amber_breath' : 'water_film', smoke ? `
+    float radius=length(p);
+    float pulse=.5+.5*sin(uTime*1.85);
+    float distanceToRim=abs(radius-.76-.015*pulse);
+    float glow=exp(-distanceToRim*15.);
+    emit(mix(vec3(1.,.46,.29),vec3(1.,.76,.46),pulse),
+      (.52+.25*pulse)*(line(distanceToRim,.012)+.28*glow));
+  ` : `
+    float angle=atan(p.y,p.x);
+    float radius=length(p);
+    float edge=.86+.038*cos(3.*angle)+.025*sin(5.*angle+uTime*.45);
+    float film=1.-smoothstep(edge-.05,edge+.04,radius);
+    float wave=fract(radius*3.6-uTime*.36+.5)-.5;
+    float ripple=line(wave,.022)+.22*exp(-abs(wave)*15.);
+    float reflection=pow(abs(cos(angle+.6)),5.);
+    float glint=(.15+.85*reflection)*line(radius-edge,.009);
+    float envelope=smoothstep(.08,.32,radius)*(1.-smoothstep(.56,.9,radius));
+    emit(mix(vec3(.46,.73,.8),vec3(.91,.98,1.),reflection),
+      film*(.085+.075*fresnel)+.42*glint+envelope*ripple*(.22+.32*reflection));
+  `);
+  const disk = new THREE.Mesh(new THREE.PlaneGeometry(radius * 2, radius * 2), surface);
+  disk.name = smoke ? 'fx_smoke_warning' : 'fx_water_film';
+  disk.position.set(...origin);
+  disk.rotation.x = -Math.PI / 2;
+  const meshes: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[] = [disk];
+  if (smoke) {
+    const mist = makeOpticalMaterial('smoke_wisps', `
+      float height=vUv.y;
+      float angle=vUv.x*6.2831853;
+      float drift=height*6.-uTime*1.1;
+      float bend=.58*sin(drift)+.23*sin(drift*1.9+angle);
+      float strand=sin(1.5*(angle+bend)+height*1.6);
+      float softness=exp(-strand*strand*15.)+.25*exp(-strand*strand*3.);
+      float veil=smoothstep(0.,.4,height)*(1.-smoothstep(.72,1.,height));
+      emit(vec3(.93,.88,.81),veil*softness*(.105+.045*cos(drift+angle*2.))*(1.-fresnel));
+    `);
+    const wisps = new THREE.Mesh(
+      new THREE.CylinderGeometry(plumeHeight * 0.18, plumeHeight * 0.07, plumeHeight, 32, 1, true), mist
+    );
+    wisps.name = 'fx_smoke_wisps';
+    wisps.position.set(origin[0], origin[1] - plumeHeight / 2, origin[2]);
+    meshes.push(wisps);
+  }
+  for (const mesh of meshes) {
+    mesh.raycast = () => {};
+    mesh.renderOrder = 20;
+    mesh.visible = false;
+    parent.add(mesh);
+  }
+  return {
+    update(time: number, power: number) {
+      for (const mesh of meshes) {
+        mesh.visible = power >= 0.01;
+        mesh.material.uniforms.uTime.value = time;
+        mesh.material.uniforms.uOpacity.value = power;
+      }
+    },
+    dispose() {
+      for (const mesh of meshes) {
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+        mesh.removeFromParent();
+      }
+    },
+  };
+}
+
 export function buildOpticalFx(id: string, parent: THREE.Group, b: ModelLocalBounds) {
+  if (id === 'sensor_smoke' || id === 'smoke_sensor' || id === 'gas_sensor') {
+    return buildHazardOptics(parent, 'smoke', [0, b.minY - 0.001, b.centerZ], b.w * 0.41, b.w * 0.5);
+  }
+  if (id === 'sensor_water' || id === 'water_leak_sensor') {
+    return buildHazardOptics(parent, 'water_leak', [0, b.minY + 0.0005, b.centerZ], b.w * 0.93);
+  }
   const meshes: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[] = [];
   const add = (
     name: string,
@@ -219,7 +296,7 @@ export function buildOpticalFx(id: string, parent: THREE.Group, b: ModelLocalBou
       down = id === 'wifi_ceiling_ap',
       router = id === 'wifi_ac_router';
     const horizontal = audio || router || down;
-    const radius = b.w * (audio ? 1.85 : 1.36);
+    const radius = b.w * (audio ? 1.85 : 1.76);
     const spread = makeOpticalMaterial(
       audio ? 'acoustic_field' : 'wifi_signal_arc',
       field,
@@ -229,7 +306,7 @@ export function buildOpticalFx(id: string, parent: THREE.Group, b: ModelLocalBou
     const y = audio ? b.centerY : down ? b.minY - 0.006 : router ? b.centerY + b.h * 0.19 : b.centerY;
     const wave = add(
       audio ? 'fx_speaker_soundwave' : 'fx_wifi_signal_arcs',
-      waveFront(radius, radius * (audio ? 0.39 : 1.06)),
+      waveFront(radius, radius * (audio ? 0.39 : 0.82)),
       spread,
       [0, y, horizontal ? b.centerZ : face]
     );
@@ -328,13 +405,12 @@ export function buildOpticalFx(id: string, parent: THREE.Group, b: ModelLocalBou
   } else {
     const bell = id === 'smart_doorbell',
       contact = id === 'sensor_contact';
-    const ceiling = id === 'sensor_smoke' || id === 'sensor_motion',
-      floor = id === 'sensor_water';
+    const ceiling = id === 'sensor_motion';
     const diameter = bell
       ? b.w * 0.7
       : contact
         ? b.h * 0.58
-        : Math.min(b.w, ceiling || floor ? b.d : b.h) * 0.86;
+        : Math.min(b.w, ceiling ? b.d : b.h) * 0.86;
     const material = makeOpticalMaterial(
       'sensor_breath',
       `
@@ -343,13 +419,13 @@ export function buildOpticalFx(id: string, parent: THREE.Group, b: ModelLocalBou
       emit(sqrt(uColorA),pulse*(line(d,.021)+.35*exp(-d*17.)));
     `
     );
-    material.uniforms.uColorA.value.setHex(bell ? 0xffdbad : id === 'sensor_smoke' ? 0xff9e7c : 0x99d4c6);
+    material.uniforms.uColorA.value.setHex(bell ? 0xffdbad : 0x99d4c6);
     const ring = add('fx_sensor_halo', plane(diameter), material, [
       contact ? -b.w * 0.2 : 0,
-      ceiling ? b.minY - 0.0008 : floor ? b.maxY + 0.0008 : b.centerY - (bell ? b.h * 0.22 : 0),
-      ceiling || floor ? b.centerZ : face,
+      ceiling ? b.minY - 0.0008 : b.centerY - (bell ? b.h * 0.22 : 0),
+      ceiling ? b.centerZ : face,
     ]);
-    if (ceiling || floor) ring.rotation.x = -Math.PI / 2;
+    if (ceiling) ring.rotation.x = -Math.PI / 2;
   }
 
   return {

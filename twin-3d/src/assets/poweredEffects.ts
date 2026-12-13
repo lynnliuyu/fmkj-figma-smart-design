@@ -137,13 +137,13 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
   // 12. 网络 AP / 传感器 / 照明灯具
   wifi_ac_router: fxSpec('network_sensor_light', 0x38d9ff, '点击展示主路由 Wi-Fi 信号发射', '高速组网中 · 多层极细 Wi-Fi 信号弧形波纹持续外扩', '网络节点待机', { secondaryColor: 0xe8f8ff, animated: true, defaultActive: true }),
   wifi_ceiling_ap: fxSpec('network_sensor_light', 0x38d9ff, '点击展示吸顶 AP 信号发射', '吸顶漫游覆盖中 · 极细 Wi-Fi 信号弧波向下外扩', 'AP 待机', { animated: true, defaultActive: true }),
-  wifi_ap_panel: fxSpec('network_sensor_light', 0x38d9ff, '点击展示面板 AP 信号发射', '面板 AP 满格发射中 · 极细 Wi-Fi 扇形信号弧外扩', '面板 AP 待机', { animated: true }),
-  smart_gateway: fxSpec('network_sensor_light', 0x38d9ff, '点击查看本地中枢信号状态', '本地中枢在线 · 无线信号弧波发射中', '网关待机', { animated: true }),
+  wifi_ap_panel: fxSpec('network_sensor_light', 0x38d9ff, '点击展示面板 AP 信号发射', '面板 AP 满格发射中 · 极细 Wi-Fi 扇形信号弧外扩', '面板 AP 待机', { animated: true, defaultActive: true }),
+  smart_gateway: fxSpec('network_sensor_light', 0x38d9ff, '点击查看本地中枢信号状态', '本地中枢在线 · 无线信号弧波发射中', '网关待机', { animated: true, defaultActive: true }),
   network_panel: fxSpec('network_sensor_light', 0x38d9ff, '点击查看网口链路状态', '千兆链路在线 · 无线微弱信号脉冲', '端口待机'),
   smart_camera: fxSpec('network_sensor_light', 0x22e5a8, '点击启停安防摄像头区域扫描', '巡检监控中 · 镜头前方扇形 FOV 区域扫描光幕左右摆动', '隐私遮蔽休眠', { animated: true, defaultActive: true }),
   sensor_motion: fxSpec('network_sensor_light', 0x22e5a8, '点击测试毫米波存在探测', '人体存在感应中 · 翡翠精密雷达扫描细环', '无人静默监测', { animated: true }),
-  sensor_smoke: fxSpec('network_sensor_light', 0xfb7185, '点击测试烟感声光自检', '烟雾监测警戒 · 精密脉冲雷达细环', '安全守护', { secondaryColor: 0x22e5a8, animated: true }),
-  sensor_water: fxSpec('network_sensor_light', 0x38d9ff, '点击测试水浸告警自检', '水浸预警激活 · 全息波纹细环', '干爽守护中', { secondaryColor: 0xfb7185, animated: true }),
+  sensor_smoke: fxSpec('network_sensor_light', 0xffac79, '点击测试烟感声光自检', '烟雾监测警戒 · 琥珀呼吸环', '安全守护', { secondaryColor: 0x22e5a8, animated: true }),
+  sensor_water: fxSpec('network_sensor_light', 0xa4d4e2, '点击测试水浸告警自检', '水浸预警激活 · 贴地涟漪', '干爽守护中', { secondaryColor: 0xfb7185, animated: true }),
   sensor_climate: fxSpec('network_sensor_light', 0x38d9ff, '点击查看环境传感采样', '温湿度实时采集中 · 雷达微环扫描', '低功耗采样中', { animated: true }),
   smart_generic_node: fxSpec('network_sensor_light', 0x38d9ff, '点击测试智能节点联动', '节点联动在线', '节点待机', { animated: true }),
   distribution_box: fxSpec('network_sensor_light', 0xf5c77e, '点击查看强电总控状态', '全屋回路供电正常', '监测待机', { animated: true }),
@@ -856,6 +856,7 @@ export function createPoweredResidenceFxController(
   const hitProxyGeos: THREE.BufferGeometry[] = [];
   const entries: Array<{ itemId: string; assetId: string; roomId: string; hostGroup: THREE.Group; rig: PoweredAssetFxRig }> = [];
   const proxyHosts: Array<{ proxy: THREE.Group; host: THREE.Group }> = [];
+  const wifiLayer = smartRoot?.getObjectByName('fx_wifi_coverage');
   let walls: ReturnType<typeof prepareWallBoxes> | undefined;
   let initialized = false;
 
@@ -868,7 +869,8 @@ export function createPoweredResidenceFxController(
     // Keep one pick proxy either way, and never stack two luminous surfaces.
     const isAc = resolved.asset.id === 'ac_wall_indoor';
     const prefix = MODEL_SPECIAL_GROUPS[resolved.asset.id];
-    const owned = smartRoot && (isAc || (prefix && smartRoot.getObjectByName(`fx_${prefix}_${resolved.spec.id}`)));
+    const owned = smartRoot && (isAc || (wifiLayer && resolved.asset.id.startsWith('wifi_')) ||
+      (prefix && smartRoot.getObjectByName(`fx_${prefix}_${resolved.spec.id}`)));
     const room = compiled.spec.rooms.find(r => r.id === resolved.spec.roomId);
     const receiver = (room?.floorElevationMm ?? 0) + (resolved.asset.id === 'range_hood'
       ? compiled.standards.ergonomics.kitchenCounterHeight : 8);
@@ -965,7 +967,8 @@ export function createPoweredResidenceFxController(
         pm25 = app?.pm25;
       }
 
-      e.rig.setActive(isOn, { mode, immediate: snapImmediate, pm25 });
+      const hideNetwork = appByItemId.get(e.itemId)?.kind === 'network_node' && wifiLayer?.visible === false;
+      e.rig.setActive(isOn && !hideNetwork, { mode, immediate: snapImmediate || hideNetwork, pm25 });
       if (e.rig.update(dtSec, elapsedSec)) anyAnimated = true;
     }
     return anyAnimated;

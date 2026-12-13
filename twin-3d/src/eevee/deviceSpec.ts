@@ -104,9 +104,9 @@ export const EEVEE_DEVICE_SPECS: readonly EeveeDeviceTypeSpec[] = [
   spec('touch-panel', '智能中控屏', 'gateway', 'smart_control_panel', 'gateway', { elevationMm: 1350 }),
   spec('gateway', '智能主机网关', 'gateway', 'smart_gateway', 'gateway', { elevationMm: 1250 }),
   // 网络覆盖（4）
-  spec('ac-router', 'AC 主路由', 'network', 'wifi_ac_router', 'network', { elevationMm: 500, defaultCoverageRangeMm: 6500, isWifiSource: true }),
-  spec('ceiling-ap', '吸顶 Wi-Fi AP', 'network', 'wifi_ceiling_ap', 'network', { defaultCoverageRangeMm: 5800, isWifiSource: true }),
-  spec('ap-node', '86 面板 AP', 'network', 'wifi_ap_panel', 'network', { elevationMm: 350, defaultCoverageRangeMm: 4200, isWifiSource: true }),
+  spec('ac-router', 'AC 主路由', 'network', 'wifi_ac_router', 'network', { elevationMm: 500, defaultCoverageRangeMm: 8200, isWifiSource: true }),
+  spec('ceiling-ap', '吸顶 Wi-Fi AP', 'network', 'wifi_ceiling_ap', 'network', { defaultCoverageRangeMm: 7500, isWifiSource: true }),
+  spec('ap-node', '86 面板 AP', 'network', 'wifi_ap_panel', 'network', { elevationMm: 350, defaultCoverageRangeMm: 5400, isWifiSource: true }),
   spec('network-panel', '千兆信息面板', 'network', 'network_panel', 'socket', { elevationMm: 350 }),
   // 暖通控制 & 其他（2）
   spec('vrf-controller', '中央空调温控器', 'vrf', 'vrf_thermostat', 'ac', { elevationMm: 1350 }),
@@ -120,6 +120,8 @@ const FALLBACK_SPEC = SPEC_BY_TYPE.get('other')!;
 export function resolveEeveeDeviceSpec(deviceType: string): EeveeDeviceTypeSpec {
   const exact = SPEC_BY_TYPE.get(deviceType);
   if (exact) return exact;
+  if (deviceType === 'smoke_sensor' || deviceType === 'gas_sensor') return SPEC_BY_TYPE.get('smoke-sensor')!;
+  if (deviceType === 'water_leak_sensor') return SPEC_BY_TYPE.get('water-sensor')!;
   if (/^(?:wi[\s-]?fi[\s-]?)?ap$/i.test(deviceType.trim())) return SPEC_BY_TYPE.get('ap-node')!;
   return FALLBACK_SPEC;
 }

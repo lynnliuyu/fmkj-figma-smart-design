@@ -40,7 +40,7 @@ export const SMART_SCENE_PRESETS: SmartScenePresetMeta[] = [
   { id: 'cinema', nameZh: '影院', nameEn: 'CINEMA', description: '低亮暖色观影氛围光 + 电视屏高亮 + 窗帘合拢 + 暖色灯带与墙脚微光' },
   { id: 'bright', nameZh: '全亮', nameEn: 'BRIGHT', description: '全屋中性白光全开 + 窗帘全开' },
   { id: 'night', nameZh: '起夜', nameEn: 'NIGHT', description: '夜间布防 + 2700K 床头与展柜柔光引导 + 卫浴微光' },
-  { id: 'away', nameZh: '离家布防', nameEn: 'AWAY', description: '电器全关 + 门锁反锁 + 摄像头巡航全屋警戒' },
+  { id: 'away', nameZh: '离家布防', nameEn: 'AWAY', description: '关闭家电 + 门锁反锁 + 保留网络与摄像头开关状态' },
 ];
 
 const STANDBY_WATTS = 42;
@@ -59,10 +59,10 @@ const APPLIANCE_CATALOG: Record<string, { kind: SmartApplianceKind; suffix: stri
   fridge_double: { kind: 'fridge_double', suffix: '双开门冰箱', on: true, watts: 60 },
   shower_set: { kind: 'shower_set', suffix: '淋浴花洒', on: false, watts: 180 },
   toilet_standard: { kind: 'toilet_standard', suffix: '智能马桶', on: false, watts: 40 },
-  wifi_ac_router: { kind: 'network_node', suffix: '网络节点', on: false, watts: 20 },
-  wifi_ceiling_ap: { kind: 'network_node', suffix: '网络节点', on: false, watts: 12 },
-  wifi_ap_panel: { kind: 'network_node', suffix: '网络节点', on: false, watts: 12 },
-  smart_gateway: { kind: 'network_node', suffix: '网络节点', on: false, watts: 12 },
+  wifi_ac_router: { kind: 'network_node', suffix: '网络节点', on: true, watts: 20 },
+  wifi_ceiling_ap: { kind: 'network_node', suffix: '网络节点', on: true, watts: 12 },
+  wifi_ap_panel: { kind: 'network_node', suffix: '网络节点', on: true, watts: 12 },
+  smart_gateway: { kind: 'network_node', suffix: '网络节点', on: true, watts: 12 },
   network_panel: { kind: 'network_node', suffix: '网络节点', on: false, watts: 12 },
 };
 
@@ -344,7 +344,7 @@ export function deriveSmartHomeState(
         id: 'cam_living',
         roomId: livingMetric.id,
         name: '客厅全景摄像头',
-        on: false,
+        on: true,
         positionMm: [livingMetric.centroidMm[0] + 1350, livingMetric.centroidMm[1] - 1150],
         facingDeg: -50,
         fovDeg: 74,
@@ -494,10 +494,9 @@ export function applySecurityArmMode(state: SmartHomeState, armMode: SecurityArm
       ...state.security,
       armMode,
       locks: state.security.locks.map((l) => ({ ...l, locked: armMode !== 'disarmed' ? true : l.locked })),
-      cameras: state.security.cameras.map((cam) => ({
-        ...cam,
-        on: armMode === 'away_armed' ? true : armMode === 'home_armed' ? Boolean(cam.itemId) || cam.id.startsWith('cam_entry') : false,
-      })),
+      cameras: armMode === 'disarmed'
+        ? state.security.cameras.map((cam) => ({ ...cam, on: false }))
+        : state.security.cameras,
       contacts: armMode === 'disarmed' ? state.security.contacts : state.security.contacts.map((c) => ({ ...c, open: false })),
     },
   });
@@ -585,11 +584,12 @@ export function applySmartScene(state: SmartHomeState, sceneId: SmartSceneId, co
 
   const purifierOn = sceneId === 'home' || sceneId === 'warm_vibe' || sceneId === 'bright' || sceneId === 'soft_glow';
   const nextAppliances = state.appliances.map((app) => {
+    if (app.kind === 'network_node') return app;
     if (sceneId === 'away') {
       return {
         ...app,
         on: false,
-        mode: app.kind === 'fridge_double' || app.kind === 'network_node' ? ('quiet' as const) : app.mode,
+        mode: app.kind === 'fridge_double' ? ('quiet' as const) : app.mode,
         pm25: app.kind === 'air_purifier' ? 38 : app.pm25,
       };
     }

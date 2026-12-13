@@ -252,16 +252,18 @@ describe('Issue #527 · D3 3D 沙盒零回写 + 真实项目 6s 零回滚 + 精�
     engine.dispose();
   });
 
-  it('collapses panel on share/design/mobile <= 768px, defaults Wi-Fi off, upgrades desktop design/share quality, and centers framing', () => {
+  it('collapses panel on share/design/mobile <= 768px, shows Wi-Fi by default, upgrades desktop design/share quality, and centers framing', () => {
     expect(shouldCollapseSmartPanelByDefault({ embedMode: 'share', shareMode: 'sandbox', viewportWidth: 1280 })).toBe(true);
     expect(shouldCollapseSmartPanelByDefault({ embedMode: 'design', shareMode: 'none', viewportWidth: 1280 })).toBe(true);
     expect(shouldCollapseSmartPanelByDefault({ embedMode: 'standalone', shareMode: 'none', viewportWidth: 390 })).toBe(true);
     expect(shouldCollapseSmartPanelByDefault({ embedMode: 'standalone', shareMode: 'none', viewportWidth: 768 })).toBe(true);
     expect(shouldCollapseSmartPanelByDefault({ embedMode: 'standalone', shareMode: 'none', viewportWidth: 1280 })).toBe(false);
 
-    expect(shouldHideWifiCoverageByDefault({ embedMode: 'design', shareMode: 'none' })).toBe(true);
-    expect(shouldHideWifiCoverageByDefault({ embedMode: 'share', shareMode: 'sandbox' })).toBe(true);
-    expect(shouldHideWifiCoverageByDefault({ embedMode: 'hero', shareMode: 'none' })).toBe(true);
+    expect(shouldHideWifiCoverageByDefault({ embedMode: 'design', shareMode: 'none' })).toBe(false);
+    for (const shareMode of ['sandbox', 'control', 'view'] as const) {
+      expect(shouldHideWifiCoverageByDefault({ embedMode: 'share', shareMode })).toBe(false);
+    }
+    expect(shouldHideWifiCoverageByDefault({ embedMode: 'hero', shareMode: 'none' })).toBe(false);
     expect(shouldHideWifiCoverageByDefault({ embedMode: 'standalone', shareMode: 'none' })).toBe(false);
 
     // Desktop design & share quality alignment

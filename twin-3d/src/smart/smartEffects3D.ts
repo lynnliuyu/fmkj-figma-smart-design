@@ -30,7 +30,6 @@ import {
   createBaseboardWashTexture,
   createCoveBloomTexture,
   createDownlightBeamTexture,
-  createHazardColumnTexture,
   createLinearWashTexture,
   createMoonlightTexture,
   createRadialGlowTexture,
@@ -180,7 +179,6 @@ export function createSmartEffectsController(
   const radialGlowTex = trackTex(createRadialGlowTexture());
   const baseboardWashTex = heroMode ? null : trackTex(createBaseboardWashTexture());
   const moonlightTex = trackTex(createMoonlightTexture());
-  const hazardColumnTex = trackTex(createHazardColumnTexture());
   const solarPatchTex = trackTex(createSolarPatchTexture());
   const solarShaftTex = trackTex(createSolarShaftTexture());
   const linearWashTex = trackTex(createLinearWashTexture());
@@ -592,7 +590,6 @@ export function createSmartEffectsController(
     roomMetricMap,
     openingMap,
     boundsCenter,
-    hazardColumnTex,
     getPreparedWallBoxes,
   });
   root.add(securityFx.securityGroup);
@@ -964,7 +961,7 @@ export function createSmartEffectsController(
     // 8, 9, 9.15, 10: 电视/家电 + 安防 + Wi-Fi
     modelSpecialsFx.update(state, dtSec, safeElapsed, theme, cutWallIds, cutHeightMm, lerpFast, lerpSmooth, isFirstFrame);
     securityFx.update(state.security, safeElapsed, isNight, isLightBg, cutWallIds, cutHeightMm, lerpFast, lerpSmooth, isFirstFrame);
-    wifiCoverageFx.update(safeElapsed, theme, wifiCoverageVisible);
+    wifiCoverageFx.update(safeElapsed, theme, wifiCoverageVisible, state.appliances);
 
     // 11. 物理方向感太阳光/月光束层
     if (!solar) {
