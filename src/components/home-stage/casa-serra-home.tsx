@@ -28,8 +28,64 @@ import {
 import { VILLA_PLAN_ID, type HomeDemoId } from './villa-stage-data'
 
 const PLAN_HOLD_MS = 1000
-const GROWTH_MS = 3600
 const SCENE_MS = 4800
+
+/** 点播时从完整 3D 丝滑回落到俯视 2D 图纸的时长 */
+export const RETURN_TO_PLAN_MS = 720
+/**
+ * 电影级升维五个高光时刻（时间 ms → heroProgress），对齐 twin-3d `applyHeroProgress` 的阶段边界：
+ * 光学扫光 → 承重墙/隔墙错落拔起 → 门窗玻璃落位 → 定制柜与软装波浪浮现 → 全屋暖光依次点亮。
+ */
+export const GROWTH_KEYFRAMES: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [900, 0.17],
+  [2300, 0.38],
+  [3200, 0.5],
+  [4700, 0.72],
+  [6200, 1],
+]
+export const GROWTH_MS = GROWTH_KEYFRAMES[GROWTH_KEYFRAMES.length - 1][0]
+
+const GROWTH_TANGENTS = (() => {
+  const n = GROWTH_KEYFRAMES.length
+  const slopes = GROWTH_KEYFRAMES.slice(1).map(
+    ([t, p], i) => (p - GROWTH_KEYFRAMES[i][1]) / (t - GROWTH_KEYFRAMES[i][0]),
+  )
+  // 单调三次 Hermite（相邻斜率调和平均，满足 Fritsch–Carlson 单调条件）：中段连续不停顿，首尾缓入缓出
+  return GROWTH_KEYFRAMES.map((_, i) => {
+    if (i === 0 || i === n - 1) return 0
+    const a = slopes[i - 1]
+    const b = slopes[i]
+    return a * b <= 0 ? 0 : (2 * a * b) / (a + b)
+  })
+})()
+
+/** 升维第 `elapsedMs` 毫秒的 heroProgress（单调、分段电影缓动） */
+export function growthProgressAt(elapsedMs: number): number {
+  if (!(elapsedMs > 0)) return 0
+  if (elapsedMs >= GROWTH_MS) return 1
+  let i = 0
+  while (elapsedMs > GROWTH_KEYFRAMES[i + 1][0]) i++
+  const [t0, p0] = GROWTH_KEYFRAMES[i]
+  const [t1, p1] = GROWTH_KEYFRAMES[i + 1]
+  const h = t1 - t0
+  const s = (elapsedMs - t0) / h
+  const s2 = s * s
+  const s3 = s2 * s
+  const value =
+    (2 * s3 - 3 * s2 + 1) * p0 +
+    (s3 - 2 * s2 + s) * h * GROWTH_TANGENTS[i] +
+    (-2 * s3 + 3 * s2) * p1 +
+    (s3 - s2) * h * GROWTH_TANGENTS[i + 1]
+  return Math.min(1, Math.max(0, value))
+}
+
+/** 点播回落：从完整 3D（1）以 easeInOutCubic 优雅回到俯视 2D（0） */
+export function returnProgressAt(elapsedMs: number): number {
+  const t = Math.min(1, Math.max(0, elapsedMs / RETURN_TO_PLAN_MS))
+  const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+  return 1 - eased
+}
 
 export interface CasaSerraHomeProps {
   initialDemo?: HomeDemoId
@@ -138,30 +194,49 @@ export function CasaSerraHome({
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     let frame: number | undefined
     let timer: number | undefined
+    let hold: number | undefined
     const advance = () => {
       setScene((current) => SCENES[(SCENES.indexOf(current) + 1) % SCENES.length])
     }
-    viewport.setHeroProgress(0)
-    const hold = window.setTimeout(
-      () => {
-        const start = performance.now()
-        const grow = (now: number) => {
-          const elapsed = Math.max(0, now - start)
-          const fraction = reduce ? 1 : Math.min(1, elapsed / GROWTH_MS)
-          viewport.setHeroProgress(fraction * fraction * (3 - 2 * fraction))
-          if (fraction < 1) {
-            frame = requestAnimationFrame(grow)
-          } else {
-            advance()
-            timer = window.setInterval(advance, SCENE_MS)
-          }
+    const grow = (start: number) => (now: number) => {
+      const elapsed = Math.max(0, now - start)
+      viewport.setHeroProgress(reduce ? 1 : growthProgressAt(elapsed))
+      if (!reduce && elapsed < GROWTH_MS) {
+        frame = requestAnimationFrame(grow(start))
+      } else {
+        frame = undefined
+        advance()
+        timer = window.setInterval(advance, SCENE_MS)
+      }
+    }
+    const holdPlan = () => {
+      hold = window.setTimeout(
+        () => {
+          const start = performance.now()
+          frame = requestAnimationFrame(grow(start))
+        },
+        reduce ? 650 : PLAN_HOLD_MS,
+      )
+    }
+    if (reduce) {
+      viewport.setHeroProgress(0)
+      holdPlan()
+    } else {
+      const start = performance.now()
+      const back = (now: number) => {
+        const elapsed = Math.max(0, now - start)
+        viewport.setHeroProgress(returnProgressAt(elapsed))
+        if (elapsed < RETURN_TO_PLAN_MS) {
+          frame = requestAnimationFrame(back)
+        } else {
+          frame = undefined
+          holdPlan()
         }
-        frame = requestAnimationFrame(grow)
-      },
-      reduce ? 650 : PLAN_HOLD_MS,
-    )
+      }
+      frame = requestAnimationFrame(back)
+    }
     return () => {
-      window.clearTimeout(hold)
+      if (hold !== undefined) window.clearTimeout(hold)
       if (frame !== undefined) cancelAnimationFrame(frame)
       if (timer !== undefined) window.clearInterval(timer)
       else viewport.setHeroProgress(1)

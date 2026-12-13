@@ -1,9 +1,22 @@
 import * as THREE from 'three';
 import { clamp, mm, smoothstep } from '../core/geometryUtils';
-import { getOpeningDimensions, getWallGeometry } from '../core/placementSolver';
+import { getWallGeometry } from '../core/placementSolver';
 import { classifyAssetMaterialGroup, type BuiltThreeFloorPlan } from '../core/sceneCompiler';
-import type { CompiledFloorPlan, ResolvedItem, StudioTheme } from '../core/types';
-import { createLaserScanlineController, wallRise, type LaserScanlineState } from './laserScanline3D';
+import type { CompiledFloorPlan, StudioTheme } from '../core/types';
+import {
+  PLAN_TEXTURE_LOD_BIAS,
+  createArchitecturalPlanTexture,
+  createCanvas2D,
+  resolvePlanMarginMm,
+  resolvePlanTextureSize,
+  type PlanTextureSize,
+} from './blueprintPlanTexture';
+import {
+  OPTICAL_FLOOR_SWEEP_END,
+  createLaserScanlineController,
+  wallRise,
+  type LaserScanlineState,
+} from './laserScanline3D';
 
 export type ViewDimensionMode = '2d' | '3d';
 
@@ -94,6 +107,21 @@ export interface FurniturePopInSample {
 const NO_RAYCAST = () => {};
 const DEFAULT_ENTER_DURATION_SEC = 1.95;
 const DEFAULT_EXIT_DURATION_SEC = 1.38;
+/** 横屏俯视构图上提（× span）：使图纸居于顶栏与底部画廊控制台正中，底部比例尺零遮挡 */
+const HERO_PLAN_LANDSCAPE_LIFT = 0.06;
+
+/**
+ * 首页 Hero 2D 俯视构图高度（#553 舒展饱满）：
+ * 横屏户型饱满舒展且完整避让顶部顶栏与底部控制台（旧 3.5×span 偏小显空），竖屏按宽度适配且不裁切。
+ */
+export function computeHeroPlanCameraHeight(spanM: number, aspect: number, fovDeg = 24): number {
+  const safeAspect = Math.max(0.38, aspect);
+  const isPortrait = safeAspect < 0.92;
+  const base = spanM * (isPortrait ? 2.92 : 3.28);
+  if (!isPortrait) return base;
+  const fitY = (spanM * 1.12) / (2 * Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5)) * safeAspect);
+  return Math.max(base, fitY);
+}
 const PLAN_UV_VERT = `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`;
 
 /** 家具「蹦出来（Bouncy Pop-In）」弹性跃出曲线 */
@@ -206,521 +234,17 @@ export function tweenCameraSpherical(
   }
 }
 
-interface PlanPalette {
-  paper: string; paperCenter: string; paperGrain: string;
-  gridMinor: string; gridMajor: string; axisLine: string;
-  axisBubbleFill: string; axisBubbleStroke: string; axisBubbleText: string;
-  roomFill: string; roomWetFill: string; roomTileLine: string;
-  wallPoche: string; wallPocheInner: string; wallStroke: string; wallHalfStroke: string;
-  windowClear: string; windowStroke: string; doorArc: string; doorLeaf: string;
-  furnFill: string; furnStroke: string; deviceStroke: string;
-  dimLine: string; dimText: string; roomTitle: string; roomArea: string; accent: string; border: string;
-}
-
-const PLAN_PALETTES: Record<'dark' | 'apple' | 'warm', PlanPalette> = {
-  dark: {
-    paper: '#0d0f13', paperCenter: '#12151b', paperGrain: 'rgba(200, 208, 220, 0.018)',
-    gridMinor: 'rgba(180, 190, 206, 0.028)', gridMajor: 'rgba(180, 190, 206, 0.06)', axisLine: 'rgba(166, 176, 192, 0.2)',
-    axisBubbleFill: '#14171e', axisBubbleStroke: 'rgba(180, 190, 206, 0.46)', axisBubbleText: '#cfd6e2',
-    roomFill: 'rgba(26, 30, 38, 0.44)', roomWetFill: 'rgba(32, 40, 50, 0.54)', roomTileLine: 'rgba(154, 163, 178, 0.065)',
-    wallPoche: '#262a33', wallPocheInner: '#1e222a', wallStroke: '#9aa3b2', wallHalfStroke: '#7b8594',
-    windowClear: '#0f1218', windowStroke: '#c8b89e', doorArc: 'rgba(200, 184, 158, 0.46)', doorLeaf: '#c8b89e',
-    furnFill: 'rgba(24, 28, 36, 0.48)', furnStroke: 'rgba(154, 163, 178, 0.44)', deviceStroke: 'rgba(200, 184, 158, 0.66)',
-    dimLine: 'rgba(162, 172, 188, 0.42)', dimText: '#b8c0ce', roomTitle: '#cfd6e2', roomArea: 'rgba(154, 163, 178, 0.66)',
-    accent: '#c8b89e', border: 'rgba(154, 163, 178, 0.22)',
-  },
-  apple: {
-    paper: '#f5f5f7', paperCenter: '#ffffff', paperGrain: 'rgba(29, 29, 31, 0.014)',
-    gridMinor: 'rgba(29, 29, 31, 0.032)', gridMajor: 'rgba(29, 29, 31, 0.072)', axisLine: 'rgba(29, 29, 31, 0.16)',
-    axisBubbleFill: '#ffffff', axisBubbleStroke: 'rgba(29, 29, 31, 0.46)', axisBubbleText: '#1d1d1f',
-    roomFill: 'rgba(255, 255, 255, 0.82)', roomWetFill: 'rgba(232, 236, 242, 0.62)', roomTileLine: 'rgba(29, 29, 31, 0.055)',
-    wallPoche: '#1d1d1f', wallPocheInner: '#3a3a3c', wallStroke: '#1d1d1f', wallHalfStroke: '#6e6e73',
-    windowClear: '#ffffff', windowStroke: '#1d1d1f', doorArc: 'rgba(0, 113, 227, 0.58)', doorLeaf: '#0071e3',
-    furnFill: 'rgba(245, 245, 247, 0.88)', furnStroke: 'rgba(29, 29, 31, 0.62)', deviceStroke: 'rgba(0, 113, 227, 0.78)',
-    dimLine: 'rgba(29, 29, 31, 0.42)', dimText: '#1d1d1f', roomTitle: '#1d1d1f', roomArea: '#6e6e73',
-    accent: '#0071e3', border: 'rgba(29, 29, 31, 0.22)',
-  },
-  warm: {
-    paper: '#ebe6dc', paperCenter: '#f4f0e8', paperGrain: 'rgba(60, 50, 35, 0.028)',
-    gridMinor: 'rgba(30, 32, 36, 0.04)', gridMajor: 'rgba(30, 32, 36, 0.085)', axisLine: 'rgba(30, 32, 36, 0.2)',
-    axisBubbleFill: '#f4f0e8', axisBubbleStroke: 'rgba(30, 32, 36, 0.58)', axisBubbleText: '#1c1f24',
-    roomFill: 'rgba(255, 253, 249, 0.62)', roomWetFill: 'rgba(220, 224, 228, 0.5)', roomTileLine: 'rgba(30, 32, 36, 0.065)',
-    wallPoche: '#1f2329', wallPocheInner: '#363b44', wallStroke: '#14171c', wallHalfStroke: '#4b515c',
-    windowClear: '#f4f0e8', windowStroke: '#1c1f24', doorArc: 'rgba(194, 89, 26, 0.64)', doorLeaf: '#b85016',
-    furnFill: 'rgba(255, 255, 255, 0.55)', furnStroke: 'rgba(28, 31, 36, 0.68)', deviceStroke: 'rgba(184, 80, 22, 0.75)',
-    dimLine: 'rgba(28, 31, 36, 0.48)', dimText: '#1e2228', roomTitle: '#14171c', roomArea: 'rgba(36, 40, 48, 0.72)',
-    accent: '#d95b16', border: 'rgba(28, 31, 36, 0.32)',
-  },
-};
-
-function createCanvas2D(w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  try {
-    const ctx = canvas.getContext('2d');
-    return ctx ? { canvas, ctx } : null;
-  } catch {
-    return null;
-  }
-}
-
-/** 程序化绘制 2048×2048 建筑画册级 2D 建筑平面图纸 */
-function createArchitecturalPlanTexture(
-  compiled: CompiledFloorPlan,
-  isDarkTheme: boolean,
-  marginMm: number,
-  paperStyle: 'warm' | 'apple' = 'warm',
-  maxAnisotropy = 16
-): THREE.CanvasTexture | null {
-  const texSize = 2048;
-  const canvasPx = typeof window !== 'undefined' && window.innerWidth <= 900 ? 1536 : 2048;
-  const created = createCanvas2D(canvasPx, canvasPx);
-  if (!created) return null;
-  const { canvas, ctx } = created;
-  if (canvasPx !== texSize) ctx.scale(canvasPx / texSize, canvasPx / texSize);
-
-  const { boundsMm, spec, standards, roomMetrics, resolvedItems } = compiled;
-  const worldMinX = boundsMm.minX - marginMm;
-  const worldMaxX = boundsMm.maxX + marginMm;
-  const worldMinY = boundsMm.minY - marginMm;
-  const worldMaxY = boundsMm.maxY + marginMm;
-  const sx = texSize / Math.max(1000, worldMaxX - worldMinX);
-  const sy = texSize / Math.max(1000, worldMaxY - worldMinY);
-  const toX = (xMm: number) => (xMm - worldMinX) * sx;
-  const toY = (yMm: number) => (yMm - worldMinY) * sy;
-  const strokeLine = (x0: number, y0: number, x1: number, y1: number) => {
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y1);
-    ctx.stroke();
-  };
-
-  const palette = PLAN_PALETTES[isDarkTheme ? 'dark' : paperStyle];
-  const isAppleClean = paperStyle === 'apple';
-
-  if (!isAppleClean) {
-    const bgGrad = ctx.createRadialGradient(texSize * 0.5, texSize * 0.48, texSize * 0.05, texSize * 0.5, texSize * 0.5, texSize * 0.72);
-    bgGrad.addColorStop(0, palette.paperCenter);
-    bgGrad.addColorStop(1, palette.paper);
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, texSize, texSize);
-
-    ctx.strokeStyle = palette.paperGrain;
-    ctx.lineWidth = 1;
-    for (let y = 8; y < texSize; y += 14) strokeLine(0, y, texSize, y);
-
-    const stepMinor = 500;
-    for (let gx = Math.floor(worldMinX / stepMinor) * stepMinor; gx <= worldMaxX; gx += stepMinor) {
-      ctx.strokeStyle = gx % 1000 === 0 ? palette.gridMajor : palette.gridMinor;
-      strokeLine(toX(gx), 0, toX(gx), texSize);
-    }
-    for (let gy = Math.floor(worldMinY / stepMinor) * stepMinor; gy <= worldMaxY; gy += stepMinor) {
-      ctx.strokeStyle = gy % 1000 === 0 ? palette.gridMajor : palette.gridMinor;
-      strokeLine(0, toY(gy), texSize, toY(gy));
-    }
-
-    ctx.strokeStyle = palette.border;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(36, 36, texSize - 72, texSize - 72);
-  }
-
-  // 4. 房间底纹与厨卫方砖细网格
-  const roomSpecMap = new Map(spec.rooms.map((r) => [r.id, r]));
-  for (const room of spec.rooms) {
-    if (room.polygon.length < 3) continue;
-    ctx.save();
-    ctx.beginPath();
-    room.polygon.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(toX(px), toY(py)) : ctx.lineTo(toX(px), toY(py))));
-    ctx.closePath();
-    ctx.fillStyle = room.isWetArea ? palette.roomWetFill : palette.roomFill;
-    ctx.fill();
-    if (room.isWetArea || room.type === 'dining' || room.type === 'living' || room.type === 'entry') {
-      ctx.clip();
-      const tileStep = room.isWetArea ? 350 : 750;
-      ctx.strokeStyle = palette.roomTileLine;
-      ctx.lineWidth = 1;
-      for (let tx = Math.floor(boundsMm.minX / tileStep) * tileStep; tx <= boundsMm.maxX; tx += tileStep) strokeLine(toX(tx), 0, toX(tx), texSize);
-      for (let ty = Math.floor(boundsMm.minY / tileStep) * tileStep; ty <= boundsMm.maxY; ty += tileStep) strokeLine(0, toY(ty), texSize, toY(ty));
-    }
-    ctx.restore();
-  }
-
-  // 5. 结构轴线与圆圈轴号气泡
-  if (!isAppleClean) {
-    const collectAxes = (coords: number[]): number[] => {
-      const out: number[] = [];
-      for (const v of [...coords].sort((a, b) => a - b)) {
-        if (out.length === 0 || v - out[out.length - 1] >= 1800) out.push(v);
-      }
-      return out.slice(0, 6);
-    };
-    const vWallXs: number[] = [];
-    const hWallYs: number[] = [];
-    for (const w of spec.walls) {
-      if (Math.abs(w.start[0] - w.end[0]) < 80 && Math.abs(w.start[1] - w.end[1]) > 1400) vWallXs.push((w.start[0] + w.end[0]) * 0.5);
-      if (Math.abs(w.start[1] - w.end[1]) < 80 && Math.abs(w.start[0] - w.end[0]) > 1400) hWallYs.push((w.start[1] + w.end[1]) * 0.5);
-    }
-
-    const axisTopY = toY(boundsMm.minY - 820);
-    const axisLeftX = toX(boundsMm.minX - 820);
-    const bubbleR = 22;
-    const drawAxisBubble = (bx: number, by: number, x0: number, y0: number, x1: number, y1: number, label: string) => {
-      ctx.strokeStyle = palette.axisLine;
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([12, 6, 3, 6]);
-      strokeLine(x0, y0, x1, y1);
-      ctx.setLineDash([]);
-      ctx.fillStyle = palette.axisBubbleFill;
-      ctx.strokeStyle = palette.axisBubbleStroke;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(bx, by, bubbleR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = palette.axisBubbleText;
-      ctx.fillText(label, bx, by + 1);
-    };
-
-    ctx.save();
-    ctx.font = '600 20px "JetBrains Mono", Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    collectAxes(vWallXs).forEach((ax, idx) => {
-      const xPx = toX(ax);
-      drawAxisBubble(xPx, axisTopY, xPx, axisTopY + bubbleR, xPx, toY(boundsMm.maxY + 260), String.fromCharCode(65 + idx));
-    });
-    collectAxes(hWallYs).forEach((ay, idx) => {
-      const yPx = toY(ay);
-      drawAxisBubble(axisLeftX, yPx, axisLeftX + bubbleR, yPx, toX(boundsMm.maxX + 260), yPx, String(idx + 1));
-    });
-    ctx.restore();
-  }
-
-  // 6. 全屋 2D 家具/柜体/设备精细建筑图例
-  for (const item of resolvedItems) {
-    if (item.asset.mountType === 'ceiling') continue;
-    if (item.asset.category === 'mep' && item.asset.id !== 'ac_wall_indoor') continue;
-    drawArchitecturalItemFootprint(ctx, item, toX, toY, sx, sy, palette);
-  }
-
-  // 7. 实心建筑剖切墙体 Poché
-  const wallMap = new Map(spec.walls.map((w) => [w.id, w]));
-  for (const wall of spec.walls) {
-    const geo = getWallGeometry(wall, standards);
-    const halfT = geo.thickness * 0.5;
-    const [nx, ny] = geo.normalRight;
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(toX(wall.start[0] - nx * halfT), toY(wall.start[1] - ny * halfT));
-    ctx.lineTo(toX(wall.end[0] - nx * halfT), toY(wall.end[1] - ny * halfT));
-    ctx.lineTo(toX(wall.end[0] + nx * halfT), toY(wall.end[1] + ny * halfT));
-    ctx.lineTo(toX(wall.start[0] + nx * halfT), toY(wall.start[1] + ny * halfT));
-    ctx.closePath();
-    if (wall.type === 'half') {
-      ctx.fillStyle = palette.furnFill;
-      ctx.fill();
-      ctx.strokeStyle = palette.wallHalfStroke;
-      ctx.lineWidth = 2.4;
-      ctx.setLineDash([12, 7]);
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = wall.type === 'exterior' ? palette.wallPoche : palette.wallPocheInner;
-      ctx.fill();
-      ctx.strokeStyle = palette.wallStroke;
-      ctx.lineWidth = wall.type === 'exterior' ? 2.6 : 1.8;
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  // 8. 建筑门窗标准图例
-  for (const opening of spec.openings) {
-    const wall = wallMap.get(opening.wallId);
-    if (!wall) continue;
-    const geo = getWallGeometry(wall, standards);
-    const dim = getOpeningDimensions(opening, standards);
-    const ox = wall.start[0] + geo.tx * opening.offsetAlongWall;
-    const oy = wall.start[1] + geo.ty * opening.offsetAlongWall;
-    const halfW = dim.width * 0.5;
-    const halfT = geo.thickness * 0.5;
-    const [nx, ny] = geo.normalRight;
-    const pStartX = ox - geo.tx * halfW;
-    const pStartY = oy - geo.ty * halfW;
-    const pEndX = ox + geo.tx * halfW;
-    const pEndY = oy + geo.ty * halfW;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(toX(pStartX - nx * (halfT + 18)), toY(pStartY - ny * (halfT + 18)));
-    ctx.lineTo(toX(pEndX - nx * (halfT + 18)), toY(pEndY - ny * (halfT + 18)));
-    ctx.lineTo(toX(pEndX + nx * (halfT + 18)), toY(pEndY + ny * (halfT + 18)));
-    ctx.lineTo(toX(pStartX + nx * (halfT + 18)), toY(pStartY + ny * (halfT + 18)));
-    ctx.closePath();
-    ctx.fillStyle = palette.windowClear;
-    ctx.fill();
-    ctx.restore();
-
-    if (opening.type === 'standard_window' || opening.type === 'bay_window' || opening.type === 'floor_window') {
-      ctx.save();
-      ctx.strokeStyle = palette.windowStroke;
-      for (const frac of [-0.46, 0, 0.46]) {
-        ctx.lineWidth = frac === 0 ? 1.8 : 2.6;
-        strokeLine(toX(pStartX + nx * halfT * frac), toY(pStartY + ny * halfT * frac), toX(pEndX + nx * halfT * frac), toY(pEndY + ny * halfT * frac));
-      }
-      ctx.lineWidth = 2.4;
-      for (const [ex, ey] of [[pStartX, pStartY], [pEndX, pEndY]]) {
-        strokeLine(toX(ex - nx * halfT), toY(ey - ny * halfT), toX(ex + nx * halfT), toY(ey + ny * halfT));
-      }
-      ctx.restore();
-    } else if (opening.type === 'entry_door' || opening.type === 'interior_door') {
-      const hingeAt = opening.hingeAt ?? 'start';
-      const dirT = hingeAt === 'start' ? 1 : -1;
-      const dirN = (opening.swingSide ?? 'right') === 'right' ? 1 : -1;
-      const hingeX = hingeAt === 'start' ? pStartX : pEndX;
-      const hingeY = hingeAt === 'start' ? pStartY : pEndY;
-      const openTipX = hingeX + nx * dirN * dim.width;
-      const openTipY = hingeY + ny * dirN * dim.width;
-      const hx = toX(hingeX);
-      const hy = toY(hingeY);
-      const rPx = Math.hypot(toX(pEndX) - toX(pStartX), toY(pEndY) - toY(pStartY));
-      const aClosed = Math.atan2(toY(hingeY + geo.ty * dirT * dim.width) - hy, toX(hingeX + geo.tx * dirT * dim.width) - hx);
-      const aOpen = Math.atan2(toY(openTipY) - hy, toX(openTipX) - hx);
-      let delta = aOpen - aClosed;
-      while (delta > Math.PI) delta -= Math.PI * 2;
-      while (delta < -Math.PI) delta += Math.PI * 2;
-
-      ctx.save();
-      ctx.strokeStyle = palette.doorArc;
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash([7, 5]);
-      ctx.beginPath();
-      ctx.arc(hx, hy, rPx, aClosed, aOpen, delta < 0);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.strokeStyle = palette.doorLeaf;
-      ctx.lineWidth = 4;
-      strokeLine(hx, hy, toX(openTipX), toY(openTipY));
-      ctx.restore();
-    }
-  }
-
-  // 9. 房间名与面积
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  for (const rm of roomMetrics) {
-    if (!roomSpecMap.has(rm.id)) continue;
-    const rx = toX(rm.centroidMm[0]);
-    const ry = toY(rm.centroidMm[1]);
-    ctx.font = '700 32px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-    ctx.fillStyle = palette.roomTitle;
-    ctx.fillText(rm.name, rx, ry - 16);
-    ctx.font = '500 21px "JetBrains Mono", Consolas, monospace';
-    ctx.fillStyle = palette.roomArea;
-    ctx.fillText(`${rm.areaSqm.toFixed(1)} m²`, rx, ry + 18);
-  }
-  ctx.restore();
-
-  // 10-11. 外围尺寸标注链、指北针、比例尺与图签栏
-  if (!isAppleClean) {
-    const drawArchTick = (x: number, y: number) => strokeLine(x - 8, y + 8, x + 8, y - 8);
-    ctx.save();
-    ctx.strokeStyle = palette.dimLine;
-    ctx.fillStyle = palette.dimText;
-    ctx.lineWidth = 1.8;
-    ctx.font = '600 22px "JetBrains Mono", Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    const dimTopY = toY(boundsMm.minY - 460);
-    const bx0 = toX(boundsMm.minX);
-    const bx1 = toX(boundsMm.maxX);
-    strokeLine(bx0 - 16, dimTopY, bx1 + 16, dimTopY);
-    drawArchTick(bx0, dimTopY);
-    drawArchTick(bx1, dimTopY);
-    ctx.fillText(`${(boundsMm.width / 1000).toFixed(2)} m  (${Math.round(boundsMm.width)})`, (bx0 + bx1) * 0.5, dimTopY - 22);
-
-    const dimLeftX = toX(boundsMm.minX - 460);
-    const by0 = toY(boundsMm.minY);
-    const by1 = toY(boundsMm.maxY);
-    strokeLine(dimLeftX, by0 - 16, dimLeftX, by1 + 16);
-    drawArchTick(dimLeftX, by0);
-    drawArchTick(dimLeftX, by1);
-    ctx.save();
-    ctx.translate(dimLeftX - 28, (by0 + by1) * 0.5);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillText(`${(boundsMm.depth / 1000).toFixed(2)} m  (${Math.round(boundsMm.depth)})`, 0, 0);
-    ctx.restore();
-
-    const compassX = texSize - 118;
-    const compassY = 126;
-    ctx.strokeStyle = palette.axisBubbleStroke;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(compassX, compassY, 34, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = palette.accent;
-    ctx.beginPath();
-    ctx.moveTo(compassX, compassY - 32);
-    ctx.lineTo(compassX + 12, compassY + 12);
-    ctx.lineTo(compassX, compassY + 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = palette.axisBubbleText;
-    ctx.beginPath();
-    ctx.moveTo(compassX, compassY - 32);
-    ctx.lineTo(compassX - 12, compassY + 12);
-    ctx.lineTo(compassX, compassY + 2);
-    ctx.closePath();
-    ctx.stroke();
-    ctx.fillStyle = palette.axisBubbleText;
-    ctx.font = '700 20px "JetBrains Mono", Consolas, monospace';
-    ctx.fillText('N', compassX, compassY - 48);
-
-    const tbW = 460;
-    const tbH = 124;
-    const tbX = texSize - tbW - 60;
-    const tbY = texSize - tbH - 56;
-    ctx.fillStyle = palette.axisBubbleFill;
-    ctx.strokeStyle = palette.border;
-    ctx.lineWidth = 2;
-    ctx.fillRect(tbX, tbY, tbW, tbH);
-    ctx.strokeRect(tbX, tbY, tbW, tbH);
-    ctx.beginPath();
-    ctx.moveTo(tbX, tbY + tbH * 0.5);
-    ctx.lineTo(tbX + tbW, tbY + tbH * 0.5);
-    ctx.moveTo(tbX + tbW * 0.48, tbY);
-    ctx.lineTo(tbX + tbW * 0.48, tbY + tbH);
-    ctx.stroke();
-
-    ctx.textAlign = 'left';
-    const cells: Array<[string, string, number, number, boolean?]> = [
-      ['PROJECT', 'EEVEE RESIDENCE', tbX + 16, tbY],
-      ['DRAWING', 'GROUND FLOOR PLAN', tbX + tbW * 0.48 + 16, tbY],
-      ['SCALE', '1 : 60  ·  MM', tbX + 16, tbY + tbH * 0.5],
-      ['SHEET', 'A-101 · 2D ⇄ 3D', tbX + tbW * 0.48 + 16, tbY + tbH * 0.5, true],
-    ];
-    for (const [k, v, cx, cy, accent] of cells) {
-      ctx.font = '600 13px "JetBrains Mono", Consolas, monospace';
-      ctx.fillStyle = palette.roomArea;
-      ctx.fillText(k, cx, cy + 20);
-      ctx.font = '700 18px "JetBrains Mono", Consolas, monospace';
-      ctx.fillStyle = accent ? palette.accent : palette.roomTitle;
-      ctx.fillText(v, cx, cy + 44);
-    }
-
-    const sbX = 72;
-    const sbY = texSize - 84;
-    const halfM = 500 * sx;
-    ctx.strokeStyle = palette.axisBubbleStroke;
-    ctx.lineWidth = 2;
-    for (let m = 0; m < 3; m++) {
-      ctx.fillStyle = m % 2 === 0 ? palette.wallPoche : palette.axisBubbleFill;
-      ctx.fillRect(sbX + m * halfM, sbY, halfM, 10);
-      ctx.strokeRect(sbX + m * halfM, sbY, halfM, 10);
-    }
-    ctx.fillStyle = palette.dimText;
-    ctx.font = '600 16px "JetBrains Mono", Consolas, monospace';
-    ctx.fillText('0', sbX, sbY - 14);
-    ctx.fillText('1.5 m', sbX + halfM * 3 - 24, sbY - 14);
-    ctx.restore();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = Math.max(1, Math.min(16, maxAnisotropy));
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function drawArchitecturalItemFootprint(
-  ctx: CanvasRenderingContext2D,
-  item: ResolvedItem,
-  toX: (mmVal: number) => number,
-  toY: (mmVal: number) => number,
-  sx: number,
-  sy: number,
-  palette: Pick<PlanPalette, 'furnFill' | 'furnStroke' | 'deviceStroke'>
-): void {
-  const wPx = Math.max(5, item.size.width * sx);
-  const dPx = Math.max(5, item.size.depth * sy);
-  const isDevice = classifyAssetMaterialGroup(item.asset) === 'device';
-  const id = item.asset.id;
-
-  ctx.save();
-  ctx.translate(toX(item.worldCenterMm.x), toY(item.worldCenterMm.z));
-  ctx.rotate(-item.rotationRad);
-  ctx.fillStyle = palette.furnFill;
-  ctx.strokeStyle = isDevice ? palette.deviceStroke : palette.furnStroke;
-  ctx.lineWidth = isDevice ? 2.4 : 1.8;
-
-  if (id.includes('round') || id === 'plant_potted' || id === 'potted_plant' || id === 'courtyard_tree' || id === 'bar_stool' || id === 'floor_lamp') {
-    ctx.beginPath();
-    ctx.ellipse(0, 0, wPx * 0.5, dPx * 0.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    if (id === 'plant_potted' || id === 'potted_plant' || id === 'courtyard_tree') {
-      ctx.beginPath();
-      ctx.ellipse(0, 0, wPx * 0.28, dPx * 0.28, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-  } else if (id === 'bathtub') {
-    ctx.beginPath();
-    ctx.roundRect(-wPx * 0.5, -dPx * 0.5, wPx, dPx, Math.min(wPx, dPx) * 0.46);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(0, 0, wPx * 0.38, dPx * 0.34, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  } else if (id.startsWith('staircase_')) {
-    ctx.fillRect(-wPx * 0.5, -dPx * 0.5, wPx, dPx);
-    ctx.strokeRect(-wPx * 0.5, -dPx * 0.5, wPx, dPx);
-    for (let i = 1; i < 8; i++) {
-      const y = -dPx * 0.5 + (dPx / 8) * i;
-      ctx.beginPath();
-      ctx.moveTo(-wPx * 0.5, y);
-      ctx.lineTo(wPx * 0.5, y);
-      ctx.stroke();
-    }
-  } else {
-    ctx.fillRect(-wPx * 0.5, -dPx * 0.5, wPx, dPx);
-    ctx.strokeRect(-wPx * 0.5, -dPx * 0.5, wPx, dPx);
-    if (id.startsWith('bed_')) {
-      const pW = wPx * 0.34;
-      const pD = Math.min(dPx * 0.17, 28);
-      ctx.strokeRect(-wPx * 0.42, -dPx * 0.42, pW, pD);
-      ctx.strokeRect(wPx * 0.08, -dPx * 0.42, pW, pD);
-      ctx.beginPath();
-      ctx.moveTo(-wPx * 0.5, -dPx * 0.12);
-      ctx.lineTo(wPx * 0.5, -dPx * 0.12);
-      ctx.stroke();
-    } else if (id.includes('wardrobe') || id.includes('cabinet')) {
-      ctx.beginPath();
-      ctx.setLineDash([5, 5]);
-      ctx.moveTo(-wPx * 0.5, -dPx * 0.5);
-      ctx.lineTo(wPx * 0.5, dPx * 0.5);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-  }
-  ctx.restore();
-}
-
+/** 升维扫光过渡带：暖香槟金柔光（替代旧橙色炫光） */
 function createWarmRevealLineTexture(): THREE.CanvasTexture | null {
   const created = createCanvas2D(64, 128);
   if (!created) return null;
   const { canvas, ctx } = created;
   const g = ctx.createLinearGradient(0, 0, 0, 128);
-  g.addColorStop(0.0, 'rgba(232, 118, 44, 0.0)');
-  g.addColorStop(0.62, 'rgba(232, 118, 44, 0.12)');
-  g.addColorStop(0.88, 'rgba(245, 158, 66, 0.55)');
-  g.addColorStop(0.95, 'rgba(255, 224, 178, 0.94)');
-  g.addColorStop(1.0, 'rgba(232, 118, 44, 0.0)');
+  g.addColorStop(0.0, 'rgba(214, 186, 128, 0.0)');
+  g.addColorStop(0.62, 'rgba(214, 186, 128, 0.1)');
+  g.addColorStop(0.88, 'rgba(232, 206, 150, 0.5)');
+  g.addColorStop(0.95, 'rgba(255, 244, 222, 0.92)');
+  g.addColorStop(1.0, 'rgba(214, 186, 128, 0.0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 128);
   const tex = new THREE.CanvasTexture(canvas);
@@ -751,9 +275,10 @@ uniform float uOpacity;
 uniform float uDissolve;
 uniform vec3 uMistColor;
 uniform float uMistStrength;
+uniform float uLodBias;
 varying vec2 vUv;
 void main(){
-  vec4 texel=texture2D(uMap,vUv);
+  vec4 texel=texture2D(uMap,vUv,uLodBias);
   if(texel.a<0.004) discard;
   float diag=vUv.x*0.42+(1.0-vUv.y)*0.58;
   float edge=mix(-0.50,1.50,uDissolve);
@@ -774,10 +299,13 @@ export function createBlueprintMorphController(
     onPhotoLoaded?: () => void;
     /** 2D 俯视/入场起点的水平左偏系数（默认 0 严格居中，避免收起面板时向左硬偏） */
     planLeftOffsetRatio?: number;
+    /** 2D 图纸超采样尺寸（默认按设备能力：桌面 4096 / 移动 2048） */
+    planTextureSize?: PlanTextureSize;
   }
 ): BlueprintMorphController {
   const paperStyle = options?.paperStyle ?? 'warm';
   const maxAnisotropy = Math.max(1, Math.min(16, options?.maxAnisotropy ?? 16));
+  const planTextureSize = options?.planTextureSize ?? resolvePlanTextureSize();
   const onPhotoLoaded = options?.onPhotoLoaded;
   const root = new THREE.Group();
   root.name = 'fx_blueprint_morph';
@@ -790,7 +318,7 @@ export function createBlueprintMorphController(
   const trackMat = <T extends THREE.Material>(m: T): T => (trackedMats.push(m), m);
 
   const { boundsMm } = compiled;
-  const marginMm = 1480;
+  const marginMm = resolvePlanMarginMm(paperStyle);
   const backdrop2d = compiled.spec.meta.backdrop2d;
 
   let sheetMinXMm = boundsMm.minX - marginMm;
@@ -846,21 +374,23 @@ export function createBlueprintMorphController(
   const normCzM = mm(boundsMm.centerY);
 
   let disposed = false;
-  let lightPlanTex = paperStyle === 'apple' ? null : createArchitecturalPlanTexture(compiled, false, marginMm, paperStyle, maxAnisotropy);
+  const buildPlanTex = (isDarkTheme: boolean) =>
+    createArchitecturalPlanTexture(compiled, { isDarkTheme, marginMm, paperStyle, maxAnisotropy, textureSize: planTextureSize });
+  let lightPlanTex = paperStyle === 'apple' ? null : buildPlanTex(false);
   if (lightPlanTex) trackedTexs.push(lightPlanTex);
-  let darkPlanTex = createArchitecturalPlanTexture(compiled, true, marginMm, paperStyle, maxAnisotropy);
+  let darkPlanTex = buildPlanTex(true);
   if (darkPlanTex) trackedTexs.push(darkPlanTex);
 
   const ensurePlanTex = (isDark: boolean): THREE.CanvasTexture | null => {
     if (isDark) {
       if (!darkPlanTex && !disposed) {
-        darkPlanTex = createArchitecturalPlanTexture(compiled, true, marginMm, paperStyle, maxAnisotropy);
+        darkPlanTex = buildPlanTex(true);
         if (darkPlanTex) trackedTexs.push(darkPlanTex);
       }
       return darkPlanTex;
     }
     if (!lightPlanTex && !disposed) {
-      lightPlanTex = createArchitecturalPlanTexture(compiled, false, marginMm, paperStyle, maxAnisotropy);
+      lightPlanTex = buildPlanTex(false);
       if (lightPlanTex) trackedTexs.push(lightPlanTex);
     }
     return lightPlanTex;
@@ -918,6 +448,7 @@ export function createBlueprintMorphController(
     uDissolve: { value: 0 },
     uMistColor: { value: new THREE.Color(0xffffff) },
     uMistStrength: { value: 0 },
+    uLodBias: { value: PLAN_TEXTURE_LOD_BIAS },
   };
   const normSheetMat = trackMat(
     new THREE.ShaderMaterial({
@@ -939,7 +470,7 @@ export function createBlueprintMorphController(
   const revealMat = trackMat(
     new THREE.MeshBasicMaterial({
       ...(revealTex ? { map: revealTex } : {}),
-      color: 0xf59e42, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+      color: 0xe2c98f, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
     })
   );
   const revealMesh = new THREE.Mesh(makeFlatPlane(sheetW * 0.96, revealTrailDepth), revealMat);
@@ -948,7 +479,7 @@ export function createBlueprintMorphController(
   revealMesh.raycast = NO_RAYCAST;
   root.add(revealMesh);
 
-  const inkMat = trackMat(new THREE.LineBasicMaterial({ color: 0xebe4d8, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+  const inkMat = trackMat(new THREE.LineBasicMaterial({ color: 0xe6d2a4, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
   const inkLines = new THREE.LineSegments(trackGeo(buildArchitecturalWallInkGeometry(compiled)), inkMat);
   inkLines.renderOrder = 9;
   inkLines.raycast = NO_RAYCAST;
@@ -1057,10 +588,11 @@ export function createBlueprintMorphController(
       }
       sheetMat.color.setHex(0xffffff);
     }
-    inkMat.color.setHex(isDark ? 0xa4adbc : 0x1e2228);
-    revealMat.color.setHex(isDark ? 0xf59e42 : 0xd95b16);
+    // 立体墙体生长建筑墨线：暗夜暖香槟发丝 / 日间石墨墨线
+    inkMat.color.setHex(isDark ? 0xe6d2a4 : 0x2e2924);
+    revealMat.color.setHex(isDark ? 0xe2c98f : 0xb08d52);
     if (desiredTex && normSheetUniforms.uMap.value !== desiredTex) normSheetUniforms.uMap.value = desiredTex;
-    normSheetUniforms.uMistColor.value.setHex(isDark ? 0x12151b : 0xf5f5f7);
+    normSheetUniforms.uMistColor.value.setHex(isDark ? 0x111216 : 0xfdfbf7);
   };
 
   const applyFlat2DPose = (built: BuiltThreeFloorPlan | null, isDark: boolean) => {
@@ -1297,7 +829,8 @@ export function createBlueprintMorphController(
         }
       }
 
-      laserScanline.update(wallPhase + 0.37 * smoothstep(0.48, 1, p), theme, elapsedSec);
+      // 独立视图入场直接从立体扫光面开始（2D 平面掠光仅用于首页 Hero 节奏）
+      laserScanline.update(Math.max(OPTICAL_FLOOR_SWEEP_END, wallPhase + 0.37 * smoothstep(0.48, 1, p)), theme, elapsedSec);
       built?.architecturalPolish.setMorphState(wallGrow, smoothstep(0.32, 0.72, p));
 
       const revealT = clamp((p - 0.14) / 0.54, 0, 1);
@@ -1403,10 +936,8 @@ export function createBlueprintMorphController(
     const isDark = theme === 'night';
 
     const isPortrait = aspect < 0.92;
-    const basePlanY = spanM * (isPortrait ? 3.15 : 3.5);
-    const portraitFitY = (spanM * 1.18) / (2 * Math.tan(THREE.MathUtils.degToRad(planFov * 0.5)) * aspect);
-    heroPlanTargetVec.set(normCxM, 0, normCzM + (isPortrait ? spanM * 0.05 : 0));
-    heroPlanPosVec.set(heroPlanTargetVec.x, isPortrait ? Math.max(basePlanY, portraitFitY) : basePlanY, heroPlanTargetVec.z + spanM * 0.04);
+    heroPlanTargetVec.set(normCxM, 0, normCzM + spanM * (isPortrait ? 0.05 : HERO_PLAN_LANDSCAPE_LIFT));
+    heroPlanPosVec.set(heroPlanTargetVec.x, computeHeroPlanCameraHeight(spanM, aspect, planFov), heroPlanTargetVec.z + spanM * 0.04);
 
     const camU = clamp((p - 0.18) / 0.74, 0, 1);
     if (camera && targetVec && !allowOrbitOverride) {
@@ -1503,10 +1034,11 @@ export function createBlueprintMorphController(
     const laserState = laserScanline.update(p, theme, p * 4.0);
     built?.architecturalPolish.setMorphState(maxWallGrow, smoothstep(0.42, 0.74, p));
 
-    const inkEnv = easeInOutSine(clamp((p - 0.18) / 0.05, 0, 1)) * (1 - easeInOutSine(clamp((p - 0.34) / 0.07, 0, 1)));
+    // 立体墙体生长建筑墨线：随外墙→隔墙错落拔起同步生长，门窗落位后柔和消隐
+    const inkEnv = easeInOutSine(clamp((p - 0.17) / 0.05, 0, 1)) * (1 - easeInOutSine(clamp((p - 0.37) / 0.09, 0, 1)));
     inkLines.visible = inkEnv > 0.01;
-    inkLines.scale.set(1, Math.max(0.001, easeInOutQuart(clamp((p - 0.18) / 0.16, 0, 1))), 1);
-    inkMat.opacity = inkEnv * (isDark ? 0.52 : 0.58);
+    inkLines.scale.set(1, Math.max(0.001, easeInOutQuart(clamp((p - 0.17) / 0.2, 0, 1))), 1);
+    inkMat.opacity = inkEnv * (isDark ? 0.82 : 0.7);
 
     root.visible = sheetMesh.visible || normSheetMesh.visible || inkLines.visible || laserState.visible;
 

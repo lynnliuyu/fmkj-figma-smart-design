@@ -25,7 +25,14 @@ vi.mock('next/link', () => ({
   ),
 }))
 
-import { CasaSerraHome } from '@/components/home-stage/casa-serra-home'
+import {
+  CasaSerraHome,
+  GROWTH_KEYFRAMES,
+  GROWTH_MS,
+  RETURN_TO_PLAN_MS,
+  growthProgressAt,
+  returnProgressAt,
+} from '@/components/home-stage/casa-serra-home'
 import {
   AUTOMATION_SCRIPTS,
   DEFAULT_QUOTE_ECOSYSTEM_ID,
@@ -157,6 +164,32 @@ describe('首页画廊', () => {
     }
     act(() => root.render(<CasaSerraHome desktopAllowed desktopReleases={RELEASED_MANIFEST} />))
     expect(container.querySelector('a[href="/projects"]')?.textContent).toBe('进入工作台')
+  })
+
+  it('电影级 2D→3D 升维与回落缓动曲线严格单调且覆盖 5 阶段高光节点 (#553)', () => {
+    expect(RETURN_TO_PLAN_MS).toBeGreaterThanOrEqual(650)
+    expect(RETURN_TO_PLAN_MS).toBeLessThanOrEqual(800)
+    expect(GROWTH_MS).toBeGreaterThanOrEqual(5800)
+    expect(GROWTH_MS).toBeLessThanOrEqual(6400)
+
+    expect(returnProgressAt(0)).toBe(1)
+    expect(returnProgressAt(RETURN_TO_PLAN_MS)).toBe(0)
+    let prevRet = 1
+    for (let t = 20; t <= RETURN_TO_PLAN_MS; t += 20) {
+      const cur = returnProgressAt(t)
+      expect(cur).toBeLessThanOrEqual(prevRet)
+      prevRet = cur
+    }
+
+    for (const [ms, expected] of GROWTH_KEYFRAMES) {
+      expect(growthProgressAt(ms)).toBeCloseTo(expected, 6)
+    }
+    let prevGrow = 0
+    for (let t = 50; t <= GROWTH_MS; t += 50) {
+      const cur = growthProgressAt(t)
+      expect(cur).toBeGreaterThanOrEqual(prevGrow)
+      prevGrow = cur
+    }
   })
 })
 
