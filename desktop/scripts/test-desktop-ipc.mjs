@@ -87,12 +87,24 @@ test('desktop:navigate 只放行桌面业务路由白名单与允许查询参数
   assert.deepEqual(await handlers.get('desktop:navigate')(event, '/smart-home'), { action: 'navigate' })
   assert.deepEqual(calls.at(-1), { name: 'navigate', args: ['/smart-home', event] })
 
-  // 过滤非白名单查询参数并剥离 fragment
+  // 过滤非白名单查询参数并剥离 fragment，同时完整保留报价打印页展示参数
   assert.deepEqual(
     await handlers.get('desktop:navigate')(event, '/projects/42?tab=quote&token=leak#secret'),
     { action: 'navigate' },
   )
   assert.deepEqual(calls.at(-1), { name: 'navigate', args: ['/projects/42?tab=quote', event] })
+
+  assert.deepEqual(
+    await handlers.get('desktop:navigate')(
+      event,
+      '/print/quotes/q1?layout=standard&style=classic&markers=product&plans=0&auto=pdf&token=leak#frag',
+    ),
+    { action: 'navigate' },
+  )
+  assert.deepEqual(calls.at(-1), {
+    name: 'navigate',
+    args: ['/print/quotes/q1?layout=standard&style=classic&markers=product&plans=0', event],
+  })
 
   for (const blocked of [
     'https://evil.com/x',
@@ -110,7 +122,7 @@ test('desktop:navigate 只放行桌面业务路由白名单与允许查询参数
       `未拦截非法路由 ${blocked}`,
     )
   }
-  assert.equal(calls.length, 2)
+  assert.equal(calls.length, 3)
 })
 
 test('不受信任来源一律 FORBIDDEN，动作不会执行', async () => {

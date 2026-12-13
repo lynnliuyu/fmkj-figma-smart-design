@@ -101,6 +101,60 @@ check('deepLinkToUrl / findDeepLinkArg / urlToDeepLink / sanitizeCopyableLink / 
     urls.sanitizeCopyableLink('https://fmkj.top/projects/42?tab=quote&secret=1#h', server),
     'https://fmkj.top/projects/42?tab=quote',
   )
+  // 打印页展示参数完整保留（r3 回归防护）：报价/方案/图纸/交底/合同/布线/验收/采购/勘测/售后
+  assert.equal(
+    urls.sanitizeCopyableLink(
+      'https://fmkj.top/print/quotes/q1?layout=standard&style=classic&markers=product&plans=0&auto=pdf&token=leak#frag',
+      server,
+    ),
+    'https://fmkj.top/print/quotes/q1?layout=standard&style=classic&markers=product&plans=0',
+  )
+  assert.equal(
+    urls.urlToDeepLink(
+      'https://fmkj.top/print/quotes/q1?layout=standard&style=classic&markers=product&plans=0&token=leak',
+      'fanmeng',
+      server,
+    ),
+    'fanmeng://open/print/quotes/q1?layout=standard&style=classic&markers=product&plans=0',
+  )
+  assert.equal(
+    urls.sanitizeCopyableLink(
+      'https://fmkj.top/print/projects/p1/proposal?template=qixu&markers=product&scope=no-lights&quoteId=q1&token=leak',
+      server,
+    ),
+    'https://fmkj.top/print/projects/p1/proposal?template=qixu&markers=product&scope=no-lights&quoteId=q1',
+  )
+  assert.equal(
+    urls.sanitizeCopyableLink(
+      'https://fmkj.top/print/projects/p1/plans?style=classic&layout=a4&scope=all&quoteId=q1&secret=1',
+      server,
+    ),
+    'https://fmkj.top/print/projects/p1/plans?style=classic&layout=a4&scope=all&quoteId=q1',
+  )
+  assert.equal(
+    urls.sanitizeCopyableLink(
+      'https://fmkj.top/print/projects/p1/checklist?style=classic&layout=compact&scope=all&quoteId=q1',
+      server,
+    ),
+    'https://fmkj.top/print/projects/p1/checklist?style=classic&layout=compact&scope=all&quoteId=q1',
+  )
+  assert.equal(
+    urls.sanitizeCopyableLink('https://fmkj.top/print/contracts/c1?style=classic&layout=standard&extra=1', server),
+    'https://fmkj.top/print/contracts/c1?style=classic&layout=standard',
+  )
+  assert.equal(
+    urls.sanitizeCopyableLink('https://fmkj.top/print/projects/p1/wiring?style=classic&layout=room', server),
+    'https://fmkj.top/print/projects/p1/wiring?style=classic&layout=room',
+  )
+  assert.equal(
+    urls.sanitizeCopyableLink('https://fmkj.top/print/projects/p1/handover?style=classic&extra=1', server),
+    'https://fmkj.top/print/projects/p1/handover?style=classic',
+  )
+  assert.equal(
+    urls.sanitizeCopyableLink('https://fmkj.top/print/projects/p1/after-sales?style=classic&backup=1', server),
+    'https://fmkj.top/print/projects/p1/after-sales?style=classic&backup=1',
+  )
+  assert.equal(urls.sanitizeCopyableLink('https://fmkj.top/print/export-file?id=1&name=a.pdf', server), 'https://fmkj.top/projects')
   assert.equal(urls.sanitizeCopyableLink('https://fmkj.top/admin/secret', server), 'https://fmkj.top/projects')
   assert.equal(urls.sanitizeCopyableLink('https://evil.com/share/tok_abc12345', server), 'https://fmkj.top/projects')
 

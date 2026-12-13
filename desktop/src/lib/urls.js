@@ -88,8 +88,32 @@ const DESKTOP_ROUTE_RULES = Object.freeze([
     queryParams: new Set(),
   },
   {
-    pattern: /^\/print\/(?:quotes|contracts|projects)\/[^/?#]+(?:\/[^/?#]+)*\/?$/,
-    queryParams: new Set(['template', 'theme', 'layout', 'mode', 'scope', 'sheet', 'quoteId']),
+    pattern: /^\/print\/quotes\/[^/?#]+\/?$/,
+    queryParams: new Set(['layout', 'template', 'style', 'markers', 'plans']),
+  },
+  {
+    pattern: /^\/print\/contracts\/[^/?#]+\/?$/,
+    queryParams: new Set(['style', 'layout']),
+  },
+  {
+    pattern: /^\/print\/projects\/[^/?#]+\/proposal\/?$/,
+    queryParams: new Set(['template', 'markers', 'scope', 'quoteId', 'embed']),
+  },
+  {
+    pattern: /^\/print\/projects\/[^/?#]+\/(?:plans|checklist)\/?$/,
+    queryParams: new Set(['style', 'layout', 'scope', 'quoteId']),
+  },
+  {
+    pattern: /^\/print\/projects\/[^/?#]+\/wiring\/?$/,
+    queryParams: new Set(['style', 'layout']),
+  },
+  {
+    pattern: /^\/print\/projects\/[^/?#]+\/(?:handover|procurement|survey)\/?$/,
+    queryParams: new Set(['style']),
+  },
+  {
+    pattern: /^\/print\/projects\/[^/?#]+\/after-sales\/?$/,
+    queryParams: new Set(['style', 'backup']),
   },
 ])
 
