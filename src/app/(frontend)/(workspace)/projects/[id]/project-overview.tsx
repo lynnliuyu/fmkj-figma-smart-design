@@ -1,16 +1,100 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Box, MapPinned, Pencil } from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
+import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
+import { Panel } from '@/components/panel'
 import { yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 
 import { ProjectForm, type ProjectFormValues } from '../project-form'
-import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
-import { Panel } from '@/components/panel'
+import { OverviewKpiCards } from './overview-kpi-cards'
+import type { ProjectVisualOverview } from './overview-summary'
+import { OverviewVisualBoard } from './overview-visual-board'
+import { OverviewWorkflowBar } from './overview-workflow-bar'
+
+function createFallbackOverview(projectId: string, twin3dEnabled: boolean): ProjectVisualOverview {
+  const steps: ProjectVisualOverview['workflow']['steps'] = [
+    {
+      key: 'floorplan',
+      index: 1,
+      title: '上传底图',
+      detail: '待上传户型图',
+      href: `/projects/${projectId}/point-map`,
+      state: 'current',
+    },
+    {
+      key: 'points',
+      index: 2,
+      title: '2D 布点',
+      detail: '待放置设备点位',
+      href: `/projects/${projectId}/point-map`,
+      state: 'upcoming',
+    },
+    {
+      key: 'quote',
+      index: 3,
+      title: '生成报价',
+      detail: '待生成报价单',
+      href: `/projects/${projectId}/quotes`,
+      state: 'upcoming',
+    },
+    ...(twin3dEnabled
+      ? [
+          {
+            key: 'twin3d' as const,
+            index: 4,
+            title: '3D 空间',
+            detail: '需先上传底图',
+            href: `/projects/${projectId}/twin-3d`,
+            state: 'upcoming' as const,
+          },
+        ]
+      : []),
+    {
+      key: 'delivery',
+      index: twin3dEnabled ? 5 : 4,
+      title: '合同与分享',
+      detail: '待起草与分享',
+      href: `/projects/${projectId}/contract`,
+      state: 'upcoming',
+    },
+  ]
+
+  return {
+    floors: [],
+    floorCount: 0,
+    roomCount: 0,
+    pointCount: 0,
+    unassignedPointCount: 0,
+    rooms: [],
+    systems: [],
+    quotes: { count: 0, primary: null, primarySource: null, recent: [] },
+    twin3d: { enabled: twin3dEnabled, totalFloors: 0, readyFloors: 0 },
+    contract: { status: 'none', label: '未起草', number: null, amount: null },
+    share: {
+      status: 'off',
+      active: false,
+      hasPassword: false,
+      expired: false,
+      label: '未开启',
+      detail: '业主免登录分享未开启',
+    },
+    workflow: {
+      steps,
+      completedCount: 0,
+      totalCount: steps.length,
+      nextAction: {
+        headline: '先上传户型底图，即可快速布点并自动生成报价与 3D 空间。',
+        ctaLabel: '去上传底图',
+        href: `/projects/${projectId}/point-map`,
+      },
+    },
+  }
+}
 
 export type ProjectOverviewData = {
   id: string
@@ -27,8 +111,8 @@ export type ProjectOverviewData = {
   stage: { label: string; variant: 'neutral' | 'info' | 'warning' | 'success' }
 }
 
-/** 一项资料：没填写时显示浅色的「未填写」，不留空白 */
-function Field({
+/** 紧凑档案项：有值时清晰展示，未填项淡化且不占多余空间。 */
+function ArchiveField({
   label,
   value,
   className,
@@ -45,8 +129,8 @@ function Field({
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd
         className={cn(
-          'mt-1 text-sm break-words',
-          empty ? 'text-muted-foreground' : 'font-medium text-foreground',
+          'mt-0.5 text-sm break-words',
+          empty ? 'text-muted-foreground/80' : 'font-medium text-foreground',
         )}
       >
         {children ?? (value || '未填写')}
@@ -56,11 +140,15 @@ function Field({
 }
 
 /**
- * 项目信息：紧凑清爽的项目核心档案（客户与房屋、方案配置、备注与需求），
- * 点「编辑信息」进入表单；删除项目只在编辑视图底部出现。
+ * 项目总览：
+ * 1. 顶部 4 项核心指标概览卡（户型点位 / 报价方案 / 3D 空间 / 合同与业主分享）；
+ * 2. 全流程 5 步可视化进度条与下一步建议；
+ * 3. 主画板（户型点位缩略预览 + 房间分布、设备系统占比与最近报价快链）；
+ * 4. 下半区紧凑收纳客户档案、平台预算、需求摘要与备注；点「编辑信息」进入 ProjectForm 与 DeleteProject。
  */
 export function ProjectOverview({
   data,
+  summary,
   form,
   owners,
   readOnly,
@@ -68,6 +156,7 @@ export function ProjectOverview({
   danger,
 }: {
   data: ProjectOverviewData
+  summary?: ProjectVisualOverview
   form: ProjectFormValues
   owners?: { value: string; label: string }[]
   readOnly: boolean
@@ -81,6 +170,11 @@ export function ProjectOverview({
     requestAnimationFrame(() => editButton.current?.focus())
   }
 
+  const effectiveSummary = useMemo(
+    () => summary ?? createFallbackOverview(data.id, twin3dEnabled),
+    [summary, data.id, twin3dEnabled],
+  )
+
   if (editing) {
     return (
       <div className={WORKBENCH_PAGE_CLASS}>
@@ -90,15 +184,60 @@ export function ProjectOverview({
     )
   }
 
+  const metaLine = [data.community, data.platform, data.budget ? `预算 ${yuan(data.budget)}` : null]
+    .filter(Boolean)
+    .join(' · ')
+
+  const archiveFields = [
+    data.customerName ? { key: 'customerName', label: '客户姓名', value: data.customerName } : null,
+    data.customerPhone
+      ? {
+          key: 'customerPhone',
+          label: '联系电话',
+          node: (
+            <a
+              href={`tel:${data.customerPhone}`}
+              className="font-medium text-foreground underline-offset-4 hover:underline tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {data.customerPhone}
+            </a>
+          ),
+        }
+      : null,
+    data.platform ? { key: 'platform', label: '主平台', value: data.platform } : null,
+    data.community ? { key: 'community', label: '小区 / 楼盘', value: data.community } : null,
+    data.address ? { key: 'address', label: '房号 / 详细地址', value: data.address } : null,
+    data.budget
+      ? {
+          key: 'budget',
+          label: '项目预算',
+          node: <span className="tabular-nums">{yuan(data.budget)}</span>,
+        }
+      : null,
+  ].filter((item): item is NonNullable<typeof item> => item !== null)
+
+  const missingArchiveLabels = [
+    !data.customerName ? '客户姓名' : null,
+    !data.customerPhone ? '联系电话' : null,
+    !data.platform ? '主平台' : null,
+    !data.community ? '小区 / 楼盘' : null,
+    !data.address ? '房号地址' : null,
+    !data.budget ? '预算' : null,
+  ].filter((label): label is string => label !== null)
+
   return (
     <div className={WORKBENCH_PAGE_CLASS}>
+      {/* 页头 */}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className={WORKBENCH_SECTION_HEADING_CLASS}>项目信息</h2>
+            <h2 className={WORKBENCH_SECTION_HEADING_CLASS}>项目总览</h2>
             <Badge variant={data.stage.variant} label={data.stage.label} />
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">更新于 {data.updated}</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            更新于 {data.updated}
+            {metaLine ? ` · ${metaLine}` : ''}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -130,70 +269,90 @@ export function ProjectOverview({
         </div>
       </header>
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        <div className="flex min-w-0 flex-col gap-5 lg:col-span-2">
-          <Panel id="overview-customer" title="客户与房屋" flush>
-            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 px-6 py-4">
-              <div className="min-w-0">
-                <p className="text-xs text-muted-foreground">客户</p>
-                <p
+      {/* 1. 顶部 4 项核心指标概览卡 */}
+      <OverviewKpiCards projectId={data.id} summary={effectiveSummary} />
+
+      {/* 2. 全流程 5 步可视化进度条 + 下一步建议 */}
+      <OverviewWorkflowBar summary={effectiveSummary} />
+
+      {/* 3. 主画板：户型点位预览 + 房间与设备分布 + 最近报价 */}
+      <OverviewVisualBoard projectId={data.id} summary={effectiveSummary} />
+
+      {/* 4. 紧凑下半区：客户档案、平台预算、需求摘要与备注 */}
+      <div className="grid gap-5 lg:grid-cols-12" data-slot="overview-archive-section">
+        <div className="min-w-0 lg:col-span-7">
+          <Panel
+            id="overview-customer"
+            title="客户与房屋档案"
+            actions={
+              !readOnly ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setEditing(true)}
+                  icon={<Pencil />}
+                  label="补充 / 修改"
+                />
+              ) : null
+            }
+          >
+            {archiveFields.length > 0 ? (
+              <div className="space-y-4">
+                <dl
                   className={cn(
-                    'mt-1 truncate text-lg font-semibold tracking-tight',
-                    !data.customerName && 'font-normal text-muted-foreground',
+                    'grid gap-x-6 gap-y-4',
+                    archiveFields.length === 1
+                      ? 'grid-cols-1'
+                      : archiveFields.length === 2
+                        ? 'sm:grid-cols-2'
+                        : 'sm:grid-cols-3',
                   )}
                 >
-                  {data.customerName || '未填写客户姓名'}
-                </p>
+                  {archiveFields.map((item) => (
+                    <ArchiveField key={item.key} label={item.label} value={item.value}>
+                      {item.node}
+                    </ArchiveField>
+                  ))}
+                </dl>
+                {missingArchiveLabels.length > 0 ? (
+                  <p className="border-t border-border/60 pt-3 text-xs text-muted-foreground">
+                    待补充：{missingArchiveLabels.join('、')}
+                  </p>
+                ) : null}
               </div>
-              {data.customerPhone ? (
-                <a
-                  href={`tel:${data.customerPhone}`}
-                  className="rounded-md text-sm font-medium tabular-nums text-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
-                >
-                  {data.customerPhone}
-                </a>
-              ) : (
-                <span className="text-sm text-muted-foreground">未填写电话</span>
-              )}
-            </div>
-            <dl className="grid gap-4 border-t border-border/60 px-6 py-4 sm:grid-cols-2">
-              <Field label="小区 / 楼盘" value={data.community} />
-              <Field label="房号 / 详细地址" value={data.address} />
-            </dl>
-          </Panel>
-
-          <Panel id="overview-notes" title="备注与需求" flush>
-            {data.needSummary ? (
-              <div className="border-b border-border/60 px-6 py-4">
-                <p className="text-xs font-medium text-muted-foreground">业主需求摘要</p>
-                <p className="mt-2 text-sm leading-relaxed whitespace-pre-line text-fg-secondary">
-                  {data.needSummary}
-                </p>
-              </div>
-            ) : null}
-            {data.notes ? (
-              <p className="px-6 py-4 text-sm leading-relaxed whitespace-pre-line text-fg-secondary">
-                {data.notes}
-              </p>
             ) : (
-              <p className="px-6 py-4 text-sm text-muted-foreground">
-                暂无备注{readOnly ? '' : '，点「编辑信息」补充'}。
+              <p className="text-sm text-muted-foreground">
+                尚未完善客户姓名、楼盘地址、主平台与预算
+                {readOnly ? '。' : '，点击右上「编辑信息」快速补齐。'}
               </p>
             )}
           </Panel>
         </div>
 
-        <div className="flex min-w-0 flex-col gap-5">
-          <Panel id="overview-config" title="方案配置">
-            <dl className="grid gap-4">
-              <Field label="主平台" value={data.platform} />
-              <Field label="预算">
-                {data.budget ? (
-                  <span className="tabular-nums">{yuan(data.budget)}</span>
-                ) : undefined}
-              </Field>
-              <Field label="项目名称" value={data.displayName} />
-            </dl>
+        <div className="min-w-0 lg:col-span-5">
+          <Panel id="overview-notes" title="需求摘要与备注" flush>
+            {data.needSummary ? (
+              <div className="border-b border-border/60 px-6 py-4">
+                <p className="text-xs font-medium text-muted-foreground">业主需求摘要</p>
+                <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-line text-fg-secondary">
+                  {data.needSummary}
+                </p>
+              </div>
+            ) : null}
+            {data.notes ? (
+              <div className="px-6 py-4">
+                {data.needSummary ? (
+                  <p className="mb-1.5 text-xs font-medium text-muted-foreground">设计师备注</p>
+                ) : null}
+                <p className="text-sm leading-relaxed whitespace-pre-line text-fg-secondary">
+                  {data.notes}
+                </p>
+              </div>
+            ) : !data.needSummary ? (
+              <p className="px-6 py-4 text-sm text-muted-foreground">
+                暂无需求摘要与备注{readOnly ? '' : '，点「编辑信息」补充'}。
+              </p>
+            ) : null}
           </Panel>
         </div>
       </div>

@@ -1,11 +1,13 @@
 import { cache } from 'react'
-import { notFound, redirect } from 'next/navigation'
+import { redirect } from 'next/navigation'
 
 import { appAuth } from '@/lib/app-auth'
 import { countScenePoints } from '@/lib/point-count'
 import { getPayloadClient } from '@/lib/payload'
 import { getProjectRole, type CollaboratorItem } from '@/lib/project-access'
 import { redirectToLogin } from '@/lib/login-redirect'
+
+import { buildShareOverviewState, type OverviewQuoteItemInput } from './overview-summary'
 
 /**
  * 项目板块共用的数据读取。用 React cache 去重：同一次请求里布局和页面只查一次。
@@ -134,4 +136,76 @@ export const getProjectDeals = cache(async (id: string) => {
     }),
   ])
   return { quotes: quotes.docs, contract: contracts.docs[0] ?? null }
+})
+
+/**
+ * 项目详情页总览专用的只读可视化聚合查询（与 layout / 报价 / 合同的轻量缓存查询解耦）：
+ * - `pointMap`、`twin3d` 与报价明细行均严格走 `overrideAccess: false` + 当前登录 `user`；
+ * - 业主免登录分享状态（`shareConfig`）仅在 `getProject(id)` 已核验项目成员角色后读取，
+ *   且在服务端立刻脱敏为布尔状态摘要，绝不向客户端透出 `token` 或 `passwordHash`。
+ */
+export const getProjectOverviewVisuals = cache(async (id: string) => {
+  const { user, payload, project } = await getProject(id)
+
+  const [visualDoc, quoteItemDocs, shareDoc] = await Promise.all([
+    payload
+      .findByID({
+        collection: 'projects',
+        id: project.id,
+        depth: 0,
+        user,
+        overrideAccess: false,
+        select: {
+          pointMap: true,
+          twin3d: true,
+        },
+      })
+      .catch(() => null),
+    payload
+      .find({
+        collection: 'quotes',
+        where: { project: { equals: project.id } },
+        sort: '-updatedAt',
+        limit: 100,
+        pagination: false,
+        depth: 0,
+        user,
+        overrideAccess: false,
+        select: {
+          items: {
+            id: true,
+            name: true,
+            sku: true,
+            price: true,
+            pricePending: true,
+          },
+        },
+      })
+      .catch(() => ({ docs: [] })),
+    payload
+      .findByID({
+        collection: 'projects',
+        id: project.id,
+        depth: 0,
+        overrideAccess: true,
+        select: {
+          shareConfig: true,
+        } as never,
+      })
+      .catch(() => null),
+  ])
+
+  const quoteItemsById = new Map<string, readonly OverviewQuoteItemInput[]>()
+  for (const doc of quoteItemDocs.docs) {
+    const rows = Array.isArray(doc.items) ? (doc.items as OverviewQuoteItemInput[]) : []
+    quoteItemsById.set(String(doc.id), rows)
+  }
+
+  const rawShare = (shareDoc as { shareConfig?: unknown } | null)?.shareConfig
+  return {
+    pointMap: (visualDoc as { pointMap?: unknown } | null)?.pointMap ?? null,
+    twin3d: (visualDoc as { twin3d?: unknown } | null)?.twin3d ?? null,
+    quoteItemsById,
+    share: buildShareOverviewState(rawShare),
+  }
 })
