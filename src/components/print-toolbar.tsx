@@ -18,6 +18,7 @@ import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu'
 import { Popover } from '@astryxdesign/core/Popover'
 import { useToast } from '@astryxdesign/core/Toast'
+import { useDesktopBridge } from '@/components/desktop-chrome'
 import {
   PdfExportResultDialog,
   savePdfBlobWithPicker,
@@ -70,6 +71,7 @@ export function PrintToolbar({
   const [exportResult, setExportResult] = useState<PdfExportResultState | null>(null)
   const [copied, setCopied] = useState(false)
   const [inMiniProgram, setInMiniProgram] = useState(false)
+  const desktopBridge = useDesktopBridge()
   const showToast = useToast()
   const searchParams = useSearchParams()
   const autoTriggered = useRef(false)
@@ -199,18 +201,70 @@ export function PrintToolbar({
     return () => clearTimeout(t)
   }, [searchParams, exportPdf, locked])
 
+  const exportNativePdf = useCallback(async () => {
+    if (!desktopBridge?.printToPdf) {
+      await exportPdf()
+      return
+    }
+    setBusy('pdf')
+    try {
+      await waitForPageAssets()
+      const res = await desktopBridge.printToPdf({
+        fileName: `${exportName}.pdf`,
+        landscape: wide,
+        printBackground: true,
+      })
+      if (res?.canceled) return
+      if (res?.ok) {
+        showToast({ body: '已保存原生矢量 PDF' })
+        return
+      }
+      showToast({ body: res?.error || '矢量 PDF 保存失败，请重试', type: 'error' })
+    } catch {
+      showToast({ body: '矢量 PDF 保存失败，请重试', type: 'error' })
+    } finally {
+      setBusy(null)
+    }
+  }, [desktopBridge, exportName, exportPdf, showToast, wide])
+
   const exportImages = async () => {
     setBusy('img')
     try {
       const pages = [...document.querySelectorAll<HTMLElement>('[data-export-page]')]
       const urls = await renderPagesToPngDataUrls(pages)
-      for (const [i, url] of urls.entries()) {
-        const a = document.createElement('a')
-        a.href = url
-        a.download =
+      if (!urls.length) return
+      const files = urls.map((url, i) => ({
+        name:
           urls.length > 1
             ? `${exportName}-${String(i + 1).padStart(2, '0')}.jpg`
-            : `${exportName}.jpg`
+            : `${exportName}.jpg`,
+        dataUrl: url,
+      }))
+
+      // 桌面客户端一次选择目录批量落盘，避免多页导出连弹 N 个系统保存框。
+      if (desktopBridge?.saveBatchDirectory) {
+        const res = await desktopBridge.saveBatchDirectory({
+          title: `选择保存位置（共 ${files.length} 张图片）`,
+          files,
+        })
+        if (res?.canceled) return
+        if (!res?.ok) {
+          showToast({ body: res?.error || '批量保存图片失败，请重试', type: 'error' })
+          return
+        }
+        showToast({
+          body:
+            urls.length > 1
+              ? `已一次性保存 ${res.count ?? urls.length} 页高清图片到所选目录`
+              : '已保存高清图片到所选目录',
+        })
+        return
+      }
+
+      for (const file of files) {
+        const a = document.createElement('a')
+        a.href = file.dataUrl
+        a.download = file.name
         a.style.display = 'none'
         document.body.appendChild(a)
         a.click()
@@ -266,22 +320,35 @@ export function PrintToolbar({
     .slice(0, 2)
 
   const exportItems: DropdownMenuOption[] = [
+    ...(desktopBridge?.printToPdf
+      ? [
+          {
+            id: 'native-pdf',
+            label: '保存矢量 PDF',
+            icon: <FileDown className="size-4" />,
+            onClick: () => void exportNativePdf(),
+          },
+        ]
+      : []),
     {
       id: 'pdf',
-      label: '导出 PDF',
+      label: desktopBridge?.printToPdf ? '生成可分享 PDF' : '导出 PDF',
       icon: <FileDown className="size-4" />,
       onClick: () => void exportPdf(),
     },
     {
       id: 'img',
-      label: '导出图片',
+      label: desktopBridge?.saveBatchDirectory ? '批量导出图片到文件夹' : '导出图片',
       icon: <ImageDown className="size-4" />,
       onClick: () => void exportImages(),
     },
   ]
 
   return (
-    <div className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur-xs print:hidden">
+    <div
+      data-slot="print-toolbar"
+      className="desktop-drag-region desktop-print-toolbar sticky top-0 z-20 border-b bg-background/95 backdrop-blur-xs print:hidden"
+    >
       <div
         className={cn(
           'mx-auto flex h-11 items-center justify-between gap-1.5 overflow-x-auto px-2.5 [scrollbar-width:none] sm:gap-2 sm:px-4',

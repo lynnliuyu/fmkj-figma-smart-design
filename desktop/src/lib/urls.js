@@ -45,19 +45,20 @@ function isSafeExternalUrl(url) {
 }
 
 /**
- * 深度链接 → 服务器页面地址，结果一定落在当前服务器上。
+ * 深度链接 → 服务器页面地址，结果一定落在当前服务器上（协议名忽略大小写）。
  *   fanmeng://open/projects/1  → https://服务器/projects/1
- *   fanmeng://projects/1       → https://服务器/projects/1
+ *   FANMENG://projects/1       → https://服务器/projects/1
  */
 function deepLinkToUrl(raw, protocol, serverOrigin) {
+  if (typeof raw !== 'string' || !protocol) return null
   let link
   try {
-    link = new URL(raw)
+    link = new URL(raw.trim())
   } catch {
     return null
   }
-  if (link.protocol !== `${protocol}:`) return null
-  const host = link.hostname === 'open' ? '' : link.hostname
+  if (link.protocol.toLowerCase() !== `${String(protocol).toLowerCase()}:`) return null
+  const host = link.hostname.toLowerCase() === 'open' ? '' : link.hostname
   const segments = `${host}/${link.pathname}`.split('/').filter(Boolean)
   let target
   try {
@@ -66,6 +67,50 @@ function deepLinkToUrl(raw, protocol, serverOrigin) {
     return null
   }
   return isSameOrigin(target.href, serverOrigin) ? target.href : null
+}
+
+/** 从进程参数列表中查找深度链接（忽略协议名大小写，如 FANMENG:// 或 fanmeng://）。 */
+function findDeepLinkArg(argv, protocol) {
+  if (!Array.isArray(argv) || !protocol) return null
+  const prefix = `${String(protocol).toLowerCase()}://`
+  return argv.find((arg) => typeof arg === 'string' && arg.trim().toLowerCase().startsWith(prefix)) || null
+}
+
+/**
+ * 服务器页面地址 → 客户端深度链接（fanmeng://open/...）。
+ * 非同源或无效地址回退到 fanmeng://open/projects。
+ */
+function urlToDeepLink(rawUrl, protocol, serverOrigin) {
+  const scheme = String(protocol || 'fanmeng').toLowerCase()
+  if (!isSameOrigin(rawUrl, serverOrigin)) return `${scheme}://open/projects`
+  try {
+    const parsed = new URL(rawUrl)
+    const cleanPath = parsed.pathname.replace(/^\/+/, '')
+    return `${scheme}://open/${cleanPath}${parsed.search}${parsed.hash}`
+  } catch {
+    return `${scheme}://open/projects`
+  }
+}
+
+/** 校验并规范化站内相对路由（只允许以单个 / 开头、不含换行符的站内路径）。 */
+function normalizeRelativeRoute(input) {
+  if (typeof input !== 'string') return null
+  const trimmed = input.trim()
+  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//')) return null
+  if (/[\r\n\0\\]/.test(trimmed)) return null
+  try {
+    const parsed = new URL(trimmed, 'https://fmkj.local')
+    if (parsed.origin !== 'https://fmkj.local') return null
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`
+  } catch {
+    return null
+  }
+}
+
+/** 判断页面路径是否允许写入「下次启动恢复页」：排除登录/注册/后台/打印/下载/提示页/业主分享页。 */
+function shouldRememberVisitPath(pathname) {
+  if (typeof pathname !== 'string' || !pathname.startsWith('/') || pathname === '/') return false
+  return !/^\/(login|join|auth|admin|print|download|desktop-only|share)(\/|$)/i.test(pathname)
 }
 
 /** 比较版本号：a > b 返回 1，a < b 返回 -1，相等返回 0（忽略预发布后缀）。 */
@@ -110,6 +155,10 @@ module.exports = {
   isSameOrigin,
   isSafeExternalUrl,
   deepLinkToUrl,
+  findDeepLinkArg,
+  urlToDeepLink,
+  normalizeRelativeRoute,
+  shouldRememberVisitPath,
   compareVersions,
   parseUpdateFeed,
 }

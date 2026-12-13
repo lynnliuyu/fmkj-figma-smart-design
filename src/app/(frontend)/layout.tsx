@@ -81,6 +81,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* 旧内核早期提示：head 内联脚本在首次 HTML 解析时执行；等 body 就绪后插入提示，
             不依赖 App chunk/CSS，Edge 100 也能显示。 */}
         {/* 高度由两版写入 html，和主题标记放在同一水合边界，body 只读取 CSS 变量。 */}
+        {/* 首屏主题同步：在 body 解析前写入 data-astryx-theme / data-theme / .dark，消除暗色冷启动白屏。 */}
+        <script dangerouslySetInnerHTML={{ __html: ASTRYX_THEME_INIT_SCRIPT }} />
         <style>{BANNER_OFFSET_CSS}</style>
         <script dangerouslySetInnerHTML={{ __html: BROWSER_WARN_INIT_SCRIPT }} />
         {renderHeadCustomCode(customScripts?.headStart, 'head-start')}

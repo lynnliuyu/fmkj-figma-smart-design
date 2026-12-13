@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 
 import {
@@ -9,6 +10,7 @@ import {
   type DesktopBridge,
   type DesktopTheme,
 } from '@/lib/desktop-bridge'
+import { hasLeaveGuard, runLeaveGuard } from '@/lib/leave-guard'
 
 type WindowWithDesktop = { fanmengDesktop?: unknown }
 
@@ -18,17 +20,19 @@ function bridgeFromWindow(): DesktopBridge | null {
 }
 
 /**
- * 桌面壳融合开关（#296 / LYN-57）。
+ * 桌面壳融合开关（#296 / LYN-57 / #528 D6）。
  *
  * 仅在 Eevee 桌面端里给 `<html>` 写 `data-desktop-platform`：
  * CSS 的所有顶栏拖动条 / 安全边距 / 去硬边样式都挂在这个属性下，
  * 纯浏览器网页版没有它，渲染与现在完全一致。
  *
  * 同时把网页当前浅色 / 深色同步给主进程，Windows 的窗口按钮覆盖层
- * （titleBarOverlay）随之换色，不会在深色模式下发白。
+ * （titleBarOverlay）随之换色，不会在深色模式下发白；
+ * 并订阅主进程 `desktop:navigate` 事件走 SPA 路由，尊重编辑器未保存离开守卫。
  */
 export function DesktopChromeBridge() {
   const { theme, resolvedTheme } = useTheme()
+  const router = useRouter()
 
   React.useEffect(() => {
     const bridge = bridgeFromWindow()
@@ -42,6 +46,27 @@ export function DesktopChromeBridge() {
       delete root.dataset.desktopPlatform
     }
   }, [])
+
+  React.useEffect(() => {
+    const bridge = bridgeFromWindow()
+    if (!bridge?.onNavigate) return
+    return bridge.onNavigate((targetPath) => {
+      if (
+        typeof targetPath !== 'string' ||
+        !targetPath.startsWith('/') ||
+        targetPath.startsWith('//')
+      ) {
+        return
+      }
+      if (!hasLeaveGuard()) {
+        router.push(targetPath)
+        return
+      }
+      void runLeaveGuard(targetPath).then((confirmed) => {
+        if (confirmed) router.push(targetPath)
+      })
+    })
+  }, [router])
 
   React.useEffect(() => {
     if (resolvedTheme !== 'light' && resolvedTheme !== 'dark') return

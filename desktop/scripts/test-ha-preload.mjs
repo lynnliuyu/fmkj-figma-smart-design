@@ -23,6 +23,8 @@ function loadPreload(protocol) {
             invokes.push(callArgs)
             return Promise.resolve(callArgs)
           },
+          on: () => {},
+          removeListener: () => {},
         },
       }
     }
@@ -76,9 +78,11 @@ test('工作台来源：暴露 ha 契约，且不暴露设置页 API', async () 
   assert.deepEqual(invokes.pop(), ['ha:clear'])
 })
 
-test('本地设置页：额外暴露 settings，ha 契约不变', () => {
-  const { api } = loadPreload('file:')
+test('本地设置页：额外暴露 settings 与 ha.test，工作台 ha 契约不变', async () => {
+  const { api, invokes } = loadPreload('file:')
   assert.ok(api.settings, '本地页面必须保留设置 API')
   assert.deepEqual(Object.keys(api.settings).sort(), ['close', 'get', 'reset', 'save', 'test'])
-  assert.deepEqual(Object.keys(api.ha).sort(), [...HA_METHODS].sort())
+  assert.deepEqual(Object.keys(api.ha).sort(), [...HA_METHODS, 'test'].sort())
+  await api.ha.test({ baseUrl: 'http://ha.local:8123', token: 't', extra: 'drop' })
+  assert.deepEqual(invokes.pop(), ['ha:test', { baseUrl: 'http://ha.local:8123', token: 't' }])
 })

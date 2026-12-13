@@ -65,14 +65,28 @@ check('isSafeExternalUrl', () => {
   assert.ok(!urls.isSafeExternalUrl('javascript:alert(1)'))
 })
 
-check('deepLinkToUrl', () => {
+check('deepLinkToUrl / findDeepLinkArg / urlToDeepLink / shouldRememberVisitPath', () => {
   const server = 'https://fmkj.top'
   assert.equal(urls.deepLinkToUrl('fanmeng://open/projects/42', 'fanmeng', server), 'https://fmkj.top/projects/42')
-  assert.equal(urls.deepLinkToUrl('fanmeng://projects/42?tab=quote', 'fanmeng', server), 'https://fmkj.top/projects/42?tab=quote')
+  assert.equal(urls.deepLinkToUrl('FANMENG://open/projects/42', 'fanmeng', server), 'https://fmkj.top/projects/42')
+  assert.equal(urls.deepLinkToUrl('FanMeng://projects/42?tab=quote', 'fanmeng', server), 'https://fmkj.top/projects/42?tab=quote')
   assert.equal(urls.deepLinkToUrl('fanmeng://open//evil.com/x', 'fanmeng', server), 'https://fmkj.top/evil.com/x')
   assert.ok(urls.deepLinkToUrl('fanmeng://open/../../etc', 'fanmeng', server).startsWith('https://fmkj.top/'))
   assert.equal(urls.deepLinkToUrl('https://evil.com/projects', 'fanmeng', server), null)
   assert.equal(urls.deepLinkToUrl('not a url', 'fanmeng', server), null)
+
+  assert.equal(urls.findDeepLinkArg(['--foo', 'FANMENG://open/projects/1'], 'fanmeng'), 'FANMENG://open/projects/1')
+  assert.equal(urls.findDeepLinkArg(['--foo', 'https://fmkj.top'], 'fanmeng'), null)
+
+  assert.equal(urls.urlToDeepLink('https://fmkj.top/projects/42?tab=quote', 'fanmeng', server), 'fanmeng://open/projects/42?tab=quote')
+  assert.equal(urls.urlToDeepLink('https://evil.com/projects', 'fanmeng', server), 'fanmeng://open/projects')
+
+  assert.equal(urls.shouldRememberVisitPath('/projects/42'), true)
+  assert.equal(urls.shouldRememberVisitPath('/download'), false)
+  assert.equal(urls.shouldRememberVisitPath('/desktop-only'), false)
+  assert.equal(urls.shouldRememberVisitPath('/share/abc123'), false)
+  assert.equal(urls.shouldRememberVisitPath('/login'), false)
+  assert.equal(urls.shouldRememberVisitPath('/print/quotes/1'), false)
 })
 
 check('compareVersions', () => {
@@ -140,16 +154,19 @@ check('图标与本地页面资源齐全', () => {
   }
 })
 
-check('主进程安全选项', () => {
+check('主进程安全选项与 updater openExternal', () => {
   const main = readFileSync(path.join(root, 'src/main.js'), 'utf8')
-  const required = ['contextIsolation: true', 'nodeIntegration: false', 'sandbox: true', 'app.enableSandbox()', 'setWindowOpenHandler', "'will-navigate'", "'will-redirect'", "'will-attach-webview'", 'requestSingleInstanceLock']
+  const required = ['contextIsolation: true', 'nodeIntegration: false', 'sandbox: true', 'app.enableSandbox()', 'setWindowOpenHandler', "'will-navigate'", "'will-redirect'", "'will-attach-webview'", 'requestSingleInstanceLock', 'BrowserWindow.fromWebContents(event.sender)']
   for (const needle of required) assert.ok(main.includes(needle), `缺少 ${needle}`)
+  const updater = readFileSync(path.join(root, 'src/updater.js'), 'utf8')
+  assert.ok(!updater.includes('shell.openExternal'), 'updater.js 不得直接调 shell.openExternal，必须走 security.js')
+  assert.ok(updater.includes("require('./security')"), 'updater.js 必须引入 security.js')
 })
 
-check('无边框窗口壳（#296）：无老式菜单栏、覆盖层主题同步、受信任 IPC', () => {
+check('无边框窗口壳（#296 / #528）：无老式菜单栏、覆盖层主题同步、受信任 IPC', () => {
   const main = readFileSync(path.join(root, 'src/main.js'), 'utf8')
   const required = [
-    'chromeOptionsFor(process.platform)',
+    'chromeOptionsFor(process.platform, currentTheme)',
     'setMenuBarVisibility(false)',
     'setAutoHideMenuBar(true)',
     'setTitleBarOverlay',
@@ -160,7 +177,18 @@ check('无边框窗口壳（#296）：无老式菜单栏、覆盖层主题同步
   for (const needle of required) assert.ok(main.includes(needle), `main.js 缺少 ${needle}`)
 
   const preload = readFileSync(path.join(root, 'src/preload.js'), 'utf8')
-  for (const channel of ['desktop:set-theme', 'desktop:new-window', 'desktop:clear-cache', 'desktop:show-about', 'desktop:open-in-browser', 'desktop:copy-link']) {
+  for (const channel of [
+    'desktop:set-theme',
+    'desktop:new-window',
+    'desktop:clear-cache',
+    'desktop:show-about',
+    'desktop:open-in-browser',
+    'desktop:copy-link',
+    'desktop:copy-deep-link',
+    'desktop:navigate',
+    'desktop:print-to-pdf',
+    'desktop:save-batch-directory',
+  ]) {
     assert.ok(preload.includes(channel), `preload.js 未暴露 ${channel}`)
   }
 
@@ -178,6 +206,7 @@ const chromeTests = [
   'test-window-state.mjs',
   'test-shortcuts.mjs',
   'test-desktop-ipc.mjs',
+  'test-export-files.mjs',
   'test-asar-updater-deps.mjs',
 ]
 for (const name of chromeTests) {

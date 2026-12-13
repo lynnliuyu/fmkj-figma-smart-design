@@ -17,6 +17,10 @@ const CHANNELS = [
   'desktop:show-about',
   'desktop:open-in-browser',
   'desktop:copy-link',
+  'desktop:copy-deep-link',
+  'desktop:navigate',
+  'desktop:print-to-pdf',
+  'desktop:save-batch-directory',
 ]
 
 function harness({ trusted = true } = {}) {
@@ -42,6 +46,10 @@ function harness({ trusted = true } = {}) {
       showAbout: record('showAbout'),
       openInBrowser: record('openInBrowser'),
       copyLink: record('copyLink'),
+      copyDeepLink: record('copyDeepLink'),
+      navigate: record('navigate'),
+      printToPdf: record('printToPdf'),
+      saveBatchDirectory: record('saveBatchDirectory'),
     },
   })
   return { handlers, calls, trusted }
@@ -52,12 +60,46 @@ test('注册全部桌面通道', () => {
   for (const channel of CHANNELS) assert.ok(handlers.has(channel), `缺少通道 ${channel}`)
 })
 
-test('受信任来源可以调用，动作被转发', async () => {
+test('受信任来源可以调用，动作被转发并透传 event 绑定发送窗口', async () => {
   const { handlers, calls } = harness()
-  const event = { trusted: true }
+  const event = { trusted: true, sender: { id: 99 } }
   assert.deepEqual(await handlers.get('desktop:new-window')(event), { action: 'newWindow' })
   await handlers.get('desktop:open-external')(event, 'https://fmkj.top')
-  assert.deepEqual(calls.at(-1), { name: 'openExternal', args: ['https://fmkj.top'] })
+  assert.deepEqual(calls.at(-1), { name: 'openExternal', args: ['https://fmkj.top', event] })
+
+  await handlers.get('desktop:copy-deep-link')(event)
+  assert.deepEqual(calls.at(-1), { name: 'copyDeepLink', args: [event] })
+
+  await handlers.get('desktop:print-to-pdf')(event, { fileName: '报价单' })
+  assert.deepEqual(calls.at(-1), { name: 'printToPdf', args: [{ fileName: '报价单' }, event] })
+
+  await handlers.get('desktop:save-batch-directory')(event, { files: [{ name: 'a.jpg', base64: 'QQ==' }] })
+  assert.deepEqual(calls.at(-1), {
+    name: 'saveBatchDirectory',
+    args: [{ files: [{ name: 'a.jpg', base64: 'QQ==' }] }, event],
+  })
+})
+
+test('desktop:navigate 只放行安全站内相对路径，拒绝外链与协议注入', async () => {
+  const { handlers, calls } = harness()
+  const event = { trusted: true }
+
+  assert.deepEqual(await handlers.get('desktop:navigate')(event, '/smart-home'), { action: 'navigate' })
+  assert.deepEqual(calls.at(-1), { name: 'navigate', args: ['/smart-home', event] })
+
+  assert.deepEqual(await handlers.get('desktop:navigate')(event, 'https://evil.com/x'), {
+    ok: false,
+    error: 'INVALID_ROUTE',
+  })
+  assert.deepEqual(await handlers.get('desktop:navigate')(event, '//evil.com/x'), {
+    ok: false,
+    error: 'INVALID_ROUTE',
+  })
+  assert.deepEqual(await handlers.get('desktop:navigate')(event, 'javascript:alert(1)'), {
+    ok: false,
+    error: 'INVALID_ROUTE',
+  })
+  assert.equal(calls.length, 1)
 })
 
 test('不受信任来源一律 FORBIDDEN，动作不会执行', async () => {
@@ -77,7 +119,7 @@ test('set-theme 只把 light / dark 交给主进程，其它值归一为 null', 
   handlers.get('desktop:set-theme')(event, 'system', 'dark')
   handlers.get('desktop:set-theme')(event, '<script>', '<script>')
   assert.deepEqual(
-    calls.map((call) => call.args),
+    calls.map((call) => call.args.slice(0, 2)),
     [
       ['dark', 'system'],
       ['light', 'light'],

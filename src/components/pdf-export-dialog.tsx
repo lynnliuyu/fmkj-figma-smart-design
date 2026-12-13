@@ -174,6 +174,8 @@ export function PdfExportResultDialog({
                     variant="secondary"
                     size="sm"
                     href={result.previewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     icon={<ExternalLink />}
                     label="新窗口打开 PDF"
                   />

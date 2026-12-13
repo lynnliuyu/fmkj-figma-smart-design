@@ -50,7 +50,7 @@ export type WorkspaceShellProps = {
   children: React.ReactNode
 }
 
-function activeProjectPhaseKey(pathname: string): string {
+export function activeProjectPhaseKey(pathname: string): string {
   if (
     /\/after-sales(?:\/|$)/.test(pathname) ||
     /\/archive(?:\/|$)/.test(pathname) ||
@@ -59,7 +59,13 @@ function activeProjectPhaseKey(pathname: string): string {
     return ''
   }
   if (/\/quotes?(?:\/|$)/.test(pathname)) return 'quotes'
-  if (/\/twin-3d(?:\/|$)/.test(pathname) || /\/point-map(?:\/|$)/.test(pathname)) return 'points'
+  if (
+    /\/twin-3d(?:\/|$)/.test(pathname) ||
+    /\/point-map(?:\/|$)/.test(pathname) ||
+    /\/points(?:\/|$)/.test(pathname)
+  ) {
+    return 'points'
+  }
   return 'info'
 }
 
@@ -112,6 +118,7 @@ function WorkspaceShellInner({
   const activeDragCleanupRef = useRef<(() => void) | null>(null)
   const {
     sidebarCollapsed,
+    setSidebarCollapsed,
     aiPaneWidth,
     setAiPaneWidth,
     activeRightPanel,
@@ -120,6 +127,9 @@ function WorkspaceShellInner({
     projectChrome,
     immersiveFullscreen,
   } = useWorkspaceChrome()
+  const autoCollapsedByAiRef = useRef(false)
+  const prevAiOpenRef = useRef(false)
+  const prevSidebarCollapsedRef = useRef(sidebarCollapsed)
 
   const [cmdOpen, setCmdOpen] = useState(false)
   const [aiOpenedOnce, setAiOpenedOnce] = useState(false)
@@ -153,6 +163,50 @@ function WorkspaceShellInner({
       aiPanelRef.current?.focus()
     }
   }, [aiOpen])
+
+  // 1100px 级紧凑桌面窗口打开右侧 AI 分栏时自动折叠左侧栏，避免正文被挤压过窄；
+  // 关闭 AI 时仅恢复由本次自动折叠收起的侧栏，不覆盖用户手动偏好。
+  useEffect(() => {
+    const wasOpen = prevAiOpenRef.current
+    prevAiOpenRef.current = aiOpen
+
+    const shouldAutoCollapse = () => {
+      if (typeof window === 'undefined') return false
+      const vw = window.innerWidth
+      return vw >= 1024 && (vw <= 1220 || vw - 248 - aiPaneWidth < 520)
+    }
+
+    if (aiOpen && !wasOpen) {
+      if (!sidebarCollapsed && shouldAutoCollapse()) {
+        autoCollapsedByAiRef.current = true
+        setSidebarCollapsed(true)
+      }
+    } else if (!aiOpen && wasOpen) {
+      if (autoCollapsedByAiRef.current) {
+        autoCollapsedByAiRef.current = false
+        setSidebarCollapsed(false)
+      }
+    }
+
+    if (!aiOpen) return
+    const onResize = () => {
+      if (!sidebarCollapsed && shouldAutoCollapse()) {
+        autoCollapsedByAiRef.current = true
+        setSidebarCollapsed(true)
+      }
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [aiOpen, aiPaneWidth, setSidebarCollapsed, sidebarCollapsed])
+
+  // 若用户在 AI 展开期间手动把已折叠的侧栏重新展开（true → false），取消自动恢复标记。
+  useEffect(() => {
+    const wasCollapsed = prevSidebarCollapsedRef.current
+    prevSidebarCollapsedRef.current = sidebarCollapsed
+    if (aiOpen && wasCollapsed && !sidebarCollapsed && autoCollapsedByAiRef.current) {
+      autoCollapsedByAiRef.current = false
+    }
+  }, [aiOpen, sidebarCollapsed])
 
   // 路由变化时自动收起移动端侧栏抽屉
   useEffect(() => {
@@ -700,7 +754,7 @@ function WorkspaceShellInner({
                   className={cn(
                     'flex shrink-0 flex-col outline-none',
                     'fixed inset-y-2 right-2 z-40 w-[min(360px,calc(100vw-16px))] overflow-hidden rounded-[20px] border border-border shadow-xl',
-                    'lg:static lg:inset-auto lg:z-auto lg:h-full lg:w-[var(--ai-pane-width,400px)] lg:rounded-none lg:border-0 lg:shadow-none',
+                    'lg:static lg:inset-auto lg:z-auto lg:h-full lg:w-[min(var(--ai-pane-width,400px),calc(100%-460px))] lg:rounded-none lg:border-0 lg:shadow-none',
                     !aiOpen && 'hidden',
                   )}
                 >

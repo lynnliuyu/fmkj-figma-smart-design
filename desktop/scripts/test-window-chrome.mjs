@@ -9,6 +9,8 @@ const {
   WINDOW_BACKGROUNDS,
   chromeOptionsFor,
   normalizeTheme,
+  resolveInitialTheme,
+  shouldUseNativeTitleBarForChildUrl,
   titleBarOverlayFor,
   windowBackgroundFor,
 } = require('../src/window-chrome.js')
@@ -70,4 +72,26 @@ test('主题取值只接受 light / dark', () => {
   assert.equal(normalizeTheme(null), null)
   assert.equal(normalizeTheme({ theme: 'dark' }), null)
   assert.equal(titleBarOverlayFor('javascript:alert(1)'), null)
+})
+
+test('冷启动初始主题与 Windows 暗色 titleBarOverlay 持久化一致（消除暗色闪白屏）', () => {
+  assert.equal(resolveInitialTheme({ savedTheme: 'dark', savedSource: 'dark', systemShouldUseDarkColors: false }), 'dark')
+  assert.equal(resolveInitialTheme({ savedTheme: 'light', savedSource: 'light', systemShouldUseDarkColors: true }), 'light')
+  assert.equal(resolveInitialTheme({ savedTheme: 'light', savedSource: 'system', systemShouldUseDarkColors: true }), 'dark')
+  assert.equal(resolveInitialTheme({ savedTheme: 'dark', savedSource: 'system', systemShouldUseDarkColors: false }), 'light')
+
+  const darkWin = chromeOptionsFor('win32', 'dark')
+  assert.equal(darkWin.titleBarOverlay.color, '#0a0b0e')
+  assert.equal(darkWin.titleBarOverlay.symbolColor, '#f4f5f7')
+})
+
+test('无专用顶栏子窗（PDF/原图/blob）降级用原生系统标题栏，打印页保持无边框壳', () => {
+  assert.equal(shouldUseNativeTitleBarForChildUrl('https://fmkj.top/print/export-file?id=1&name=a.pdf'), true)
+  assert.equal(shouldUseNativeTitleBarForChildUrl('https://fmkj.top/api/media/file/floor.png'), true)
+  assert.equal(shouldUseNativeTitleBarForChildUrl('https://fmkj.top/media/plan.jpg'), true)
+  assert.equal(shouldUseNativeTitleBarForChildUrl('https://fmkj.top/docs/guide.pdf'), true)
+  assert.equal(shouldUseNativeTitleBarForChildUrl('blob:https://fmkj.top/uuid-123'), true)
+
+  assert.equal(shouldUseNativeTitleBarForChildUrl('https://fmkj.top/print/quotes/42'), false)
+  assert.equal(shouldUseNativeTitleBarForChildUrl('https://fmkj.top/projects/42/point-map'), false)
 })

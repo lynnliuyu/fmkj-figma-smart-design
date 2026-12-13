@@ -25,9 +25,11 @@ import { BrandLogo, type LandingSurfaceTone } from './landing-chrome'
 export function LandingNav({
   desktopAllowed,
   tone = 'default',
+  className,
 }: {
   desktopAllowed?: boolean
   tone?: LandingSurfaceTone
+  className?: string
 } = {}) {
   const pathname = usePathname()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -53,6 +55,7 @@ export function LandingNav({
         isWarm
           ? 'border-[#1D1D1F]/12 bg-[#EFEBE2]/95 text-[#1D1D1F] backdrop-blur-md'
           : 'border-border/70 bg-background text-foreground',
+        className,
       )}
     >
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:gap-8 sm:px-6 lg:px-8">

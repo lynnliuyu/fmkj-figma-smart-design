@@ -30,8 +30,8 @@ function buildAppMenu(ctx) {
     submenu: [
       { label: '新建窗口', accelerator: 'CmdOrCtrl+N', click: ctx.newWindow },
       separator,
-      { label: '在浏览器中打开当前页', accelerator: 'CmdOrCtrl+Shift+O', click: ctx.openInBrowser },
-      { label: '复制当前页链接', accelerator: 'CmdOrCtrl+Shift+C', click: ctx.copyLink },
+      { label: '复制客户端深链', accelerator: 'CmdOrCtrl+Shift+O', click: ctx.copyDeepLink },
+      { label: '复制分享链接', accelerator: 'CmdOrCtrl+Shift+C', click: ctx.copyLink },
       separator,
       { label: '打印…', accelerator: 'CmdOrCtrl+P', click: ctx.print },
       separator,
@@ -64,9 +64,9 @@ function buildAppMenu(ctx) {
       { label: '重新加载', accelerator: 'CmdOrCtrl+R', click: ctx.reload },
       { label: '强制重新加载', accelerator: 'CmdOrCtrl+Shift+R', click: ctx.forceReload },
       separator,
-      { role: 'resetZoom', label: '实际大小' },
-      { role: 'zoomIn', label: '放大' },
-      { role: 'zoomOut', label: '缩小' },
+      { label: '实际大小（整窗）', accelerator: 'CmdOrCtrl+Shift+0', click: () => ctx.zoom(0) },
+      { label: '放大（整窗）', accelerator: 'CmdOrCtrl+Shift+=', click: () => ctx.zoom(0.1) },
+      { label: '缩小（整窗）', accelerator: 'CmdOrCtrl+Shift+-', click: () => ctx.zoom(-0.1) },
       separator,
       { role: 'togglefullscreen', label: '全屏' },
       separator,
@@ -84,6 +84,9 @@ function buildAppMenu(ctx) {
       { label: '能力中心', accelerator: 'CmdOrCtrl+3', click: () => ctx.navigate('/capabilities') },
       { label: '积分与账单', accelerator: 'CmdOrCtrl+4', click: () => ctx.navigate('/membership') },
       { label: '设置', accelerator: 'CmdOrCtrl+5', click: () => ctx.navigate('/settings') },
+      separator,
+      { label: 'AI 助手', accelerator: 'CmdOrCtrl+6', click: () => ctx.navigate('/ai') },
+      { label: 'HomeAssistant', accelerator: 'CmdOrCtrl+7', click: () => ctx.navigate('/smart-home') },
     ],
   }
 

@@ -26,12 +26,57 @@ const api = {
       theme === 'dark' ? 'dark' : 'light',
       source === 'light' || source === 'dark' ? source : 'system',
     ),
-  // 「桌面客户端菜单」收纳的旧菜单栏动作（#296）。
+  // 「桌面客户端菜单」收纳的旧菜单栏动作（#296 / #528）。
   newWindow: () => ipcRenderer.invoke('desktop:new-window'),
   clearCache: () => ipcRenderer.invoke('desktop:clear-cache'),
   showAbout: () => ipcRenderer.invoke('desktop:show-about'),
   openInBrowser: () => ipcRenderer.invoke('desktop:open-in-browser'),
   copyLink: () => ipcRenderer.invoke('desktop:copy-link'),
+  copyDeepLink: () => ipcRenderer.invoke('desktop:copy-deep-link'),
+  // 原生导航与原生导出能力（#528 D6）。
+  navigate: (pathname) => ipcRenderer.invoke('desktop:navigate', String(pathname)),
+  onNavigate: (handler) => {
+    if (typeof handler !== 'function' || typeof ipcRenderer.on !== 'function') return () => {}
+    const listener = (_event, pathname) => {
+      if (typeof pathname === 'string' && pathname.startsWith('/') && !pathname.startsWith('//')) {
+        handler(pathname)
+      }
+    }
+    ipcRenderer.on('desktop:navigate', listener)
+    return () => {
+      if (typeof ipcRenderer.removeListener === 'function') {
+        ipcRenderer.removeListener('desktop:navigate', listener)
+      }
+    }
+  },
+  printToPdf: (options) =>
+    ipcRenderer.invoke(
+      'desktop:print-to-pdf',
+      options && typeof options === 'object'
+        ? {
+            fileName: options.fileName,
+            landscape: options.landscape,
+            pageSize: options.pageSize,
+            printBackground: options.printBackground,
+          }
+        : undefined,
+    ),
+  saveBatchDirectory: (payload) =>
+    ipcRenderer.invoke(
+      'desktop:save-batch-directory',
+      payload && typeof payload === 'object'
+        ? {
+            title: payload.title,
+            files: Array.isArray(payload.files)
+              ? payload.files.map((item) =>
+                  item && typeof item === 'object'
+                    ? { name: item.name, dataUrl: item.dataUrl, base64: item.base64, bytes: item.bytes }
+                    : null,
+                )
+              : [],
+          }
+        : undefined,
+    ),
 }
 
 // 智能家居桥（提案 §3）。渲染进程只能看到聚合结果，令牌始终留在主进程。
@@ -50,6 +95,14 @@ const ha = {
         ? { domain: input.domain, service: input.service, entityId: input.entityId, data: input.data }
         : undefined,
     ),
+}
+// 仅在本地设置页暴露 ha.test（不覆写已保存配置的只读连通性测试），工作台来源保持提案 §3 精确字段集合。
+if (location.protocol === 'file:') {
+  ha.test = (input) =>
+    ipcRenderer.invoke(
+      'ha:test',
+      input && typeof input === 'object' ? { baseUrl: input.baseUrl, token: input.token } : undefined,
+    )
 }
 api.ha = Object.freeze(ha)
 

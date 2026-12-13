@@ -1,7 +1,8 @@
 'use strict'
 
-const { app, dialog, net, shell } = require('electron')
+const { app, dialog, net } = require('electron')
 const { compareVersions, parseUpdateFeed } = require('./lib/urls')
+const { openExternal: defaultOpenExternal } = require('./security')
 
 const FIRST_CHECK_DELAY = 20 * 1000
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000
@@ -13,21 +14,28 @@ const CHECK_INTERVAL = 6 * 60 * 60 * 1000
  *   所以只检查版本并引导到下载页（签名后可改为自动安装）。
  * 更新文件来自「服务器地址 + /downloads/desktop」。
  */
-function createUpdater({ getFeedUrl, getDownloadPageUrl, getWindow }) {
+function createUpdater({ getFeedUrl, getDownloadPageUrl, getWindow, openExternal = defaultOpenExternal }) {
   const autoInstall = process.platform === 'win32' && app.isPackaged
   let autoUpdater = null
   let checking = false
   let manual = false
   let downloadedVersion = null
+  let activeWindow = null
+
+  function targetWindow() {
+    if (activeWindow && !activeWindow.isDestroyed()) return activeWindow
+    const win = getWindow()
+    return win && !win.isDestroyed() ? win : null
+  }
 
   function message(options) {
-    const win = getWindow()
-    return win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)
+    const win = targetWindow()
+    return win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)
   }
 
   function setProgress(value) {
-    const win = getWindow()
-    if (win && !win.isDestroyed()) win.setProgressBar(value)
+    const win = targetWindow()
+    if (win) win.setProgressBar(value)
   }
 
   function friendlyError(error) {
@@ -91,7 +99,8 @@ function createUpdater({ getFeedUrl, getDownloadPageUrl, getWindow }) {
     return parseUpdateFeed(await response.text())
   }
 
-  async function check({ manual: isManual = false } = {}) {
+  async function check({ manual: isManual = false, window: callerWindow = null } = {}) {
+    activeWindow = callerWindow && !callerWindow.isDestroyed() ? callerWindow : null
     if (downloadedVersion && autoUpdater) {
       if (isManual) await promptRestart(downloadedVersion)
       return
@@ -120,7 +129,7 @@ function createUpdater({ getFeedUrl, getDownloadPageUrl, getWindow }) {
           defaultId: 0,
           cancelId: 1,
         })
-        if (response === 0) shell.openExternal(getDownloadPageUrl())
+        if (response === 0) openExternal(getDownloadPageUrl())
       } else if (isManual) {
         message({
           type: 'info',
@@ -136,6 +145,7 @@ function createUpdater({ getFeedUrl, getDownloadPageUrl, getWindow }) {
     } finally {
       checking = false
       manual = false
+      activeWindow = null
     }
   }
 

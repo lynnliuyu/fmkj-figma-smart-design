@@ -45,8 +45,38 @@ function windowBackgroundFor(theme) {
   return WINDOW_BACKGROUNDS[key]
 }
 
-/** 各平台的 BrowserWindow 无边框选项。 */
-function chromeOptionsFor(platform) {
+/** 依据持久化偏好与系统深浅态计算冷启动初始主题，避免深色模式首帧闪白。 */
+function resolveInitialTheme({ savedTheme, savedSource, systemShouldUseDarkColors = false } = {}) {
+  const source = normalizeTheme(savedSource)
+  if (source) return source
+  if (typeof systemShouldUseDarkColors === 'boolean') {
+    return systemShouldUseDarkColors ? 'dark' : 'light'
+  }
+  return normalizeTheme(savedTheme) || 'light'
+}
+
+/**
+ * 判断同源子窗口是否缺少专用应用顶栏（如 PDF 预览 / 原图 / blob 预览）。
+ * 这类窗口降级采用原生系统标题栏，防止红黄绿/Windows 覆盖层遮挡 PDF 工具条且无法拖动。
+ */
+function shouldUseNativeTitleBarForChildUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false
+  const trimmed = rawUrl.trim()
+  if (/^blob:/i.test(trimmed)) return true
+  let pathname = trimmed
+  try {
+    pathname = new URL(trimmed).pathname
+  } catch {
+    // 允许直接传入 pathname 做测试
+  }
+  if (/^\/print\/export-file(?:\/|$)/i.test(pathname)) return true
+  if (/^\/(?:api\/)?media(?:\/|$)/i.test(pathname)) return true
+  if (/\.(pdf|png|jpe?g|webp|gif|svg|avif|bmp|ico)$/i.test(pathname)) return true
+  return false
+}
+
+/** 各平台的 BrowserWindow 无边框选项（支持按当前持久化主题初始化 Windows 覆盖层）。 */
+function chromeOptionsFor(platform, theme = 'light') {
   if (platform === 'darwin') {
     return {
       titleBarStyle: 'hiddenInset',
@@ -57,7 +87,7 @@ function chromeOptionsFor(platform) {
   if (platform === 'win32') {
     return {
       titleBarStyle: 'hidden',
-      titleBarOverlay: titleBarOverlayFor('light'),
+      titleBarOverlay: titleBarOverlayFor(normalizeTheme(theme) || 'light'),
       autoHideMenuBar: true,
     }
   }
@@ -71,6 +101,8 @@ module.exports = {
   WINDOW_BACKGROUNDS,
   chromeOptionsFor,
   normalizeTheme,
+  resolveInitialTheme,
+  shouldUseNativeTitleBarForChildUrl,
   titleBarOverlayFor,
   windowBackgroundFor,
 }

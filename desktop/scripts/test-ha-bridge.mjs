@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 
 const require = createRequire(import.meta.url)
-const { createHaBridge } = require('../src/ha/bridge.js')
+const { ALLOWED_SERVICES_BY_DOMAIN, createHaBridge } = require('../src/ha/bridge.js')
 
 const TOKEN = 'super-secret-token'
 
@@ -117,8 +117,36 @@ test('来源校验：数据类拒绝非信任来源，设置类拒绝非本地�
   await assert.rejects(async () => h.invoke('ha:call-service', { trusted: false, local: true }, {}), /FORBIDDEN/)
 
   await assert.rejects(async () => h.invoke('ha:configure', { trusted: true, local: false }, {}), /FORBIDDEN/)
+  await assert.rejects(async () => h.invoke('ha:test', { trusted: true, local: false }, {}), /FORBIDDEN/)
   await assert.rejects(async () => h.invoke('ha:clear', { trusted: true, local: false }), /FORBIDDEN/)
   await assert.rejects(async () => h.invoke('ha:discover', { trusted: true, local: false }), /FORBIDDEN/)
+})
+
+test('ha:test：测试新地址/令牌不覆写已保存配置，也不泄露令牌', async () => {
+  const h = harness({ config: { baseUrl: 'http://saved.local:8123', token: TOKEN } })
+  await h.invoke('ha:get-states')
+
+  const okRes = await h.invoke(
+    'ha:test',
+    { local: true },
+    { baseUrl: 'http://candidate.local:8123', token: 'candidate-token-xyz' },
+  )
+  assert.deepEqual(okRes, {
+    ok: true,
+    baseUrl: 'http://candidate.local:8123',
+    connected: true,
+    version: '2024.10.2',
+  })
+  assert.ok(!JSON.stringify(okRes).includes('candidate-token-xyz'))
+  assert.ok(!JSON.stringify(okRes).includes(TOKEN))
+  // 已保存配置未被覆写，且 lastEntities 未被清空
+  assert.deepEqual(h.tokenStore.config, { baseUrl: 'http://saved.local:8123', token: TOKEN })
+  const stillAllowed = await h.invoke('ha:call-service', undefined, {
+    domain: 'light',
+    service: 'turn_on',
+    entityId: 'light.kitchen',
+  })
+  assert.deepEqual(stillAllowed, { ok: true })
 })
 
 test('configure：地址/令牌格式校验、加密不可用、写入失败都返回 ok=false', async () => {
@@ -185,7 +213,139 @@ test('callService：白名单拒绝任意 domain/service', async () => {
     entityId: 'light.kitchen',
   })
   assert.equal(badService.ok, false)
+
+  // 原型链污染防御
+  const protoDomain = await h.invoke('ha:call-service', undefined, {
+    domain: '__proto__',
+    service: 'toString',
+    entityId: '__proto__.x',
+  })
+  assert.equal(protoDomain.ok, false)
   assert.equal(h.calls.length, 0, '白名单拒绝的请求不能到达客户端')
+})
+
+test('D7 callService：强制分域一对一白名单 + entityId 前缀与 domain 一致校验', async () => {
+  assert.ok(ALLOWED_SERVICES_BY_DOMAIN.light.has('turn_on'))
+  assert.ok(ALLOWED_SERVICES_BY_DOMAIN.cover.has('open_cover'))
+  assert.ok(ALLOWED_SERVICES_BY_DOMAIN.cover.has('close_cover'))
+  assert.ok(ALLOWED_SERVICES_BY_DOMAIN.cover.has('stop_cover'))
+  assert.ok(ALLOWED_SERVICES_BY_DOMAIN.cover.has('set_cover_position'))
+  assert.ok(ALLOWED_SERVICES_BY_DOMAIN.climate.has('set_temperature'))
+  assert.ok(ALLOWED_SERVICES_BY_DOMAIN.climate.has('set_hvac_mode'))
+
+  const h = harness({
+    config: { baseUrl: 'http://ha.local:8123', token: TOKEN },
+    statesResult: {
+      ok: true,
+      data: [
+        { entity_id: 'light.kitchen', state: 'on', attributes: {}, last_changed: '2026-01-01T00:00:00Z' },
+        { entity_id: 'switch.socket_1', state: 'off', attributes: {}, last_changed: '2026-01-01T00:00:00Z' },
+        { entity_id: 'cover.living_curtain', state: 'open', attributes: {}, last_changed: '2026-01-01T00:00:00Z' },
+        { entity_id: 'climate.ac_1', state: 'cool', attributes: {}, last_changed: '2026-01-01T00:00:00Z' },
+      ],
+    },
+  })
+  await h.invoke('ha:get-states')
+
+  // 1) 跨类伪造：domain 与 entityId 前缀不一致必须拒绝
+  const forgedEntity = await h.invoke('ha:call-service', undefined, {
+    domain: 'light',
+    service: 'turn_on',
+    entityId: 'climate.ac_1',
+  })
+  assert.equal(forgedEntity.ok, false)
+  assert.match(forgedEntity.error, /不匹配/)
+
+  const forgedCoverToSwitch = await h.invoke('ha:call-service', undefined, {
+    domain: 'switch',
+    service: 'turn_off',
+    entityId: 'cover.living_curtain',
+  })
+  assert.equal(forgedCoverToSwitch.ok, false)
+
+  // 2) 跨域服务伪造：light 调 set_temperature / set_cover_position，climate 调 set_cover_position / toggle
+  const lightTemp = await h.invoke('ha:call-service', undefined, {
+    domain: 'light',
+    service: 'set_temperature',
+    entityId: 'light.kitchen',
+  })
+  assert.equal(lightTemp.ok, false)
+
+  const switchCover = await h.invoke('ha:call-service', undefined, {
+    domain: 'switch',
+    service: 'set_cover_position',
+    entityId: 'switch.socket_1',
+  })
+  assert.equal(switchCover.ok, false)
+
+  const coverTemp = await h.invoke('ha:call-service', undefined, {
+    domain: 'cover',
+    service: 'set_temperature',
+    entityId: 'cover.living_curtain',
+  })
+  assert.equal(coverTemp.ok, false)
+
+  const climateCover = await h.invoke('ha:call-service', undefined, {
+    domain: 'climate',
+    service: 'open_cover',
+    entityId: 'climate.ac_1',
+  })
+  assert.equal(climateCover.ok, false)
+
+  const climateToggle = await h.invoke('ha:call-service', undefined, {
+    domain: 'climate',
+    service: 'toggle',
+    entityId: 'climate.ac_1',
+  })
+  assert.equal(climateToggle.ok, false)
+
+  assert.equal(h.calls.length, 0, '任何跨域/跨类伪造请求不得到达 HA 客户端')
+
+  // 3) 各域合法调用全部放行
+  assert.deepEqual(
+    await h.invoke('ha:call-service', undefined, { domain: 'light', service: 'toggle', entityId: 'light.kitchen' }),
+    { ok: true },
+  )
+  assert.deepEqual(
+    await h.invoke('ha:call-service', undefined, { domain: 'switch', service: 'turn_on', entityId: 'switch.socket_1' }),
+    { ok: true },
+  )
+  assert.deepEqual(
+    await h.invoke('ha:call-service', undefined, {
+      domain: 'cover',
+      service: 'open_cover',
+      entityId: 'cover.living_curtain',
+    }),
+    { ok: true },
+  )
+  assert.deepEqual(
+    await h.invoke('ha:call-service', undefined, {
+      domain: 'cover',
+      service: 'set_cover_position',
+      entityId: 'cover.living_curtain',
+      data: { position: 60 },
+    }),
+    { ok: true },
+  )
+  assert.deepEqual(
+    await h.invoke('ha:call-service', undefined, {
+      domain: 'climate',
+      service: 'set_temperature',
+      entityId: 'climate.ac_1',
+      data: { temperature: 24 },
+    }),
+    { ok: true },
+  )
+  assert.deepEqual(
+    await h.invoke('ha:call-service', undefined, {
+      domain: 'climate',
+      service: 'set_hvac_mode',
+      entityId: 'climate.ac_1',
+      data: { hvac_mode: 'cool' },
+    }),
+    { ok: true },
+  )
+  assert.equal(h.calls.length, 6)
 })
 
 test('callService：实体必须出现在最近一次 getStates 结果里', async () => {

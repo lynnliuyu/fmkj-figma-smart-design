@@ -2,9 +2,10 @@
 
 // 繁梦空间桌面客户端主进程：用原生窗口加载繁梦空间服务器上的工作台。
 
+const fs = require('node:fs')
 const path = require('node:path')
 const { fileURLToPath, pathToFileURL } = require('node:url')
-const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, nativeTheme, net, safeStorage, screen, session } = require('electron')
+const { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, net, safeStorage, screen, session, shell } = require('electron')
 
 // 客户端显示名从「繁梦空间」改成 Eevee 后，Electron 的默认 userData 目录也会跟着变。
 // 必须在 app.whenReady() 之前、任何 config/store 读写之前迁移，否则新版会先在新目录
@@ -21,38 +22,54 @@ const config = require('./config')
 const { readJson, writeJson } = require('./store')
 const { MIN_SIZE, defaultWindowBounds, loadWindowState, trackWindowState } = require('./window-state')
 const { buildAppMenu } = require('./menu')
-const { chromeOptionsFor, normalizeTheme, titleBarOverlayFor, windowBackgroundFor } = require('./window-chrome')
-const { matchShortcut } = require('./shortcuts')
+const {
+  chromeOptionsFor,
+  normalizeTheme,
+  resolveInitialTheme,
+  shouldUseNativeTitleBarForChildUrl,
+  titleBarOverlayFor,
+  windowBackgroundFor,
+} = require('./window-chrome')
+const { isCanvasZoomRoute, matchShortcut } = require('./shortcuts')
 const { registerDesktopIpc } = require('./desktop-ipc')
+const { ensurePdfFileName, writeBatchToDirectory } = require('./export-files')
 const { attachContextMenu } = require('./context-menu')
 const { setupDownloads } = require('./downloads')
 const { createUpdater } = require('./updater')
 const { hardenSession, openExternal } = require('./security')
-const { deepLinkToUrl, isSameOrigin, normalizeServerUrl } = require('./lib/urls')
+const {
+  deepLinkToUrl,
+  findDeepLinkArg,
+  isSameOrigin,
+  normalizeRelativeRoute,
+  normalizeServerUrl,
+  shouldRememberVisitPath,
+  urlToDeepLink,
+} = require('./lib/urls')
 const { createHaBridge } = require('./ha/bridge')
 const { createTokenStore } = require('./ha/token-store')
 
 const PROTOCOL = config.appConfig.protocol
 const RENDERER_DIR = path.join(__dirname, 'renderer')
 const PRELOAD = path.join(__dirname, 'preload.js')
-/**
- * 窗口底色跟随系统浅/深双主题（与 styles.css 的 --canvas 一致，历史设计稿见 docs/archive/DESIGN.md），
- * 冷启动 / 切页时避免闪屏。
- */
-const BACKGROUND = windowBackgroundFor('light')
 const START_PATH = '/projects'
 const SESSION_FILE = 'session.json'
+const THEME_FILE = 'theme.json'
+const ALLOWED_PDF_PAGE_SIZES = new Set(['A3', 'A4', 'A5', 'Legal', 'Letter', 'Tabloid'])
 const isMac = process.platform === 'darwin'
 const isDev = !app.isPackaged
 /**
- * 网页最近一次同步的主题（#296）。
- * Windows 的 titleBarOverlay 配色与 nativeTheme 都以它为准；
- * 新开的窗口创建后立刻套用，避免深色模式下先闪一帧白底。
+ * 网页最近一次同步并持久化的主题（#296 / #528）：
+ * 冷启动前从 theme.json 与系统深浅色初始化，让 BrowserWindow 首帧 backgroundColor 与
+ * Windows titleBarOverlay 直接命中暗色底，消除暗色冷启动白屏。
  */
 let currentTheme = 'light'
+let currentThemeSource = 'system'
 
 /** 工作台窗口（不含设置窗口和网页里 window.open 打开的子窗口） */
 const appWindows = new Set()
+/** 使用原生系统标题栏的子窗口（PDF 预览 / 原图），不得写入 titleBarOverlay */
+const nativeTitleBarWindows = new WeakSet()
 let mainWindow = null
 let settingsWindow = null
 let pendingUrl = null
@@ -101,6 +118,7 @@ function lastVisitedUrl() {
   if (saved.server !== server || typeof saved.lastPath !== 'string' || !saved.lastPath.startsWith('/') || saved.lastPath === '/') return null
   try {
     const url = new URL(saved.lastPath, server)
+    if (!shouldRememberVisitPath(url.pathname)) return null
     return isSameOrigin(url.href, server) ? url.href : null
   } catch {
     return null
@@ -115,8 +133,8 @@ function rememberVisit(win, url) {
   failedUrls.delete(contents)
   if (win !== mainWindow) return
   const { pathname, search } = new URL(url)
-  // 登录、注册、后台等页面不作为下次启动的起始页
-  if (/^\/(login|join|auth|admin|print)(\/|$)/.test(pathname)) return
+  // 登录、注册、后台、打印、下载、客户端提示页与业主分享页不作为下次启动的起始页
+  if (!shouldRememberVisitPath(pathname)) return
   clearTimeout(saveSessionTimer)
   saveSessionTimer = setTimeout(() => writeJson(SESSION_FILE, { server: config.getServerUrl(), lastPath: pathname + search }), 800)
 }
@@ -145,8 +163,25 @@ function focusedAppWindow() {
   return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
 }
 
+function windowFromEvent(event) {
+  const win = event && event.sender ? BrowserWindow.fromWebContents(event.sender) : null
+  return win && !win.isDestroyed() ? win : focusedAppWindow()
+}
+
 function showMessage(win, options) {
   return win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)
+}
+
+/** 从本地 theme.json 与系统外观初始化冷启动主题，避免深色冷启动白屏。 */
+function initPersistedTheme() {
+  const saved = readJson(THEME_FILE, {})
+  currentThemeSource = normalizeTheme(saved.source) || 'system'
+  nativeTheme.themeSource = currentThemeSource
+  currentTheme = resolveInitialTheme({
+    savedTheme: saved.theme,
+    savedSource: currentThemeSource,
+    systemShouldUseDarkColors: nativeTheme.shouldUseDarkColors,
+  })
 }
 
 /**
@@ -154,8 +189,9 @@ function showMessage(win, options) {
  * Windows / Linux 不再挂应用菜单（见 refreshMenu），这里再显式隐藏一次，
  * 保证「文件/编辑/视图…」不会露出来；macOS 保留系统原生菜单栏。
  */
-function applyWindowChrome(win) {
+function applyWindowChrome(win, { nativeTitleBar = false } = {}) {
   if (!win || win.isDestroyed()) return
+  if (nativeTitleBar) nativeTitleBarWindows.add(win)
   if (!isMac) {
     if (typeof win.setMenuBarVisibility === 'function') win.setMenuBarVisibility(false)
     if (typeof win.setAutoHideMenuBar === 'function') win.setAutoHideMenuBar(true)
@@ -170,19 +206,22 @@ function applyTitleBarTheme(win) {
   if (typeof win.setBackgroundColor === 'function') {
     win.setBackgroundColor(windowBackgroundFor(currentTheme))
   }
+  if (nativeTitleBarWindows.has(win)) return
   if (process.platform !== 'win32' || typeof win.setTitleBarOverlay !== 'function') return
   const overlay = titleBarOverlayFor(currentTheme)
   if (overlay) win.setTitleBarOverlay(overlay)
 }
 
-/** 网页通过受信任 IPC 同步主题；返回给网页当前实际生效的主题。 */
+/** 网页通过受信任 IPC 同步主题并持久化；返回给网页当前实际生效的主题。 */
 function applyTheme(theme, source = 'system') {
   const next = normalizeTheme(theme)
   if (!next) return { ok: false, theme: currentTheme }
   currentTheme = next
+  currentThemeSource = normalizeTheme(source) || 'system'
   // source 是网页的偏好：只有显式 light / dark 时才固定 nativeTheme；
   // 「跟随系统」必须把 themeSource 还给 'system'，否则 OS 切主题后网页不再跟随。
-  nativeTheme.themeSource = normalizeTheme(source) || 'system'
+  nativeTheme.themeSource = currentThemeSource
+  writeJson(THEME_FILE, { theme: currentTheme, source: currentThemeSource })
   for (const win of BrowserWindow.getAllWindows()) applyTitleBarTheme(win)
   return { ok: true, theme: next }
 }
@@ -192,13 +231,13 @@ function createAppWindow(url = startUrl(), { restoreState = false } = {}) {
   const primary = screen.getPrimaryDisplay()
   const fallbackBounds = defaultWindowBounds(primary.workArea || { x: 0, y: 0, ...primary.workAreaSize })
   const win = new BrowserWindow({
-    ...chromeOptionsFor(process.platform),
+    ...chromeOptionsFor(process.platform, currentTheme),
     ...(state ? state.bounds : fallbackBounds),
     minWidth: MIN_SIZE.width,
     minHeight: MIN_SIZE.height,
     title: app.name,
     show: false,
-    backgroundColor: BACKGROUND,
+    backgroundColor: windowBackgroundFor(currentTheme),
     webPreferences: webPreferences(),
   })
   appWindows.add(win)
@@ -247,13 +286,33 @@ function wireAppWindow(win) {
     if (details.reason === 'clean-exit' || win.isDestroyed()) return
     showOfflinePage(win, failedUrls.get(contents) || contents.getURL(), 'crashed')
   })
-  // Windows / Linux 没有应用菜单，快捷键由主进程接管；macOS 仍走系统原生菜单。
+  // Windows / Linux 没有应用菜单，快捷键由主进程接管；
+  // macOS 整窗缩放已改为 Cmd+Shift+0/=/−，非画布页仍支持 Cmd+0/=/− 缩放，/point-map 与 /twin-3d 放行给画布。
   if (!isMac) {
     contents.on('before-input-event', (event, input) => {
-      const action = matchShortcut(input, process.platform)
+      const action = matchShortcut(input, process.platform, { url: contents.getURL() })
       if (!action) return
       event.preventDefault()
-      runShortcut(action)
+      runShortcut(action, win)
+    })
+  } else {
+    contents.on('before-input-event', (event, input) => {
+      if (!input || input.type !== 'keyDown' || input.isAutoRepeat || !input.meta || input.shift || input.alt || input.control) {
+        return
+      }
+      if (isCanvasZoomRoute(contents.getURL())) return
+      const key = typeof input.key === 'string' ? input.key : ''
+      const code = typeof input.code === 'string' ? input.code : ''
+      if (key === '=' || key === '+' || code === 'Equal' || code === 'NumpadAdd') {
+        event.preventDefault()
+        menuContext.zoom(0.1, win)
+      } else if (key === '-' || code === 'Minus' || code === 'NumpadSubtract') {
+        event.preventDefault()
+        menuContext.zoom(-0.1, win)
+      } else if (key === '0' || code === 'Digit0' || code === 'Numpad0') {
+        event.preventDefault()
+        menuContext.zoom(0, win)
+      }
     })
   }
 
@@ -292,8 +351,14 @@ function showOfflinePage(win, failedUrl, code) {
   if (!win.isVisible()) win.show()
 }
 
-function retryContents(contents) {
-  contents.loadURL(failedUrls.get(contents) || startUrl()).catch(() => {})
+async function retryContents(contents) {
+  if (!contents || contents.isDestroyed()) return { ok: false }
+  try {
+    await contents.loadURL(failedUrls.get(contents) || startUrl())
+    return { ok: true }
+  } catch {
+    return { ok: false }
+  }
 }
 
 function reloadWindow(win, force) {
@@ -325,14 +390,14 @@ function openDeepLink(link) {
   if (mainWindow) mainWindow.loadURL(target).catch(() => {})
 }
 
-function openSettingsWindow() {
+function openSettingsWindow(callerWindow = null) {
   if (settingsWindow && !settingsWindow.isDestroyed()) {
     settingsWindow.focus()
     return
   }
-  const parent = focusedAppWindow() || undefined
+  const parent = (callerWindow && !callerWindow.isDestroyed() ? callerWindow : focusedAppWindow()) || undefined
   settingsWindow = new BrowserWindow({
-    ...chromeOptionsFor(process.platform),
+    ...chromeOptionsFor(process.platform, currentTheme),
     parent,
     modal: Boolean(parent),
     width: 560,
@@ -345,7 +410,7 @@ function openSettingsWindow() {
     fullscreenable: false,
     title: '服务器设置',
     show: false,
-    backgroundColor: BACKGROUND,
+    backgroundColor: windowBackgroundFor(currentTheme),
     autoHideMenuBar: true,
     webPreferences: webPreferences(),
   })
@@ -380,18 +445,20 @@ function hardenWebContents(contents) {
     openExternal(url)
   })
 
-  // 同一服务器的新窗口（如打印预览）用客户端窗口打开，其它一律用系统浏览器
+  // 同一服务器的新窗口（如打印预览）用客户端窗口打开，其它一律用系统浏览器；
+  // 缺少专用应用顶栏的子窗（PDF 预览 / 原图 / blob）降级用原生系统标题栏，防止按钮遮挡工具条。
   contents.setWindowOpenHandler(({ url }) => {
     if (isSameOrigin(url, config.getServerUrl())) {
+      const nativeTitleBar = shouldUseNativeTitleBarForChildUrl(url)
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
-          ...chromeOptionsFor(process.platform),
+          ...(nativeTitleBar ? { autoHideMenuBar: true } : chromeOptionsFor(process.platform, currentTheme)),
           width: 1200,
           height: 860,
           minWidth: 800,
           minHeight: 600,
-          backgroundColor: BACKGROUND,
+          backgroundColor: windowBackgroundFor(currentTheme),
           webPreferences: webPreferences(),
         },
       }
@@ -400,8 +467,11 @@ function hardenWebContents(contents) {
     return { action: 'deny' }
   })
 
-  // 同源子窗口（打印预览等）继承无边框壳：不露老式菜单栏、覆盖层配色跟随主题。
-  contents.on('did-create-window', (child) => applyWindowChrome(child))
+  // 同源子窗口按 URL 类型区分无边框壳 vs 原生系统标题栏。
+  contents.on('did-create-window', (child, details) => {
+    const nativeTitleBar = shouldUseNativeTitleBarForChildUrl(details && details.url)
+    applyWindowChrome(child, { nativeTitleBar })
+  })
 
   attachContextMenu(contents, { openExternal, isDev })
 }
@@ -467,21 +537,34 @@ function registerIpc() {
     return handler(event, ...args)
   }
 
-  // 网页可见的桌面动作统一在 desktop-ipc.js 注册：每个通道都过 fromTrusted。
+  // 网页可见的桌面动作统一在 desktop-ipc.js 注册：每个通道都过 fromTrusted，
+  // 且窗口相关动作一律绑定 BrowserWindow.fromWebContents(event.sender)，避免多窗口串窗。
   registerDesktopIpc({
     ipcMain,
     fromTrusted,
     actions: {
-      checkForUpdates: () => updater.check({ manual: true }),
-      openSettings: () => openSettingsWindow(),
+      checkForUpdates: (event) => updater.check({ manual: true, window: windowFromEvent(event) }),
+      openSettings: (event) => openSettingsWindow(windowFromEvent(event)),
       openExternal: (url) => openExternal(url),
       retry: (event) => retryContents(event.sender),
       setTheme: applyTheme,
       newWindow: () => createAppWindow(),
       clearCache: () => menuContext.clearCache(),
-      showAbout: () => menuContext.showAbout(),
-      openInBrowser: () => openExternal(currentPageUrl()),
-      copyLink: () => clipboard.writeText(currentPageUrl()),
+      showAbout: (event) => menuContext.showAbout(windowFromEvent(event)),
+      openInBrowser: (event) => openExternal(pageUrlFor(windowFromEvent(event))),
+      copyLink: (event) => {
+        const url = pageUrlFor(windowFromEvent(event))
+        clipboard.writeText(url)
+        return { ok: true, url }
+      },
+      copyDeepLink: (event) => {
+        const deepLink = urlToDeepLink(pageUrlFor(windowFromEvent(event)), PROTOCOL, config.getServerUrl())
+        clipboard.writeText(deepLink)
+        return { ok: true, url: deepLink }
+      },
+      navigate: (pathname, event) => menuContext.navigate(pathname, windowFromEvent(event)),
+      printToPdf: (options, event) => handlePrintToPdf(options, event),
+      saveBatchDirectory: (payload, event) => handleSaveBatchDirectory(payload, event),
     },
   })
 
@@ -515,13 +598,92 @@ function registerIpc() {
 }
 
 // ---------------------------------------------------------------------------
+// 原生导出（矢量 PDF 与批量目录保存）
+// ---------------------------------------------------------------------------
+
+async function handlePrintToPdf(options, event) {
+  const sender = event && event.sender
+  const win = sender ? BrowserWindow.fromWebContents(sender) : null
+  if (!sender || sender.isDestroyed() || !win || win.isDestroyed()) {
+    return { ok: false, error: '当前窗口不可用' }
+  }
+  const fileName = ensurePdfFileName(options && options.fileName, '繁梦空间文档')
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    title: '保存矢量 PDF',
+    defaultPath: path.join(app.getPath('downloads'), fileName),
+    filters: [{ name: 'PDF 文档', extensions: ['pdf'] }],
+  })
+  if (canceled || !filePath) return { ok: false, canceled: true }
+
+  const pageSize =
+    options && typeof options.pageSize === 'string' && ALLOWED_PDF_PAGE_SIZES.has(options.pageSize)
+      ? options.pageSize
+      : 'A4'
+  try {
+    const buffer = await sender.printToPDF({
+      printBackground: !(options && options.printBackground === false),
+      preferCSSPageSize: true,
+      landscape: Boolean(options && options.landscape),
+      pageSize,
+    })
+    fs.writeFileSync(filePath, buffer)
+    if (Notification.isSupported()) {
+      const notice = new Notification({
+        title: 'PDF 已保存',
+        body: `${path.basename(filePath)}（点击打开所在文件夹）`,
+      })
+      notice.on('click', () => shell.showItemInFolder(filePath))
+      notice.show()
+    }
+    return { ok: true, filePath, size: buffer.length }
+  } catch {
+    return { ok: false, error: '生成矢量 PDF 失败' }
+  }
+}
+
+async function handleSaveBatchDirectory(payload, event) {
+  const sender = event && event.sender
+  const win = sender ? BrowserWindow.fromWebContents(sender) : null
+  if (!win || win.isDestroyed()) {
+    return { ok: false, error: '当前窗口不可用' }
+  }
+  const files = payload && Array.isArray(payload.files) ? payload.files : []
+  if (!files.length) return { ok: false, error: '没有可导出的文件' }
+
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    title: (payload && typeof payload.title === 'string' && payload.title.trim()) || '选择导出文件夹',
+    defaultPath: app.getPath('downloads'),
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  if (canceled || !filePaths || !filePaths[0]) return { ok: false, canceled: true }
+
+  try {
+    const result = writeBatchToDirectory(filePaths[0], files)
+    if (Notification.isSupported()) {
+      const notice = new Notification({
+        title: '批量导出完成',
+        body: `已保存 ${result.count} 个文件（点击打开文件夹）`,
+      })
+      notice.on('click', () => shell.openPath(result.directory).catch(() => {}))
+      notice.show()
+    }
+    return { ok: true, directory: result.directory, count: result.count, files: result.files }
+  } catch (error) {
+    return { ok: false, error: (error && error.message) || '批量保存失败' }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 菜单
 // ---------------------------------------------------------------------------
 
-function currentPageUrl() {
-  const win = focusedAppWindow()
-  const url = win ? win.webContents.getURL() : ''
+function pageUrlFor(win) {
+  const url = win && !win.isDestroyed() ? win.webContents.getURL() : ''
   return isSameOrigin(url, config.getServerUrl()) ? url : config.getServerUrl()
+}
+
+function currentPageUrl() {
+  return pageUrlFor(focusedAppWindow())
 }
 
 function forEachAppWindow(callback) {
@@ -534,40 +696,57 @@ const menuContext = {
   isMac,
   isDev,
   newWindow: () => createAppWindow(),
-  openSettings: () => openSettingsWindow(),
-  checkForUpdates: () => updater.check({ manual: true }),
-  navigate: (pathname) => {
-    const url = new URL(pathname, config.getServerUrl()).href
-    const win = focusedAppWindow()
-    if (win) win.loadURL(url).catch(() => {})
-    else mainWindow = createAppWindow(url)
+  openSettings: (win = null) => openSettingsWindow(win),
+  checkForUpdates: (win = null) => updater.check({ manual: true, window: win }),
+  navigate: (pathname, callerWindow = null) => {
+    const route = normalizeRelativeRoute(pathname)
+    if (!route) return { ok: false, error: 'INVALID_ROUTE' }
+    const url = new URL(route, config.getServerUrl()).href
+    const win = (callerWindow && !callerWindow.isDestroyed() ? callerWindow : null) || focusedAppWindow()
+    if (win) {
+      const current = win.webContents.getURL()
+      // 处于同源工作台 SPA 时优先走 desktop:navigate 事件，尊重前端未保存离开守卫；
+      // 离线页或原生 PDF/图片子窗则直接整页加载目标路由。
+      if (isSameOrigin(current, config.getServerUrl()) && !shouldUseNativeTitleBarForChildUrl(current)) {
+        win.webContents.send('desktop:navigate', route)
+        return { ok: true, mode: 'spa', pathname: route }
+      }
+      win.loadURL(url).catch(() => {})
+      return { ok: true, mode: 'load', pathname: route }
+    }
+    mainWindow = createAppWindow(url)
+    return { ok: true, mode: 'new-window', pathname: route }
   },
-  goBack: () => {
-    const history = focusedAppWindow()?.webContents.navigationHistory
+  goBack: (win = null) => {
+    const target = win || focusedAppWindow()
+    const history = target?.webContents.navigationHistory
     if (history && history.canGoBack()) history.goBack()
   },
-  goForward: () => {
-    const history = focusedAppWindow()?.webContents.navigationHistory
+  goForward: (win = null) => {
+    const target = win || focusedAppWindow()
+    const history = target?.webContents.navigationHistory
     if (history && history.canGoForward()) history.goForward()
   },
-  reload: () => {
-    const win = focusedAppWindow()
-    if (win) reloadWindow(win, false)
+  reload: (win = null) => {
+    const target = win || focusedAppWindow()
+    if (target) reloadWindow(target, false)
   },
-  forceReload: () => {
-    const win = focusedAppWindow()
-    if (win) reloadWindow(win, true)
+  forceReload: (win = null) => {
+    const target = win || focusedAppWindow()
+    if (target) reloadWindow(target, true)
   },
-  print: () => focusedAppWindow()?.webContents.print({ printBackground: true }),
-  zoom: (delta) => {
-    const contents = focusedAppWindow()?.webContents
+  print: (win = null) => (win || focusedAppWindow())?.webContents.print({ printBackground: true }),
+  zoom: (delta, win = null) => {
+    const contents = (win || focusedAppWindow())?.webContents
     if (!contents) return
     const next = delta === 0 ? 1 : Math.min(3, Math.max(0.5, contents.getZoomFactor() + delta))
     contents.setZoomFactor(next)
   },
-  toggleDevTools: () => focusedAppWindow()?.webContents.toggleDevTools(),
-  openInBrowser: () => openExternal(currentPageUrl()),
-  copyLink: () => clipboard.writeText(currentPageUrl()),
+  toggleDevTools: (win = null) => (win || focusedAppWindow())?.webContents.toggleDevTools(),
+  openInBrowser: (win = null) => openExternal(pageUrlFor(win || focusedAppWindow())),
+  copyDeepLink: (win = null) =>
+    clipboard.writeText(urlToDeepLink(pageUrlFor(win || focusedAppWindow()), PROTOCOL, config.getServerUrl())),
+  copyLink: (win = null) => clipboard.writeText(pageUrlFor(win || focusedAppWindow())),
   openWebsite: () => openExternal(config.getServerUrl()),
   openDownloadPage: () => openExternal(new URL('/download', config.getServerUrl()).href),
   clearCache: async () => {
@@ -589,8 +768,8 @@ const menuContext = {
     await session.defaultSession.clearCache()
     forEachAppWindow((win) => win.loadURL(startUrl()).catch(() => {}))
   },
-  showAbout: () =>
-    showMessage(focusedAppWindow(), {
+  showAbout: (win = null) =>
+    showMessage(win || focusedAppWindow(), {
       type: 'info',
       title: `关于${app.name}`,
       message: `${app.name} ${app.getVersion()}`,
@@ -613,50 +792,53 @@ function refreshMenu() {
 }
 
 /** 把 shortcuts.js 的动作名映射到具体实现（与旧菜单 accelerator 的行为一致）。 */
-function runShortcut(action) {
+function runShortcut(action, win = null) {
   if (action.startsWith('navigate:')) {
-    menuContext.navigate(action.slice('navigate:'.length))
+    menuContext.navigate(action.slice('navigate:'.length), win)
     return
   }
   switch (action) {
     case 'reload':
-      menuContext.reload()
+      menuContext.reload(win)
       break
     case 'forceReload':
-      menuContext.forceReload()
+      menuContext.forceReload(win)
       break
     case 'back':
-      menuContext.goBack()
+      menuContext.goBack(win)
       break
     case 'forward':
-      menuContext.goForward()
+      menuContext.goForward(win)
       break
     case 'newWindow':
       menuContext.newWindow()
       break
     case 'print':
-      menuContext.print()
+      menuContext.print(win)
       break
     case 'openSettings':
-      menuContext.openSettings()
+      menuContext.openSettings(win)
+      break
+    case 'copyDeepLink':
+      menuContext.copyDeepLink(win)
       break
     case 'openInBrowser':
-      menuContext.openInBrowser()
+      menuContext.openInBrowser(win)
       break
     case 'copyLink':
-      menuContext.copyLink()
+      menuContext.copyLink(win)
       break
     case 'zoomIn':
-      menuContext.zoom(0.1)
+      menuContext.zoom(0.1, win)
       break
     case 'zoomOut':
-      menuContext.zoom(-0.1)
+      menuContext.zoom(-0.1, win)
       break
     case 'zoomReset':
-      menuContext.zoom(0)
+      menuContext.zoom(0, win)
       break
     case 'toggleDevTools':
-      menuContext.toggleDevTools()
+      menuContext.toggleDevTools(win)
       break
     default:
       break
@@ -692,12 +874,19 @@ function onReady() {
     if (app.dock) app.dock.setMenu(Menu.buildFromTemplate([{ label: '新建窗口', click: () => createAppWindow() }]))
   }
 
+  initPersistedTheme()
+  nativeTheme.on('updated', () => {
+    if (currentThemeSource !== 'system') return
+    currentTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+    for (const win of BrowserWindow.getAllWindows()) applyTitleBarTheme(win)
+  })
+
   hardenSession(session.defaultSession, () => config.getServerUrl())
   setupDownloads(session.defaultSession, () => focusedAppWindow())
   registerIpc()
   refreshMenu()
 
-  const argvLink = process.argv.find((arg) => arg.startsWith(`${PROTOCOL}://`))
+  const argvLink = findDeepLinkArg(process.argv, PROTOCOL)
   const initialUrl = (argvLink && deepLinkToUrl(argvLink, PROTOCOL, config.getServerUrl())) || pendingUrl || lastVisitedUrl() || startUrl()
   pendingUrl = null
   ready = true
@@ -712,7 +901,7 @@ if (!app.requestSingleInstanceLock()) {
   registerProtocol()
 
   app.on('second-instance', (_event, argv) => {
-    const link = argv.find((arg) => arg.startsWith(`${PROTOCOL}://`))
+    const link = findDeepLinkArg(argv, PROTOCOL)
     if (link) openDeepLink(link)
     else focusMainWindow()
   })
