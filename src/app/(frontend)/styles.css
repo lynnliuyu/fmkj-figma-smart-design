@@ -450,10 +450,13 @@
     size: A4;
     margin: 14mm;
   }
-  /* 打印交付物时隐藏 Astryx 浮层（toast / popover / dialog / 下拉菜单） */
+  /* 打印交付物时隐藏 Astryx 浮层（toast / popover / dialog / 下拉菜单）、刻度滚动条与 AI 悬浮气泡 */
   [data-astryx-toast-fallback],
   [data-astryx-layer-root],
   [data-astryx-submenu-host],
+  [data-slot='tick-scrollbar'],
+  [data-slot='ai-floating-bubble'],
+  [data-slot='ai-dock-panel'],
   [popover] {
     display: none !important;
   }
@@ -726,8 +729,7 @@ html:has([data-warm-blueprint]) ::selection,
     [tabindex]:not([tabindex='-1']),
     [data-no-drag='true'],
     [contenteditable='true']
-  ),
-[data-desktop-platform] .openui-resizer {
+  ) {
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
@@ -780,7 +782,6 @@ html:has([data-warm-blueprint]) ::selection,
   background: var(--openui-shell-well);
 }
 [data-desktop-platform='win32'] .desktop-topbar [data-slot='cmdk-trigger'],
-[data-desktop-platform='win32'] .desktop-topbar [data-slot='ai-dock-toggle'],
 [data-desktop-platform='win32'] .desktop-topbar [data-slot='page-title'] {
   height: 28px;
   padding-block: 0;
@@ -833,47 +834,174 @@ html:has([data-warm-blueprint]) ::selection,
   padding-inline-end: 144px;
 }
 
-.openui-resizer {
-  width: 9px;
-  cursor: col-resize;
-  position: relative;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
+/* 现代极简「一条条横杠」刻度式滚动条（#565）：隐藏原生丑陋滚动条，保留 100% 原生滚轮/触控/键盘流畅度 */
+.tick-scroll-native-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.tick-scroll-native-hidden::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.tick-scrollbar {
+  --tick-min-w: 6px;
+  --tick-grow-w: 5px;
+  --tick-bar-rest: color-mix(
+    in srgb,
+    var(--color-text-secondary, var(--muted-foreground)) 34%,
+    transparent
+  );
+  --tick-bar-active: color-mix(
+    in srgb,
+    var(--color-text-primary, var(--foreground)) 62%,
+    transparent
+  );
+  --tick-bar-peak: var(--color-accent, var(--openui-accent));
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  width: 22px;
+  height: min(216px, calc(100% - 28px));
+  padding-block: 4px;
+  padding-inline-end: 3px;
+  transform: translateY(-50%);
+  cursor: pointer;
   user-select: none;
   touch-action: none;
+  opacity: 0.48;
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.openui-resizer::before {
-  content: '';
-  position: absolute;
-  inset-block: 0;
-  left: 4px;
-  width: 1px;
-  background: var(--border);
-  transition: background-color 120ms ease;
-}
-.openui-resizer::after {
-  content: '';
-  width: 3px;
-  height: 36px;
-  border-radius: 9999px;
-  background: var(--border-strong);
-  opacity: 0;
-  transition: opacity 140ms ease;
-}
-.openui-resizer:hover::before,
-.openui-resizer:focus-visible::before,
-.openui-resizer[data-dragging='true']::before {
-  background: var(--openui-accent);
-}
-.openui-resizer:hover::after,
-.openui-resizer:focus-visible::after,
-.openui-resizer[data-dragging='true']::after {
+
+.tick-scrollbar[data-active='true'] {
+  --tick-grow-w: 10px;
   opacity: 1;
 }
-html[data-split-dragging='true'] iframe {
-  pointer-events: none !important;
+
+.tick-scrollbar:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.tick-scrollbar-mark {
+  display: block;
+  width: calc(var(--tick-min-w) + var(--tick-level, 0) * var(--tick-grow-w));
+  height: 1.5px;
+  border-radius: 9999px;
+  background-color: color-mix(
+    in srgb,
+    var(--tick-bar-active) calc(var(--tick-level, 0) * 100%),
+    var(--tick-bar-rest)
+  );
+  pointer-events: none;
+  will-change: width;
+  transition:
+    width 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms ease,
+    opacity 150ms ease;
+}
+
+.tick-scrollbar[data-active='true'] .tick-scrollbar-mark {
+  background-color: color-mix(
+    in srgb,
+    var(--tick-bar-peak) calc(var(--tick-level, 0) * 100%),
+    var(--tick-bar-rest)
+  );
+}
+
+.tick-scrollbar[data-dragging='true'] .tick-scrollbar-mark {
+  transition: none;
+}
+
+@media (max-width: 639px) {
+  .tick-scrollbar {
+    --tick-min-w: 5px;
+    --tick-grow-w: 4px;
+    right: 2px;
+    width: 16px;
+    height: min(176px, calc(100% - 24px));
+    padding-inline-end: 2px;
+    opacity: 0.36;
+  }
+  .tick-scrollbar[data-active='true'] {
+    --tick-grow-w: 7px;
+    opacity: 0.94;
+  }
+}
+
+/* 客户端 AI 副驾页面悬浮气泡与悬浮对话卡片（#565） */
+@keyframes ai-bubble-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ai-floating-bubble {
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--foreground);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    0 10px 28px -6px light-dark(rgb(20 21 26 / 0.16), rgb(0 0 0 / 0.56)),
+    0 2px 6px -1px light-dark(rgb(20 21 26 / 0.06), rgb(0 0 0 / 0.32));
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease,
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.ai-floating-bubble:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    0 14px 34px -6px light-dark(rgb(29 92 230 / 0.2), rgb(59 130 246 / 0.28)),
+    0 4px 10px -2px light-dark(rgb(20 21 26 / 0.08), rgb(0 0 0 / 0.38));
+}
+
+.ai-floating-bubble:active {
+  transform: translateY(0) scale(0.97);
+}
+
+.ai-floating-bubble[data-open='true'] {
+  border-color: transparent;
+  background: var(--openui-inverted-bg);
+  color: var(--openui-text-inverted);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.ai-floating-card {
+  background: var(--openui-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    0 24px 60px -14px light-dark(rgb(20 21 26 / 0.2), rgb(0 0 0 / 0.68)),
+    0 4px 14px -2px light-dark(rgb(20 21 26 / 0.08), rgb(0 0 0 / 0.38));
+  transform-origin: bottom right;
+  animation: ai-bubble-card-enter 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark .ai-floating-card {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    0 28px 68px -12px rgb(0 0 0 / 0.76),
+    0 4px 16px -2px rgb(0 0 0 / 0.44);
 }
 
 .openui-welcome-dither {
@@ -947,6 +1075,7 @@ dialog.command-palette-dialog {
 
 @media (prefers-reduced-transparency: reduce) {
   .liquid-glass,
+  .ai-floating-bubble,
   dialog.command-palette-dialog,
   [data-astryx-theme='fanmeng']
     :is(

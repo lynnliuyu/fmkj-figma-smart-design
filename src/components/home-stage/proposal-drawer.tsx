@@ -17,6 +17,7 @@ import { Check, Info, Play, X } from 'lucide-react'
 import { useState } from 'react'
 
 import { defaultThemeSlug, themes } from '@/astryx-themes'
+import { TickScrollArea } from '@/components/tick-scrollbar'
 
 import { DemoPrintLinks } from './demo-print-links'
 import {
@@ -253,155 +254,162 @@ export function ProposalDrawer({
               id="proposal-content"
               role="tabpanel"
               data-slot={`proposal-tab-${activeTab}`}
-              padding={6}
-              className="proposal-drawer-body"
+              padding={0}
+              isScrollable={false}
+              className="proposal-drawer-body flex flex-col"
             >
-              {activeTab === 'quote' ? (
-                <VStack gap={5}>
-                  <section
-                    role="group"
-                    aria-label="全屋智能品牌生态切换"
-                    className="proposal-eco-grid"
-                  >
-                    {QUOTE_ECOSYSTEM_PLANS.map((eco) => {
-                      const active = eco.id === ecosystemId
-                      const displayTitle =
-                        eco.id === 'aqara_flagship' ? 'Aqara 专业版' : eco.shortName
-                      const displayNote =
-                        eco.id === 'aqara_flagship'
-                          ? '旗舰无线 · 工程级稳定响应'
-                          : '高性价比 · 全屋实用优选'
-                      return (
-                        <button
-                          key={eco.id}
-                          type="button"
-                          data-ecosystem-btn={eco.id}
-                          aria-pressed={active}
-                          onClick={() => onEcosystemChange(eco.id)}
-                          className="proposal-eco-card"
-                        >
-                          <HStack vAlign="center" hAlign="between" gap={2} width="100%">
-                            <Text
-                              type="label"
-                              weight="semibold"
-                              color={active ? 'accent' : 'primary'}
-                            >
-                              {displayTitle}
-                            </Text>
-                            {active && (
-                              <i aria-hidden className="proposal-eco-check">
-                                <Check className="size-3.5" strokeWidth={2.2} />
-                              </i>
-                            )}
-                          </HStack>
-                          <Text type="supporting" color="secondary" className="text-left">
-                            {displayNote}
-                          </Text>
-                        </button>
-                      )
-                    })}
-                  </section>
-
-                  <HStack
-                    vAlign="center"
-                    hAlign="between"
-                    gap={3}
-                    wrap="wrap"
-                    className="proposal-filter-bar"
-                  >
-                    <SegmentedControl
-                      label="报价汇总视角切换"
-                      size="sm"
-                      value={groupView}
-                      onChange={(next) => setGroupView(next as QuoteGroupView)}
+              <TickScrollArea
+                className="h-full min-h-0 flex-1"
+                viewportClassName="px-5 py-5 sm:p-6"
+                label={activeTab === 'quote' ? '报价明细滚动刻度' : '自动化方案滚动刻度'}
+              >
+                {activeTab === 'quote' ? (
+                  <VStack gap={5}>
+                    <section
+                      role="group"
+                      aria-label="全屋智能品牌生态切换"
+                      className="proposal-eco-grid"
                     >
-                      <SegmentedControlItem
-                        value="system"
-                        label="按系统"
-                        data-quote-view-btn="system"
-                      />
-                      <SegmentedControlItem
-                        value="room"
-                        label="按房间"
-                        data-quote-view-btn="room"
-                      />
-                    </SegmentedControl>
-
-                    <SegmentedControl
-                      label="报价角色切换"
-                      size="sm"
-                      value={quoteMode}
-                      onChange={(next) => onQuoteModeChange(next as QuoteViewMode)}
-                    >
-                      <SegmentedControlItem
-                        value="owner"
-                        label="业主报价"
-                        data-quote-mode-btn="owner"
-                      />
-                      <SegmentedControlItem
-                        value="integrator"
-                        label="集成商留白报价"
-                        data-quote-mode-btn="integrator"
-                      />
-                    </SegmentedControl>
-                  </HStack>
-
-                  <QuoteDetails
-                    ecosystemId={ecosystemId}
-                    quoteMode={quoteMode}
-                    groupView={groupView}
-                  />
-                </VStack>
-              ) : (
-                <VStack as="ul" gap={3} className="proposal-script-list">
-                  {AUTOMATION_SCRIPTS.map((script) => (
-                    <li key={script.id} data-automation-card={script.id}>
-                      <Card variant="default" padding={4} className="proposal-script-card">
-                        <VStack gap={3}>
-                          <HStack vAlign="center" hAlign="between" gap={3}>
-                            <HStack vAlign="center" gap={2} className="min-w-0 flex-1">
-                              <Badge variant="blue" label={script.code} />
-                              <Heading level={4} weight="semibold" className="truncate">
-                                {script.title}
-                              </Heading>
+                      {QUOTE_ECOSYSTEM_PLANS.map((eco) => {
+                        const active = eco.id === ecosystemId
+                        const displayTitle =
+                          eco.id === 'aqara_flagship' ? 'Aqara 专业版' : eco.shortName
+                        const displayNote =
+                          eco.id === 'aqara_flagship'
+                            ? '旗舰无线 · 工程级稳定响应'
+                            : '高性价比 · 全屋实用优选'
+                        return (
+                          <button
+                            key={eco.id}
+                            type="button"
+                            data-ecosystem-btn={eco.id}
+                            aria-pressed={active}
+                            onClick={() => onEcosystemChange(eco.id)}
+                            className="proposal-eco-card"
+                          >
+                            <HStack vAlign="center" hAlign="between" gap={2} width="100%">
+                              <Text
+                                type="label"
+                                weight="semibold"
+                                color={active ? 'accent' : 'primary'}
+                              >
+                                {displayTitle}
+                              </Text>
+                              {active && (
+                                <i aria-hidden className="proposal-eco-check">
+                                  <Check className="size-3.5" strokeWidth={2.2} />
+                                </i>
+                              )}
                             </HStack>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              label="3D 演示"
-                              icon={<Play className="size-3.5" aria-hidden />}
-                              data-preview-script={script.id}
-                              onClick={() => onPreviewAutomationScript(script)}
-                            />
-                          </HStack>
-                          <Text type="body" color="primary">
-                            {script.trigger}
-                          </Text>
-                          <Divider />
-                          <ol className="proposal-script-steps">
-                            {script.actions.map((action, idx) => (
-                              <li key={action} className="proposal-script-step">
-                                <Text
-                                  type="code"
-                                  size="sm"
-                                  color="accent"
-                                  hasTabularNumbers
-                                  className="shrink-0 text-[11px]"
-                                >
-                                  0{idx + 1}
-                                </Text>
-                                <Text type="supporting" color="secondary">
-                                  {action}
-                                </Text>
-                              </li>
-                            ))}
-                          </ol>
-                        </VStack>
-                      </Card>
-                    </li>
-                  ))}
-                </VStack>
-              )}
+                            <Text type="supporting" color="secondary" className="text-left">
+                              {displayNote}
+                            </Text>
+                          </button>
+                        )
+                      })}
+                    </section>
+
+                    <HStack
+                      vAlign="center"
+                      hAlign="between"
+                      gap={3}
+                      wrap="wrap"
+                      className="proposal-filter-bar"
+                    >
+                      <SegmentedControl
+                        label="报价汇总视角切换"
+                        size="sm"
+                        value={groupView}
+                        onChange={(next) => setGroupView(next as QuoteGroupView)}
+                      >
+                        <SegmentedControlItem
+                          value="system"
+                          label="按系统"
+                          data-quote-view-btn="system"
+                        />
+                        <SegmentedControlItem
+                          value="room"
+                          label="按房间"
+                          data-quote-view-btn="room"
+                        />
+                      </SegmentedControl>
+
+                      <SegmentedControl
+                        label="报价角色切换"
+                        size="sm"
+                        value={quoteMode}
+                        onChange={(next) => onQuoteModeChange(next as QuoteViewMode)}
+                      >
+                        <SegmentedControlItem
+                          value="owner"
+                          label="业主报价"
+                          data-quote-mode-btn="owner"
+                        />
+                        <SegmentedControlItem
+                          value="integrator"
+                          label="集成商留白报价"
+                          data-quote-mode-btn="integrator"
+                        />
+                      </SegmentedControl>
+                    </HStack>
+
+                    <QuoteDetails
+                      ecosystemId={ecosystemId}
+                      quoteMode={quoteMode}
+                      groupView={groupView}
+                    />
+                  </VStack>
+                ) : (
+                  <VStack as="ul" gap={3} className="proposal-script-list">
+                    {AUTOMATION_SCRIPTS.map((script) => (
+                      <li key={script.id} data-automation-card={script.id}>
+                        <Card variant="default" padding={4} className="proposal-script-card">
+                          <VStack gap={3}>
+                            <HStack vAlign="center" hAlign="between" gap={3}>
+                              <HStack vAlign="center" gap={2} className="min-w-0 flex-1">
+                                <Badge variant="blue" label={script.code} />
+                                <Heading level={4} weight="semibold" className="truncate">
+                                  {script.title}
+                                </Heading>
+                              </HStack>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                label="3D 演示"
+                                icon={<Play className="size-3.5" aria-hidden />}
+                                data-preview-script={script.id}
+                                onClick={() => onPreviewAutomationScript(script)}
+                              />
+                            </HStack>
+                            <Text type="body" color="primary">
+                              {script.trigger}
+                            </Text>
+                            <Divider />
+                            <ol className="proposal-script-steps">
+                              {script.actions.map((action, idx) => (
+                                <li key={action} className="proposal-script-step">
+                                  <Text
+                                    type="code"
+                                    size="sm"
+                                    color="accent"
+                                    hasTabularNumbers
+                                    className="shrink-0 text-[11px]"
+                                  >
+                                    0{idx + 1}
+                                  </Text>
+                                  <Text type="supporting" color="secondary">
+                                    {action}
+                                  </Text>
+                                </li>
+                              ))}
+                            </ol>
+                          </VStack>
+                        </Card>
+                      </li>
+                    ))}
+                  </VStack>
+                )}
+              </TickScrollArea>
             </LayoutContent>
           }
           footer={

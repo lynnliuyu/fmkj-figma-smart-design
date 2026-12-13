@@ -1,7 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { ArrowLeft, ArrowRight, ChevronRight, PanelLeft, Search, Sparkles, X } from 'lucide-react'
 import { useTheme } from 'next-themes'
@@ -16,14 +16,8 @@ import type { AiDockProps } from '@/components/ai/ai-sidebar-dock'
 import { CommandPalette } from '@/components/command-palette'
 import { GuardedLink } from '@/components/guarded-link'
 import { isProjectDetailPath, SiteHeader } from '@/components/site-header'
-import {
-  AI_PANE_DEFAULT_WIDTH,
-  AI_PANE_MAX_WIDTH,
-  AI_PANE_MIN_WIDTH,
-  clampAiPaneWidth,
-  WorkspaceChromeProvider,
-  useWorkspaceChrome,
-} from '@/components/workspace-chrome'
+import { TickScrollArea, TickScrollbar } from '@/components/tick-scrollbar'
+import { WorkspaceChromeProvider, useWorkspaceChrome } from '@/components/workspace-chrome'
 import { ProjectShareDialog } from '@/app/(frontend)/(workspace)/projects/[id]/project-share-dialog'
 import { dispatchAiPageAction } from '@/lib/ai-bridge'
 import { aiPageSuggestions, projectIdFromPath } from '@/lib/ai-page-context'
@@ -80,11 +74,16 @@ function isEditableElement(node: EventTarget | null): boolean {
   )
 }
 
+function hasOpenBlockingModal(): boolean {
+  if (typeof document === 'undefined') return false
+  return Boolean(document.querySelector('dialog[open][aria-modal="true"]'))
+}
+
 /**
- * OpenUI 桌面工作台外壳（#375）：
+ * OpenUI 桌面工作台外壳（#375 / #565）：
  * - 柔灰/深石墨外框槽 + 融入外框的极简可折叠侧栏（248px ↔ 60px）
- * - 浮起圆角主画布卡片（border-radius: 22px、margin: 8px 8px 8px 0、内嵌 52px 柔和顶栏）
- * - 桌面宽屏可拖拽 AI 分屏工作区（320px–560px，松手持久化，拖拽期屏蔽 iframe 吞鼠），中窄屏退化为抽屉
+ * - 浮起圆角主画布卡片（border-radius: 22px、margin: 8px 8px 8px 0、内嵌 52px 柔和顶栏）+ 右缘横杠刻度滚动条
+ * - 右下角 Meta Astryx 悬浮 AI 副驾气泡 + 气泡上方悬浮对话卡片（零挤压主画布，全屏沉浸态或阻塞弹窗自动避让）
  * - 保留 Electron 窗口拖拽区与安全边距、immersiveFullscreen 零边距全屏、⌘I / ⌘J / ⌘K 快捷键
  */
 export function WorkspaceShell(props: WorkspaceShellProps) {
@@ -111,29 +110,21 @@ function WorkspaceShellInner({
   const { resolvedTheme, setTheme } = useTheme()
   const aiPanelId = useId()
   const aiPanelRef = useRef<HTMLElement>(null)
-  const splitContainerRef = useRef<HTMLDivElement>(null)
-  const resizerRef = useRef<HTMLDivElement>(null)
-  const draggingWidthRef = useRef<number>(AI_PANE_DEFAULT_WIDTH)
-  const rafRef = useRef<number | null>(null)
-  const activeDragCleanupRef = useRef<(() => void) | null>(null)
+  const aiBubbleRef = useRef<HTMLButtonElement>(null)
+  const mainScrollRef = useRef<HTMLElement>(null)
   const {
     sidebarCollapsed,
-    setSidebarCollapsed,
-    aiPaneWidth,
-    setAiPaneWidth,
     activeRightPanel,
     toggleRightPanel,
     closeRightPanel,
     projectChrome,
     immersiveFullscreen,
   } = useWorkspaceChrome()
-  const autoCollapsedByAiRef = useRef(false)
-  const prevAiOpenRef = useRef(false)
-  const prevSidebarCollapsedRef = useRef(sidebarCollapsed)
 
   const [cmdOpen, setCmdOpen] = useState(false)
   const [aiOpenedOnce, setAiOpenedOnce] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [blockingModalOpen, setBlockingModalOpen] = useState(false)
 
   const aiOpen = activeRightPanel === 'ai'
   const isAiRoute = /^\/ai\/?$/.test(pathname)
@@ -144,13 +135,24 @@ function WorkspaceShellInner({
     !immersiveFullscreen &&
     !isAiRoute &&
     (!localOnly || /^\/projects\/[^/]+\/point-map\/?$/.test(pathname))
+  const aiBubbleVisible = aiToggleVisible && !cmdOpen && !blockingModalOpen
 
+  // 监听阻塞型模态弹窗（dialog[open][aria-modal="true"]），存在时自动隐藏右下角 AI 悬浮气泡避让
   useEffect(() => {
-    draggingWidthRef.current = aiPaneWidth
-    if (aiPanelRef.current) {
-      aiPanelRef.current.style.setProperty('--ai-pane-width', `${aiPaneWidth}px`)
+    const syncBlockingModal = () => {
+      setBlockingModalOpen(hasOpenBlockingModal())
     }
-  }, [aiPaneWidth])
+    syncBlockingModal()
+    if (typeof MutationObserver === 'undefined' || !document.body) return
+    const observer = new MutationObserver(syncBlockingModal)
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['open', 'aria-modal'],
+    })
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     if (aiOpen && !aiOpenedOnce) {
@@ -159,54 +161,10 @@ function WorkspaceShellInner({
   }, [aiOpen, aiOpenedOnce])
 
   useEffect(() => {
-    if (aiOpen) {
+    if (aiOpen && aiBubbleVisible) {
       aiPanelRef.current?.focus()
     }
-  }, [aiOpen])
-
-  // 1100px 级紧凑桌面窗口打开右侧 AI 分栏时自动折叠左侧栏，避免正文被挤压过窄；
-  // 关闭 AI 时仅恢复由本次自动折叠收起的侧栏，不覆盖用户手动偏好。
-  useEffect(() => {
-    const wasOpen = prevAiOpenRef.current
-    prevAiOpenRef.current = aiOpen
-
-    const shouldAutoCollapse = () => {
-      if (typeof window === 'undefined') return false
-      const vw = window.innerWidth
-      return vw >= 1024 && (vw <= 1220 || vw - 248 - aiPaneWidth < 520)
-    }
-
-    if (aiOpen && !wasOpen) {
-      if (!sidebarCollapsed && shouldAutoCollapse()) {
-        autoCollapsedByAiRef.current = true
-        setSidebarCollapsed(true)
-      }
-    } else if (!aiOpen && wasOpen) {
-      if (autoCollapsedByAiRef.current) {
-        autoCollapsedByAiRef.current = false
-        setSidebarCollapsed(false)
-      }
-    }
-
-    if (!aiOpen) return
-    const onResize = () => {
-      if (!sidebarCollapsed && shouldAutoCollapse()) {
-        autoCollapsedByAiRef.current = true
-        setSidebarCollapsed(true)
-      }
-    }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [aiOpen, aiPaneWidth, setSidebarCollapsed, sidebarCollapsed])
-
-  // 若用户在 AI 展开期间手动把已折叠的侧栏重新展开（true → false），取消自动恢复标记。
-  useEffect(() => {
-    const wasCollapsed = prevSidebarCollapsedRef.current
-    prevSidebarCollapsedRef.current = sidebarCollapsed
-    if (aiOpen && wasCollapsed && !sidebarCollapsed && autoCollapsedByAiRef.current) {
-      autoCollapsedByAiRef.current = false
-    }
-  }, [aiOpen, sidebarCollapsed])
+  }, [aiOpen, aiBubbleVisible])
 
   // 路由变化时自动收起移动端侧栏抽屉
   useEffect(() => {
@@ -227,14 +185,14 @@ function WorkspaceShellInner({
     return () => window.removeEventListener('keydown', handleThemeKeyDown)
   }, [resolvedTheme, setTheme])
 
-  // ⌘I / Ctrl+I / ⌘⇧K：开关右侧停靠 AI 副驾；焦点在面板内按 Escape 收起
+  // ⌘I / Ctrl+I / ⌘⇧K：开关悬浮 AI 副驾气泡卡片；展开态按 Escape 优雅收回气泡
   useEffect(() => {
     if (!aiToggleVisible) return
     function handleKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || event.isComposing) return
       // 只在阻塞性模态确认框（如删除确认、成员弹窗、⌘K 命令面板）打开时暂停全局 AI 快捷键；
       // 产品详情抽屉等非模态检查器不拦 ⌘I，直接切换关抽屉并开 AI。
-      if (document.querySelector('dialog[open][aria-modal="true"]')) return
+      if (hasOpenBlockingModal()) return
       const isModifier = event.metaKey || event.ctrlKey
       const toggleAiChord =
         (isModifier && !event.shiftKey && event.key.toLowerCase() === 'i') ||
@@ -245,171 +203,18 @@ function WorkspaceShellInner({
         toggleRightPanel('ai')
         return
       }
-      if (
-        aiOpen &&
-        event.key === 'Escape' &&
-        aiPanelRef.current?.contains(document.activeElement)
-      ) {
+      if (aiOpen && event.key === 'Escape') {
         event.preventDefault()
+        const focusWasInside = Boolean(aiPanelRef.current?.contains(document.activeElement))
         closeRightPanel()
+        if (focusWasInside) {
+          aiBubbleRef.current?.focus()
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [aiOpen, aiToggleVisible, closeRightPanel, toggleRightPanel])
-
-  // 桌面宽屏可拖拽 AI 分屏：拖拽期仅用 DOM 属性 + CSS 变量 + rAF 更新，零 React 重渲染避免长任务；
-  // 捕获阶段监听 pointerup/mouseup/pointercancel + blur/visibilitychange/Escape 及卸载清理，确保 iframe pointer-events 绝不锁死。
-  const cleanupDrag = useCallback((resizerEl?: HTMLDivElement | null, removeAttr = false) => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current)
-      rafRef.current = null
-    }
-    delete document.documentElement.dataset.splitDragging
-    const target = resizerEl ?? resizerRef.current
-    if (target) {
-      if (removeAttr) {
-        target.removeAttribute('data-dragging')
-      } else {
-        target.dataset.dragging = 'false'
-      }
-    }
-    document.body.style.cursor = ''
-    document.body.style.userSelect = ''
-  }, [])
-
-  useEffect(() => {
-    return () => {
-      activeDragCleanupRef.current?.()
-      activeDragCleanupRef.current = null
-      cleanupDrag(null, true)
-    }
-  }, [cleanupDrag])
-
-  const handleResizeStart = useCallback(
-    (event: React.PointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0) return
-      event.preventDefault()
-      activeDragCleanupRef.current?.()
-      const resizerEl = resizerRef.current ?? event.currentTarget
-      const startWidth = aiPaneWidth
-      resizerEl.dataset.dragging = 'true'
-      document.documentElement.dataset.splitDragging = 'true'
-      document.body.style.cursor = 'col-resize'
-      document.body.style.userSelect = 'none'
-
-      let latestClientX = event.clientX
-      let finished = false
-
-      const applyFrame = () => {
-        rafRef.current = null
-        const container = splitContainerRef.current
-        const panel = aiPanelRef.current
-        if (!container || !panel) return
-        const rect = container.getBoundingClientRect()
-        const maxAllowed = Math.min(
-          AI_PANE_MAX_WIDTH,
-          Math.max(AI_PANE_MIN_WIDTH, rect.width - 360),
-        )
-        const raw = rect.right - latestClientX
-        const clamped = Math.round(Math.min(maxAllowed, Math.max(AI_PANE_MIN_WIDTH, raw)))
-        draggingWidthRef.current = clamped
-        panel.style.setProperty('--ai-pane-width', `${clamped}px`)
-        resizerEl.setAttribute('aria-valuenow', String(clamped))
-      }
-
-      const restoreStartWidth = () => {
-        draggingWidthRef.current = startWidth
-        aiPanelRef.current?.style.setProperty('--ai-pane-width', `${startWidth}px`)
-        resizerEl.setAttribute('aria-valuenow', String(startWidth))
-      }
-
-      const onPointerMove = (moveEvent: PointerEvent) => {
-        latestClientX = moveEvent.clientX
-        if (rafRef.current === null) {
-          rafRef.current = requestAnimationFrame(applyFrame)
-        }
-      }
-
-      const onVisibilityChange = () => {
-        if (document.hidden) finish(false)
-      }
-
-      const onEscapeKey = (keyEvent: KeyboardEvent) => {
-        if (keyEvent.key === 'Escape') {
-          keyEvent.preventDefault()
-          keyEvent.stopPropagation()
-          finish(false)
-        }
-      }
-
-      const detachListeners = () => {
-        window.removeEventListener('pointermove', onPointerMove)
-        window.removeEventListener('pointerup', onRelease, true)
-        window.removeEventListener('mouseup', onRelease, true)
-        window.removeEventListener('pointercancel', onRelease, true)
-        window.removeEventListener('blur', onBlur)
-        document.removeEventListener('visibilitychange', onVisibilityChange)
-        window.removeEventListener('keydown', onEscapeKey, true)
-      }
-
-      const finish = (commit: boolean) => {
-        if (finished) return
-        finished = true
-        detachListeners()
-        activeDragCleanupRef.current = null
-        if (rafRef.current !== null) {
-          cancelAnimationFrame(rafRef.current)
-          rafRef.current = null
-          if (commit) applyFrame()
-        }
-        cleanupDrag(resizerEl, false)
-        if (commit) {
-          const next = clampAiPaneWidth(draggingWidthRef.current)
-          resizerEl.setAttribute('aria-valuenow', String(next))
-          setAiPaneWidth(next)
-        } else {
-          restoreStartWidth()
-        }
-      }
-
-      const onRelease = () => finish(true)
-      const onBlur = () => finish(true)
-
-      activeDragCleanupRef.current = () => {
-        if (finished) return
-        finished = true
-        detachListeners()
-        restoreStartWidth()
-        cleanupDrag(resizerEl, true)
-      }
-
-      window.addEventListener('pointermove', onPointerMove, { passive: true })
-      window.addEventListener('pointerup', onRelease, { capture: true })
-      window.addEventListener('mouseup', onRelease, { capture: true })
-      window.addEventListener('pointercancel', onRelease, { capture: true })
-      window.addEventListener('blur', onBlur)
-      document.addEventListener('visibilitychange', onVisibilityChange)
-      window.addEventListener('keydown', onEscapeKey, { capture: true })
-    },
-    [aiPaneWidth, cleanupDrag, setAiPaneWidth],
-  )
-
-  const handleResizeKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (event.key === 'ArrowLeft') {
-        event.preventDefault()
-        setAiPaneWidth(clampAiPaneWidth(aiPaneWidth + 20))
-      } else if (event.key === 'ArrowRight') {
-        event.preventDefault()
-        setAiPaneWidth(clampAiPaneWidth(aiPaneWidth - 20))
-      } else if (event.key === 'Home') {
-        event.preventDefault()
-        setAiPaneWidth(AI_PANE_DEFAULT_WIDTH)
-      }
-    },
-    [aiPaneWidth, setAiPaneWidth],
-  )
 
   function navigateHistory(direction: 'back' | 'forward') {
     const run = () => {
@@ -431,6 +236,8 @@ function WorkspaceShellInner({
     new URLSearchParams(window.location.search).get('context') === 'quotes'
       ? '/quotes'
       : pathname
+
+  const aiTriggerLabel = localOnly ? '快捷操作' : 'AI 副驾'
 
   return (
     <>
@@ -613,7 +420,7 @@ function WorkspaceShellInner({
                 </button>
               )}
 
-              {/* 右侧：项目分享 + ⌘K + AI 副驾开关 + 外观切换 */}
+              {/* 右侧：项目分享 + ⌘K + 外观切换（AI 副驾统一由右下角悬浮气泡承载，避免顶栏双入口） */}
               <div className="flex shrink-0 items-center gap-1.5">
                 {inProject ? (
                   <>
@@ -638,38 +445,6 @@ function WorkspaceShellInner({
                   </>
                 ) : null}
 
-                {aiToggleVisible ? (
-                  <button
-                    type="button"
-                    data-slot="ai-dock-toggle"
-                    aria-expanded={aiOpen}
-                    aria-controls={aiPanelId}
-                    aria-keyshortcuts="Meta+I Control+I Meta+Shift+K Control+Shift+K"
-                    title={localOnly ? '快捷操作 (⌘I)' : 'AI 副驾 (⌘I)'}
-                    onClick={() => {
-                      setAiOpenedOnce(true)
-                      toggleRightPanel('ai')
-                    }}
-                    className={cn(
-                      'inline-flex h-8 items-center gap-1.5 rounded-[10px] border px-3 text-xs font-medium whitespace-nowrap transition-colors',
-                      aiOpen
-                        ? 'border-transparent bg-[var(--openui-inverted-bg)] text-[var(--openui-text-inverted)] shadow-2xs'
-                        : 'border-border bg-[var(--openui-surface)] text-foreground hover:border-border-strong hover:bg-[var(--openui-highlight)]',
-                    )}
-                  >
-                    <Sparkles
-                      aria-hidden
-                      className={cn(
-                        'size-3.5',
-                        aiOpen
-                          ? 'text-[var(--openui-text-inverted)]'
-                          : 'text-[var(--openui-accent-text)]',
-                      )}
-                    />
-                    <span>{localOnly ? '操作' : 'AI 副驾'}</span>
-                  </button>
-                ) : null}
-
                 <AppearanceMenu />
               </div>
             </header>
@@ -681,20 +456,20 @@ function WorkspaceShellInner({
             data-immersive={immersiveFullscreen ? 'true' : 'false'}
             className="openui-main-card relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
           >
-            {/* 主内容区 + 可拖拽分屏分隔条 + AI 副驾工作区 */}
+            {/* 主内容滚动区 + 现代横杠刻度滚动条（绝不被 AI 副驾挤压宽度） */}
             <div
-              ref={splitContainerRef}
               data-slot="workspace-split"
               className="relative flex min-h-0 flex-1 overflow-hidden"
             >
               <main
                 id="astryx-app-shell-main"
+                ref={mainScrollRef}
                 data-slot="workspace-body"
                 className={cn(
                   'min-h-0 min-w-0 flex-1 bg-background',
                   immersiveFullscreen
                     ? 'h-dvh overflow-hidden'
-                    : 'overflow-x-hidden overflow-y-auto',
+                    : 'tick-scroll-native-hidden overflow-x-hidden overflow-y-auto',
                 )}
               >
                 <div
@@ -710,102 +485,108 @@ function WorkspaceShellInner({
                 </div>
               </main>
 
-              {/* 中窄屏（< lg，如 768×1024）展开 AI 抽屉时的半透明遮罩 */}
-              {aiOpenedOnce && aiToggleVisible && aiOpen ? (
-                <button
-                  type="button"
-                  aria-label="关闭 AI 副驾"
-                  onClick={closeRightPanel}
-                  className="fixed inset-0 z-30 bg-black/25 backdrop-blur-[2px] lg:hidden"
+              {!immersiveFullscreen ? (
+                <TickScrollbar
+                  scrollContainerRef={mainScrollRef}
+                  controlsId="astryx-app-shell-main"
+                  label="页面滚动刻度"
                 />
-              ) : null}
-
-              {/* 桌面宽屏（lg+）可拖拽分屏分隔条 */}
-              {aiOpenedOnce && aiToggleVisible && aiOpen ? (
-                <div
-                  ref={resizerRef}
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="拖动调整 AI 副驾宽度"
-                  aria-valuemin={AI_PANE_MIN_WIDTH}
-                  aria-valuemax={AI_PANE_MAX_WIDTH}
-                  aria-valuenow={aiPaneWidth}
-                  tabIndex={0}
-                  data-slot="ai-split-resizer"
-                  data-dragging="false"
-                  title="左右拖动调整主画布与 AI 副驾比例"
-                  onPointerDown={handleResizeStart}
-                  onKeyDown={handleResizeKeyDown}
-                  className="openui-resizer hidden lg:flex"
-                />
-              ) : null}
-
-              {/* 右侧停靠式 AI 副驾（桌面宽屏分屏持久化宽度；中窄屏退化为圆角抽屉无溢出） */}
-              {aiOpenedOnce && aiToggleVisible ? (
-                <aside
-                  id={aiPanelId}
-                  ref={aiPanelRef}
-                  tabIndex={-1}
-                  aria-label={localOnly ? '点位快捷操作' : 'AI 副驾'}
-                  data-slot="ai-dock-panel"
-                  hidden={!aiOpen}
-                  inert={!aiOpen}
-                  style={{ ['--ai-pane-width' as string]: `${aiPaneWidth}px` }}
-                  className={cn(
-                    'flex shrink-0 flex-col outline-none',
-                    'fixed inset-y-2 right-2 z-40 w-[min(360px,calc(100vw-16px))] overflow-hidden rounded-[20px] border border-border shadow-xl',
-                    'lg:static lg:inset-auto lg:z-auto lg:h-full lg:w-[min(var(--ai-pane-width,400px),calc(100%-460px))] lg:rounded-none lg:border-0 lg:shadow-none',
-                    !aiOpen && 'hidden',
-                  )}
-                >
-                  {aiSession ? (
-                    <AiSidebarDock
-                      {...aiSession}
-                      floating
-                      pageContext={pageContext}
-                      onClose={closeRightPanel}
-                    />
-                  ) : (
-                    <>
-                      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-3.5">
-                        <span className="text-xs font-semibold text-foreground">点位快捷操作</span>
-                        <IconButton
-                          label="关闭快捷操作"
-                          icon={<X />}
-                          onClick={closeRightPanel}
-                          variant="ghost"
-                          size="sm"
-                        />
-                      </header>
-                      <section className="min-h-0 flex-1 overflow-auto p-3.5">
-                        <AiPageSuggestions
-                          pathname={pathname}
-                          signIn={false}
-                          localOnly
-                          onAction={(name) => {
-                            const pid = projectIdFromPath(pathname)
-                            const item = aiPageSuggestions(pathname).find(
-                              (entry) => entry.label === name,
-                            )
-                            if (
-                              pid &&
-                              item &&
-                              'action' in item &&
-                              dispatchAiPageAction(item.action, pid)
-                            ) {
-                              closeRightPanel()
-                            }
-                          }}
-                        />
-                      </section>
-                    </>
-                  )}
-                </aside>
               ) : null}
             </div>
           </div>
         </div>
       </div>
+
+      {/* 页面右下角 AI 副驾悬浮气泡 + 气泡上方悬浮对话卡片（零挤压主画布，全屏沉浸态/阻塞弹窗自动避让） */}
+      {aiOpenedOnce && aiToggleVisible ? (
+        <aside
+          id={aiPanelId}
+          ref={aiPanelRef}
+          tabIndex={-1}
+          role="region"
+          aria-label={localOnly ? '点位快捷操作' : 'AI 副驾'}
+          data-slot="ai-dock-panel"
+          data-presentation="floating-bubble"
+          hidden={!aiOpen || !aiBubbleVisible}
+          inert={!aiOpen || !aiBubbleVisible}
+          className={cn(
+            'ai-floating-card fixed right-4 bottom-[4.5rem] z-40 flex h-[min(600px,calc(100dvh-132px))] w-[min(400px,calc(100vw-24px))] flex-col overflow-hidden rounded-[22px] outline-none sm:right-6 sm:bottom-[4.75rem]',
+            (!aiOpen || !aiBubbleVisible) && 'hidden',
+          )}
+        >
+          {aiSession ? (
+            <AiSidebarDock
+              {...aiSession}
+              floating
+              pageContext={pageContext}
+              onClose={closeRightPanel}
+            />
+          ) : (
+            <>
+              <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-3.5">
+                <span className="text-xs font-semibold text-foreground">点位快捷操作</span>
+                <IconButton
+                  label="关闭快捷操作"
+                  icon={<X />}
+                  onClick={closeRightPanel}
+                  variant="ghost"
+                  size="sm"
+                />
+              </header>
+              <TickScrollArea
+                className="min-h-0 flex-1"
+                viewportClassName="p-3.5"
+                tickCount={18}
+                label="快捷操作滚动刻度"
+              >
+                <AiPageSuggestions
+                  pathname={pathname}
+                  signIn={false}
+                  localOnly
+                  onAction={(name) => {
+                    const pid = projectIdFromPath(pathname)
+                    const item = aiPageSuggestions(pathname).find((entry) => entry.label === name)
+                    if (pid && item && 'action' in item && dispatchAiPageAction(item.action, pid)) {
+                      closeRightPanel()
+                    }
+                  }}
+                />
+              </TickScrollArea>
+            </>
+          )}
+        </aside>
+      ) : null}
+
+      {aiBubbleVisible ? (
+        <button
+          ref={aiBubbleRef}
+          type="button"
+          data-slot="ai-floating-bubble"
+          data-open={aiOpen ? 'true' : 'false'}
+          aria-expanded={aiOpen}
+          aria-controls={aiPanelId}
+          aria-label={aiOpen ? `收起${aiTriggerLabel}` : `打开${aiTriggerLabel} (⌘I)`}
+          aria-keyshortcuts="Meta+I Control+I Meta+Shift+K Control+Shift+K"
+          title={`${aiTriggerLabel} (⌘I)`}
+          onClick={() => {
+            setAiOpenedOnce(true)
+            toggleRightPanel('ai')
+          }}
+          className={cn(
+            'ai-floating-bubble fixed right-4 bottom-4 z-40 inline-flex h-11 cursor-pointer items-center justify-center rounded-full text-xs font-medium whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden sm:right-6 sm:bottom-5',
+            aiOpen ? 'w-11 px-0' : 'w-11 gap-2 px-0 sm:w-auto sm:px-4',
+          )}
+        >
+          {aiOpen ? (
+            <X aria-hidden className="size-4 shrink-0" />
+          ) : (
+            <>
+              <Sparkles aria-hidden className="size-4 shrink-0 text-[var(--openui-accent-text)]" />
+              <span className="hidden sm:inline">{aiTriggerLabel}</span>
+            </>
+          )}
+        </button>
+      ) : null}
 
       <CommandPalette
         open={cmdOpen}

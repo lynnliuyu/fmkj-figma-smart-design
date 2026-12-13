@@ -47,6 +47,7 @@ import {
 } from '@/components/ai/ai-elements'
 import { AiPageSuggestions } from '@/components/ai/ai-page-suggestions'
 import { GuardedLink } from '@/components/guarded-link'
+import { TickScrollArea } from '@/components/tick-scrollbar'
 import { dispatchAiPageAction } from '@/lib/ai-bridge'
 import {
   aiDraftKey,
@@ -704,6 +705,8 @@ export function AiSidebarDock({
         setDockDragging(false)
         void handleAddFiles(e.dataTransfer.files)
       }}
+      data-slot="ai-sidebar-dock"
+      data-floating={floating ? 'true' : 'false'}
       className="relative flex h-full min-h-0 flex-col bg-[var(--openui-surface)] text-foreground"
     >
       <header
@@ -807,10 +810,12 @@ export function AiSidebarDock({
         ) : null}
 
         {isStandaloneWelcome ? (
-          <div
-            ref={scroller}
+          <TickScrollArea
+            className="min-h-0 flex-1"
+            viewportRef={scroller}
+            viewportClassName="relative flex flex-col items-center justify-center px-6 py-8"
             data-slot="ai-welcome-screen"
-            className="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-x-hidden overflow-y-auto px-6 py-8"
+            label="AI 欢迎页滚动刻度"
           >
             <div aria-hidden className="openui-welcome-dither" />
             <div className="relative z-10 flex w-full max-w-[680px] flex-col items-center gap-5 text-center">
@@ -855,12 +860,16 @@ export function AiSidebarDock({
                 </div>
               </div>
             </div>
-          </div>
+          </TickScrollArea>
         ) : (
           <>
-            <div
-              ref={scroller}
-              className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4"
+            <TickScrollArea
+              className="min-h-0 flex-1"
+              viewportRef={scroller}
+              viewportClassName="flex flex-col gap-4 px-4 py-4"
+              tickCount={floating ? 18 : 21}
+              data-slot="ai-messages-scroller"
+              label="AI 对话滚动刻度"
             >
               <div
                 className={cn('flex w-full flex-col gap-4', !floating && 'mx-auto max-w-[760px]')}
@@ -931,7 +940,7 @@ export function AiSidebarDock({
                   })
                 )}
               </div>
-            </div>
+            </TickScrollArea>
 
             <div className="shrink-0 px-4 pt-1.5 pb-3.5">
               <div className={cn('w-full', !floating && 'mx-auto max-w-[760px]')}>
@@ -960,7 +969,10 @@ export function AiSidebarDock({
 
         <footer
           data-slot="ai-panel-footer"
-          className="flex h-11 shrink-0 items-center gap-1 border-t border-border px-3 text-xs text-muted-foreground"
+          className={cn(
+            'flex shrink-0 items-center gap-1 border-t border-border px-3 text-xs text-muted-foreground',
+            floating ? 'h-10' : 'h-11',
+          )}
         >
           <span className="flex min-w-0 flex-1 items-center gap-1.5">
             <Coins className="size-3.5 shrink-0" />
