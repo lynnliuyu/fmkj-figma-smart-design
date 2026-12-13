@@ -92,9 +92,19 @@ describe('twin3d-credits & twin3d-vision', () => {
     expect(TWIN3D_GLB_MEP_IDS).toEqual(['ev_charger_wallbox', 'pendant_light', 'smart_camera'])
     expect(TWIN3D_GLB_ALL_IDS).toHaveLength(55)
     expect(new Set(TWIN3D_GLB_ALL_IDS).size).toBe(55)
-    expect(TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS).toHaveLength(15)
+    expect(TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS).toHaveLength(22)
     expect(TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS).toEqual(
-      expect.arrayContaining(['pantry_shelving', 'entry_steps']),
+      expect.arrayContaining([
+        'pantry_shelving',
+        'entry_steps',
+        'swimming_pool',
+        'garage_door_double',
+        'patio_umbrella',
+        'arch_column',
+        'outdoor_garden_light',
+        'raised_garden_bed',
+        'stepping_stones',
+      ]),
     )
     expect(TWIN3D_BED_ASSET_IDS).toEqual([
       'bed_master_king',
@@ -1284,8 +1294,8 @@ describe('twin3d-credits & twin3d-vision', () => {
       'dressing_table',
     ] as const
 
-    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(67)
-    expect(new Set(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).size).toBe(67)
+    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(74)
+    expect(new Set(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).size).toBe(74)
     for (const id of [...new16Ids, 'bed_master_king', 'bed_guest_minimal']) {
       expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toContain(id)
       expect(resolveTwin3dFurnitureAssetId({ assetId: id })).toBe(id)

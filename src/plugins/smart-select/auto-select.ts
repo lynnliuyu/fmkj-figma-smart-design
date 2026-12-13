@@ -20,12 +20,43 @@ export const isSelectionTier = (v: unknown): v is SelectionTier =>
 export type SelectableProduct = {
   id: string
   name: string
+  sku?: string | null
   price: number
   status?: string
   deviceType: string | null
   platforms: string[]
   brand: { name: string } | null
   image: unknown
+}
+
+export const CEILING_AP_HINT_RE = /吸顶|天花|ceiling/i
+const MISLABELED_AP_LIGHT_RE = /灯|\b(?:lights?|lighting|lightbulbs?|lamps?)\b/i
+
+/**
+ * 判断产品是否为可匹配「吸顶AP（ceiling-ap）」的有效吸顶 AP 商品：
+ * - 精确登记为 `ceiling-ap`，或
+ * - 存量库登记在 `ap-node` 下但名称或 SKU 明确为吸顶款（如 `H3C-BE3600-CEILING` ¥699）。
+ */
+export function isCeilingApProduct(
+  product: Pick<SelectableProduct, 'name' | 'deviceType'> & { sku?: string | null },
+): boolean {
+  if (MISLABELED_AP_LIGHT_RE.test(product.name ?? '')) return false
+  if (product.deviceType === 'ceiling-ap') return true
+  if (product.deviceType !== 'ap-node') return false
+  return CEILING_AP_HINT_RE.test(`${product.name ?? ''} ${product.sku ?? ''}`)
+}
+
+/**
+ * 判断商品 `deviceType` 是否兼容目标点位 `deviceType`：
+ * 除精确相等外，将 `ceiling-ap` 与存量 `ap-node` 打通，消灭同一项目里「吸顶AP 待选型」与「AP 节点有型号」的割裂。
+ */
+export function isCompatibleDeviceType(
+  productDeviceType: string | null | undefined,
+  targetDeviceType: string,
+): boolean {
+  if (!productDeviceType) return false
+  if (productDeviceType === targetDeviceType) return true
+  return targetDeviceType === 'ceiling-ap' && productDeviceType === 'ap-node'
 }
 
 /**
@@ -203,15 +234,28 @@ function candidates(
       ),
     )
 
-  let pool = all.filter(
-    (p) =>
-      (p.status ?? 'active') === 'active' &&
-      p.deviceType === deviceType &&
-      !isMultiUnitBundleProduct(p) &&
-      !isAutoSelectMismatchedProduct(p, deviceType, {
-        excludeHighPowerLivingCeilingLight: onlySmallRooms,
-      }),
-  )
+  const baseFilter = (p: SelectableProduct) =>
+    (p.status ?? 'active') === 'active' &&
+    !isMultiUnitBundleProduct(p) &&
+    !isAutoSelectMismatchedProduct(p, deviceType, {
+      excludeHighPowerLivingCeilingLight: onlySmallRooms,
+    })
+
+  let pool = all.filter((p) => p.deviceType === deviceType && baseFilter(p))
+  // 全屋 WiFi · 吸顶AP 兼容映射（Issue #591）：
+  // 库内若无独立登记为 `ceiling-ap` 的商品，优先命中 `ap-node` 中的吸顶款（如 H3C-BE3600-CEILING ¥699），
+  // 若仍无吸顶命名款再降级兼容在售 `ap-node`，消灭同方案割裂与待选型。
+  if (!pool.length && deviceType === 'ceiling-ap') {
+    const ceilingNamedAps = all.filter((p) => isCeilingApProduct(p) && baseFilter(p))
+    pool = ceilingNamedAps.length
+      ? ceilingNamedAps
+      : all.filter(
+          (p) =>
+            p.deviceType === 'ap-node' &&
+            !MISLABELED_AP_LIGHT_RE.test(p.name ?? '') &&
+            baseFilter(p),
+        )
+  }
   // 项目级默认吸顶灯若非纯客厅场景，优先使用中小功率通用吸顶灯，防止 160W 大客厅灯成为全屋默认型号
   if (isCeilingLight && !onlySmallRooms && !onlyLivingRooms) {
     const generalPool = pool.filter((p) => !isHighPowerLivingCeilingLight(p))

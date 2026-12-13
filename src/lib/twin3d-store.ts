@@ -53,6 +53,8 @@ const OPENING_TYPE_ALIASES: Record<string, Twin3dShell['openings'][number]['type
   front_door: 'entry_door',
   balcony_door: 'sliding_door',
   patio_door: 'sliding_door',
+  garage_door_double: 'garage_door',
+  double_garage_door: 'garage_door',
   window: 'standard_window',
   floor_to_ceiling_window: 'floor_window',
 }

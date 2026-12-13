@@ -2,6 +2,8 @@ import { DEVICE_TYPE_ORDER, isDeviceType, isWifiApAlias } from '@/lib/device-typ
 import {
   autoSelectProducts,
   isAutoSelectMismatchedProduct,
+  isCeilingApProduct,
+  isCompatibleDeviceType,
   isHighPowerLivingCeilingLight,
   isMultiUnitBundleProduct,
   isSmallOrUtilityRoom,
@@ -35,6 +37,7 @@ export type ResolvableProduct = {
   id: string
   deviceType: string | null
   name?: string
+  sku?: string | null
   status?: string
   price?: number
   image?: unknown
@@ -51,9 +54,10 @@ function isMislabeledAp(product: ResolvableProduct) {
 
 function matchesDeviceType(product: ResolvableProduct | undefined, deviceType: string) {
   return (
-    product?.deviceType === deviceType &&
-    (product.status ?? 'active') === 'active' &&
-    !isMislabeledAp(product)
+    Boolean(product) &&
+    isCompatibleDeviceType(product!.deviceType, deviceType) &&
+    (product!.status ?? 'active') === 'active' &&
+    !isMislabeledAp(product!)
   )
 }
 
@@ -195,13 +199,27 @@ export function resolvePoint(
   const def = defaults[deviceType] ? byId.get(defaults[deviceType]) : undefined
   if (def && isValidAutoDefaultProduct(def, deviceType, { room: cd.room }))
     return { deviceType, productId: def.id, source: 'default' }
-  // 未配置项目默认型号（或历史默认型号命中防错配/套装/小空间客厅主灯护栏）时，自动兜底同设备类型的单件合规在售产品（优先中小功率通用灯、有价格、有图片）
+  // 未配置项目默认型号（或历史默认型号命中防错配/套装/小空间客厅主灯护栏）时，自动兜底同设备类型的单件合规在售产品（优先精确匹配/吸顶AP专用款、中小功率通用灯、有价格、有图片）
   let fallback: ResolvableProduct | undefined
+  const apMatchRank = (p: ResolvableProduct) => {
+    if (deviceType !== 'ceiling-ap') return 0
+    if (p.deviceType === 'ceiling-ap') return 2
+    return isCeilingApProduct({ name: p.name ?? '', deviceType: p.deviceType, sku: p.sku }) ? 1 : 0
+  }
   for (const p of byId.values()) {
     if (!isValidAutoDefaultProduct(p, deviceType, { room: cd.room })) continue
     if (!fallback) {
       fallback = p
       continue
+    }
+    if (deviceType === 'ceiling-ap') {
+      const fbRank = apMatchRank(fallback)
+      const curRank = apMatchRank(p)
+      if (curRank > fbRank) {
+        fallback = p
+        continue
+      }
+      if (curRank < fbRank) continue
     }
     if (deviceType === 'ceiling-light') {
       const fbHigh = isHighPowerLivingCeilingLight({ name: fallback.name ?? '' })

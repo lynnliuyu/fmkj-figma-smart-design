@@ -77,7 +77,7 @@ export const TWIN3D_BED_ASSET_IDS = [
 
 export type Twin3dBedAssetId = (typeof TWIN3D_BED_ASSET_IDS)[number]
 
-/** 仅在无固定 GLB 精模匹配时才使用的 15 件随墙拉伸/建筑构件与精模资产（含储藏间置物架与室外入户台阶）。 */
+/** 仅在无固定 GLB 精模匹配时才使用的 22 件随墙拉伸/建筑/庭院泳池构件与精模资产（含 Issue #592 庭院独栋资产）。 */
 export const TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS = [
   'staircase_straight',
   'staircase_u_shape',
@@ -94,11 +94,18 @@ export const TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS = [
   'shower_enclosure',
   'pantry_shelving',
   'entry_steps',
+  'swimming_pool',
+  'garage_door_double',
+  'patio_umbrella',
+  'arch_column',
+  'outdoor_garden_light',
+  'raised_garden_bed',
+  'stepping_stones',
 ] as const
 
 /**
- * `public/twin-3d` 实际支持的非 MEP 纯白模家具与硬装资产 ID 白名单（52 件收集 GLB + 15 件程序化建筑/橱柜/精模构件 = 67 件）。
- * 普通强弱电设备点位由 `pointMap` 单源投影。白模可包含图纸可见的独立家电实体。
+ * `public/twin-3d` 实际支持的非 MEP 纯白模家具与硬装/庭院资产 ID 白名单（52 件收集 GLB + 22 件程序化建筑/橱柜/庭院构件 = 74 件）。
+ * 普通强弱电设备点位由 `pointMap` 单源投影。白模可包含图纸可见的独立家电实体与庭院景观构件。
  */
 export const SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS = [
   ...TWIN3D_GLB_FURNISHING_IDS,
@@ -147,6 +154,7 @@ export const ALLOWED_ROOM_TYPES: ReadonlySet<Twin3dRoomSpec['type']> = new Set([
   'laundry',
   'utility',
   'closet',
+  'pool',
 ])
 
 const WALL_TYPE_ALIASES: Record<string, NonNullable<Twin3dWallSpec['type']>> = {
@@ -204,6 +212,8 @@ const OPENING_TYPE_ALIASES: Record<string, Twin3dOpeningSpec['type']> = {
   pocket_door: 'sliding_door',
   double_sliding_door: 'sliding_door',
   sectional_door: 'garage_door',
+  garage_door_double: 'garage_door',
+  double_garage_door: 'garage_door',
   roll_up_door: 'garage_door',
   roller_door: 'garage_door',
   garage_gate: 'garage_door',
@@ -230,17 +240,189 @@ const MEP_EXCLUDE_RE =
   /(?:switch|dimmer|panel|sensor|gateway|hub|speaker|camera|lock|ap_node|wifi|router|curtain_motor|bath_heater|downlight|spotlight|strip_light|linear_light|pendant_light|ev[_ -]?charger|ev_charger_wallbox|car[_ -]?charger|wallbox|cargador|开关|筒灯|射灯|吊灯|灯带|传感器|网关|浴霸|音箱|门锁|路由器|面板|充电桩)/i
 
 const FURNITURE_ASSET_ID_ALIASES: Record<string, SupportedTwin3dFurnitureAssetId> = {
+  // 床型别名（严禁静默丢床）
   king_bed: 'bed_master_king',
+  bed_king: 'bed_master_king',
+  king_size_bed: 'bed_master_king',
+  california_king_bed: 'bed_master_king',
   master_bed: 'bed_master_king',
   master_king_bed: 'bed_master_king',
+  master_suite_bed: 'bed_master_king',
   guest_bed: 'bed_guest_minimal',
   platform_bed: 'bed_guest_minimal',
   minimal_bed: 'bed_guest_minimal',
   single_bed: 'bed_single',
   kids_bed: 'bed_single',
   child_bed: 'bed_single',
+  twin_bed: 'bed_single',
+  bed_twin: 'bed_single',
+  bunk_bed: 'bed_single',
+  daybed: 'bed_single',
   double_bed: 'bed_double',
   queen_bed: 'bed_double',
+  bed_queen: 'bed_double',
+  full_bed: 'bed_double',
+  bed_full: 'bed_double',
+  bed: 'bed_double',
+  // 卫浴与台盆别名
+  double_sink: 'double_vanity',
+  dual_vanity: 'double_vanity',
+  dual_sink: 'double_vanity',
+  twin_vanity: 'double_vanity',
+  vanity_double: 'double_vanity',
+  double_basin: 'double_vanity',
+  bathroom_double_vanity: 'double_vanity',
+  single_vanity: 'bathroom_vanity',
+  sink_vanity: 'bathroom_vanity',
+  bathroom_sink: 'bathroom_vanity',
+  washbasin: 'bathroom_vanity',
+  vanity: 'bathroom_vanity',
+  toilet: 'toilet_standard',
+  wc: 'toilet_standard',
+  wc_pan: 'toilet_standard',
+  shower: 'shower_enclosure',
+  shower_stall: 'shower_enclosure',
+  shower_cabin: 'shower_enclosure',
+  walk_in_shower: 'shower_enclosure',
+  tub: 'bathtub',
+  soaking_tub: 'bathtub',
+  // 客厅与餐厨别名
+  l_sofa: 'sofa_l_shape',
+  l_shape_sofa: 'sofa_l_shape',
+  corner_sofa: 'sofa_l_shape',
+  sectional_sofa: 'sofa_l_shape',
+  sofa_sectional: 'sofa_l_shape',
+  sofa_corner: 'sofa_l_shape',
+  sofa: 'sofa_3seat',
+  couch: 'sofa_3seat',
+  three_seat_sofa: 'sofa_3seat',
+  loveseat: 'sofa_3seat',
+  sofa_2seat: 'sofa_3seat',
+  curved_sofa: 'sofa_curved',
+  arc_sofa: 'sofa_curved',
+  tv_stand: 'tv_console',
+  tv_cabinet: 'tv_console',
+  media_console: 'tv_console',
+  media_cabinet: 'tv_console',
+  entertainment_center: 'tv_console',
+  rug: 'rug_rect',
+  area_rug: 'rug_rect',
+  carpet: 'rug_rect',
+  carpet_rect: 'rug_rect',
+  living_rug: 'rug_rect',
+  round_rug: 'rug_round',
+  circular_rug: 'rug_round',
+  coffee_table: 'coffee_table_rect',
+  center_table: 'coffee_table_rect',
+  round_coffee_table: 'coffee_table_round_set',
+  dining_table_rect: 'dining_table',
+  rect_dining_table: 'dining_table',
+  kitchen_table: 'dining_table',
+  round_dining_table: 'dining_table_round',
+  island: 'kitchen_island',
+  breakfast_island: 'kitchen_island',
+  barstool: 'bar_stool',
+  counter_stool: 'bar_stool',
+  fridge: 'fridge_double',
+  refrigerator: 'fridge_double',
+  washer: 'washer_dryer',
+  washing_machine: 'washer_dryer',
+  dryer: 'washer_dryer',
+  night_stand: 'nightstand',
+  bedside_table: 'nightstand',
+  bedside_cabinet: 'nightstand',
+  desk: 'desk_study',
+  work_desk: 'desk_study',
+  writing_desk: 'desk_study',
+  closet_wardrobe: 'wardrobe',
+  built_in_wardrobe: 'wardrobe',
+  // 户外、露台、泳池与庭院独栋资产别名（Issue #591 / #592）
+  outdoor_table: 'outdoor_dining_table',
+  patio_table: 'outdoor_dining_table',
+  patio_dining_table: 'outdoor_dining_table',
+  terrace_dining_table: 'outdoor_dining_table',
+  garden_dining_table: 'outdoor_dining_table',
+  outdoor_dining_set: 'outdoor_dining_table',
+  outdoor_chair: 'outdoor_armchair',
+  patio_chair: 'outdoor_armchair',
+  terrace_chair: 'outdoor_armchair',
+  garden_chair: 'outdoor_armchair',
+  outdoor_dining_chair: 'outdoor_armchair',
+  patio_armchair: 'outdoor_armchair',
+  terrace_armchair: 'outdoor_armchair',
+  patio_round_table: 'outdoor_table_round',
+  garden_round_table: 'outdoor_table_round',
+  bistro_table: 'outdoor_table_round',
+  sun_lounger: 'patio_lounge_chair',
+  pool_lounger: 'patio_lounge_chair',
+  lounger: 'patio_lounge_chair',
+  pool_chair: 'patio_lounge_chair',
+  deck_chair: 'patio_lounge_chair',
+  chaise_lounge: 'patio_lounge_chair',
+  sunbed: 'patio_lounge_chair',
+  pool: 'swimming_pool',
+  villa_pool: 'swimming_pool',
+  outdoor_pool: 'swimming_pool',
+  lap_pool: 'swimming_pool',
+  plunge_pool: 'swimming_pool',
+  swimming_pool_rect: 'swimming_pool',
+  piscina: 'swimming_pool',
+  double_garage_door: 'garage_door_double',
+  garage_double_door: 'garage_door_double',
+  wide_garage_door: 'garage_door_double',
+  two_car_garage_door: 'garage_door_double',
+  sun_umbrella: 'patio_umbrella',
+  garden_umbrella: 'patio_umbrella',
+  pool_umbrella: 'patio_umbrella',
+  outdoor_umbrella: 'patio_umbrella',
+  terrace_umbrella: 'patio_umbrella',
+  parasol: 'patio_umbrella',
+  beach_umbrella: 'patio_umbrella',
+  umbrella: 'patio_umbrella',
+  column: 'arch_column',
+  pillar: 'arch_column',
+  porch_column: 'arch_column',
+  patio_column: 'arch_column',
+  stone_column: 'arch_column',
+  roman_column: 'arch_column',
+  arch_pillar: 'arch_column',
+  decorative_column: 'arch_column',
+  garden_light: 'outdoor_garden_light',
+  garden_lamp: 'outdoor_garden_light',
+  pathway_light: 'outdoor_garden_light',
+  bollard_light: 'outdoor_garden_light',
+  landscape_light: 'outdoor_garden_light',
+  yard_light: 'outdoor_garden_light',
+  courtyard_light: 'outdoor_garden_light',
+  lawn_light: 'outdoor_garden_light',
+  garden_bed: 'raised_garden_bed',
+  flower_bed: 'raised_garden_bed',
+  planter_bed: 'raised_garden_bed',
+  planter_box: 'raised_garden_bed',
+  raised_planter: 'raised_garden_bed',
+  outdoor_planter: 'raised_garden_bed',
+  garden_planter: 'raised_garden_bed',
+  garden_stones: 'stepping_stones',
+  pathway_stones: 'stepping_stones',
+  stepping_stone: 'stepping_stones',
+  stone_path: 'stepping_stones',
+  garden_path: 'stepping_stones',
+  flagstone_path: 'stepping_stones',
+  walkway_stones: 'stepping_stones',
+  pergola: 'pergola_slatted',
+  gazebo: 'pergola_slatted',
+  patio_pergola: 'pergola_slatted',
+  outdoor_pergola: 'pergola_slatted',
+  tree: 'courtyard_tree',
+  garden_tree: 'courtyard_tree',
+  outdoor_tree: 'courtyard_tree',
+  palm_tree: 'courtyard_tree',
+  yard_tree: 'courtyard_tree',
+  sedan: 'car_sedan',
+  car: 'car_sedan',
+  suv: 'car_sedan',
+  vehicle: 'car_sedan',
+  garage_car: 'car_sedan',
   pantry_shelf: 'pantry_shelving',
   pantry_rack: 'pantry_shelving',
   pantry_cabinet: 'pantry_shelving',
@@ -263,12 +445,40 @@ const FURNITURE_ASSET_ID_ALIASES: Record<string, SupportedTwin3dFurnitureAssetId
 }
 
 const FURNITURE_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, SupportedTwin3dFurnitureAssetId]> = [
-  // 建筑与庭院专项
+  // 泳池、双车库门与庭院专项（Issue #591 / #592）
+  [/(?:swimming[_\s-]*pool|\bpool\b|piscina|游泳池|泳池|戏水池)/iu, 'swimming_pool'],
   [
-    /(?:outdoor.*dining.*table|(?:patio|garden).*dining.*table|户外餐桌|庭院餐桌|садов\p{L}*\s+стол)/iu,
+    /(?:garage[_\s-]*door[_\s-]*double|double[_\s-]*garage[_\s-]*door|双车位?车库门|双车库门)/iu,
+    'garage_door_double',
+  ],
+  [
+    /(?:patio[_\s-]*umbrella|sun[_\s-]*umbrella|pool[_\s-]*umbrella|garden[_\s-]*umbrella|outdoor[_\s-]*umbrella|parasol|遮阳伞|户外伞|庭院伞|太阳伞)/iu,
+    'patio_umbrella',
+  ],
+  [
+    /(?:arch[_\s-]*column|porch[_\s-]*column|patio[_\s-]*column|stone[_\s-]*column|roman[_\s-]*column|decorative[_\s-]*column|\bcolumn\b|\bpillar\b|拱廊柱|门廊柱|罗马柱|装饰柱|廊柱|立柱)/iu,
+    'arch_column',
+  ],
+  [
+    /(?:outdoor[_\s-]*garden[_\s-]*light|garden[_\s-]*(?:light|lamp)|landscape[_\s-]*light|pathway[_\s-]*light|bollard[_\s-]*light|lawn[_\s-]*light|courtyard[_\s-]*light|庭院灯|景观灯|草坪灯|花园灯|户外庭院灯)/iu,
+    'outdoor_garden_light',
+  ],
+  [
+    /(?:raised[_\s-]*garden[_\s-]*bed|garden[_\s-]*bed|flower[_\s-]*bed|planter[_\s-]*(?:bed|box)|raised[_\s-]*planter|花坛|种植池|花池|抬高花床|户外花箱)/iu,
+    'raised_garden_bed',
+  ],
+  [
+    /(?:stepping[_\s-]*stones?|garden[_\s-]*stones?|pathway[_\s-]*stones?|flagstone[_\s-]*path|stone[_\s-]*path|walkway[_\s-]*stones?|汀步石?|庭院步石|石板小径|花园踏步石)/iu,
+    'stepping_stones',
+  ],
+  [
+    /(?:outdoor.*dining.*table|(?:patio|garden|terrace).*dining.*table|户外餐桌|庭院餐桌|露台餐桌|садов\p{L}*\s+стол)/iu,
     'outdoor_dining_table',
   ],
-  [/(?:outdoor.*armchair|patio.*armchair|户外扶手椅|садов\p{L}*\s+кресло)/iu, 'outdoor_armchair'],
+  [
+    /(?:outdoor.*armchair|patio.*armchair|terrace.*armchair|outdoor.*dining.*chair|户外扶手椅|露台扶手椅|户外餐椅|庭院椅|садов\p{L}*\s+кресло)/iu,
+    'outdoor_armchair',
+  ],
   [
     /(?:entry[_\s-]*steps?|entrance[_\s-]*steps?|porch[_\s-]*steps?|front[_\s-]*steps?|exterior[_\s-]*steps?|door[_\s-]*steps?|doorstep|escalones|pelda[nñ]os|入户台阶|门廊台阶|室外台阶|门口台阶|玄关外?踏步|入户踏步|台阶)/iu,
     'entry_steps',
@@ -369,6 +579,66 @@ const FURNITURE_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, SupportedTwin3dFu
   [/(?:planter|绿植|盆栽)/i, 'potted_plant'],
 ]
 
+const FURNITURE_MEP_SAFE_NOUN_RE =
+  /(?:cabinet|console|vanity|table|chair|bed|sofa|pool|umbrella|column|planter|stone|garden[_\s-]*light|landscape[_\s-]*light|pathway[_\s-]*light|bollard[_\s-]*light|lawn[_\s-]*light|courtyard[_\s-]*light|floor[_\s-]*lamp|柜|桌|床|沙发|泳池|伞|柱|花坛|汀步|庭院灯|景观灯|草坪灯|落地灯)/i
+
+function normalizeRawAssetKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_')
+}
+
+/**
+ * 确定性家具 `assetId` 别名归一化与语义降级入口（永绝 AI 叫错名导致主卧大床/露台餐桌椅静默丢失）：
+ * 1. 先精确匹配全量 74 款白名单 ID（含 Issue #592 同步新增的 9 款庭院/独栋资产）；
+ * 2. 再查确定性别名表（支持连字符/大小写变体，如 `double_sink` / `dual_vanity` → `double_vanity`、`outdoor_table` → `outdoor_dining_table`）；
+ * 3. 若 `rawId` 属禁止混入白模的 MEP 点位设备（如 `ev_charger_wallbox`、`smart_switch`）直接返回 `null`；
+ * 4. 最后按 `rawId` 与 `label` 做受控语义关键词降级匹配（未知无意义 ID 如 `flying_car_3000` 仍安全返回 `null`）。
+ */
+export function normalizeFurnitureAssetId(
+  rawId?: unknown,
+  label?: unknown,
+): SupportedTwin3dFurnitureAssetId | null {
+  const idStr = typeof rawId === 'string' ? rawId.trim() : ''
+  const labelStr = typeof label === 'string' ? label.trim() : ''
+
+  if (idStr) {
+    if (SUPPORTED_TWIN3D_FURNITURE_ASSET_SET.has(idStr)) {
+      return idStr as SupportedTwin3dFurnitureAssetId
+    }
+    const normKey = normalizeRawAssetKey(idStr)
+    if (SUPPORTED_TWIN3D_FURNITURE_ASSET_SET.has(normKey)) {
+      return normKey as SupportedTwin3dFurnitureAssetId
+    }
+    const aliased = FURNITURE_ASSET_ID_ALIASES[normKey]
+    if (aliased) return aliased
+
+    if (MEP_EXCLUDE_RE.test(idStr) && !FURNITURE_MEP_SAFE_NOUN_RE.test(idStr)) {
+      return null
+    }
+    for (const [pattern, targetId] of FURNITURE_KEYWORD_RULES) {
+      if (pattern.test(idStr)) return targetId
+    }
+  }
+
+  if (!labelStr) return null
+  if (MEP_EXCLUDE_RE.test(labelStr) && !FURNITURE_MEP_SAFE_NOUN_RE.test(labelStr)) {
+    return null
+  }
+  const normLabel = normalizeRawAssetKey(labelStr)
+  if (SUPPORTED_TWIN3D_FURNITURE_ASSET_SET.has(normLabel)) {
+    return normLabel as SupportedTwin3dFurnitureAssetId
+  }
+  const labelAlias = FURNITURE_ASSET_ID_ALIASES[normLabel]
+  if (labelAlias) return labelAlias
+
+  for (const [pattern, targetId] of FURNITURE_KEYWORD_RULES) {
+    if (pattern.test(labelStr)) return targetId
+  }
+  return null
+}
+
 /** Conservatively resolves an allowed non-MEP furniture `assetId` from explicit ID or category/name keywords. */
 export function resolveTwin3dFurnitureAssetId(raw: {
   assetId?: unknown
@@ -383,32 +653,22 @@ export function resolveTwin3dFurnitureAssetId(raw: {
       : typeof raw.asset_id === 'string' && raw.asset_id.trim()
         ? raw.asset_id.trim()
         : ''
-  if (explicitAssetId) {
-    if (SUPPORTED_TWIN3D_FURNITURE_ASSET_SET.has(explicitAssetId)) {
-      return explicitAssetId as SupportedTwin3dFurnitureAssetId
-    }
-    return FURNITURE_ASSET_ID_ALIASES[explicitAssetId.toLowerCase()] ?? null
-  }
-
   const category = typeof raw.category === 'string' ? raw.category.trim() : ''
-  if (category) {
-    if (SUPPORTED_TWIN3D_FURNITURE_ASSET_SET.has(category)) {
-      return category as SupportedTwin3dFurnitureAssetId
-    }
-    const categoryAlias = FURNITURE_ASSET_ID_ALIASES[category.toLowerCase()]
-    if (categoryAlias) return categoryAlias
-  }
-
   const label = typeof raw.label === 'string' ? raw.label.trim() : ''
   const name = typeof raw.name === 'string' ? raw.name.trim() : ''
-  const hint = `${category} ${label} ${name}`.trim()
-  if (!hint) return null
-  if (MEP_EXCLUDE_RE.test(hint) && !/(?:cabinet|console|vanity|柜|桌|床|沙发)/i.test(hint)) {
+  const combinedLabel = `${category} ${label} ${name}`.trim()
+
+  if (explicitAssetId) {
+    const resolved = normalizeFurnitureAssetId(explicitAssetId, combinedLabel)
+    if (resolved) return resolved
     return null
   }
 
-  for (const [pattern, targetId] of FURNITURE_KEYWORD_RULES) {
-    if (pattern.test(hint)) return targetId
+  if (category) {
+    const byCat = normalizeFurnitureAssetId(category)
+    if (byCat) return byCat
   }
-  return null
+
+  if (!combinedLabel) return null
+  return normalizeFurnitureAssetId(undefined, combinedLabel)
 }

@@ -237,6 +237,7 @@ export async function extractTwin3dShellFromFloorplan(opts: {
       sourceWidth: opts.sourceWidth,
       sourceHeight: opts.sourceHeight,
       areas: opts.areas,
+      scaleSource: opts.sheet.scaleSource ?? null,
     })
   } catch (err) {
     const parsedTop = extractJson<Record<string, unknown>>(response.text)

@@ -415,9 +415,66 @@ export const FURNITURE_FOOTPRINT_SPECS: Partial<
     maxDepth: 2200,
     wallBacked: true,
   },
+  swimming_pool: {
+    width: 6000,
+    depth: 3500,
+    minWidth: 2400,
+    minDepth: 1800,
+    maxWidth: 14000,
+    maxDepth: 9000,
+  },
+  garage_door_double: {
+    width: 5000,
+    depth: 260,
+    minWidth: 4200,
+    minDepth: 120,
+    maxWidth: 6400,
+    maxDepth: 500,
+    wallBacked: true,
+  },
+  patio_umbrella: {
+    width: 2400,
+    depth: 2400,
+    minWidth: 1400,
+    minDepth: 1400,
+    maxWidth: 3800,
+    maxDepth: 3800,
+  },
+  arch_column: {
+    width: 420,
+    depth: 420,
+    minWidth: 240,
+    minDepth: 240,
+    maxWidth: 900,
+    maxDepth: 900,
+  },
+  outdoor_garden_light: {
+    width: 260,
+    depth: 260,
+    minWidth: 150,
+    minDepth: 150,
+    maxWidth: 600,
+    maxDepth: 600,
+  },
+  raised_garden_bed: {
+    width: 2200,
+    depth: 900,
+    minWidth: 800,
+    minDepth: 450,
+    maxWidth: 6000,
+    maxDepth: 2600,
+  },
+  stepping_stones: {
+    width: 1800,
+    depth: 800,
+    minWidth: 600,
+    minDepth: 400,
+    maxWidth: 6500,
+    maxDepth: 3000,
+  },
 }
 
-const OUTDOOR_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>(['terrace', 'porch', 'balcony'])
+const OUTDOOR_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>(['terrace', 'porch', 'balcony', 'pool'])
 const OUTDOOR_ASSET_IDS = new Set<string>([
   'courtyard_tree',
   'pergola_slatted',
@@ -426,6 +483,13 @@ const OUTDOOR_ASSET_IDS = new Set<string>([
   'outdoor_table_round',
   'patio_lounge_chair',
   'entry_steps',
+  'swimming_pool',
+  'garage_door_double',
+  'patio_umbrella',
+  'arch_column',
+  'outdoor_garden_light',
+  'raised_garden_bed',
+  'stepping_stones',
 ])
 const WALL_MOUNTED_ASSET_IDS = new Set<string>([
   'tv_wall',
