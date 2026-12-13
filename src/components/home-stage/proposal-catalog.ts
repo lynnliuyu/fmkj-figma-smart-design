@@ -5,7 +5,7 @@
 
 import type { Twin3dDeviceCommand, Twin3dSceneId } from '@/lib/twin3d-payload'
 
-import type { HomeModeId, HomeWeatherId, SubsystemId, TimeOfDayId } from './stage-data'
+import type { SubsystemId } from './stage-data'
 
 export type QuoteEcosystemId = 'mijia_practical' | 'aqara_flagship'
 export type QuoteGroupView = 'system' | 'room'
@@ -437,11 +437,7 @@ export interface AutomationScriptSpec {
   actions: readonly string[]
   steps: readonly AutomationScriptStep[]
   devices: readonly string[]
-  previewMode?: HomeModeId
-  previewTimeOfDay?: TimeOfDayId
-  previewWeather?: HomeWeatherId
-  previewCommands?: readonly Twin3dDeviceCommand[]
-  previewSummary?: string
+  sceneId?: Twin3dSceneId
   focusRoomId: string
   previewLabel: string
 }
@@ -569,14 +565,13 @@ script-kitchen-safety|safety-hood-boost|抽油烟机强排启动|厨房超薄油
   return map
 })()
 
-/** 6 套真实可落地全屋自动化联动剧本（主页 2×3 控台与方案抽屉 Tab 2 单源共享，支持逐条实时联动演示） */
 export const AUTOMATION_SCRIPTS: readonly AutomationScriptSpec[] = parseRows(`
-script-welcome-home|01|归家欢迎|归家欢迎|高频日常|室外 3D 人脸门锁识别开锁 + 日落时段（18:00 后）|3D 人脸门锁解锁开门并自动撤防;玄关与客餐厅无主灯及灯槽 2 秒缓亮至 3500K 迎宾暖白光;客厅与主卧双轨电动窗帘平滑拉开至舒适采光位;中央空调启动 24°C 舒适送风，空气净化器自动进入巡航|3D 人脸智能门锁;玄关存在传感器;客餐厅灯槽/射灯;电动窗帘;VRF 空调网关|home||归家欢迎 · 开锁撤防 · 3500K 迎宾暖白光 · 双轨窗帘展开 · 24°C 舒适送风|entrance_art|3D 逐条演示归家欢迎
-script-cinema|02|家庭影院|家庭影院|影音氛围|中控屏 / 客厅四开一键「影院」或语音「我要看电影」|客餐厅防眩主射灯平滑渐暗关闭，保留电视背墙 2700K 氛围灯带;客厅落地窗与主卧飘窗双轨窗帘静音合拢遮光;联动点亮 75 寸客厅电视并切换净化器静音观影档|10 寸中控屏;客厅四开情景开关;电视墙低压灯带;双轨窗帘电机;客厅电视|cinema||家庭影院 · 主灯渐暗留背墙氛围灯 · 窗帘静音闭合 · 75 寸客厅电视点亮|living_room|3D 逐条演示家庭影院
-script-guest-welcome|03|亲友会客|亲友会客|明朗待客|10 寸中控屏一键「亲友会客」或客厅情景面板触发|客餐厅、玄关与展柜无主灯拉升至全景明亮 4000K 通透色温;全屋客厅与卧区双轨电动窗帘 100% 全开引入开阔视野;客厅空气净化器强效净风 + 中央空调 23.5°C 清爽送风|10 寸中控屏;客餐厅防眩射灯;双轨电动窗帘;空气净化器;VRF 空调网关|guest||亲友会客 · 全景明亮 4000K · 窗帘 100% 全开 · 净化器强效净风与 23.5°C 空调|living_room|3D 逐条演示亲友会客
-script-gentle-night|04|柔和起夜|柔和起夜|无感呵护|23:00–06:00 期间，主卧 / 公卫毫米波存在传感触发|全屋进入静音夜态并维持居家布防，关闭全部刺眼顶面射灯;自动开启床头底槽、踢脚线与卫浴镜柜 20% 2700K 防刺眼微光;主卧存在感应持续亮起追踪动线，回床 3 分钟后自动缓灭归暗|顶装毫米波存在传感器;低压调光驱动与灯带;踢脚线夜灯;本地边缘中枢网关||SC:night,L:light_master_bath:0,L:light_public_bath:0,S:strip_bed_headboard:1:20:2700,S:strip_cabinet_under:1:20:2700,BB:1:20,PR:presence_master_bedroom:1|柔和起夜 · 床头与卫浴灯带 20% 2700K 微光 · 顶灯全关 · 居家布防|master_bedroom|3D 逐条演示柔和起夜
-script-away-guard|05|离家布防|离家布防|安全节能|玄关四开「离家」键或门外反锁上提锁舌|全屋 10 区所有筒射灯、线性灯带与客厅电视一键熄灭;全屋 4 组电动窗帘统一合拢，中央空调与水地暖切换节能待机;入户门锁落锁反锁，安防布防警戒与摄像头巡航全面激活|入户门锁;玄关四开情景开关;全屋开关与窗帘;门窗传感器;暖通温控系统|away||离家布防 · 全屋熄灯关电视 · 闭帘节能待机 · 门锁反锁与安防巡航开启|entrance_art|3D 逐条演示离家布防
-script-kitchen-safety|06|厨卫守护|厨卫守护|7×24 守护|厨房水浸传感器检测到渗水，或吊顶烟雾报警器触发|水浸与烟感红光声光告警毫秒级触发，无外网照常本地执行;厨房与玄关逃生通道照明强制拉亮至 100% 4500K 应急白光;智能抽油烟机自动切换强排档位排烟并同步弹窗通知业主|水浸传感器;烟雾报警器;10 寸中控屏;本地边缘中枢网关;抽油烟机||HZ:1,L:light_kitchen:1:100:4500,L:light_entrance_art:1:100:4500,AP:appliance_kit_hood:1:boost|厨卫守护 · 水浸/烟感声光告警 · 厨房玄关逃生照明 100% · 油烟机强排|kitchen|3D 逐条演示厨卫守护
+script-welcome-home|01|归家欢迎|归家欢迎|高频日常|室外 3D 人脸门锁识别开锁 + 日落时段（18:00 后）|3D 人脸门锁解锁开门并自动撤防;玄关与客餐厅无主灯及灯槽 2 秒缓亮至 3500K 迎宾暖白光;客厅与主卧双轨电动窗帘平滑拉开至舒适采光位;中央空调启动 24°C 舒适送风，空气净化器自动进入巡航|3D 人脸智能门锁;玄关存在传感器;客餐厅灯槽/射灯;电动窗帘;VRF 空调网关|home|entrance_art|3D 逐条演示归家欢迎
+script-cinema|02|家庭影院|家庭影院|影音氛围|中控屏 / 客厅四开一键「影院」或语音「我要看电影」|客餐厅防眩主射灯平滑渐暗关闭，保留电视背墙 2700K 氛围灯带;客厅落地窗与主卧飘窗双轨窗帘静音合拢遮光;联动点亮 75 寸客厅电视并切换净化器静音观影档|10 寸中控屏;客厅四开情景开关;电视墙低压灯带;双轨窗帘电机;客厅电视|cinema|living_room|3D 逐条演示家庭影院
+script-guest-welcome|03|亲友会客|亲友会客|明朗待客|10 寸中控屏一键「亲友会客」或客厅情景面板触发|客餐厅、玄关与展柜无主灯拉升至全景明亮 4000K 通透色温;全屋客厅与卧区双轨电动窗帘 100% 全开引入开阔视野;客厅空气净化器强效净风 + 中央空调 23.5°C 清爽送风|10 寸中控屏;客餐厅防眩射灯;双轨电动窗帘;空气净化器;VRF 空调网关|bright|living_room|3D 逐条演示亲友会客
+script-gentle-night|04|柔和起夜|柔和起夜|无感呵护|23:00–06:00 期间，主卧 / 公卫毫米波存在传感触发|全屋进入静音夜态并维持居家布防，关闭全部刺眼顶面射灯;自动开启床头底槽、踢脚线与卫浴镜柜 20% 2700K 防刺眼微光;主卧存在感应持续亮起追踪动线，回床 3 分钟后自动缓灭归暗|顶装毫米波存在传感器;低压调光驱动与灯带;踢脚线夜灯;本地边缘中枢网关|night|master_bedroom|3D 逐条演示柔和起夜
+script-away-guard|05|离家布防|离家布防|安全节能|玄关四开「离家」键或门外反锁上提锁舌|全屋 10 区所有筒射灯、线性灯带与客厅电视一键熄灭;全屋 4 组电动窗帘统一合拢，中央空调与水地暖切换节能待机;入户门锁落锁反锁，安防布防警戒与摄像头巡航全面激活|入户门锁;玄关四开情景开关;全屋开关与窗帘;门窗传感器;暖通温控系统|away|entrance_art|3D 逐条演示离家布防
+script-kitchen-safety|06|厨卫守护|厨卫守护|7×24 守护|厨房水浸传感器检测到渗水，或吊顶烟雾报警器触发|水浸与烟感红光声光告警毫秒级触发，无外网照常本地执行;厨房与玄关逃生通道照明强制拉亮至 100% 4500K 应急白光;智能抽油烟机自动切换强排档位排烟并同步弹窗通知业主|水浸传感器;烟雾报警器;10 寸中控屏;本地边缘中枢网关;抽油烟机||kitchen|3D 逐条演示厨卫守护
 `).map(
   ([
     id,
@@ -587,9 +582,7 @@ script-kitchen-safety|06|厨卫守护|厨卫守护|7×24 守护|厨房水浸传�
     trigger,
     actions,
     devices,
-    previewMode,
-    previewCmds,
-    previewSummary,
+    sceneId,
     focusRoomId,
     previewLabel,
   ]) => ({
@@ -602,9 +595,7 @@ script-kitchen-safety|06|厨卫守护|厨卫守护|7×24 守护|厨房水浸传�
     actions: actions.split(';'),
     steps: STEPS_BY_SCRIPT.get(id) ?? [],
     devices: devices.split(';'),
-    ...(previewMode ? { previewMode: previewMode as HomeModeId } : {}),
-    ...(previewCmds ? { previewCommands: parseCommands(previewCmds) } : {}),
-    ...(previewSummary ? { previewSummary } : {}),
+    ...(sceneId ? { sceneId: sceneId as Twin3dSceneId } : {}),
     focusRoomId,
     previewLabel,
   }),

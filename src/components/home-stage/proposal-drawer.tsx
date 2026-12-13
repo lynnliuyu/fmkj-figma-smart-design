@@ -1,34 +1,22 @@
 'use client'
 
-import { useMemo, useState, type ReactNode } from 'react'
-import Image from 'next/image'
-import Link from 'next/link'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import {
-  ArrowRight,
   Building2,
   CheckCircle2,
   ClipboardCheck,
-  Download,
   FileText,
   Layers,
   MapPin,
-  Move3d,
   Play,
   ShieldCheck,
-  Sparkles,
   Wrench,
   X,
   Zap,
 } from 'lucide-react'
 
-import { APP_NAME } from '@/lib/brand'
 import { rmbUpper } from '@/lib/contracts'
 import { demoQuoteNumber } from '@/lib/demo-print-docs'
-import {
-  DESKTOP_DOWNLOADS_PATH,
-  formatBytes,
-  type DesktopAsset,
-} from '@/lib/desktop-release-shared'
 
 import { DemoPrintLinks } from './demo-print-links'
 import {
@@ -40,7 +28,6 @@ import {
   REFERENCE_RESIDENCE_META,
   REFERENCE_RESIDENCE_ROOMS,
   ROUGH_IN_STANDARDS,
-  SMART_SUBSYSTEMS,
   computeEcosystemGrandTotal,
   computeEcosystemHardwareTotal,
   computeEcosystemPricePerSqm,
@@ -56,18 +43,6 @@ import {
   type QuoteViewMode,
 } from './stage-data'
 
-const SUBSYSTEM_MAP = new Map(SMART_SUBSYSTEMS.map((s) => [s.id, s]))
-const ROOM_MAP = new Map(REFERENCE_RESIDENCE_ROOMS.map((r) => [r.id, r]))
-
-const WORKFLOW_PILLARS = [
-  ['01', '2D 平面图输入', '支持手机翻拍、物业纸质图与 CAD 截图'],
-  ['02', '规范化重建', '自动对齐外墙、门窗洞口与十区尺标'],
-  ['03', '智能点位布局', '灯、窗、风、暖、网、锁十区精准落位'],
-  ['04', '实时 3D 生长', '家居先于墙面升起，光影与水地暖实时可控'],
-  ['05', '单源智能报价', '双品牌生态与业主/留白双版实时联动'],
-  ['06', '整套交付方案', '3D 漫游、报价单、水电交底图同步输出'],
-] as const
-
 const DRAWER_TABS: readonly {
   id: ProposalDrawerTabId
   label: string
@@ -77,11 +52,9 @@ const DRAWER_TABS: readonly {
   { id: 'quote', label: '选品与报价单', shortLabel: '选品报价', Icon: FileText },
   { id: 'automation', label: '自动化剧本', shortLabel: '自动剧本', Icon: Zap },
   { id: 'roughin', label: '水电与施工交底', shortLabel: '施工交底', Icon: Wrench },
-  { id: 'delivery', label: '十区点位与交付', shortLabel: '十区交付', Icon: ClipboardCheck },
+  { id: 'delivery', label: '交付与质保', shortLabel: '交付质保', Icon: ClipboardCheck },
 ]
 
-const BLUE_CTA_CLS =
-  'inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#0071E3] px-4 py-1.5 text-[12.5px] font-medium text-white hover:bg-[#0077ED]'
 const SECTION_H3_CLS = 'text-[16px] font-semibold tracking-[-0.015em]'
 
 export interface ProposalDrawerProps {
@@ -91,20 +64,11 @@ export interface ProposalDrawerProps {
   onEcosystemChange: (id: QuoteEcosystemId) => void
   quoteMode: QuoteViewMode
   onQuoteModeChange: (mode: QuoteViewMode) => void
-  focusedRoomId: string | null
   onClose: () => void
-  onReturnTo3D: () => void
-  onFocusRoom: (roomId: string) => void
   onPreviewAutomationScript: (script: AutomationScriptSpec) => void
-  desktopVersion: string | null
-  hasDesktopRelease: boolean
-  winAsset: DesktopAsset | null
-  macArmAsset: DesktopAsset | null
-  wechatQrUrl: string
-  wechatQrCaption: string
 }
 
-/** 《全屋智能交付方案书》4 标签滑出式专业抽屉（选品报价 / 自动剧本 / 施工交底 / 十区交付）。 */
+/** 《全屋智能交付方案书》4 标签滑出式专业抽屉（选品报价 / 自动剧本 / 施工交底 / 交付质保）。 */
 export function ProposalDrawer({
   isDarkChrome,
   referenceSample = false,
@@ -112,18 +76,14 @@ export function ProposalDrawer({
   onEcosystemChange,
   quoteMode,
   onQuoteModeChange,
-  focusedRoomId,
   onClose,
-  onReturnTo3D,
-  onFocusRoom,
   onPreviewAutomationScript,
-  desktopVersion,
-  hasDesktopRelease,
-  winAsset,
-  macArmAsset,
-  wechatQrUrl,
-  wechatQrCaption,
 }: ProposalDrawerProps) {
+  const openDialog = useCallback((dialog: HTMLDialogElement | null) => {
+    if (!dialog) return
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
   const [activeTab, setActiveTab] = useState<ProposalDrawerTabId>('quote')
   const [groupView, setGroupView] = useState<QuoteGroupView>('system')
 
@@ -140,14 +100,9 @@ export function ProposalDrawer({
     () => groupEcosystemItemsByRoom(plan, REFERENCE_RESIDENCE_ROOMS),
     [plan],
   )
-  const roomSubtotalMap = useMemo(
-    () => new Map(roomGroups.map((rg) => [rg.roomId, rg.subtotal])),
-    [roomGroups],
-  )
-
   const isBlank = quoteMode === 'integrator'
-  const muted = isDarkChrome ? 'text-[#A1A1A6]' : 'text-[#6E6E73]'
-  const accent = isDarkChrome ? 'text-[#2997FF]' : 'text-[#0071E3]'
+  const muted = isDarkChrome ? 'text-stone-300' : 'text-stone-600'
+  const accent = 'text-(--accent)'
   const border = isDarkChrome ? 'border-white/[0.1]' : 'border-black/[0.08]'
   const card = isDarkChrome
     ? 'border-white/[0.1] bg-white/[0.03]'
@@ -157,17 +112,7 @@ export function ProposalDrawer({
     ? 'border-white/[0.08] bg-white/[0.04]'
     : 'border-black/[0.06] bg-[#FAFAFC]'
   const divide = isDarkChrome ? 'divide-white/[0.07]' : 'divide-black/[0.05]'
-  const focusCls = `inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${accent} ${
-    isDarkChrome
-      ? 'bg-white/[0.08] hover:bg-white/[0.14]'
-      : 'bg-[#0071E3]/[0.08] hover:bg-[#0071E3]/[0.14]'
-  }`
   const pillTrack = `inline-flex self-start rounded-full p-1 ${isDarkChrome ? 'bg-white/10' : 'bg-[#F2F2F5]'}`
-  const dlBtnCls = `inline-flex min-h-[36px] items-center gap-1 rounded-full border px-3.5 py-1.5 text-[12px] font-medium ${
-    isDarkChrome
-      ? 'border-white/15 bg-white/8 text-[#F5F5F7]'
-      : 'border-black/10 bg-white text-[#1D1D1F]'
-  }`
   const blankTag = (
     <span
       className={`inline-block rounded-md px-2 py-0.5 text-[11.5px] font-medium ${
@@ -198,8 +143,9 @@ export function ProposalDrawer({
   )
 
   return (
-    <div
-      role="dialog"
+    <dialog
+      ref={openDialog}
+      onCancel={onClose}
       aria-modal="true"
       aria-labelledby="proposal-drawer-title"
       data-slot="proposal-drawer"
@@ -207,12 +153,12 @@ export function ProposalDrawer({
       data-quote-mode={quoteMode}
       data-quote-view={groupView}
       data-active-tab={activeTab}
-      className="fixed inset-0 z-50 flex items-end justify-end lg:items-stretch"
+      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none items-end justify-end border-0 bg-transparent p-0 open:flex lg:items-stretch"
     >
       <div
         data-slot="proposal-drawer-backdrop"
         onClick={onClose}
-        className="fixed inset-0 bg-black/45 backdrop-blur-[4px]"
+        className="fixed inset-0 bg-black/30 backdrop-blur-xs"
         aria-hidden="true"
       />
 
@@ -244,7 +190,7 @@ export function ProposalDrawer({
               </div>
               {referenceSample && (
                 <p className={`mt-1 text-xs ${accent}`}>
-                  报价与打印均来自示例 01 · 110㎡ 现代平层。预览样板房间或剧本时将切换至示例 01。
+                  此处报价与打印仅适用于 110㎡ 平层样板。预览剧本将切换至平层。
                 </p>
               )}
             </div>
@@ -260,10 +206,6 @@ export function ProposalDrawer({
             >
               <X className="size-4" />
             </button>
-          </div>
-
-          <div className="mt-3">
-            <DemoPrintLinks ecosystemId={ecosystemId} mode={quoteMode} />
           </div>
 
           <div
@@ -285,7 +227,7 @@ export function ProposalDrawer({
                     : `${muted} hover:opacity-90`
                 }`}
               >
-                <Icon className="size-3.5 shrink-0" />
+                <Icon className="hidden size-3.5 shrink-0 sm:block" />
                 <span className="hidden sm:inline">{label}</span>
                 <span className="sm:hidden">{shortLabel}</span>
               </button>
@@ -293,27 +235,12 @@ export function ProposalDrawer({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-7 sm:py-6">
+        <div
+          key={activeTab}
+          className="flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-7 sm:py-6"
+        >
           <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Link href="/express" className={`${BLUE_CTA_CLS} shadow-xs`}>
-                <Sparkles className="size-3.5" />
-                <span>用我的平面图做一套</span>
-                <ArrowRight className="size-3.5" />
-              </Link>
-              <button
-                type="button"
-                onClick={onReturnTo3D}
-                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium ${
-                  isDarkChrome
-                    ? 'border-white/15 bg-white/8 text-[#F5F5F7] hover:bg-white/14'
-                    : 'border-black/10 bg-[#F5F5F7] text-[#1D1D1F] hover:bg-black/[0.08]'
-                }`}
-              >
-                <Move3d className={`size-3.5 ${accent}`} />
-                <span>返回 3D 自由探索</span>
-              </button>
-            </div>
+            <DemoPrintLinks ecosystemId={ecosystemId} mode={quoteMode} />
             <div className="text-left sm:text-right">
               <p className={`font-mono text-[11px] ${muted}`}>{demoQuoteNumber(ecosystemId)}</p>
               <span className={`text-[11px] ${muted}`}>
@@ -330,8 +257,6 @@ export function ProposalDrawer({
 
           {activeTab === 'quote' && (
             <div data-slot="proposal-tab-quote" className="space-y-5">
-              <DemoPrintLinks ecosystemId={ecosystemId} mode={quoteMode} />
-
               <div
                 role="group"
                 aria-label="全屋智能品牌生态切换"
@@ -351,15 +276,13 @@ export function ProposalDrawer({
                       onClick={() => onEcosystemChange(eco.id)}
                       className={`rounded-2xl border p-3.5 text-left transition-colors ${
                         active
-                          ? isDarkChrome
-                            ? 'border-[#2997FF] bg-[#0071E3]/15'
-                            : 'border-[#0071E3] bg-[#0071E3]/[0.05]'
-                          : `${card} hover:border-[#0071E3]/40`
+                          ? 'border-(--accent) bg-(--accent)/10'
+                          : `${card} hover:border-(--accent)/40`
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${active ? 'bg-[#0071E3] text-white' : pill}`}
+                          className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${active ? 'bg-(--accent) text-(--paper)' : pill}`}
                         >
                           {eco.badge}
                         </span>
@@ -437,25 +360,16 @@ export function ProposalDrawer({
                     renderSection(
                       group.systemName,
                       <div className="flex items-center gap-2">
-                        <span
-                          className="size-2.5 rounded-full"
-                          style={{
-                            backgroundColor:
-                              SUBSYSTEM_MAP.get(group.subsystem)?.colorHex ?? '#0071E3',
-                          }}
-                          aria-hidden="true"
-                        />
                         <h3 className="text-[13.5px] font-semibold">{group.systemName}</h3>
                         <span className={`text-[11px] ${muted}`}>{group.items.length} 项</span>
                       </div>,
                       group.subtotal,
                       group.items.map((row) => {
-                        const roomName = ROOM_MAP.get(row.primaryRoomId)?.name
                         return (
                           <div
                             key={row.id}
                             className={`flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
-                              isDarkChrome ? 'hover:bg-white/[0.03]' : 'hover:bg-[#0071E3]/[0.025]'
+                              isDarkChrome ? 'hover:bg-white/[0.03]' : 'hover:bg-black/5'
                             }`}
                           >
                             <div className="min-w-0 flex-1">
@@ -473,15 +387,6 @@ export function ProposalDrawer({
                                 {row.spec}
                               </p>
                               <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  data-focus-room={row.primaryRoomId}
-                                  onClick={() => onFocusRoom(row.primaryRoomId)}
-                                  className={focusCls}
-                                >
-                                  <MapPin className="size-2.5" />
-                                  <span>{roomName ? `定位${roomName}` : '定位房间'}</span>
-                                </button>
                                 <span className={`text-[11px] tabular-nums ${muted}`}>
                                   {unitFormula(
                                     row.referenceUnitPrice,
@@ -516,15 +421,6 @@ export function ProposalDrawer({
                         <span className={`text-[11px] tabular-nums ${muted}`}>
                           {room.areaSqm.toFixed(1)} m² · {room.entries.length} 项配置
                         </span>
-                        <button
-                          type="button"
-                          data-focus-room={room.roomId}
-                          onClick={() => onFocusRoom(room.roomId)}
-                          className={focusCls}
-                        >
-                          <MapPin className="size-2.5" />
-                          <span>定位房间</span>
-                        </button>
                       </div>,
                       room.subtotal,
                       room.entries.map((entry) => (
@@ -590,7 +486,7 @@ export function ProposalDrawer({
 
               <section
                 data-slot="quote-summary-card"
-                className={`rounded-2xl border p-4 ${isDarkChrome ? 'border-[#2997FF]/35 bg-[#0071E3]/10' : 'border-[#0071E3]/25 bg-[#0071E3]/[0.04]'}`}
+                className="rounded-2xl border border-(--accent)/35 bg-(--accent)/5 p-4"
               >
                 <div className="space-y-1.5 text-[12.5px]">
                   <div className="flex items-center justify-between">
@@ -639,17 +535,7 @@ export function ProposalDrawer({
                 </p>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
                   {LINKABLE_HOME_APPLIANCES.map((app) => (
-                    <button
-                      key={app.id}
-                      type="button"
-                      data-focus-room={app.roomId}
-                      onClick={() => onFocusRoom(app.roomId)}
-                      className={`flex flex-col rounded-xl border p-2.5 text-left transition-colors ${
-                        isDarkChrome
-                          ? 'border-white/[0.08] bg-white/[0.03] hover:border-white/25'
-                          : 'border-black/[0.06] bg-white hover:border-[#0071E3]/40'
-                      }`}
-                    >
+                    <article key={app.id} className={`rounded-xl border p-2.5 ${border}`}>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[12.5px] font-medium">{app.name}</span>
                         <span
@@ -660,7 +546,7 @@ export function ProposalDrawer({
                         </span>
                       </div>
                       <p className={`mt-1 text-[11px] leading-snug ${muted}`}>{app.linkageNote}</p>
-                    </button>
+                    </article>
                   ))}
                 </div>
               </section>
@@ -699,7 +585,7 @@ export function ProposalDrawer({
                         type="button"
                         data-preview-script={script.id}
                         onClick={() => onPreviewAutomationScript(script)}
-                        className="inline-flex min-h-[30px] items-center gap-1 rounded-full bg-[#0071E3] px-3 py-1 text-[11.5px] font-medium text-white hover:bg-[#0077ED]"
+                        className="inline-flex min-h-[30px] items-center gap-1 rounded-full bg-(--ink) px-3 py-1 text-xs font-medium text-(--paper) hover:opacity-90"
                       >
                         <Play className="size-3" />
                         <span>{script.previewLabel}</span>
@@ -790,66 +676,6 @@ export function ProposalDrawer({
 
           {activeTab === 'delivery' && (
             <div data-slot="proposal-tab-delivery" className="space-y-7">
-              <DemoPrintLinks ecosystemId={ecosystemId} mode={quoteMode} />
-
-              <section aria-labelledby="drawer-rooms-heading">
-                <h3 id="drawer-rooms-heading" className={SECTION_H3_CLS}>
-                  十区空间与智能点位档案
-                </h3>
-                <p className={`mt-0.5 text-[12px] ${muted}`}>
-                  点击任意功能区卡片，自动收起方案书并在 3D 空间平滑飞镜定位该房间。
-                </p>
-                <div className="mt-3.5 grid gap-3 sm:grid-cols-2">
-                  {REFERENCE_RESIDENCE_ROOMS.map((room) => (
-                    <button
-                      key={room.id}
-                      type="button"
-                      data-focus-room={room.id}
-                      onClick={() => onFocusRoom(room.id)}
-                      className={`group rounded-2xl border p-3.5 text-left transition-colors ${
-                        focusedRoomId === room.id
-                          ? 'border-[#0071E3] bg-[#0071E3]/[0.08]'
-                          : `${card} hover:border-[#0071E3]/45`
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-baseline gap-1.5">
-                          <h4 className="text-[14px] font-semibold">{room.name}</h4>
-                          <span className={`text-[11px] tabular-nums ${muted}`}>
-                            {room.areaSqm.toFixed(1)} m²
-                          </span>
-                        </div>
-                        <span
-                          className={`inline-flex items-center gap-0.5 text-[11px] font-medium ${accent}`}
-                        >
-                          <MapPin className="size-3" />
-                          <span>定位房间</span>
-                        </span>
-                      </div>
-                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
-                        <span className={`font-medium ${accent}`}>{room.sceneLabel}</span>
-                        <span className={`font-semibold tabular-nums ${muted}`}>
-                          {isBlank ? '待定价' : formatCny(roomSubtotalMap.get(room.id) ?? 0)}
-                        </span>
-                      </div>
-                      <p className={`mt-1.5 text-[11.5px] leading-relaxed ${muted}`}>
-                        {room.sceneSummary}
-                      </p>
-                      <ul className="mt-2.5 flex flex-wrap gap-1.5">
-                        {room.devices.map((dev) => (
-                          <li
-                            key={`${room.id}-${dev.label}`}
-                            className={`rounded-full px-2 py-0.5 text-[10.5px] ${pill}`}
-                          >
-                            {dev.label} ×{dev.qty}
-                          </li>
-                        ))}
-                      </ul>
-                    </button>
-                  ))}
-                </div>
-              </section>
-
               <section aria-labelledby="drawer-deliverables-heading">
                 <h3 id="drawer-deliverables-heading" className={SECTION_H3_CLS}>
                   整套落地交付 4 件套
@@ -896,81 +722,10 @@ export function ProposalDrawer({
                   ))}
                 </div>
               </section>
-
-              <section aria-labelledby="drawer-pillars-heading">
-                <h3 id="drawer-pillars-heading" className={SECTION_H3_CLS}>
-                  从一张平面图到整套交付
-                </h3>
-                <ol className="mt-3 grid gap-2.5 sm:grid-cols-3">
-                  {WORKFLOW_PILLARS.map(([code, title, detail]) => (
-                    <li key={code} className={`rounded-xl border p-3.5 ${card}`}>
-                      <span className={`text-[11px] font-semibold tabular-nums ${accent}`}>
-                        {code}
-                      </span>
-                      <div className="mt-1 text-[13px] font-semibold">{title}</div>
-                      <p className={`mt-0.5 text-[11.5px] leading-relaxed ${muted}`}>{detail}</p>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-
-              <section
-                aria-labelledby="drawer-desktop-heading"
-                className={`grid gap-5 rounded-2xl border p-5 sm:grid-cols-[minmax(0,1fr)_164px] sm:items-center ${
-                  isDarkChrome
-                    ? 'border-white/[0.1] bg-white/[0.03]'
-                    : 'border-black/[0.08] bg-[#F5F5F7]'
-                }`}
-              >
-                <div>
-                  <p className={`text-[11.5px] font-semibold ${accent}`}>
-                    PRO WORKSTATION{desktopVersion ? ` · v${desktopVersion}` : ''}
-                  </p>
-                  <h3 id="drawer-desktop-heading" className="mt-1 text-[16px] font-semibold">
-                    {APP_NAME} 专业桌面端
-                  </h3>
-                  <p className={`mt-1.5 text-[12.5px] leading-relaxed ${muted}`}>
-                    面向全屋智能设计师与系统集成商：本地离线 3D 工作台、自定义价格库、多版式 PDF
-                    交付书与施工点位 CAD 一键导出。
-                  </p>
-                  <div className="mt-3.5 flex flex-wrap items-center gap-2">
-                    <Link href="/download" className={BLUE_CTA_CLS}>
-                      <Download className="size-3.5" />
-                      <span>下载专业版</span>
-                    </Link>
-                    {hasDesktopRelease && winAsset && (
-                      <a href={`${DESKTOP_DOWNLOADS_PATH}/latest/windows`} className={dlBtnCls}>
-                        <span>Windows</span>
-                        <span className={`text-[11px] ${muted}`}>{formatBytes(winAsset.size)}</span>
-                      </a>
-                    )}
-                    {hasDesktopRelease && macArmAsset && (
-                      <a href={`${DESKTOP_DOWNLOADS_PATH}/latest/mac-arm64`} className={dlBtnCls}>
-                        <span>macOS (Apple)</span>
-                      </a>
-                    )}
-                  </div>
-                </div>
-                <div
-                  className={`flex flex-col items-center rounded-xl border p-3.5 text-center ${isDarkChrome ? 'border-white/[0.1] bg-[#2C2C2E]' : 'border-black/[0.06] bg-white'}`}
-                >
-                  <div className="relative size-28 overflow-hidden rounded-lg bg-white p-1">
-                    <Image
-                      src={wechatQrUrl}
-                      alt={wechatQrCaption}
-                      fill
-                      sizes="112px"
-                      className="object-contain"
-                      unoptimized
-                    />
-                  </div>
-                  <p className={`mt-2 text-[11.5px] leading-snug ${muted}`}>{wechatQrCaption}</p>
-                </div>
-              </section>
             </div>
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   )
 }

@@ -6,11 +6,6 @@ import { expect, it, vi } from 'vitest'
 import { ProposalDrawer } from './proposal-drawer'
 import type { QuoteEcosystemId, QuoteViewMode } from './stage-data'
 
-vi.mock('next/image', () => ({ default: () => null }))
-vi.mock('next/link', () => ({
-  default: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-}))
-
 function Drawer() {
   const [ecosystem, setEcosystem] = useState<QuoteEcosystemId>('mijia_practical')
   const [mode, setMode] = useState<QuoteViewMode>('owner')
@@ -21,22 +16,13 @@ function Drawer() {
       quoteMode={mode}
       onEcosystemChange={setEcosystem}
       onQuoteModeChange={setMode}
-      focusedRoomId={null}
       onClose={() => {}}
-      onReturnTo3D={() => {}}
-      onFocusRoom={() => {}}
       onPreviewAutomationScript={() => {}}
-      desktopVersion={null}
-      hasDesktopRelease={false}
-      winAsset={null}
-      macArmAsset={null}
-      wechatQrUrl=""
-      wechatQrCaption=""
     />
   )
 }
 
-it('updates the header, quote and delivery print links from the live selection', async () => {
+it('updates the quote and delivery print links from the live selection', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const container = document.createElement('div')
   const root = createRoot(container)
@@ -50,10 +36,8 @@ it('updates the header, quote and delivery print links from the live selection',
     const proposal = `/demo/print/proposal?eco=${eco}`
     for (const href of [quote, proposal]) {
       const selector = `a[href="${href}"][target="_blank"][rel="noopener noreferrer"]`
-      expect(container.querySelectorAll(selector)).toHaveLength(2)
-      expect(
-        container.querySelector(`[data-slot="proposal-tab-${tab}"] ${selector}`),
-      ).not.toBeNull()
+      expect(container.querySelectorAll(selector)).toHaveLength(1)
+      expect(container.querySelector(`[data-slot="proposal-tab-${tab}"]`)).not.toBeNull()
     }
   }
   try {
