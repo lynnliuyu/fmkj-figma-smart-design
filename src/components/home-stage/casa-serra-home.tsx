@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { IcpFilingLink } from '@/components/landing/landing-chrome'
 import {
@@ -26,6 +26,10 @@ import {
   type QuoteViewMode,
 } from './stage-data'
 import { VILLA_PLAN_ID, type HomeDemoId } from './villa-stage-data'
+
+const PLAN_HOLD_MS = 1000
+const GROWTH_MS = 3600
+const SCENE_MS = 4800
 
 export interface CasaSerraHomeProps {
   initialDemo?: HomeDemoId
@@ -65,9 +69,17 @@ export function CasaSerraHome({
   const active = visible && !proposalOpen
   const failed = status === 'unsupported' || status === 'timeout'
 
+  const stopPlayback = useCallback(() => {
+    setPlaying(false)
+    setPreview(null)
+  }, [])
+
   useEffect(() => {
     if (!supportsWebGL()) setStatus('unsupported')
-    const sync = () => setVisible(!document.hidden)
+    const sync = () => {
+      setVisible(!document.hidden)
+      if (document.hidden) setPlaying(false)
+    }
     sync()
     document.addEventListener('visibilitychange', sync)
     return () => document.removeEventListener('visibilitychange', sync)
@@ -86,24 +98,26 @@ export function CasaSerraHome({
   useEffect(() => {
     const host = gallery.current
     if (!ready || !host) return
-    const shell = host.querySelector('iframe')?.contentDocument?.querySelector('.embed-hero')
-    if (!shell) return
+    const frame = host.querySelector('iframe')?.contentDocument
+    if (!frame) return
+    const shell = frame.querySelector('.embed-hero') ?? frame
+    frame.addEventListener('pointerdown', stopPlayback, true)
+    frame.addEventListener('wheel', stopPlayback, { capture: true, passive: true })
     const syncShowcase = () => {
       const open = Boolean(shell.querySelector('[data-slot="device-showcase-modal"]'))
       host.toggleAttribute('data-showcase-open', open)
-      if (open) {
-        setPlaying(false)
-        setPreview(null)
-      }
+      if (open) stopPlayback()
     }
     const observer = new MutationObserver(syncShowcase)
     observer.observe(shell, { childList: true })
     syncShowcase()
     return () => {
       observer.disconnect()
+      frame.removeEventListener('pointerdown', stopPlayback, true)
+      frame.removeEventListener('wheel', stopPlayback, true)
       host.removeAttribute('data-showcase-open')
     }
-  }, [ready, demo])
+  }, [ready, demo, stopPlayback])
 
   useEffect(() => {
     if (!ready) return
@@ -119,12 +133,40 @@ export function CasaSerraHome({
   }, [ready, scene])
 
   useEffect(() => {
-    if (!ready || !active || !playing) return
-    const timer = window.setInterval(() => {
+    const viewport = engine.current
+    if (!ready || !playing || !viewport) return
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    let frame: number | undefined
+    let timer: number | undefined
+    const advance = () => {
       setScene((current) => SCENES[(SCENES.indexOf(current) + 1) % SCENES.length])
-    }, 5000)
-    return () => window.clearInterval(timer)
-  }, [active, playing, ready])
+    }
+    viewport.setHeroProgress(0)
+    const hold = window.setTimeout(
+      () => {
+        const start = performance.now()
+        const grow = (now: number) => {
+          const elapsed = Math.max(0, now - start)
+          const fraction = reduce ? 1 : Math.min(1, elapsed / GROWTH_MS)
+          viewport.setHeroProgress(fraction * fraction * (3 - 2 * fraction))
+          if (fraction < 1) {
+            frame = requestAnimationFrame(grow)
+          } else {
+            advance()
+            timer = window.setInterval(advance, SCENE_MS)
+          }
+        }
+        frame = requestAnimationFrame(grow)
+      },
+      reduce ? 650 : PLAN_HOLD_MS,
+    )
+    return () => {
+      window.clearTimeout(hold)
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      if (timer !== undefined) window.clearInterval(timer)
+      else viewport.setHeroProgress(1)
+    }
+  }, [playing, ready])
 
   useEffect(() => {
     if (!ready || !preview || demo === VILLA_PLAN_ID) return
@@ -137,11 +179,6 @@ export function CasaSerraHome({
     timers.push(window.setTimeout(() => setPreview(null), delay))
     return () => timers.forEach((timer) => window.clearTimeout(timer))
   }, [ready, demo, preview])
-
-  function stopPlayback() {
-    setPlaying(false)
-    setPreview(null)
-  }
 
   function selectDemo(next: HomeDemoId) {
     if (next === demo) return
@@ -219,8 +256,24 @@ export function CasaSerraHome({
       {!failed && (
         <section className="gallery-console" aria-label="空间演示">
           <fieldset disabled={!ready} aria-label="时间、天气与场景">
-            <GallerySelect label="时间" options={TIMES} value={time} onSelect={setTime} />
-            <GallerySelect label="天气" options={WEATHER} value={weather} onSelect={setWeather} />
+            <GallerySelect
+              label="时间"
+              options={TIMES}
+              value={time}
+              onSelect={(next) => {
+                stopPlayback()
+                setTime(next)
+              }}
+            />
+            <GallerySelect
+              label="天气"
+              options={WEATHER}
+              value={weather}
+              onSelect={(next) => {
+                stopPlayback()
+                setWeather(next)
+              }}
+            />
             <GallerySelect
               label="场景"
               options={SCENES}
@@ -242,7 +295,7 @@ export function CasaSerraHome({
           <p className="gallery-touch-hint">单指旋转 · 双指缩放 · 轻触设备查看 3D</p>
           <p className="sr-only" role="status">
             {preview ? preview.title : `${scene.label}，${scene.summary}`}
-            {playing && '。正在自动播放，每五秒切换场景。'}
+            {playing && '。自动播放从户型图生成 3D 空间，随后约每五秒切换场景。'}
           </p>
         </section>
       )}

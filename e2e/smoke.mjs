@@ -92,7 +92,7 @@ const WEB_BLOCKED = [
 
 // 公开页，普通浏览器不必登录即可完整访问
 const PUBLIC = [
-  { name: '首页', path: '/', expect: ['繁梦空间'] },
+  { name: '首页', path: '/', expect: ['繁梦空间'], minText: 80 },
   { name: '产品目录', path: '/catalog' },
   { name: '下载页', path: '/download' },
   ...(PID ? [{ name: '业主分享页', path: '/share/demo', minText: 120 }] : []),

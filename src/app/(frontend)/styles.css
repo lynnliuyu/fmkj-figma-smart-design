@@ -8,6 +8,7 @@
 @import './harmonyos-sans.css';
 @import '@astryxdesign/core/astryx.css';
 @import '../../themes/fanmeng/fanmeng.css';
+@import '../../components/home-stage/gallery-menu.css' layer(components);
 
 /* 主题 token 字体对齐自托管鸿蒙黑体 HarmonyOS Sans SC，状态胶囊满足 WCAG AA ≥ 5.2:1 */
 @layer astryx-theme {
@@ -989,11 +990,10 @@ dialog.command-palette-dialog {
   .home-gallery[data-dark-stage='false'] {
     color-scheme: light;
   }
-  .home-gallery :is(button, select):enabled {
+  .home-gallery button:enabled {
     cursor: pointer;
   }
-  .home-gallery :is(button, a):focus-visible,
-  .gallery-select:has(:focus-visible) {
+  .home-gallery :is(button, a):focus-visible {
     outline: medium solid var(--accent);
     outline-offset: 0.2rem;
   }
@@ -1039,7 +1039,7 @@ dialog.command-palette-dialog {
     font-variant-numeric: tabular-nums;
   }
   .gallery-demos::before,
-  .gallery-select + .gallery-select::before {
+  .gallery-picker + .gallery-picker::before {
     content: '';
     width: 0.0625rem;
     height: 1.25rem;
@@ -1092,23 +1092,6 @@ dialog.command-palette-dialog {
     margin-right: -0.75rem;
     width: 2rem;
   }
-  #gallery-installers {
-    inset: max(3vh, env(safe-area-inset-top)) var(--edge) auto auto;
-    margin: 3.25rem 0 0;
-    background: var(--paper);
-    color: var(--ink);
-    padding: 0.5rem;
-    box-shadow: var(--shadow-xl);
-    border-radius: var(--radius-2xl);
-  }
-  #gallery-installers a {
-    display: block;
-    padding: 0.75rem 1rem;
-    border-radius: var(--radius-xl);
-  }
-  #gallery-installers a:hover {
-    background: var(--hairline);
-  }
   .gallery-console {
     position: absolute;
     inset: auto 0 max(2.5vh, env(safe-area-inset-bottom));
@@ -1131,6 +1114,7 @@ dialog.command-palette-dialog {
   }
   .gallery-select {
     position: relative;
+    text-align: start;
     display: grid;
     grid-template-columns: auto 1fr auto;
     align-items: center;
@@ -1138,8 +1122,9 @@ dialog.command-palette-dialog {
     padding: 0.25rem 1.5rem;
     border-radius: var(--radius-2xl);
   }
-  .gallery-select + .gallery-select::before {
+  .gallery-picker + .gallery-picker::before {
     position: absolute;
+    top: 22.5%;
     height: 55%;
   }
   .gallery-select svg {
@@ -1160,14 +1145,7 @@ dialog.command-palette-dialog {
     white-space: nowrap;
     font-weight: 500;
   }
-  .gallery-select select {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-  }
-  .gallery-select:hover strong {
+  .gallery-select:is(:hover, [aria-expanded='true']) strong {
     color: var(--accent);
   }
   .gallery-play {

@@ -2,6 +2,7 @@ import {
   ArrowDownToLine,
   ArrowUpRight,
   Box,
+  Check,
   ChevronDown,
   Cloud,
   CloudRain,
@@ -19,6 +20,7 @@ import {
   Sunset,
   type LucideIcon,
 } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { APP_NAME } from '@/lib/brand'
 import {
@@ -67,27 +69,89 @@ export function GallerySelect<Option extends { id: string; label: string; icon: 
   value: Option
   onSelect: (option: Option) => void
 }) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLUListElement>(null)
+  const listId = useId()
+
+  useEffect(() => {
+    if (!open) return
+    list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus()
+    const outside = (event: Event) => {
+      const path = event.composedPath()
+      if (!path.includes(trigger.current!) && !path.includes(list.current!)) setOpen(false)
+    }
+    const frame = trigger.current?.closest('main')?.querySelector('iframe')?.contentDocument
+    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('focusin', outside, true)
+    frame?.addEventListener('pointerdown', outside, true)
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('focusin', outside, true)
+      frame?.removeEventListener('pointerdown', outside, true)
+    }
+  }, [open])
+
+  function close() {
+    setOpen(false)
+    trigger.current?.focus()
+  }
+
   return (
-    <label className="gallery-select">
-      <value.icon aria-hidden className="size-5" strokeWidth={1.5} />
-      <small>{label}</small>
-      <strong>{value.label}</strong>
-      <ChevronDown aria-hidden className="size-3.5 opacity-60" />
-      <select
-        aria-label={label}
-        value={value.id}
-        onChange={(event) => {
-          const next = options.find((option) => option.id === event.target.value)
-          if (next) onSelect(next)
+    <section className="gallery-picker">
+      <button
+        ref={trigger}
+        type="button"
+        className="gallery-select"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+            event.preventDefault()
+            setOpen(true)
+          }
         }}
       >
-        {options.map((option) => (
-          <option key={option.id} value={option.id}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </label>
+        <value.icon aria-hidden className="size-5" strokeWidth={1.5} />
+        <small>{label}</small>
+        <strong>{value.label}</strong>
+        <ChevronDown aria-hidden className="size-3.5 opacity-60" />
+      </button>
+      {open && (
+        <ul ref={list} id={listId} className="gallery-menu" role="listbox" aria-label={label}>
+          {options.map((option, index) => (
+            <li
+              role="option"
+              tabIndex={-1}
+              key={option.id}
+              data-value={option.id}
+              aria-selected={option.id === value.id}
+              onClick={() => {
+                close()
+                onSelect(option)
+              }}
+              onKeyDown={(event) => {
+                const { key } = event
+                if (key === 'Escape') close()
+                else if (key === 'Enter' || key === ' ') event.currentTarget.click()
+                else if (key === 'ArrowUp' || key === 'ArrowDown') {
+                  const step = key === 'ArrowUp' ? -1 : 1
+                  const next = (index + step + options.length) % options.length
+                  list.current?.querySelectorAll<HTMLElement>('[role="option"]')[next]?.focus()
+                } else return
+                event.preventDefault()
+              }}
+            >
+              <option.icon aria-hidden size={17} strokeWidth={1.5} />
+              {option.label}
+              {option.id === value.id && <Check aria-hidden size={15} strokeWidth={1.6} />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -129,9 +193,15 @@ function DownloadLink({ releases }: { releases: DesktopReleaseManifest }) {
           <button type="button" aria-label="选择安装包" popoverTarget="gallery-installers">
             <ChevronDown className="size-4" aria-hidden />
           </button>
-          <nav id="gallery-installers" popover="auto" aria-label="选择安装包">
+          <nav
+            id="gallery-installers"
+            className="gallery-menu"
+            popover="auto"
+            aria-label="选择安装包"
+          >
             {platforms.map(({ target, name }) => (
               <a key={target} href={`${DESKTOP_DOWNLOADS_PATH}/latest/${target}`}>
+                <ArrowDownToLine aria-hidden size={16} strokeWidth={1.5} />
                 {name}
               </a>
             ))}
