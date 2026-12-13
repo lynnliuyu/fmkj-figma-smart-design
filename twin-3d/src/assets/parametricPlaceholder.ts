@@ -325,6 +325,27 @@ export function buildChairFallback(
   return g;
 }
 
+const wardrobePalettes = new WeakMap<WhiteModelMaterials, {
+  oak: THREE.MeshStandardMaterial;
+  cashmere: THREE.MeshStandardMaterial;
+}>();
+
+function wardrobePalette(materials: WhiteModelMaterials) {
+  const cached = wardrobePalettes.get(materials);
+  if (cached) return cached;
+  const palette = {
+    oak: new THREE.MeshStandardMaterial({ color: 0x98826d, roughness: 0.56, emissive: 0x3b3025 }),
+    cashmere: new THREE.MeshStandardMaterial({ color: 0xe3dbce, roughness: 0.63, emissive: 0x6d6861 }),
+  };
+  wardrobePalettes.set(materials, palette);
+  materials.get('cabinetWardrobe').addEventListener('dispose', () => {
+    palette.oak.dispose();
+    palette.cashmere.dispose();
+    wardrobePalettes.delete(materials);
+  });
+  return palette;
+}
+
 /** 通用柜体/衣柜/电视柜/浴室柜/镜柜/书柜/展台参数化占位体（覆盖 11 件 GLB 精模兜底，保留内嵌灯带） */
 export function buildCabinetFallback(
   ctx: AssetBuildContext,
@@ -357,28 +378,43 @@ export function buildCabinetFallback(
   const bodyH = Math.max(40, h - kickH - topH);
   const isShowcase = Boolean(ctx.params?.showcase);
 
-  if (opts.lCorner) {
-    const armD = Math.min(600, Math.min(w, d) * 0.48);
-    const wingSide = ctx.params?.wingSide === 'left' ? -1 : 1;
-    hlp.box(w, kickH, armD - 20, 0, kickH * 0.5, armD * 0.5, 'plinth');
-    const mainBody = hlp.box(w, h - kickH, armD - 18, 0, kickH + (h - kickH) * 0.5, (armD - 18) * 0.5, bodyRole);
-    const wingD = Math.max(200, d - armD);
-    const wingX = wingSide * (w * 0.5 - armD * 0.5);
-    hlp.box(armD - 20, kickH, wingD, wingX, kickH * 0.5, armD + wingD * 0.5, 'plinth');
-    const wingBody = hlp.box(armD - 18, h - kickH, wingD, wingX + wingSide * 9, kickH + (h - kickH) * 0.5, armD + wingD * 0.5, bodyRole);
-    const faceW = w - armD;
-    for (const wing of [false, true]) {
-      const span = wing ? wingD : faceW, count = Math.max(1, Math.round(span / 480));
+  if (opts.front === 'wardrobe') {
+    const { oak, cashmere } = wardrobePalette(ctx.materials);
+    const side = opts.lCorner && ctx.params?.wingSide === 'left' ? -1 : 1;
+    const returnWidth = opts.lCorner ? w * 552 / 1400 : 0;
+    const front = opts.lCorner ? d * 552 / 1400 : d;
+    const height = bodyH - 30;
+    const middle = kickH + height / 2;
+    const displayWidth = opts.lCorner ? w * 0.28 : w * 0.22;
+    const displayX = opts.lCorner ? side * (displayWidth - w) / 2 : (w - displayWidth) / 2;
+    const part = (mesh: THREE.Mesh, material: THREE.Material) => {
+      mesh.material = material;
+      mesh.userData.isDynamicPart = true;
+    };
+    part(hlp.box(w - 40, kickH, front - 60, 0, kickH / 2, front / 2 - 20), ctx.materials.get('plinth'));
+    part(hlp.box(w, bodyH, front - 24, 0, kickH + bodyH / 2, (front - 24) / 2), oak);
+    part(hlp.box(displayWidth - 4, height, 18, displayX, middle, front - 12), ctx.materials.get('glass'));
+    const doors = (wing: boolean, count: number, span: number) => {
       const pitch = span / count;
-      for (let i = 0; i < count; i++) {
-        const x = wing ? wingX - wingSide * (armD / 2 - 9) : -wingSide * armD / 2 + pitch * (i - (count - 1) / 2);
-        const z = wing ? armD + (i + 0.5) * pitch : armD - 9;
-        hlp.box(wing ? 18 : pitch - 4, bodyH - 6, wing ? pitch - 4 : 18, x, kickH + bodyH / 2, z, bodyRole, { radiusMm: 3 });
+      for (let index = 0; index < count; index++) {
+        const offset = (index + 0.5) * pitch;
+        const centerX = wing ? w / 2 - returnWidth : -w / 2 + (opts.lCorner ? displayWidth : 0) + offset;
+        const centerZ = wing ? front + offset : front;
+        const grip = (count > 1 && index % 2 === 0 ? 1 : -1) * (pitch / 2 - 25);
+        part(hlp.box(wing ? 20 : pitch - 4, height, wing ? pitch - 4 : 20,
+          side * (centerX + (wing ? 14 : 0)), middle, centerZ - (wing ? 0 : 14)), cashmere);
+        part(hlp.box(wing ? 4 : 10, height * 0.49, wing ? 10 : 4,
+          side * (centerX + (wing ? 2 : grip)), kickH + height * 0.43,
+          centerZ + (wing ? grip : -2), 'lightingMetal', { edges: false }), ctx.materials.get('lightingMetal'));
       }
-    }
-    if (isShowcase) {
-      mainBody.userData.isShowcaseFrame = true;
-      wingBody.userData.isShowcaseFrame = true;
+    };
+    doors(false, opts.lCorner ? 1 : 4, w - returnWidth - displayWidth);
+    if (opts.lCorner) {
+      const wingCenter = side * (w - returnWidth) / 2;
+      const wingDepth = d - front;
+      part(hlp.box(returnWidth - 60, kickH, wingDepth, wingCenter, kickH / 2, front + wingDepth / 2), ctx.materials.get('plinth'));
+      part(hlp.box(returnWidth - 24, bodyH, wingDepth, wingCenter + side * 12, kickH + bodyH / 2, front + wingDepth / 2), oak);
+      doors(true, 2, wingDepth);
     }
   } else {
     if (kickH > 0) {
@@ -395,13 +431,6 @@ export function buildCabinetFallback(
         const y = kickH + dy * bodyH;
         hlp.box(w - 10, bodyH / 2 - 6, inset, 0, y, front - inset / 2, bodyRole, { radiusMm: 7 });
         hlp.box(w * 0.25, 8, 7, 0, y + bodyH * 0.14, front, 'lightingMetal', { radiusMm: 3, edges: false });
-      }
-    } else if (opts.front === 'wardrobe') {
-      const count = Math.max(2, Math.round(w / 500)), pitch = w / count;
-      for (let i = 0; i < count; i++) {
-        const x = (i - (count - 1) / 2) * pitch;
-        hlp.box(pitch - 4, bodyH - 6, inset, x, kickH + bodyH / 2, front - inset / 2, bodyRole, { radiusMm: 3 });
-        hlp.box(8, bodyH * 0.38, 6, x + (i % 2 ? -1 : 1) * (pitch / 2 - 17), kickH + bodyH * 0.42, front, 'lightingMetal', { edges: false });
       }
     }
     if (isShowcase) {
