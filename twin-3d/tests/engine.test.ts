@@ -895,14 +895,20 @@ describe('Architectural White-Model 3D Engine', () => {
         expect(screenGroup!.children.length).toBe(2);
       }
 
-      // Verify non-spiderweb Wi-Fi: soft coverage field + at most 2 smooth pulse rings per node,
-      // expanded reach (> 3.1m), AND strict 3D building-contour + floor/ceiling clipping across 25 timestamps
+      // Verify non-spiderweb Wi-Fi (#552): every node is one origin-centred concentric wave disc (complete circles
+      // drawn around the emitter + origin pulse core), expanded reach (> 3.1m), AND strict 3D building-contour +
+      // floor/ceiling clipping across 25 timestamps
       const wifiGroup = fx.root.getObjectByName('fx_wifi_coverage');
       expect(wifiGroup).toBeDefined();
       expect(wifiGroup!.children.length).toBe(wifiNodes.length);
       for (const nodeGrp of wifiGroup!.children) {
-        // Each node contains only: 1 soft coverage field + 2 pulse waves + 1 hub glow (4 meshes, zero spiderweb lines)
-        expect(nodeGrp.children.length).toBeLessThanOrEqual(4);
+        const discs: THREE.Mesh[] = [];
+        nodeGrp.traverse((o) => { if (o instanceof THREE.Mesh) discs.push(o); });
+        expect(discs).toHaveLength(1);
+        expect((discs[0].material as THREE.Material).userData.fxShaderKind).toBe('wifi_origin_wave');
+        // Disc centre is the emitter itself: the first vertex sits exactly at the emitter origin
+        expect(discs[0].geometry.getAttribute('position').getX(0)).toBe(0);
+        expect(discs[0].geometry.getAttribute('position').getZ(0)).toBe(0);
       }
 
       // Exact exterior footprint polygon of REFERENCE_RESIDENCE_PLAN (clockwise mm)
@@ -1142,13 +1148,13 @@ describe('Architectural White-Model 3D Engine', () => {
 
       let prevGeoIds = new Set<string>();
       for (let round = 1; round <= 3; round++) {
-        // ON: lazily builds 21 meshes across 7 Wi-Fi nodes
+        // ON: lazily builds 7 origin-centred wave discs across 7 Wi-Fi nodes (#552: 1 mesh / geometry / material per node)
         fx.update(state, 0.016, round * 1.0, 'night', new Set(), undefined, true);
         expect(wifiGroup.visible).toBe(true);
         const onStats = countMeshesAndGeos(wifiGroup);
-        expect(onStats.meshes).toBe(21);
-        expect(onStats.geoIds.size).toBe(14);
-        expect(onStats.matIds.size).toBe(21);
+        expect(onStats.meshes).toBe(7);
+        expect(onStats.geoIds.size).toBe(7);
+        expect(onStats.matIds.size).toBe(7);
 
         // Verify fresh geometries created after previous OFF disposal (no retained stale instances)
         if (round > 1) {
@@ -1184,13 +1190,13 @@ describe('Architectural White-Model 3D Engine', () => {
           }
         });
 
-        // OFF: genuinely disposes all 14 geometries and 21 materials and empties fx_wifi_coverage
+        // OFF: genuinely disposes all 7 geometries and 7 materials and empties fx_wifi_coverage
         fx.update(state, 0.016, round * 1.0 + 0.5, 'night', new Set(), undefined, false);
         expect(wifiGroup.visible).toBe(false);
         expect(wifiGroup.children.length).toBe(0);
         expect(countMeshesAndGeos(wifiGroup).meshes).toBe(0);
-        expect(disposedGeos).toBe(14);
-        expect(disposedMats).toBe(21);
+        expect(disposedGeos).toBe(7);
+        expect(disposedMats).toBe(7);
       }
     } finally {
       fx.dispose();

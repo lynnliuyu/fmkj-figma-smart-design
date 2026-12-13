@@ -73,6 +73,8 @@ const switchEdge = /* glsl */ `
   emit(vec3(1.,.805,.546),halo+cut*(.94+.06*sin(uTime*1.7)));
 `;
 
+// Wi-Fi（uAcoustic=0）按设备为圆心向外辐射完整同心圆，并在圆心叠加发射原点微光核与小脉冲（#552）；
+// 音箱（uAcoustic=1）保持原有的声波形变。
 const field = /* glsl */ `
   float a=atan(p.y,p.x);
   float r=length(p);
@@ -81,10 +83,15 @@ const field = /* glsl */ `
   float offset=phase+sound*(.023*sin(5.*a+uTime*2.)+.012*cos(8.*a-uTime*3.));
   float dist=fract(r*mix(4.5,3.5,sound)-offset+.5)-.5;
   float stroke=line(dist,.013)+.14*exp(-abs(dist)*21.);
-  float lobe=mix(.08+.92*pow(abs(cos(a+.25)),.85),.82+.18*sin(4.*a+uTime),sound);
-  float env=smoothstep(mix(.12,.16,sound),mix(.25,.31,sound),r)*(1.-smoothstep(mix(.58,.66,sound),.99,r));
+  float lobe=mix(1.,.82+.18*sin(4.*a+uTime),sound);
+  float env=smoothstep(mix(.1,.16,sound),mix(.22,.31,sound),r)*(1.-smoothstep(mix(.6,.66,sound),.99,r));
   vec3 tint=mix(vec3(.75,.88,.92),vec3(.97,.83,.65),sound);
-  emit(tint,env*lobe*mix(.84,1.,sound)*(stroke*(.54+.43*fresnel)+.028*fresnel));
+  float beat=fract(uTime*.85);
+  float pr=mix(.02,.2,beat);
+  float origin=(1.-sound)*(exp(-r*r*900.)*.95+.3*exp(-r*22.)*(.82+.18*sin(uTime*2.3))
+    +(line(r-pr,.006)*.7+.2*exp(-abs(r-pr)*60.))*(1.-beat)*smoothstep(0.,.12,beat));
+  float rings=env*lobe*mix(.84,1.,sound)*(stroke*(.54+.43*fresnel)+.028*fresnel);
+  emit(mix(tint,vec3(.95,.99,1.),clamp(origin,0.,1.)),rings+origin);
 `;
 
 // Arcs live on a bowed surface, giving parallax in profile and an angle-dependent
@@ -306,7 +313,8 @@ export function buildOpticalFx(id: string, parent: THREE.Group, b: ModelLocalBou
     const y = audio ? b.centerY : down ? b.minY - 0.006 : router ? b.centerY + b.h * 0.19 : b.centerY;
     const wave = add(
       audio ? 'fx_speaker_soundwave' : 'fx_wifi_signal_arcs',
-      waveFront(radius, radius * (audio ? 0.39 : 0.82)),
+      // Wi-Fi 波前几乎平铺，让同心圆紧贴设备所在平面，而不是大碗状曲面上的漂浮长弧
+      waveFront(radius, radius * (audio ? 0.39 : 0.14)),
       spread,
       [0, y, horizontal ? b.centerZ : face]
     );

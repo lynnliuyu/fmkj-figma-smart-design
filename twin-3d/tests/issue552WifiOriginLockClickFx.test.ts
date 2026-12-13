@@ -1,0 +1,180 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { createSceneInteractionFxOverlay, deriveRefinedInteractionColors } from '../src/assets/poweredEffectsLifecycle';
+import { buildOpticalFx } from '../src/assets/poweredEffectsOptics';
+import { wifiRadiusM } from '../src/assets/poweredEffectsWifiCoverage';
+import { getAssetDefinition } from '../src/assets/registry';
+import { compileFloorPlan } from '../src/core/sceneCompiler';
+import { DEMO_FLOOR_PLANS } from '../src/demos';
+import { getZonePreset } from '../src/presets';
+import { applyEeveeCommand } from '../src/smart/eeveeBridge';
+import { createSmartEffectsController } from '../src/smart/smartEffects3D';
+import { deriveSmartHomeState } from '../src/smart/smartHomeEngine';
+
+const registry = { getAsset: getAssetDefinition, getPreset: getZonePreset };
+const reference = compileFloorPlan(DEMO_FLOOR_PLANS[0], registry);
+
+const meshesOf = (root: THREE.Object3D) => {
+  const out: THREE.Mesh[] = [];
+  root.traverse((o) => { if (o instanceof THREE.Mesh) out.push(o); });
+  return out;
+};
+
+describe('#552 origin-centred Wi-Fi waves, ghost-lock removal and refined click FX', () => {
+  it('draws every AP / router as one disc centred on its own emitter, sized by its coverage radius, and clears to zero when off', () => {
+    const fx = createSmartEffectsController(reference);
+    const state = deriveSmartHomeState(reference, 'home');
+    try {
+      fx.update(state, 0.016, 1.3, 'night', new Set(), undefined, true);
+      fx.root.updateWorldMatrix(true, true);
+      const wifiGroup = fx.root.getObjectByName('fx_wifi_coverage')!;
+      const sources = reference.resolvedItems.filter((i) => i.asset.id.startsWith('wifi_'));
+      expect(wifiGroup.children).toHaveLength(sources.length);
+      const centre = new THREE.Vector3();
+      sources.forEach((item, idx) => {
+        const discs = meshesOf(wifiGroup.children[idx]);
+        expect(discs).toHaveLength(1);
+        const mat = discs[0].material as THREE.ShaderMaterial;
+        expect(mat.userData.fxShaderKind).toBe('wifi_origin_wave');
+        expect(mat.uniforms.uRadius.value).toBeCloseTo(wifiRadiusM(item), 5);
+        expect(mat.uniforms.uTime.value).toBeCloseTo(1.3, 5);
+        // The disc origin (vertex 0) is the emitter: within the device footprint horizontally
+        centre.fromBufferAttribute(discs[0].geometry.getAttribute('position'), 0).applyMatrix4(discs[0].matrixWorld);
+        const horiz = Math.hypot(centre.x - item.xMm / 1000, centre.z - item.yMm / 1000);
+        expect(horiz).toBeLessThan(Math.max(item.size.width, item.size.depth) / 1000 + 0.02);
+        // ...and at the device's own height band (not dropped onto the floor or bowed into a dome)
+        expect(Math.abs(centre.y - item.elevationMm / 1000)).toBeLessThan(item.size.height / 1000 + 0.02);
+        // Disc spans a full revolution of angles around the emitter (complete circles, no 178° fan)
+        const pos = discs[0].geometry.getAttribute('position');
+        const quadrants = new Set<number>();
+        for (let i = 1; i < pos.count; i++) {
+          const x = pos.getX(i), z = pos.getZ(i);
+          if (Math.hypot(x, z) > 1e-3) quadrants.add(Math.floor(((Math.atan2(z, x) + Math.PI) / (Math.PI * 2)) * 4) % 4);
+        }
+        expect(quadrants.size).toBe(4);
+      });
+
+      fx.update(state, 0.016, 1.5, 'night', new Set(), undefined, false);
+      expect(wifiGroup.visible).toBe(false);
+      expect(meshesOf(wifiGroup)).toHaveLength(0);
+    } finally {
+      fx.dispose();
+    }
+  });
+
+  it('wifi optical rings are omnidirectional concentric circles on an almost flat front with an origin core', () => {
+    const asset = getAssetDefinition('wifi_ac_router')!;
+    const parent = new THREE.Group();
+    const w = asset.defaultSize.width / 1000, h = asset.defaultSize.height / 1000, d = asset.defaultSize.depth / 1000;
+    const optics = buildOpticalFx('wifi_ac_router', parent, { w, h, d, minY: 0, maxY: h, centerY: h / 2, minZ: -d / 2, maxZ: d / 2, centerZ: 0 });
+    try {
+      const arcs = parent.getObjectByName('fx_wifi_signal_arcs') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+      expect(arcs).toBeDefined();
+      arcs.geometry.computeBoundingBox();
+      const bb = arcs.geometry.boundingBox!;
+      const radius = bb.max.x;
+      // Bowed rise is at most ~15% of radius (was 82%: arcs floated on a deep bowl)
+      expect(bb.max.z - bb.min.z).toBeLessThan(radius * 0.15);
+      expect(arcs.material.fragmentShader).not.toContain('cos(a+.25)');
+      expect(arcs.material.fragmentShader).toContain('origin');
+    } finally {
+      optics.dispose();
+    }
+  });
+
+  it('removes the floating black lock body / hit box from the security layer and keeps only a hidden-by-default threshold glow', () => {
+    const fx = createSmartEffectsController(reference);
+    const home = deriveSmartHomeState(reference, 'home');
+    const lock = home.security.locks[0]!;
+    try {
+      fx.update(home, 0.016, 1, 'night', new Set());
+      const rig = fx.getDeviceObject('lock', lock.id)!;
+      expect(rig).not.toBeNull();
+      const meshes = meshesOf(rig);
+      // Only the two floor glow rings remain: no standard-material escutcheon, no invisible hit box, no LED slit
+      expect(meshes).toHaveLength(2);
+      for (const mesh of meshes) {
+        expect(mesh.material).toBeInstanceOf(THREE.MeshBasicMaterial);
+        expect(mesh.geometry).toBeInstanceOf(THREE.RingGeometry);
+        expect(mesh.raycast).not.toBe(THREE.Mesh.prototype.raycast);
+        expect(mesh.visible).toBe(false);
+      }
+      // Rig sits on the threshold floor, never at handle height in the open doorway
+      rig.updateWorldMatrix(true, true);
+      const worldY = new THREE.Vector3().setFromMatrixPosition(meshes[0].matrixWorld).y;
+      expect(worldY).toBeLessThan(0.05);
+
+      const unlocked = applyEeveeCommand(home, { type: 'security.lock', id: lock.id, locked: false }, reference);
+      let peak = 0;
+      for (let i = 0; i < 60; i++) {
+        fx.update(unlocked, 0.016, 1 + i * 0.016, 'night', new Set());
+        peak = Math.max(peak, ...meshes.map((m) => (m.material as THREE.MeshBasicMaterial).opacity));
+        if (i === 0) expect(peak).toBeLessThan(0.2);
+      }
+      expect(meshes[0].visible).toBe(true);
+      expect(peak).toBeGreaterThan(0.2);
+      expect(peak).toBeLessThanOrEqual(0.62);
+
+      for (let i = 0; i < 240; i++) fx.update(home, 0.016, 3 + i * 0.016, 'night', new Set());
+      expect(meshes.every((m) => !m.visible)).toBe(true);
+    } finally {
+      fx.dispose();
+    }
+  });
+
+  it('click / hover / selected overlay uses hairline low-saturation rings and a soft, jump-free pulse', () => {
+    const accent = new THREE.Color(0x38d9ff);
+    const refined = deriveRefinedInteractionColors(0x38d9ff);
+    const hsl = { h: 0, s: 0, l: 0 };
+    const accentS = accent.getHSL(hsl).s;
+    expect(refined.halo.getHSL(hsl).s).toBeLessThan(accentS * 0.75);
+    const warmHalo = deriveRefinedInteractionColors(0xfbbf24).halo.getHSL(hsl);
+    expect(warmHalo.h).toBeGreaterThan(0.05);
+    expect(warmHalo.h).toBeLessThan(0.17);
+
+    const scene = new THREE.Scene();
+    const overlay = createSceneInteractionFxOverlay(scene);
+    const host = new THREE.Group();
+    host.userData = { selectableType: 'item', itemId: 'demo_router' };
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.1), new THREE.MeshBasicMaterial());
+    body.position.y = 0.9;
+    host.add(body);
+    scene.add(host);
+    try {
+      overlay.setSelectedTarget(host, 0x38d9ff);
+      overlay.update(0.016, 0.5);
+      const anchor = overlay.root.getObjectByName('scene_selected_anchor_ring') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+      const u = anchor.material.uniforms;
+      expect(u.uThickness1.value).toBeLessThanOrEqual(0.005);
+      expect(u.uThickness2.value).toBeLessThanOrEqual(0.005);
+      expect(u.uRadius2.value).toBeGreaterThan(0.01);
+      expect(u.uTickCount.value).toBeGreaterThanOrEqual(24);
+      expect(u.uIntensity.value).toBeLessThanOrEqual(1.1);
+      // Ring encloses the footprint instead of hiding under the device
+      expect(anchor.scale.x * u.uRadius1.value * 0.5).toBeGreaterThan(0.14);
+
+      overlay.triggerClickPulse(host, 0x38d9ff);
+      const pulseLines: THREE.LineBasicMaterial[] = [];
+      overlay.root.traverse((o) => {
+        if (o instanceof THREE.LineSegments && o.parent?.name === '' && o.parent !== overlay.root) pulseLines.push(o.material as THREE.LineBasicMaterial);
+      });
+      expect(pulseLines.length).toBeGreaterThan(0);
+      expect(pulseLines.every((m) => m.opacity === 0)).toBe(true);
+      let peakFlash = 0;
+      let peakBounce = 0;
+      for (let i = 0; i < 40 && overlay.getActivePulseCount() > 0; i++) {
+        overlay.update(0.016, 0.6 + i * 0.016);
+        peakFlash = Math.max(peakFlash, ...pulseLines.map((m) => m.opacity));
+        peakBounce = Math.max(peakBounce, Math.abs(host.scale.x - 1));
+      }
+      expect(peakFlash).toBeGreaterThan(0.05);
+      expect(peakFlash).toBeLessThanOrEqual(0.4);
+      expect(peakBounce).toBeGreaterThan(0.001);
+      expect(peakBounce).toBeLessThan(0.015);
+    } finally {
+      overlay.dispose();
+      body.geometry.dispose();
+      (body.material as THREE.Material).dispose();
+    }
+  });
+});
