@@ -207,13 +207,20 @@ describe('Issue #634 / #636: 1:1 Authentic Mi Home, Apple Home & Home Assistant 
       hideOwnTrigger: true,
     };
 
-    // 1. Mi Home: 4x2 navy status pills + large frosted scene cards + 照明 > + 2-col room lighting cards
+    // 1. Mi Home inside Titanium iPhone Frame + floating switcher above bezel
     const miNight = renderToStaticMarkup(
       React.createElement(SmartControlPanel, { ...baseProps, ecoStyle: 'mihome', theme: 'night' })
     );
     expect(miNight).toContain('data-eco-style="mihome"');
     expect(miNight).toContain('data-tone="dark"');
-    expect(miNight).toContain('sh-eco-topbar');
+    expect(miNight).toContain('sh-phone-float-bar');
+    expect(miNight).toContain('data-slot="iphone-device-frame"');
+    expect(miNight).toContain('data-slot="iphone-screen"');
+    expect(miNight).toContain('data-slot="ios-status-bar"');
+    expect(miNight).toContain('data-slot="ios-dynamic-island"');
+    expect(miNight).toContain('9:41');
+    expect(miNight).toContain('data-slot="ios-home-indicator"');
+    expect(miNight.indexOf('sh-phone-float-bar')).toBeLessThan(miNight.indexOf('sh-iphone-frame'));
     expect(miNight).not.toContain('sh-header-dot');
     expect(miNight).toContain('我的家');
     expect(miNight).toContain('sh-mi-stat-grid');

@@ -10,16 +10,24 @@ import { VILLA_GARAGE_180_PLAN } from '../src/demos/villaGarageResidence';
 import { FloorPlanStudioEngine, parseEeveeInboundMessage } from '../src/eevee';
 import { getZonePreset } from '../src/presets';
 import { createAtmosphereBackdrop } from '../src/smart/atmosphereBackdrop3D';
-import { createPedestalShadow, createSandboxPedestal, fitPedestalShadow } from '../src/smart/sandboxPedestal3D';
+import {
+  createPedestalShadow,
+  createSandboxPedestal,
+  fitPedestalShadow,
+  PEDESTAL_BOTTOM_Y,
+} from '../src/smart/sandboxPedestal3D';
 import { createSmartEffectsController, type SolarBeamContext } from '../src/smart/smartEffects3D';
 import { deriveSmartHomeState } from '../src/smart/smartHomeEngine';
 import { computePhysicalSolarLighting } from '../src/smart/solarLighting';
 import {
   BACKDROP_STYLES,
   computeBackdropTimeWeights,
+  computeSurroundHorizonElevRad,
   computeSurroundingsReveal,
   createSceneSurroundings,
   defaultBackdropStyleForPlan,
+  PANORAMA_DOME_RADIUS_M,
+  PANORAMA_GROUND_Y,
   parseBackdropStyle,
   resolveBackdropAssetUrl,
   resolveSurroundingsKind,
@@ -63,8 +71,8 @@ function toBeamContext(hour: number, weather: 'clear' | 'cloudy' | 'rain' | 'sno
   };
 }
 
-describe('Issue #636 (superseding #624): Photographic Grounded Backdrops (0 3D Towers / 0 3D Trees) & Switchable Styles', () => {
-  it('replaces floating 3D towers and 3D trees with 0-draw-call controller while preserving default backdrop routing', () => {
+describe('Issue #642 (superseding #636 / #624): 3D 360° Surround Panorama Dome + Grounded Fog Disk (0 3D Trees / 0 Floating Towers)', () => {
+  it('builds a 2-draw-call 360° surround dome + grounded disk flush with PEDESTAL_BOTTOM_Y, with 0 towers and 0 trees', () => {
     const plan110 = compileDemo('reference_residence_110');
     const plan180 = compileDemo('villa_garage_180');
     const compactPlan = DEMO_FLOOR_PLANS.find(
@@ -82,21 +90,64 @@ describe('Issue #636 (superseding #624): Photographic Grounded Backdrops (0 3D T
     expect(resolveSurroundingsKind(plan180)).toBe('villa_garden');
     expect(resolveSurroundingsKind(compiledOther)).toBe('none');
 
-    // Zero floating 3D towers & zero 3D trees/bushes/bollards on ALL plans
+    // Ground disk flush below PEDESTAL_BOTTOM_Y with zero Z-fighting gap (8mm below pedestal bottom)
+    expect(PANORAMA_DOME_RADIUS_M).toBeGreaterThanOrEqual(110);
+    expect(PANORAMA_GROUND_Y).toBeCloseTo(PEDESTAL_BOTTOM_Y - 0.008, 4);
+
+    // Zero floating 3D towers & zero 3D trees/hedges/walls/bollards on ALL plans
     for (const compiled of [plan110, plan180, compiledOther]) {
       const ctrl = createSceneSurroundings(compiled);
       try {
-        expect(ctrl.metadata.drawCallBudget).toBe(0);
+        expect(ctrl.metadata.drawCallBudget).toBe(1);
         expect(ctrl.metadata.towerCount).toBe(0);
         expect(ctrl.metadata.treeCount).toBe(0);
         expect(ctrl.metadata.bollardCount).toBe(0);
         expect(ctrl.metadata.towerFootprintsM).toHaveLength(0);
         expect(ctrl.metadata.gardenObstaclesM).toHaveLength(0);
+
+        const solar = computePhysicalSolarLighting(21.3, 'clear');
+
+        // Pure mode -> completely hidden, 0 draw calls
         ctrl.update({
-          solar: computePhysicalSolarLighting(21.3, 'clear'),
+          solar,
+          solarHour: 21.3,
+          backdropStyle: 'pure',
           theme: 'night',
           weather: 'clear',
           reveal: 1,
+          alpha: 1,
+          elapsedSec: 1,
+        });
+        expect(ctrl.root.visible).toBe(false);
+        expect(countVisibleDrawCalls([ctrl.root])).toBe(0);
+
+        // City / Garden in 3D -> visible with exactly 1 unified draw call (360° dome + analytic fog ground)
+        ctrl.update({
+          solar,
+          solarHour: 21.3,
+          backdropStyle: 'city',
+          theme: 'night',
+          weather: 'clear',
+          reveal: 1,
+          alpha: 1,
+          elapsedSec: 1,
+          cameraPitchRad: -0.64,
+        });
+        expect(ctrl.root.visible).toBe(true);
+        expect(countVisibleDrawCalls([ctrl.root])).toBe(1);
+
+        const dome = ctrl.root.getObjectByName('surround_panorama_dome_360') as THREE.Mesh;
+        expect(dome).toBeInstanceOf(THREE.Mesh);
+        expect(dome.position.y).toBeCloseTo(PANORAMA_GROUND_Y, 4);
+
+        // 2D mode (reveal = 0) -> completely hidden, 0 draw calls
+        ctrl.update({
+          solar,
+          solarHour: 21.3,
+          backdropStyle: 'garden',
+          theme: 'night',
+          weather: 'clear',
+          reveal: 0,
           alpha: 1,
           elapsedSec: 1,
         });
@@ -109,7 +160,7 @@ describe('Issue #636 (superseding #624): Photographic Grounded Backdrops (0 3D T
     }
   });
 
-  it('parses backdrop styles, resolves WebP asset URLs cleanly, and computes smooth day/sunset/night crossfade weights', () => {
+  it('parses backdrop styles, resolves WebP asset URLs, computes day/sunset/night weights and adaptive horizon elevation', () => {
     expect(parseBackdropStyle('pure')).toBe('pure');
     expect(parseBackdropStyle('CITY')).toBe('city');
     expect(parseBackdropStyle(' garden ')).toBe('garden');
@@ -120,22 +171,25 @@ describe('Issue #636 (superseding #624): Photographic Grounded Backdrops (0 3D T
     expect(resolveBackdropAssetUrl('city', 'sunset')).toBe('./backdrops/city-sunset.webp');
     expect(resolveBackdropAssetUrl('garden', 'night')).toBe('./backdrops/garden-night.webp');
 
-    // Night (21:18) -> dominant night weight
     const nightW = computeBackdropTimeWeights(21.3, 'night');
     expect(nightW.night).toBeGreaterThan(0.9);
     expect(nightW.day).toBeLessThan(0.05);
     expect(nightW.day + nightW.sunset + nightW.night).toBeCloseTo(1, 3);
 
-    // Midday (11:12) -> dominant day weight
     const dayW = computeBackdropTimeWeights(11.2, 'sunny');
     expect(dayW.day).toBeGreaterThan(0.9);
     expect(dayW.night).toBeLessThan(0.05);
     expect(dayW.day + dayW.sunset + dayW.night).toBeCloseTo(1, 3);
 
-    // Sunset (17:36) -> strong warm sunset blend
     const sunsetW = computeBackdropTimeWeights(17.6, 'sunset');
     expect(sunsetW.sunset).toBeGreaterThan(0.85);
     expect(sunsetW.day + sunsetW.sunset + sunsetW.night).toBeCloseTo(1, 3);
+
+    // Eye-level orbit keeps horizon flush at 0 rad; hero isometric angle gently anchors horizon behind walls
+    expect(computeSurroundHorizonElevRad(0)).toBeCloseTo(0, 4);
+    const heroElev = computeSurroundHorizonElevRad(-0.64);
+    expect(heroElev).toBeLessThan(-0.45);
+    expect(heroElev).toBeGreaterThan(-0.60);
   });
 
   it('handles eevee:set_backdrop_style protocol and switches backdrops live across 110㎡ and 180㎡ without reload', () => {
@@ -151,11 +205,9 @@ describe('Issue #636 (superseding #624): Photographic Grounded Backdrops (0 3D T
     });
     expect(engine.getSnapshot().backdropStyle).toBe('city');
 
-    // Switching demo before user overrides automatically follows plan default
     engine.loadFloorPlan(VILLA_GARAGE_180_PLAN);
     expect(engine.getSnapshot().backdropStyle).toBe('garden');
 
-    // Explicit user backdrop switch locks choice and works for both 110㎡ and 180㎡
     engine.receiveRawMessage({ kind: 'eevee:set_backdrop_style', style: 'pure' });
     expect(engine.getSnapshot().backdropStyle).toBe('pure');
 
@@ -168,7 +220,7 @@ describe('Issue #636 (superseding #624): Photographic Grounded Backdrops (0 3D T
     engine.dispose();
   });
 
-  it('completely hides photographic backdrops in 2D blueprint mode or heroProgress < 0.16 and reveals smoothly in 3D', () => {
+  it('completely hides 3D surround panorama in 2D blueprint mode or heroProgress < 0.16 and reveals smoothly in 3D', () => {
     expect(
       computeSurroundingsReveal({
         isHeroScrub: true,
@@ -221,7 +273,7 @@ describe('Issue #636 (superseding #624): Photographic Grounded Backdrops (0 3D T
     ).toBe(0);
   });
 
-  it('keeps full 180㎡ villa Layer-0 drawCalls strictly <= 240 (0 surroundings overhead) across night, day, and sunset', () => {
+  it('keeps full 180㎡ villa Layer-0 drawCalls <= 242 with 3D 360° surround active (net +1 vs pure sky dome)', () => {
     const compiled = compileDemo('villa_garage_180');
     const materials = createWhiteModelMaterials('night');
     const built = buildThreeFloorPlan(compiled, materials, { glbOverrides: {} });
@@ -253,12 +305,26 @@ describe('Issue #636 (superseding #624): Photographic Grounded Backdrops (0 3D T
         [17.6, 'sunset'],
       ] as const) {
         const solar = computePhysicalSolarLighting(hour, 'clear');
-        backdrop.update(solar, 7.6, 9.85, 1, 1, 1.0, 'none');
-        surroundings.update({ solar, theme, weather: 'clear', reveal: 1, alpha: 1, elapsedSec: 1.0 });
+        // When 3D surround panorama is fully revealed, pure sky dome fades out (opacity = 0 -> hidden)
+        backdrop.update(solar, 7.6, 9.85, 0, 1, 1.0, 'none');
+        surroundings.update({
+          solar,
+          solarHour: hour,
+          backdropStyle: 'garden',
+          theme,
+          weather: 'clear',
+          reveal: 1,
+          alpha: 1,
+          elapsedSec: 1.0,
+          centerX: 7.6,
+          centerZ: 9.85,
+          cameraPitchRad: -0.64,
+        });
         fx.update(state, 0.016, 1.0, theme, emptyCut, toBeamContext(hour, 'clear'), true, 'high');
         residenceFx.update(state, 0.016, 1.0);
         const dc = countVisibleDrawCalls(roots);
-        expect(countVisibleDrawCalls([surroundings.root])).toBe(0);
+        expect(countVisibleDrawCalls([surroundings.root])).toBe(1);
+        expect(countVisibleDrawCalls([backdrop.root])).toBe(0);
         expect(dc, `180㎡ ${theme} total Layer-0 drawCalls`).toBeLessThanOrEqual(240);
       }
     } finally {

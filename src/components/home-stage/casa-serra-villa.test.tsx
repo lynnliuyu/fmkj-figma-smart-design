@@ -665,6 +665,12 @@ describe('homepage villa example', () => {
     expect(btn).not.toBeNull()
     expect(btn?.textContent).toContain('城市')
 
+    // #642: 右侧「智控」触发器使用直观的 Smartphone 手机图标
+    const smartTrigger = container.querySelector<HTMLButtonElement>(
+      '[data-action="smart-control-toggle"]',
+    )
+    expect(smartTrigger?.querySelector('[data-icon="smartphone"]')).not.toBeNull()
+
     click('.gallery-backdrop')
     expect(btn?.textContent).toContain('园林')
     expect(window.localStorage.getItem(HOME_BACKDROP_STORAGE_KEY)).toBe('garden')

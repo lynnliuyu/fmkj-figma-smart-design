@@ -1,12 +1,12 @@
 /* ==========================================================================
    Smart Home Digital Twin Control Panel (sh-*)
-   Issue #636: 1:1 Authentic Official App Replicas
-   1) Mi Home (米家澎湃智联) — Sky-blue / deep-ocean cloud gradient, 4x2 navy status pills,
-      frosted white scene cards, lighting room action cards, zero neon borders
-   2) Apple Home (苹果家庭) — Bokeh wallpaper gradient, oval dark frosted category pills,
-      Bento mixed-size tiles (2x2 temperature + 2x1 wide bars), frosted bottom tabbar
-   3) Home Assistant (HA 仪表盘) — Crisp flat #FAFAFA/#111111 surface, HA Blue appbar,
-      native Tile Cards, thick 32px rounded sliders with white handle, mini sparkline card
+   Issue #636 / #642: Bespoke Titanium iPhone Mockup + 1:1 Official App Replicas
+   - Floating slim ecosystem switcher capsule directly above the titanium iPhone bezel
+   - Titanium iPhone bezel (space-black / silver-titanium) + side buttons + Dynamic Island
+     + iOS 9:41 status bar + Home Indicator; 100% pure native App inside screen:
+     1) Mi Home (米家澎湃智联)
+     2) Apple Home (苹果家庭)
+     3) Home Assistant (HA 仪表盘)
    ========================================================================== */
 
 .sh-control-deck {
@@ -20,16 +20,19 @@
   position: fixed;
   left: auto;
   right: 24px;
-  top: 88px;
-  width: 308px;
-  max-height: calc(100vh - 144px);
+  top: 78px;
+  width: 312px;
+  max-height: calc(100vh - 120px);
   z-index: 21;
   display: flex;
   flex-direction: column;
+  gap: 7px;
   padding: 0;
-  border-radius: 22px;
-  overflow: hidden;
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.36);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
   color: var(--sh-ink);
   text-shadow: none;
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif;
@@ -42,17 +45,16 @@
   transform: translateX(0);
   transition:
     opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms ease;
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 嵌入首页 / 无框分享页：与宿主右侧纵列右缘齐平，上避 5 场景、下避 ICP 备案，稳落留白区不遮挡 3D 建筑 */
+/* 嵌入首页 / 无框分享页：与宿主右侧纵列右缘齐平，上避 5 场景、下避 ICP 备案，完整呈现真机 iPhone 机身 */
 .embed-hero .sh-control-deck,
 .hud-frameless .sh-control-deck {
   right: clamp(1rem, 2.75vw, 2.75rem);
-  top: calc(clamp(5.75rem, 22vh, 14rem) + 122px);
-  width: clamp(294px, 21.5vw, 314px);
-  max-height: min(504px, calc(100vh - clamp(5.75rem, 22vh, 14rem) - 182px));
+  top: calc(clamp(5.75rem, 22vh, 14rem) + 120px);
+  width: clamp(298px, 21.5vw, 316px);
+  max-height: min(528px, calc(100vh - clamp(5.75rem, 22vh, 14rem) - 172px));
 }
 
 .sh-control-deck.is-hidden {
@@ -221,15 +223,28 @@
 }
 
 /* ==========================================================================
-   Ultra-Slim Top Ecosystem Switcher Bar (Single Row — 92%+ Panel is Native App)
+   Floating Top Ecosystem Switcher Capsule (Above iPhone Bezel)
+   & Bespoke Brushed Titanium iPhone Hardware Frame
    ========================================================================== */
 
-.sh-eco-topbar {
+.sh-phone-float-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 9px 5px;
+  gap: 5px;
+  padding: 3px 4px 3px 3px;
+  border-radius: 999px;
+  background: rgba(15, 20, 30, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
   flex-shrink: 0;
+}
+
+.sh-control-deck.is-light-surface .sh-phone-float-bar {
+  background: rgba(255, 255, 255, 0.8);
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
 }
 
 .sh-eco-switcher {
@@ -238,10 +253,6 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
-  padding: 2px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.26);
-  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .sh-eco-option {
@@ -253,7 +264,7 @@
   justify-content: center;
   font-size: 10.5px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.8);
+  color: rgba(255, 255, 255, 0.78);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -268,25 +279,197 @@
   background: rgba(255, 255, 255, 0.94);
   color: #142236;
   font-weight: 600;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
+
+.sh-control-deck.is-light-surface .sh-eco-option {
+  color: rgba(30, 41, 59, 0.72);
+}
+
+.sh-control-deck.is-light-surface .sh-eco-option:hover {
+  color: #0f172a;
+}
+
+.sh-control-deck.is-light-surface .sh-eco-option.is-active {
+  background: #142236;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
 }
 
 .sh-collapse-btn {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(15, 23, 42, 0.24);
+  background: rgba(255, 255, 255, 0.12);
   color: rgba(255, 255, 255, 0.88);
   flex-shrink: 0;
   transition: background-color 140ms ease, color 140ms ease;
 }
 
 .sh-collapse-btn:hover {
-  background: rgba(15, 23, 42, 0.42);
+  background: rgba(255, 255, 255, 0.24);
   color: #ffffff;
+}
+
+.sh-control-deck.is-light-surface .sh-collapse-btn {
+  background: rgba(15, 23, 42, 0.08);
+  color: #334155;
+}
+
+.sh-control-deck.is-light-surface .sh-collapse-btn:hover {
+  background: rgba(15, 23, 42, 0.16);
+  color: #0f172a;
+}
+
+/* Bespoke Brushed Titanium iPhone Chassis */
+.sh-iphone-frame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 7px;
+  border-radius: 40px;
+  background: linear-gradient(148deg, #545a64 0%, #2a2e36 22%, #16181d 56%, #2c3139 84%, #4d535c 100%);
+  box-shadow:
+    0 26px 60px rgba(0, 0, 0, 0.56),
+    0 6px 18px rgba(0, 0, 0, 0.34),
+    0 0 0 1px rgba(255, 255, 255, 0.2),
+    inset 0 0 0 1.2px rgba(255, 255, 255, 0.14),
+    inset 0 0 0 3.5px #07080b;
+}
+
+.sh-control-deck.is-light-surface .sh-iphone-frame {
+  background: linear-gradient(148deg, #eff1f4 0%, #c8cdd5 26%, #9ba2ad 62%, #d7dbe1 88%, #f3f5f8 100%);
+  box-shadow:
+    0 24px 54px rgba(15, 23, 42, 0.24),
+    0 6px 16px rgba(15, 23, 42, 0.14),
+    0 0 0 1px rgba(15, 23, 42, 0.16),
+    inset 0 0 0 1.2px rgba(255, 255, 255, 0.78),
+    inset 0 0 0 3.5px #0b0c0f;
+}
+
+/* Titanium Side Hardware Buttons (Action / Vol+ / Vol- / Power) */
+.sh-iphone-hw-btn {
+  position: absolute;
+  width: 2.5px;
+  pointer-events: none;
+  background: linear-gradient(180deg, #626873 0%, #343840 50%, #525862 100%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.sh-control-deck.is-light-surface .sh-iphone-hw-btn {
+  background: linear-gradient(180deg, #dde1e7 0%, #9fa6b1 50%, #cfd4dc 100%);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.2);
+}
+
+.sh-iphone-hw-action {
+  left: -2.5px;
+  top: 56px;
+  height: 17px;
+  border-radius: 2px 0 0 2px;
+}
+
+.sh-iphone-hw-vol-up {
+  left: -2.5px;
+  top: 86px;
+  height: 31px;
+  border-radius: 2px 0 0 2px;
+}
+
+.sh-iphone-hw-vol-down {
+  left: -2.5px;
+  top: 125px;
+  height: 31px;
+  border-radius: 2px 0 0 2px;
+}
+
+.sh-iphone-hw-power {
+  right: -2.5px;
+  top: 98px;
+  height: 45px;
+  border-radius: 0 2px 2px 0;
+}
+
+/* Concentric Inner OLED Screen (40px outer - 7px bezel = 33px inner radius) */
+.sh-iphone-screen {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 33px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.08);
+}
+
+/* iOS Status Bar: 9:41 | Centered Black Dynamic Island | Signal + Wi-Fi + Battery */
+.sh-ios-statusbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: 29px;
+  padding: 6px 18px 3px;
+  flex-shrink: 0;
+  color: #ffffff;
+  pointer-events: none;
+}
+
+.sh-ios-time {
+  justify-self: start;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.sh-ios-island {
+  position: relative;
+  justify-self: center;
+  width: 72px;
+  height: 19px;
+  border-radius: 999px;
+  background: #040406;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+}
+
+.sh-ios-island-lens {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 36% 36%, #2b487d 0%, #101b32 54%, #05070c 100%);
+  box-shadow: inset 0 0 0 0.5px rgba(130, 174, 240, 0.25);
+}
+
+.sh-ios-indicators {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* iOS Bottom Home Indicator Bar */
+.sh-ios-home-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 0 6px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.sh-ios-home-bar {
+  width: 96px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.56);
 }
 
 /* Shared scrollable body inside each native app shell */
@@ -387,21 +570,21 @@
 
 .sh-control-deck[data-eco-style='mihome'] {
   --sh-accent: #3578e5;
+}
+
+.sh-control-deck[data-eco-style='mihome'] .sh-iphone-screen {
   background:
     radial-gradient(ellipse 95% 42% at 88% 8%, rgba(164, 206, 246, 0.16), transparent 64%),
     radial-gradient(ellipse 80% 48% at 15% 92%, rgba(56, 98, 146, 0.26), transparent 70%),
     linear-gradient(170deg, #1b2b42 0%, #223652 44%, #273d58 100%);
-  border: 1px solid rgba(186, 214, 245, 0.22);
   color: #ffffff;
 }
 
-.sh-control-deck[data-eco-style='mihome'].is-light-surface {
+.sh-control-deck[data-eco-style='mihome'].is-light-surface .sh-iphone-screen {
   background:
     radial-gradient(ellipse 95% 40% at 86% 8%, rgba(255, 255, 255, 0.34), transparent 64%),
     radial-gradient(ellipse 80% 45% at 10% 94%, rgba(226, 240, 252, 0.55), transparent 68%),
     linear-gradient(172deg, #6d97c8 0%, #86add6 42%, #a2c0df 78%, #bbd2e8 100%);
-  border: 1px solid rgba(255, 255, 255, 0.42);
-  box-shadow: 0 18px 44px rgba(34, 62, 98, 0.24);
 }
 
 .sh-mi-shell {
@@ -927,23 +1110,30 @@
 
 .sh-control-deck[data-eco-style='applehome'] {
   --sh-accent: #ff9500;
+}
+
+.sh-control-deck[data-eco-style='applehome'] .sh-iphone-screen {
   background:
     radial-gradient(ellipse 92% 52% at 18% 12%, rgba(78, 122, 184, 0.56), transparent 66%),
     radial-gradient(ellipse 88% 54% at 86% 88%, rgba(162, 114, 54, 0.48), transparent 66%),
     radial-gradient(ellipse 68% 42% at 12% 82%, rgba(72, 98, 84, 0.36), transparent 64%),
     linear-gradient(176deg, #1b2c44 0%, #263b58 38%, #3c3a44 72%, #4a3d2f 100%);
-  border: 1px solid rgba(255, 255, 255, 0.2);
   color: #ffffff;
 }
 
-.sh-control-deck[data-eco-style='applehome'].is-light-surface {
+.sh-control-deck[data-eco-style='applehome'].is-light-surface .sh-iphone-screen {
   background:
     radial-gradient(ellipse 92% 54% at 22% 14%, rgba(162, 212, 248, 0.72), transparent 66%),
     radial-gradient(ellipse 88% 54% at 86% 88%, rgba(232, 182, 98, 0.78), transparent 66%),
     radial-gradient(ellipse 70% 44% at 12% 84%, rgba(146, 174, 102, 0.48), transparent 64%),
     linear-gradient(176deg, #5e92bc 0%, #86acc7 38%, #c2b895 72%, #ba9659 100%);
-  border: 1px solid rgba(255, 255, 255, 0.44);
-  box-shadow: 0 20px 48px rgba(32, 46, 68, 0.26);
+}
+
+.sh-control-deck[data-eco-style='applehome'] .sh-ios-home-indicator {
+  background: rgba(20, 26, 36, 0.44);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  padding: 2px 0 6px;
 }
 
 .sh-ah-shell {
@@ -1404,7 +1594,7 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
-  padding: 5px 10px 7px;
+  padding: 5px 10px 3px;
   background: rgba(20, 26, 36, 0.44);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
@@ -1449,11 +1639,6 @@
   --ha-circle-off: rgba(255, 255, 255, 0.08);
   --ha-btn-bg: rgba(255, 255, 255, 0.08);
   --sh-accent: #03a9f4;
-
-  background: var(--ha-bg);
-  border: 1px solid var(--ha-border);
-  color: var(--ha-ink);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.48);
 }
 
 .sh-control-deck[data-eco-style='ha'].is-light-surface {
@@ -1464,32 +1649,34 @@
   --ha-muted: #6b7280;
   --ha-circle-off: #f1f3f5;
   --ha-btn-bg: #f3f4f6;
+}
 
+.sh-control-deck[data-eco-style='ha'] .sh-iphone-screen {
   background: var(--ha-bg);
-  border: 1px solid #d8dee6;
   color: var(--ha-ink);
-  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.16);
 }
 
-/* Topbar harmoniously integrates with HA Blue / Dark top header */
-.sh-control-deck[data-eco-style='ha'] .sh-eco-topbar {
-  background: #18232e;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+/* iOS Status Bar seamlessly flows into the HA Blue / Dark top appbar */
+.sh-control-deck[data-eco-style='ha'] .sh-ios-statusbar {
+  background: #1c2733;
+  color: #f1f5f9;
 }
 
-.sh-control-deck[data-eco-style='ha'].is-light-surface .sh-eco-topbar {
-  background: #1782d1;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+.sh-control-deck[data-eco-style='ha'].is-light-surface .sh-ios-statusbar {
+  background: #1d8fe1;
+  color: #ffffff;
 }
 
-.sh-control-deck[data-eco-style='ha'].is-light-surface .sh-eco-switcher {
-  background: rgba(0, 0, 0, 0.16);
-  border-color: rgba(255, 255, 255, 0.18);
+.sh-control-deck[data-eco-style='ha'] .sh-ios-home-indicator {
+  background: var(--ha-bg);
 }
 
-.sh-control-deck[data-eco-style='ha'].is-light-surface .sh-eco-option.is-active {
-  background: #ffffff;
-  color: #1565c0;
+.sh-control-deck[data-eco-style='ha'] .sh-ios-home-bar {
+  background: rgba(255, 255, 255, 0.42);
+}
+
+.sh-control-deck[data-eco-style='ha'].is-light-surface .sh-ios-home-bar {
+  background: rgba(15, 23, 42, 0.26);
 }
 
 .sh-control-deck[data-eco-style='ha'].is-light-surface .sh-tab-scroll::-webkit-scrollbar-thumb {
@@ -1960,9 +2147,17 @@
     right: 10px;
     left: auto;
     top: auto;
-    bottom: 66px;
+    bottom: 64px;
     width: min(306px, calc(100vw - 20px));
-    max-height: min(56vh, 430px);
-    border-radius: 18px;
+    max-height: min(60vh, 456px);
+  }
+
+  .sh-iphone-frame {
+    padding: 5px;
+    border-radius: 32px;
+  }
+
+  .sh-iphone-screen {
+    border-radius: 27px;
   }
 }
