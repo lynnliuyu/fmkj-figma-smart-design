@@ -3,7 +3,7 @@
  * 素材：fmkj-board-system 仓库（原图优化，内部使用；对外交付前确认授权）。
  */
 
-export const SYMBOL_ASSET_VERSION = 2
+export const SYMBOL_ASSET_VERSION = 3
 export const SYMBOL_ASSET_PAD = 0.1
 
 const parseAssets = (spec: string): Record<string, { gw: number; gh: number }> =>
@@ -23,7 +23,7 @@ const parseAssets = (spec: string): Record<string, { gw: number; gh: number }> =
 export const SYMBOL_ASSETS: Record<string, { gw: number; gh: number }> = parseAssets(`
   switch:0.7062,1 socket:1,0.5985 socket-double:1,0.6564 socket-usb:1,0.3163
   downlight:1,0.9688 spotlight:0.8367,1 track-light:1,0.0415 ceiling-light:1,0.9899
-  pendant-light:1,0.9894 wall-light:1,0.5119 panel-light:1,0.6735 light-strip:1,0.3492
+  pendant-light:1,0.9894 wall-light:0.8393,1 panel-light:1,0.6735 light-strip:1,0.3492
   other-light:1,0.042 touch-panel:1,0.7262 motion-sensor smoke-sensor water-sensor temp-sensor
   lock:0.9945,1 doorbell:1,0.9945 camera curtain:0.9945,1 hub speaker:1,0.9945 router:1,0.75
   mesh data contact-sensor ac-wall:1,0.9537 other:0.9074,1

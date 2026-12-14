@@ -89,7 +89,14 @@ const CAD: Record<SymbolKey, CadShape[]> = {
     line(7, 25, 13.5, 18.5),
     line(25, 25, 18.5, 18.5),
   ],
-  'wall-light': [line(6, 4, 6, 28), path('M6 10 H22 A8 8 0 0 1 6 26 Z')],
+  // 现代极简上下洗墙壁灯（靠墙细背板 + 支架 + 圆角灯体 + 上下对称柔光弧线）
+  'wall-light': [
+    line(6, 4, 6, 28),
+    line(6, 16, 13, 16),
+    path('M15 10 H23 Q25 10 25 12 V20 Q25 22 23 22 H15 Q13 22 13 20 V12 Q13 10 15 10 Z'),
+    path('M13 6 Q19 2.5 25 6'),
+    path('M13 26 Q19 29.5 25 26'),
+  ],
   'panel-light': [path('M4 9 H28 V23 H4 Z'), line(4, 9, 28, 23)],
   // 建筑 CAD 灯带（双平行线 + 起止垂直封头 + 短斜节）
   'light-strip': [

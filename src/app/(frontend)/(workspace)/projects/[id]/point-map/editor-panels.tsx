@@ -319,22 +319,63 @@ export function AreasPanel({
               {g.items.map((a) => {
                 const r = analysis.get(a.id)
                 const selected = selectedAreaId === a.id
+                const missingCount = r ? r.missing.filter((m) => m.level !== 'optional').length : 0
+                const typeLabel = areaTypeLabel(a.areaType)
+                const showTypeLabel = typeLabel !== a.name.trim()
+                const accessibleLabel = [
+                  a.name,
+                  r ? `${r.total} 点` : null,
+                  r ? `${r.score}%` : null,
+                  missingCount ? '有建议' : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
                 return (
                   <Button
                     key={a.id}
+                    type="button"
                     variant="secondary"
+                    width="100%"
+                    aria-pressed={selected}
                     onClick={() => onFocus(a.id)}
                     className={cn(
-                      'h-auto w-full justify-start gap-2 rounded-lg border-border bg-background px-2.5 py-2 text-left font-normal shadow-none hover:bg-subtle',
+                      'h-auto w-full justify-start rounded-lg border-border bg-background px-2.5 py-2 text-left font-normal whitespace-normal shadow-none hover:bg-subtle [&>span]:w-full [&>span]:min-w-0 [&>span>span]:w-full [&>span>span]:min-w-0',
                       selected && 'border-primary bg-primary/8 ring-1 ring-primary/20',
                     )}
-                    icon={<ScoreBadge score={r?.score ?? 0} />}
-                    label={
-                      r && r.missing.filter((m) => m.level !== 'optional').length
-                        ? '点位数统计（有建议）'
-                        : '点位数统计'
-                    }
-                  />
+                    label={accessibleLabel}
+                  >
+                    <span className="flex w-full min-w-0 flex-col gap-0.5">
+                      <span className="flex w-full min-w-0 items-center justify-between gap-2">
+                        <span
+                          className={cn(
+                            'min-w-0 flex-1 truncate text-xs font-semibold',
+                            selected ? 'text-primary' : 'text-foreground',
+                          )}
+                        >
+                          {a.name}
+                        </span>
+                        {r ? (
+                          <span className="flex shrink-0 items-center gap-1.5">
+                            <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                              {r.total} 点
+                            </span>
+                            <ScoreBadge score={r.score} />
+                          </span>
+                        ) : null}
+                      </span>
+                      {showTypeLabel || missingCount > 0 ? (
+                        <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                          {showTypeLabel ? <span className="truncate">{typeLabel}</span> : null}
+                          {showTypeLabel && missingCount > 0 ? (
+                            <span aria-hidden="true">·</span>
+                          ) : null}
+                          {missingCount > 0 ? (
+                            <span className="shrink-0 text-warning">有建议</span>
+                          ) : null}
+                        </span>
+                      ) : null}
+                    </span>
+                  </Button>
                 )
               })}
             </section>
