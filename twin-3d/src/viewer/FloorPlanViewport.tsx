@@ -37,8 +37,11 @@ import {
   defaultSolarHourForTheme,
 } from '../smart/solarLighting';
 import {
+  computeBackdropTimeWeights,
   computeSurroundingsReveal,
   createSceneSurroundings,
+  resolveBackdropAssetUrl,
+  type BackdropStyle,
   type SceneSurroundingsController,
 } from '../smart/surroundings3D';
 import { createWeatherSystem, type WeatherSystemController } from '../smart/weatherSystem3D';
@@ -164,6 +167,7 @@ export interface FloorPlanViewportProps {
   smartState: SmartHomeState;
   theme: StudioTheme;
   weather?: WeatherType;
+  backdropStyle?: BackdropStyle;
   solarHour?: number;
   translucentMode: boolean;
   wallMode: WallDisplayMode;
@@ -214,7 +218,7 @@ export interface FloorPlanViewportProps {
 }
 
 export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
-  compiled, smartState, theme, weather = 'clear', solarHour, translucentMode, wallMode,
+  compiled, smartState, theme, weather = 'clear', backdropStyle = 'pure', solarHour, translucentMode, wallMode,
   cameraPreset, cameraTrigger, cinemaCameraPreset = null, cinemaCameraTrigger = 0,
   viewportActive = true, onLoadingProgress, showEdges, showAnnotations, mepHighlight,
   showWifiCoverage = true, qualityProfile = 'auto', layers, selectedItemId,
@@ -229,6 +233,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const effectiveSolarHour = solarHour ?? defaultSolarHourForTheme(theme);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const photoBackdropRef = useRef<HTMLDivElement | null>(null);
+  const photoDayRef = useRef<HTMLImageElement | null>(null);
+  const photoSunsetRef = useRef<HTMLImageElement | null>(null);
+  const photoNightRef = useRef<HTMLImageElement | null>(null);
   const svgOverlayRef = useRef<SVGSVGElement | null>(null);
   const labelsContainerRef = useRef<HTMLDivElement | null>(null);
   const morphBarRef = useRef<HTMLDivElement | null>(null);
@@ -377,7 +385,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   hasActiveCameraRef.current = smartState.security.cameras.some((c) => c.on);
 
   const latestState = {
-    compiled, smartState, theme, weather, solarHour: effectiveSolarHour, translucentMode, wallMode,
+    compiled, smartState, theme, weather, backdropStyle, solarHour: effectiveSolarHour, translucentMode, wallMode,
     showEdges, showAnnotations, mepHighlight, showWifiCoverage, layers, selectedItemId,
     selectedSmartDevice, focusPointMm, onSelectItem, onSelectSmartDevice, onSelectRoom,
     onViewDimensionChange, embedHero, heroProgress, standby, warmupBeforeMorph,
@@ -1225,7 +1233,19 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         morphProgress: morphStatusNow?.progress ?? 1,
       });
       const activeSurroundings = surroundingsRef.current;
-      studioBackdrop.update(solar, cx, cz, backdropOpacity, lightAlpha, elapsed, activeSurroundings?.kind ?? 'none');
+      const photoActive = curState.backdropStyle === 'city' || curState.backdropStyle === 'garden';
+      const photoReveal = photoActive ? surroundingsReveal : 0;
+      const effectiveSkyOpacity = backdropOpacity * (1 - photoReveal);
+      studioBackdrop.update(solar, cx, cz, effectiveSkyOpacity, lightAlpha, elapsed, 'none');
+      if (photoBackdropRef.current) {
+        photoBackdropRef.current.style.opacity = photoReveal.toFixed(4);
+        if (photoActive) {
+          const w = computeBackdropTimeWeights(curSolarHourRef.current, curState.theme);
+          if (photoDayRef.current) photoDayRef.current.style.opacity = w.day.toFixed(4);
+          if (photoSunsetRef.current) photoSunsetRef.current.style.opacity = w.sunset.toFixed(4);
+          if (photoNightRef.current) photoNightRef.current.style.opacity = w.night.toFixed(4);
+        }
+      }
       activeSurroundings?.update({
         solar,
         theme: curState.theme,
@@ -1421,6 +1441,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       if (renderer.domElement.parentNode === container) container.removeChild(renderer.domElement);
     };
   }, [markNeedsRender, ensureStudioEnvReady, precompileCurrentScene]);
+
+  useEffect(() => {
+    markNeedsRender(900);
+  }, [backdropStyle, markNeedsRender]);
 
   useEffect(() => {
     viewportActiveRef.current = viewportActive;
@@ -2081,6 +2105,40 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       className="viewport-root"
       onWheel={embedHero && onHeroWheel ? (e) => { if (!heroFreeExploreRef.current) onHeroWheel(e.deltaY); } : undefined}
     >
+      <div
+        ref={photoBackdropRef}
+        className={`viewport-photo-backdrop${backdropStyle !== 'pure' ? ' is-enabled' : ''}`}
+        data-slot="photo-backdrop"
+        data-backdrop-style={backdropStyle}
+        aria-hidden="true"
+        style={{ opacity: 0 }}
+      >
+        {backdropStyle !== 'pure' && (
+          <>
+            <img
+              ref={photoNightRef}
+              className="viewport-photo-backdrop-layer"
+              src={resolveBackdropAssetUrl(backdropStyle, 'night')}
+              alt=""
+              decoding="async"
+            />
+            <img
+              ref={photoSunsetRef}
+              className="viewport-photo-backdrop-layer"
+              src={resolveBackdropAssetUrl(backdropStyle, 'sunset')}
+              alt=""
+              decoding="async"
+            />
+            <img
+              ref={photoDayRef}
+              className="viewport-photo-backdrop-layer"
+              src={resolveBackdropAssetUrl(backdropStyle, 'day')}
+              alt=""
+              decoding="async"
+            />
+          </>
+        )}
+      </div>
       <div ref={containerRef} className="viewport-canvas" />
       <div ref={hoverTipRef} className="powered-hover-tip" role="tooltip" style={{ opacity: 0, visibility: 'hidden' }}>
         <span data-role="title" className="powered-hover-tip-title" />

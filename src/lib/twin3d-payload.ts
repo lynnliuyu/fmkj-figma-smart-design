@@ -32,6 +32,8 @@ import type {
 export * from '@/lib/twin3d-store'
 export * from '@/lib/twin3d-types'
 
+export type Twin3dBackdropStyle = 'pure' | 'city' | 'garden'
+
 export function resolveTwin3dEmbedBase(configuredUrl?: string | null): string {
   const trimmed = configuredUrl?.trim()
   return trimmed ? trimmed : '/twin-3d/index.html'
@@ -44,6 +46,7 @@ export function buildTwin3dIframeSrc(opts: {
   plan?: string
   view?: '2d' | '3d'
   theme?: Twin3dStudioTheme
+  backdrop?: Twin3dBackdropStyle
   interactive?: boolean
   intro?: boolean
   sharePermission?: 'sandbox' | 'view'
@@ -61,6 +64,9 @@ export function buildTwin3dIframeSrc(opts: {
   }
   if (opts.theme) {
     params.set('theme', opts.theme)
+  }
+  if (opts.backdrop) {
+    params.set('backdrop', opts.backdrop)
   }
   if (opts.intro === false) {
     params.set('intro', '0')

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EEVEE_TWIN3D_PROTOCOL_VERSION } from '@/lib/twin3d-payload'
 
 import { CasaSerraHome } from './casa-serra-home'
+import { HOME_BACKDROP_STORAGE_KEY } from './gallery-controls'
 import { resolveHomeDemo } from './villa-stage-data'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -653,5 +654,35 @@ describe('homepage villa example', () => {
     expect(container.textContent).toContain('重新加载')
     expect(container.querySelector('#desktop a')).not.toBeNull()
     expect(container.querySelector('[aria-haspopup="dialog"]')).not.toBeNull()
+  })
+
+  it('顶栏背景开关支持 城市/园林/纯净 自由切换、写入 localStorage 并同步至 3D 视口 (#636)', () => {
+    window.localStorage.removeItem(HOME_BACKDROP_STORAGE_KEY)
+    const { frame, postMessage } = renderVilla(RESIDENCE)
+    settleOpening(frame, RESIDENCE)
+
+    const btn = container.querySelector<HTMLButtonElement>('.gallery-backdrop')
+    expect(btn).not.toBeNull()
+    expect(btn?.textContent).toContain('城市')
+
+    click('.gallery-backdrop')
+    expect(btn?.textContent).toContain('园林')
+    expect(window.localStorage.getItem(HOME_BACKDROP_STORAGE_KEY)).toBe('garden')
+    expect(
+      postMessage.mock.calls.some(
+        ([m]) => m?.kind === 'eevee:set_backdrop_style' && m?.style === 'garden',
+      ),
+    ).toBe(true)
+
+    click('.gallery-backdrop')
+    expect(btn?.textContent).toContain('纯净')
+    expect(window.localStorage.getItem(HOME_BACKDROP_STORAGE_KEY)).toBe('pure')
+    expect(
+      postMessage.mock.calls.some(
+        ([m]) => m?.kind === 'eevee:set_backdrop_style' && m?.style === 'pure',
+      ),
+    ).toBe(true)
+
+    window.localStorage.removeItem(HOME_BACKDROP_STORAGE_KEY)
   })
 })

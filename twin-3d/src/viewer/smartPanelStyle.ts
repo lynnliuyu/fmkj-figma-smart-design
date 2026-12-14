@@ -13,7 +13,7 @@ export interface SmartPanelStyleOption {
 export const SMART_PANEL_STYLES: ReadonlyArray<SmartPanelStyleOption> = [
   { id: 'mihome', label: '米家', shortLabel: '米家', subtitle: 'Mi Home' },
   { id: 'applehome', label: 'Apple Home', shortLabel: 'Apple Home', subtitle: '苹果家庭' },
-  { id: 'ha', label: 'HA 仪表盘', shortLabel: 'HA 仪表盘', subtitle: 'Home Assistant' },
+  { id: 'ha', label: 'HA', shortLabel: 'HA', subtitle: 'Home Assistant' },
 ];
 
 const VALID_STYLES = new Set<string>(['mihome', 'applehome', 'ha']);

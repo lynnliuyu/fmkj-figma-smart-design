@@ -6,6 +6,7 @@ import type {
   FloorPlanSpec, LightingDesignMode, StudioTheme, WeatherType,
 } from '../core/types';
 import { defaultSolarHourForTheme, themeFromSolarHour } from '../smart/solarLighting';
+import { defaultBackdropStyleForPlan, parseBackdropStyle, type BackdropStyle } from '../smart/surroundings3D';
 import { EntityBindingRegistry, discoverEntitySlots } from '../eevee/entityBinding';
 import {
   compileEeveeProjectToFloorPlan, type CompiledEeveeProjectResult,
@@ -60,6 +61,7 @@ export interface StudioEngineSnapshot {
   acDesignMode: AcDesignMode;
   theme: StudioTheme;
   weather: WeatherType;
+  backdropStyle: BackdropStyle;
   solarHour: number;
   translucentMode: boolean;
   wifiCoverageVisible: boolean;
@@ -123,6 +125,7 @@ export interface StudioEngineOptions {
   initialAcDesignMode?: AcDesignMode;
   initialTheme?: StudioTheme;
   initialWeather?: WeatherType;
+  initialBackdropStyle?: BackdropStyle;
   initialSolarHour?: number;
   initialTranslucent?: boolean;
   initialWifiCoverageVisible?: boolean;
@@ -240,6 +243,8 @@ export class FloorPlanStudioEngine {
   private smartState: SmartHomeState;
   private theme: StudioTheme;
   private weather: WeatherType;
+  private backdropStyle: BackdropStyle;
+  private userLockedBackdrop = false;
   private solarHour: number;
   private translucentMode: boolean;
   private wifiCoverageVisible = true;
@@ -290,6 +295,12 @@ export class FloorPlanStudioEngine {
     this.plan = options.initialPlan;
     this.theme = options.initialTheme ?? 'night';
     this.weather = options.initialWeather ?? 'clear';
+    this.backdropStyle = options.initialBackdropStyle
+      ? parseBackdropStyle(options.initialBackdropStyle)
+      : defaultBackdropStyleForPlan(this.plan.meta.id);
+    if (options.initialBackdropStyle) {
+      this.userLockedBackdrop = true;
+    }
     this.solarHour = options.initialSolarHour ?? defaultSolarHourForTheme(this.theme);
     this.translucentMode = options.initialTranslucent ?? true;
     if (options.initialWifiCoverageVisible !== undefined) {
@@ -330,6 +341,7 @@ export class FloorPlanStudioEngine {
       acDesignMode: this.smartState.acDesignMode,
       theme: this.theme,
       weather: this.weather,
+      backdropStyle: this.backdropStyle,
       solarHour: this.solarHour,
       translucentMode: this.translucentMode,
       wifiCoverageVisible: this.wifiCoverageVisible,
@@ -524,6 +536,9 @@ export class FloorPlanStudioEngine {
     this.pendingCabinPrecondition = null;
     this.lastCommandNotice = null;
     this.plan = plan;
+    if (!this.userLockedBackdrop) {
+      this.backdropStyle = defaultBackdropStyleForPlan(plan.meta.id);
+    }
     if (!opts?.keepEeveePointMeta) {
       this.eeveePointMetaByPointId = {};
       this.eeveePointMetaByItemId = {};
@@ -1106,6 +1121,10 @@ export class FloorPlanStudioEngine {
         this.notify();
         return;
 
+      case 'eevee:set_backdrop_style':
+        this.setBackdropStyle(msg.style);
+        return;
+
       case 'eevee:set_solar_hour':
         this.setSolarHour(msg.solarHour);
         return;
@@ -1251,6 +1270,11 @@ export class FloorPlanStudioEngine {
   }
   setTheme(theme: StudioTheme): void { this.theme = theme; this.solarHour = defaultSolarHourForTheme(theme); this.notify(); }
   setWeather(weather: WeatherType): void { this.weather = weather; this.notify(); }
+  setBackdropStyle(style: BackdropStyle): void {
+    this.backdropStyle = parseBackdropStyle(style);
+    this.userLockedBackdrop = true;
+    this.notify();
+  }
   setSolarHour(hour: number): void { const clamped = Math.max(0, Math.min(24, hour)); this.solarHour = clamped; this.theme = themeFromSolarHour(clamped); this.notify(); }
   setLightingDesignMode(mode: LightingDesignMode): void {
     if (this.rejectIfLockedDesignMode({ type: 'lighting_design', mode })) return;

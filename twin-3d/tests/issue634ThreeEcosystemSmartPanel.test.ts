@@ -17,6 +17,7 @@ import {
 } from '../src/viewer/SmartControlPanel';
 import { SmartPanelEcoBody } from '../src/viewer/SmartPanelEcoBody';
 import {
+  computeAverageHumidity,
   computeAverageIndoorTemp,
   getAirPurifiers,
   type SmartPanelViewModel,
@@ -68,6 +69,7 @@ function buildViewModel(
   const litStripsCount = snap.smartState.lightStrips.filter((s) => s.on).length;
   const totalLightUnits = snap.smartState.lights.length + snap.smartState.lightStrips.length;
   const litTotalUnits = litLightsCount + litStripsCount;
+  const litRoomsCount = new Set(snap.smartState.lights.filter((l) => l.on).map((l) => l.roomId)).size;
   const activeFloorHeatingCount = snap.smartState.floorHeating.filter((f) => f.on).length;
   return {
     compiled: snap.compiled,
@@ -75,10 +77,14 @@ function buildViewModel(
     activeTab: 'overview',
     onChangeTab: NOOP,
     roomMetricById,
+    focusedRoomName: null,
+    readOnly: false,
+    pendingCount: 0,
     litLightsCount,
     litStripsCount,
     totalLightUnits,
     litTotalUnits,
+    litRoomsCount,
     allLightsOn: totalLightUnits > 0 && litTotalUnits === totalLightUnits,
     allLightsOff: litTotalUnits === 0,
     focusedLightId: null,
@@ -91,6 +97,7 @@ function buildViewModel(
     allCurtainsOpen: snap.smartState.curtains.every((c) => c.openPercent >= 95),
     allCurtainsClosed: snap.smartState.curtains.every((c) => c.openPercent <= 0),
     avgIndoorTempC: computeAverageIndoorTemp(snap.smartState),
+    avgHumidityPct: computeAverageHumidity(snap.smartState),
     airPurifiers: getAirPurifiers(snap.smartState),
     wifiCoverageVisible: snap.wifiCoverageVisible,
     translucentMode: snap.translucentMode,
@@ -121,10 +128,10 @@ function buildViewModel(
   };
 }
 
-describe('Issue #634: Three Ecosystem Smart Panel Styles (Mi Home / Apple Home / HA Dashboard)', () => {
+describe('Issue #634 / #636: 1:1 Authentic Mi Home, Apple Home & Home Assistant Smart Panels', () => {
   it('parses, persists, and safely falls back on invalid or throwing localStorage values', () => {
     expect(SMART_PANEL_STYLES.map((s) => s.id)).toEqual(['mihome', 'applehome', 'ha']);
-    expect(SMART_PANEL_STYLES.map((s) => s.label)).toEqual(['米家', 'Apple Home', 'HA 仪表盘']);
+    expect(SMART_PANEL_STYLES.map((s) => s.label)).toEqual(['米家', 'Apple Home', 'HA']);
 
     expect(parseSmartPanelStyle('mihome')).toBe('mihome');
     expect(parseSmartPanelStyle('AppleHome')).toBe('applehome');
@@ -160,7 +167,7 @@ describe('Issue #634: Three Ecosystem Smart Panel Styles (Mi Home / Apple Home /
     expect(() => saveSmartPanelStyle('ha', throwingStore)).not.toThrow();
   });
 
-  it('renders distinct authentic UI structures for Mi Home, Apple Home, and HA across dark and light themes', () => {
+  it('renders 1:1 authentic official App structures with slim single-row top switcher (no legacy double header)', () => {
     const engine = new FloorPlanStudioEngine({
       initialPlan: REFERENCE_RESIDENCE_PLAN,
       initialScene: 'home',
@@ -200,38 +207,47 @@ describe('Issue #634: Three Ecosystem Smart Panel Styles (Mi Home / Apple Home /
       hideOwnTrigger: true,
     };
 
-    // 1. Mi Home: 2-col rounded cards + capsule toggle + scene pills
+    // 1. Mi Home: 4x2 navy status pills + large frosted scene cards + 照明 > + 2-col room lighting cards
     const miNight = renderToStaticMarkup(
       React.createElement(SmartControlPanel, { ...baseProps, ecoStyle: 'mihome', theme: 'night' })
     );
     expect(miNight).toContain('data-eco-style="mihome"');
     expect(miNight).toContain('data-tone="dark"');
-    expect(miNight).toContain('sh-mi-grid');
-    expect(miNight).toContain('sh-mi-toggle');
-    expect(miNight).toContain('sh-mi-scene-pill');
+    expect(miNight).toContain('sh-eco-topbar');
+    expect(miNight).not.toContain('sh-header-dot');
+    expect(miNight).toContain('我的家');
+    expect(miNight).toContain('sh-mi-stat-grid');
+    expect(miNight).toContain('sh-mi-scene-card');
+    expect(miNight).toContain('sh-mi-alloff-btn');
+    expect(miNight).toContain('sh-mi-room-card');
     expect(miNight).toContain('data-device-kind="wifi"');
     expect(miNight).toContain('data-device-kind="wall-translucent"');
 
-    // 2. Apple Home: frosted glass tile grid + circular scene chips + luminous active tile class
+    // 2. Apple Home: oval dark glass category pills + scenes + Bento 2x2/2x1 grid + 3-icon frosted bottom tabbar
     const appleDay = renderToStaticMarkup(
       React.createElement(SmartControlPanel, { ...baseProps, ecoStyle: 'applehome', theme: 'sunny' })
     );
     expect(appleDay).toContain('data-eco-style="applehome"');
     expect(appleDay).toContain('data-tone="light"');
-    expect(appleDay).toContain('sh-ah-grid');
-    expect(appleDay).toContain('sh-ah-tile is-active');
-    expect(appleDay).toContain('sh-ah-scene-chip');
-    expect(appleDay).toContain('sh-ah-orb is-amber');
+    expect(appleDay).toContain('我的家');
+    expect(appleDay).toContain('sh-ah-cat-strip');
+    expect(appleDay).toContain('sh-ah-scene-bar');
+    expect(appleDay).toContain('sh-ah-bento');
+    expect(appleDay).toContain('sh-ah-bento-big');
+    expect(appleDay).toContain('sh-ah-orb is-yellow');
+    expect(appleDay).toContain('sh-ah-tabbar');
 
-    // 3. Home Assistant: top high-density Mushroom Chips bar + Entity Tiles + embedded bar sliders
+    // 3. Home Assistant: HA Blue appbar + native badges + Tile cards + thick rounded sliders + mini sparkline card
     const haNight = renderToStaticMarkup(
       React.createElement(SmartControlPanel, { ...baseProps, ecoStyle: 'ha', theme: 'night' })
     );
     expect(haNight).toContain('data-eco-style="ha"');
+    expect(haNight).toContain('sh-ha-appbar');
+    expect(haNight).toContain('Home Assistant');
     expect(haNight).toContain('data-slot="ha-chips-bar"');
     expect(haNight).toContain('sh-ha-tile');
-    expect(haNight).toContain('sh-ha-bar-slider');
-    expect(haNight).toContain('sh-ha-state-dot');
+    expect(haNight).toContain('sh-ha-thick-slider');
+    expect(haNight).toContain('sh-ha-sparkline');
 
     // Verify all 3 tabs render cleanly for all 3 styles
     const styles: SmartPanelEcoStyle[] = ['mihome', 'applehome', 'ha'];

@@ -14,6 +14,7 @@ import {
 } from '@/components/twin-3d/Twin3dIframeViewport'
 import type { DesktopReleaseManifest } from '@/lib/desktop-release-shared'
 import type {
+  Twin3dBackdropStyle,
   Twin3dOutboundDeviceToggled,
   Twin3dOutboundLoadingProgress,
   Twin3dOutboundPointSelected,
@@ -21,7 +22,9 @@ import type {
 
 import {
   AmbientAudioButton,
+  BackdropCycleButton,
   GalleryHeader,
+  HOME_BACKDROP_STORAGE_KEY,
   PlaybackButton,
   SCENES,
   SceneRailList,
@@ -29,7 +32,11 @@ import {
   SolarTimePicker,
   WEATHER,
   WeatherCycleButton,
+  defaultBackdropForDemo,
+  nextBackdropStyle,
   nextWeather,
+  parseHomeBackdropStyle,
+  resolveBackdropOption,
 } from './gallery-controls'
 import { ProposalDrawer } from './proposal-drawer'
 import {
@@ -128,6 +135,10 @@ export function CasaSerraHome({
   const [visible, setVisible] = useState(true)
   const [solarHour, setSolarHour] = useState<number>(DEFAULT_SOLAR_PRESET.solarHour)
   const [weather, setWeather] = useState<(typeof WEATHER)[number]>(WEATHER[0])
+  const [backdropStyle, setBackdropStyle] = useState<Twin3dBackdropStyle>(() =>
+    defaultBackdropForDemo(initialDemo),
+  )
+  const userLockedBackdropRef = useRef(false)
   const [scene, setScene] = useState(SCENES[0])
   const [playing, setPlaying] = useState(false)
   const [preview, setPreview] = useState<AutomationScriptSpec | null>(null)
@@ -142,6 +153,25 @@ export function CasaSerraHome({
   const smartPanelOpen = activeRailPanel === 'smart'
 
   const ready = status === 'ready'
+  const backdropOption = resolveBackdropOption(backdropStyle)
+
+  // 挂载后从 localStorage 恢复用户上次自选的背景偏好（若存在则记住，否则按户型默认 110㎡ 城市 / 180㎡ 园林）
+  useEffect(() => {
+    try {
+      const saved = parseHomeBackdropStyle(window.localStorage.getItem(HOME_BACKDROP_STORAGE_KEY))
+      if (saved) {
+        userLockedBackdropRef.current = true
+        setBackdropStyle(saved)
+      }
+    } catch {
+      // 隐私模式安全忽略
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!ready) return
+    engine.current?.setBackdropStyle(backdropStyle)
+  }, [ready, backdropStyle])
   const active = visible && !proposalOpen
   const failed = status === 'unsupported' || status === 'timeout'
   const period = resolveSolarPeriod(solarHour)
@@ -468,6 +498,9 @@ export function CasaSerraHome({
     setViewMode('2d')
     setLoadingProgress(null)
     setDemo(next)
+    if (!userLockedBackdropRef.current) {
+      setBackdropStyle(defaultBackdropForDemo(next))
+    }
     if (status !== 'unsupported') setStatus('loading')
     pushLog({
       category: '户型切换',
@@ -489,6 +522,25 @@ export function CasaSerraHome({
     pushLog({
       category: '气候切换',
       title: `气候切换 · ${next.label}`,
+      detail: next.detail,
+      tone: 'environment',
+    })
+  }
+
+  function cycleBackdrop() {
+    yieldToUser()
+    const next = nextBackdropStyle(backdropStyle)
+    userLockedBackdropRef.current = true
+    setBackdropStyle(next.id)
+    engine.current?.setBackdropStyle(next.id)
+    try {
+      window.localStorage.setItem(HOME_BACKDROP_STORAGE_KEY, next.id)
+    } catch {
+      // 忽略受限存储异常
+    }
+    pushLog({
+      category: '背景氛围',
+      title: `背景切换 · ${next.label}`,
       detail: next.detail,
       tone: 'environment',
     })
@@ -595,6 +647,7 @@ export function CasaSerraHome({
                 window.matchMedia('(prefers-reduced-motion: reduce)').matches
               engine.current?.setHeroProgress(reduce ? 1 : 0)
               engine.current?.setMepHighlight(false, { showAnnotations: false })
+              engine.current?.setBackdropStyle(backdropStyle)
               setStatus('ready')
               pushLog({
                 category: '引擎就绪',
@@ -668,9 +721,10 @@ export function CasaSerraHome({
               <fieldset
                 className="gallery-controls-stage"
                 disabled={!ready}
-                aria-label="天气与演示"
+                aria-label="天气、背景与演示"
               >
                 <WeatherCycleButton weather={weather} onCycle={cycleWeather} />
+                <BackdropCycleButton backdrop={backdropOption} onCycle={cycleBackdrop} />
                 <PlaybackButton
                   playing={playing || Boolean(preview)}
                   onToggle={() => {
