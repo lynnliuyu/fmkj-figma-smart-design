@@ -1,80 +1,45 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
-import { Box, MapPinned, Pencil } from 'lucide-react'
+import Link from 'next/link'
+import { ArrowUpRight, FileText, Pencil, ReceiptText } from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
+import { Card } from '@astryxdesign/core/Card'
 import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
-import { Panel } from '@/components/panel'
-import { yuan } from '@/lib/quotes'
+import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
 
 import { ProjectForm, type ProjectFormValues } from '../project-form'
-import { OverviewKpiCards } from './overview-kpi-cards'
+// ⚠️ 仅作 type-only 导入：overview-summary.ts 依赖服务端模块（mcp-floor-media），客户端不得运行时引入。
 import type { ProjectVisualOverview } from './overview-summary'
 import { OverviewVisualBoard } from './overview-visual-board'
-import { OverviewWorkflowBar } from './overview-workflow-bar'
 
-function createFallbackOverview(projectId: string, twin3dEnabled: boolean): ProjectVisualOverview {
-  const steps: ProjectVisualOverview['workflow']['steps'] = [
-    {
-      key: 'floorplan',
-      index: 1,
-      title: '上传底图',
-      detail: '待上传户型图',
-      href: `/projects/${projectId}/point-map`,
-      state: 'current',
-    },
-    {
-      key: 'points',
-      index: 2,
-      title: '2D 布点',
-      detail: '待放置设备点位',
-      href: `/projects/${projectId}/point-map`,
-      state: 'upcoming',
-    },
-    {
-      key: 'quote',
-      index: 3,
-      title: '生成报价',
-      detail: '待生成报价单',
-      href: `/projects/${projectId}/quotes`,
-      state: 'upcoming',
-    },
-    ...(twin3dEnabled
-      ? [
-          {
-            key: 'twin3d' as const,
-            index: 4,
-            title: '3D 空间',
-            detail: '需先上传底图',
-            href: `/projects/${projectId}/twin-3d`,
-            state: 'upcoming' as const,
-          },
-        ]
-      : []),
-    {
-      key: 'delivery',
-      index: twin3dEnabled ? 5 : 4,
-      title: '合同与分享',
-      detail: '待起草与分享',
-      href: `/projects/${projectId}/contract`,
-      state: 'upcoming',
-    },
-  ]
-
+function createFallbackOverview(twin3dEnabled: boolean): ProjectVisualOverview {
   return {
     floors: [],
     floorCount: 0,
     roomCount: 0,
     pointCount: 0,
-    unassignedPointCount: 0,
     rooms: [],
-    systems: [],
-    quotes: { count: 0, primary: null, primarySource: null, recent: [] },
-    twin3d: { enabled: twin3dEnabled, totalFloors: 0, readyFloors: 0 },
-    contract: { status: 'none', label: '未起草', number: null, amount: null },
+    quotes: {
+      count: 0,
+      primary: null,
+      primarySource: null,
+    },
+    twin3d: {
+      enabled: twin3dEnabled,
+      totalFloors: 0,
+      readyFloors: 0,
+      defaultSheetId: null,
+    },
+    contract: {
+      status: 'none',
+      label: '未生成合同',
+      number: null,
+      amount: null,
+    },
     share: {
       status: 'off',
       active: false,
@@ -82,16 +47,6 @@ function createFallbackOverview(projectId: string, twin3dEnabled: boolean): Proj
       expired: false,
       label: '未开启',
       detail: '业主免登录分享未开启',
-    },
-    workflow: {
-      steps,
-      completedCount: 0,
-      totalCount: steps.length,
-      nextAction: {
-        headline: '先上传户型底图，即可快速布点并自动生成报价与 3D 空间。',
-        ctaLabel: '去上传底图',
-        href: `/projects/${projectId}/point-map`,
-      },
     },
   }
 }
@@ -111,56 +66,31 @@ export type ProjectOverviewData = {
   stage: { label: string; variant: 'neutral' | 'info' | 'warning' | 'success' }
 }
 
-/** 紧凑档案项：有值时清晰展示，未填项淡化且不占多余空间。 */
-function ArchiveField({
-  label,
-  value,
-  className,
-  children,
-}: {
-  label: string
-  value?: string | null
-  className?: string
-  children?: React.ReactNode
-}) {
-  const empty = !children && !value
-  return (
-    <div className={cn('min-w-0', className)}>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd
-        className={cn(
-          'mt-0.5 text-sm break-words',
-          empty ? 'text-muted-foreground/80' : 'font-medium text-foreground',
-        )}
-      >
-        {children ?? (value || '未填写')}
-      </dd>
-    </div>
-  )
-}
-
 /**
- * 项目总览：
- * 1. 顶部 4 项核心指标概览卡（户型点位 / 报价方案 / 3D 空间 / 合同与业主分享）；
- * 2. 全流程 5 步可视化进度条与下一步建议；
- * 3. 主画板（户型点位缩略预览 + 房间分布、设备系统占比与最近报价快链）；
- * 4. 下半区紧凑收纳客户档案、平台预算、需求摘要与备注；点「编辑信息」进入 ProjectForm 与 DeleteProject。
+ * 项目总览（Apple 极简三块布局）：
+ * 1. 单行克制页头：项目名称、轻状态微标、单行元信息与右侧「编辑信息」（收起 ProjectForm 与 DeleteProject）；
+ * 2. 首屏主视觉舞台：2D 平面与点位 / 3D 空间视图无缝切换（复用 PlanFigure 与 Twin3dIframeViewport）；
+ * 3. 下方双栏极简预览：左卡「报价单预览」+ 右卡「方案预览」，零多余噪音卡。
  */
 export function ProjectOverview({
   data,
   summary,
+  twinPayloadsBySheetId = {},
   form,
   owners,
   readOnly,
   twin3dEnabled = false,
+  proposalEnabled = true,
   danger,
 }: {
   data: ProjectOverviewData
   summary?: ProjectVisualOverview
+  twinPayloadsBySheetId?: Record<string, EeveeProjectTwinPayload>
   form: ProjectFormValues
   owners?: { value: string; label: string }[]
   readOnly: boolean
   twin3dEnabled?: boolean
+  proposalEnabled?: boolean
   danger?: React.ReactNode
 }) {
   const [editing, setEditing] = useState(false)
@@ -171,8 +101,8 @@ export function ProjectOverview({
   }
 
   const effectiveSummary = useMemo(
-    () => summary ?? createFallbackOverview(data.id, twin3dEnabled),
-    [summary, data.id, twin3dEnabled],
+    () => summary ?? createFallbackOverview(twin3dEnabled),
+    [summary, twin3dEnabled],
   )
 
   if (editing) {
@@ -184,178 +114,313 @@ export function ProjectOverview({
     )
   }
 
-  const metaLine = [data.community, data.platform, data.budget ? `预算 ${yuan(data.budget)}` : null]
-    .filter(Boolean)
-    .join(' · ')
+  const metaLine =
+    [data.customerName, data.community, data.platform].filter(Boolean).join(' · ') ||
+    `更新于 ${data.updated}`
 
-  const archiveFields = [
-    data.customerName ? { key: 'customerName', label: '客户姓名', value: data.customerName } : null,
-    data.customerPhone
-      ? {
-          key: 'customerPhone',
-          label: '联系电话',
-          node: (
-            <a
-              href={`tel:${data.customerPhone}`}
-              className="font-medium text-foreground underline-offset-4 hover:underline tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {data.customerPhone}
-            </a>
-          ),
-        }
-      : null,
-    data.platform ? { key: 'platform', label: '主平台', value: data.platform } : null,
-    data.community ? { key: 'community', label: '小区 / 楼盘', value: data.community } : null,
-    data.address ? { key: 'address', label: '房号 / 详细地址', value: data.address } : null,
-    data.budget
-      ? {
-          key: 'budget',
-          label: '项目预算',
-          node: <span className="tabular-nums">{yuan(data.budget)}</span>,
-        }
-      : null,
-  ].filter((item): item is NonNullable<typeof item> => item !== null)
+  const primaryQuote = effectiveSummary.quotes.primary
+  const quoteDetailHref = primaryQuote
+    ? `/projects/${data.id}/quotes/${primaryQuote.id}`
+    : `/projects/${data.id}/quotes`
+  const archiveHref = `/projects/${data.id}/archive`
+  const proposalPrintHref = primaryQuote
+    ? `/print/projects/${data.id}/proposal?quoteId=${encodeURIComponent(primaryQuote.id)}`
+    : `/print/projects/${data.id}/proposal`
 
-  const missingArchiveLabels = [
-    !data.customerName ? '客户姓名' : null,
-    !data.customerPhone ? '联系电话' : null,
-    !data.platform ? '主平台' : null,
-    !data.community ? '小区 / 楼盘' : null,
-    !data.address ? '房号地址' : null,
-    !data.budget ? '预算' : null,
-  ].filter((label): label is string => label !== null)
+  const topRoomNames = effectiveSummary.rooms.slice(0, 4).map((r) => r.name)
+  const roomSummaryText =
+    topRoomNames.length > 0
+      ? effectiveSummary.roomCount > topRoomNames.length
+        ? `${topRoomNames.join(' · ')} 等 ${effectiveSummary.roomCount} 个空间`
+        : topRoomNames.join(' · ')
+      : '待划定房间区域'
+
+  const shareBadgeVariant: 'neutral' | 'success' | 'warning' = effectiveSummary.share.active
+    ? 'success'
+    : effectiveSummary.share.expired
+      ? 'warning'
+      : 'neutral'
 
   return (
     <div className={WORKBENCH_PAGE_CLASS}>
-      {/* 页头 */}
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className={WORKBENCH_SECTION_HEADING_CLASS}>项目总览</h2>
+      {/* 1. 单行极简页头 */}
+      <header
+        data-slot="overview-minimal-header"
+        className="flex flex-wrap items-center justify-between gap-4 pt-1"
+      >
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className={cn(WORKBENCH_SECTION_HEADING_CLASS, 'truncate')}>{data.displayName}</h1>
             <Badge variant={data.stage.variant} label={data.stage.label} />
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            更新于 {data.updated}
-            {metaLine ? ` · ${metaLine}` : ''}
-          </p>
+          <p className="truncate text-sm text-muted-foreground">{metaLine}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            href={`/projects/${data.id}/point-map`}
-            icon={<MapPinned />}
-            label="点位图"
-          />
-          {twin3dEnabled ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              href={`/projects/${data.id}/twin-3d`}
-              icon={<Box />}
-              label="3D 空间"
-            />
-          ) : null}
-          {readOnly ? null : (
+
+        {readOnly ? null : (
+          <div className="shrink-0">
             <Button
               ref={editButton}
-              variant="primary"
+              variant="secondary"
               size="sm"
               onClick={() => setEditing(true)}
               icon={<Pencil />}
               label="编辑信息"
             />
-          )}
-        </div>
+          </div>
+        )}
       </header>
 
-      {/* 1. 顶部 4 项核心指标概览卡 */}
-      <OverviewKpiCards projectId={data.id} summary={effectiveSummary} />
+      {/* 2. 首屏主视觉舞台（2D 平面与点位 / 3D 空间视图） */}
+      <OverviewVisualBoard
+        projectId={data.id}
+        projectName={data.displayName}
+        summary={effectiveSummary}
+        twinPayloadsBySheetId={twinPayloadsBySheetId}
+      />
 
-      {/* 2. 全流程 5 步可视化进度条 + 下一步建议 */}
-      <OverviewWorkflowBar summary={effectiveSummary} />
+      {/* 3. 下方双栏极简预览区（仅报价单预览 + 方案预览 2 张精致大卡） */}
+      <section
+        aria-label="报价与方案预览"
+        data-slot="overview-dual-preview"
+        className="grid gap-6 lg:grid-cols-2"
+      >
+        {/* 左卡 · 报价单预览 */}
+        <Card
+          padding={0}
+          data-slot="overview-quote-card"
+          className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border-0 bg-card text-card-foreground shadow-2xs ring-1 ring-border/80 transition-colors hover:ring-border-strong"
+        >
+          <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-4">
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="text-sm font-medium tracking-[-0.01em] text-foreground">报价单预览</h2>
+              {primaryQuote ? (
+                <Badge variant={primaryQuote.statusVariant} label={primaryQuote.statusLabel} />
+              ) : null}
+            </div>
+            <Link
+              href={quoteDetailHref}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+            >
+              <span>{primaryQuote ? '完整报价单' : '报价管理'}</span>
+              <ArrowUpRight className="size-3.5" />
+            </Link>
+          </div>
 
-      {/* 3. 主画板：户型点位预览 + 房间与设备分布 + 最近报价 */}
-      <OverviewVisualBoard projectId={data.id} summary={effectiveSummary} />
+          {primaryQuote ? (
+            <>
+              <div className="px-6 pb-5">
+                <p className="truncate text-xs text-muted-foreground">{primaryQuote.title}</p>
+                <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                  <p
+                    data-slot="overview-quote-total"
+                    className="font-mono text-3xl leading-none font-semibold tracking-[-0.03em] text-foreground tabular-nums"
+                  >
+                    {primaryQuote.totalDisplay}
+                  </p>
+                  {primaryQuote.pendingPriceCount > 0 ? (
+                    <span className="text-xs font-medium text-warning tabular-nums">
+                      含 {primaryQuote.pendingPriceCount} 项待定价
+                    </span>
+                  ) : null}
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground tabular-nums">
+                  {primaryQuote.itemCount > 0
+                    ? `${primaryQuote.totalQuantity} 件设备 · ${primaryQuote.itemCount} 项明细`
+                    : '空白草稿 · 尚未添加设备'}
+                  {effectiveSummary.quotes.count > 1
+                    ? ` · 共 ${effectiveSummary.quotes.count} 份报价`
+                    : ''}
+                </p>
+              </div>
 
-      {/* 4. 紧凑下半区：客户档案、平台预算、需求摘要与备注 */}
-      <div className="grid gap-5 lg:grid-cols-12" data-slot="overview-archive-section">
-        <div className="min-w-0 lg:col-span-7">
-          <Panel
-            id="overview-customer"
-            title="客户与房屋档案"
-            actions={
-              !readOnly ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setEditing(true)}
-                  icon={<Pencil />}
-                  label="补充 / 修改"
-                />
-              ) : null
-            }
-          >
-            {archiveFields.length > 0 ? (
-              <div className="space-y-4">
-                <dl
-                  className={cn(
-                    'grid gap-x-6 gap-y-4',
-                    archiveFields.length === 1
-                      ? 'grid-cols-1'
-                      : archiveFields.length === 2
-                        ? 'sm:grid-cols-2'
-                        : 'sm:grid-cols-3',
-                  )}
-                >
-                  {archiveFields.map((item) => (
-                    <ArchiveField key={item.key} label={item.label} value={item.value}>
-                      {item.node}
-                    </ArchiveField>
-                  ))}
-                </dl>
-                {missingArchiveLabels.length > 0 ? (
-                  <p className="border-t border-border/60 pt-3 text-xs text-muted-foreground">
-                    待补充：{missingArchiveLabels.join('、')}
+              <div className="flex-1 border-t border-border/60 px-6 py-4">
+                {primaryQuote.previewItems.length > 0 ? (
+                  <ul className="divide-y divide-border/50">
+                    {primaryQuote.previewItems.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex items-center justify-between gap-4 py-2.5 text-sm first:pt-0 last:pb-0"
+                      >
+                        <span className="min-w-0 flex-1 truncate text-foreground">{item.name}</span>
+                        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                          ×{item.quantity}
+                        </span>
+                        <span
+                          className={cn(
+                            'w-24 shrink-0 text-right font-mono text-xs font-medium tabular-nums',
+                            item.pendingPrice ? 'text-warning' : 'text-foreground',
+                          )}
+                        >
+                          {item.subtotalDisplay}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="py-4 text-xs text-muted-foreground">
+                    该报价单尚无设备明细，点击下方进入报价单补充型号与价格。
+                  </p>
+                )}
+                {primaryQuote.itemCount > primaryQuote.previewItems.length ? (
+                  <p className="mt-3 text-xs text-muted-foreground tabular-nums">
+                    另有 {primaryQuote.itemCount - primaryQuote.previewItems.length}{' '}
+                    项设备明细，点击查看完整报价单
                   </p>
                 ) : null}
               </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                尚未完善客户姓名、楼盘地址、主平台与预算
-                {readOnly ? '。' : '，点击右上「编辑信息」快速补齐。'}
-              </p>
-            )}
-          </Panel>
-        </div>
 
-        <div className="min-w-0 lg:col-span-5">
-          <Panel id="overview-notes" title="需求摘要与备注" flush>
-            {data.needSummary ? (
-              <div className="border-b border-border/60 px-6 py-4">
-                <p className="text-xs font-medium text-muted-foreground">业主需求摘要</p>
-                <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-line text-fg-secondary">
-                  {data.needSummary}
-                </p>
-              </div>
-            ) : null}
-            {data.notes ? (
-              <div className="px-6 py-4">
-                {data.needSummary ? (
-                  <p className="mb-1.5 text-xs font-medium text-muted-foreground">设计师备注</p>
-                ) : null}
-                <p className="text-sm leading-relaxed whitespace-pre-line text-fg-secondary">
-                  {data.notes}
-                </p>
-              </div>
-            ) : !data.needSummary ? (
-              <p className="px-6 py-4 text-sm text-muted-foreground">
-                暂无需求摘要与备注{readOnly ? '' : '，点「编辑信息」补充'}。
+              <Link
+                href={quoteDetailHref}
+                className="mt-auto flex items-center justify-between border-t border-border/60 bg-subtle/35 px-6 py-3.5 text-xs font-medium text-foreground transition-colors outline-none hover:bg-subtle/75 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
+              >
+                <span>查看完整报价单</span>
+                <ArrowUpRight className="size-3.5 text-muted-foreground" />
+              </Link>
+            </>
+          ) : (
+            <div
+              data-slot="overview-quote-empty"
+              className="flex flex-1 flex-col items-center justify-center border-t border-border/60 px-6 py-12 text-center"
+            >
+              <span className="flex size-10 items-center justify-center rounded-xl bg-subtle text-muted-foreground ring-1 ring-border/70">
+                <ReceiptText className="size-4" />
+              </span>
+              <p className="mt-4 text-sm font-medium text-foreground">尚未生成报价单</p>
+              <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
+                依据当前点位图自动匹配型号与数量，生成清晰可打印的设备报价单。
               </p>
-            ) : null}
-          </Panel>
-        </div>
-      </div>
+              <div className="mt-5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  href={`/projects/${data.id}/quotes`}
+                  label="去生成报价单"
+                />
+              </div>
+            </div>
+          )}
+        </Card>
+
+        {/* 右卡 · 方案预览 */}
+        <Card
+          padding={0}
+          data-slot="overview-proposal-card"
+          className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border-0 bg-card text-card-foreground shadow-2xs ring-1 ring-border/80 transition-colors hover:ring-border-strong"
+        >
+          <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-4">
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="text-sm font-medium tracking-[-0.01em] text-foreground">方案预览</h2>
+              {effectiveSummary.share.status !== 'off' ? (
+                <Badge variant={shareBadgeVariant} label={effectiveSummary.share.label} />
+              ) : null}
+            </div>
+            <Link
+              href={archiveHref}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+            >
+              <span>方案与交付</span>
+              <ArrowUpRight className="size-3.5" />
+            </Link>
+          </div>
+
+          {/* 方案核心摘要数字（克制排版，无厚重色块） */}
+          <div className="px-6 pb-5">
+            <p className="truncate text-xs text-muted-foreground">
+              {data.platform ? `${data.platform} · 全屋智能交付方案` : '全屋智能交付方案'}
+            </p>
+            <div className="mt-2.5 grid grid-cols-3 divide-x divide-border/60">
+              <div className="pr-4">
+                <p className="font-mono text-2xl leading-none font-semibold tracking-[-0.025em] text-foreground tabular-nums">
+                  {effectiveSummary.floorCount > 0 ? effectiveSummary.floorCount : '—'}
+                </p>
+                <p className="mt-1.5 text-xs text-muted-foreground">楼层图纸</p>
+              </div>
+              <div className="px-4">
+                <p className="font-mono text-2xl leading-none font-semibold tracking-[-0.025em] text-foreground tabular-nums">
+                  {effectiveSummary.pointCount > 0 ? effectiveSummary.pointCount : '—'}
+                </p>
+                <p className="mt-1.5 text-xs text-muted-foreground">设备点位</p>
+              </div>
+              <div className="pl-4">
+                <p className="font-mono text-2xl leading-none font-semibold tracking-[-0.025em] text-foreground tabular-nums">
+                  {effectiveSummary.twin3d.enabled
+                    ? effectiveSummary.twin3d.totalFloors > 0
+                      ? `${effectiveSummary.twin3d.readyFloors}/${effectiveSummary.twin3d.totalFloors}`
+                      : '—'
+                    : effectiveSummary.roomCount > 0
+                      ? effectiveSummary.roomCount
+                      : '—'}
+                </p>
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  {effectiveSummary.twin3d.enabled ? '3D 空间' : '房间区域'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex-1 border-t border-border/60 px-6 py-4">
+            <dl className="divide-y divide-border/50 text-sm">
+              <div className="flex items-center justify-between gap-4 py-2.5 first:pt-0">
+                <dt className="shrink-0 text-muted-foreground">方案书</dt>
+                <dd className="min-w-0 truncate text-right font-medium text-foreground">
+                  {proposalEnabled && effectiveSummary.pointCount > 0 ? (
+                    <Link
+                      href={proposalPrintHref}
+                      className="inline-flex items-center gap-1 text-foreground underline-offset-4 transition-colors outline-none hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring/40"
+                    >
+                      <FileText className="size-3.5 text-muted-foreground" />
+                      <span>已就绪 · 预览方案书</span>
+                    </Link>
+                  ) : (
+                    <span className="font-normal text-muted-foreground">完成布点后自动生成</span>
+                  )}
+                </dd>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 py-2.5">
+                <dt className="shrink-0 text-muted-foreground">业主免登录分享</dt>
+                <dd className="min-w-0 truncate text-right text-foreground">
+                  {effectiveSummary.share.status === 'off' ? (
+                    <span className="text-muted-foreground">未开启</span>
+                  ) : (
+                    effectiveSummary.share.detail
+                  )}
+                </dd>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 py-2.5">
+                <dt className="shrink-0 text-muted-foreground">合同状态</dt>
+                <dd className="min-w-0 truncate text-right text-foreground tabular-nums">
+                  <Link
+                    href={`/projects/${data.id}/contract`}
+                    className="transition-colors outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/40"
+                  >
+                    {effectiveSummary.contract.label}
+                    {effectiveSummary.contract.number
+                      ? ` · ${effectiveSummary.contract.number}`
+                      : ''}
+                  </Link>
+                </dd>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 py-2.5 last:pb-0">
+                <dt className="shrink-0 text-muted-foreground">覆盖空间</dt>
+                <dd className="min-w-0 truncate text-right text-muted-foreground">
+                  {roomSummaryText}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <Link
+            href={archiveHref}
+            className="mt-auto flex items-center justify-between border-t border-border/60 bg-subtle/35 px-6 py-3.5 text-xs font-medium text-foreground transition-colors outline-none hover:bg-subtle/75 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
+          >
+            <span>进入完整方案与分享中心</span>
+            <ArrowUpRight className="size-3.5 text-muted-foreground" />
+          </Link>
+        </Card>
+      </section>
     </div>
   )
 }
