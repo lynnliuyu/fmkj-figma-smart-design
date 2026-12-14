@@ -3,6 +3,7 @@ import { pageTitle } from '@/lib/brand'
 import { loadAndSyncUserCreditTasks } from '@/lib/credit-tasks'
 import { getMembershipPolicy } from '@/lib/membership-policy'
 import { getPayloadClient } from '@/lib/payload'
+import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 
 import { MembershipClient } from './membership-client'
 import { redirectToLogin } from '@/lib/login-redirect'
@@ -40,6 +41,13 @@ export default async function MembershipPage() {
     createdAt: row.createdAt,
   }))
 
+  const accountRemark =
+    (typeof freshUser.email === 'string' && freshUser.email.trim()) ||
+    (typeof user.email === 'string' && user.email.trim()) ||
+    (typeof freshUser.name === 'string' && freshUser.name.trim()) ||
+    (typeof user.name === 'string' && user.name.trim()) ||
+    ''
+
   return (
     <MembershipClient
       initial={{
@@ -47,6 +55,8 @@ export default async function MembershipPage() {
         upgradeHint: policy.upgradeHint,
         ledger,
         creditTasks,
+        accountRemark,
+        twin3dGenerateCost: getTwin3dGenerateCost(),
       }}
     />
   )

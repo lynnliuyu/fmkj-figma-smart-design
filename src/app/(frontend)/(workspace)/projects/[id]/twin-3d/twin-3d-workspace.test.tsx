@@ -106,7 +106,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('Twin3dWorkspace 交互与 80 积分规则', () => {
+describe('Twin3dWorkspace 交互与 30 积分规则', () => {
   it('twin3d == null 时绝不自动生成或扣费，且真实项目移除示范白模壳入口', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
@@ -128,7 +128,7 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
             pointCount: 0,
             areaNames: [],
           },
-          generateCost: 80,
+          generateCost: 30,
           initialCredits: 200,
         }),
       )
@@ -144,14 +144,14 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
     expect(genBtn?.disabled || genBtn?.getAttribute('aria-disabled') === 'true').toBe(true)
   })
 
-  it('有真实户型图时展示预览并经确认弹窗扣 80 积分生成，生成后切换 2D/3D 0 扣费', async () => {
+  it('有真实户型图时展示预览并经确认弹窗扣 30 积分生成，生成后切换 2D/3D 0 扣费', async () => {
     const fetchMock = vi.fn(
       async () =>
         new Response(
           JSON.stringify({
             ok: true,
-            charged: 80,
-            balanceAfter: 120,
+            charged: 30,
+            balanceAfter: 170,
             project: SAMPLE_SHELL_PAYLOAD,
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -178,7 +178,7 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
             pointCount: 12,
             areaNames: ['客厅', '主卧'],
           },
-          generateCost: 80,
+          generateCost: 30,
           initialCredits: 200,
         }),
       )
@@ -194,9 +194,9 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
       genBtn.click()
     })
 
-    // 确认弹窗已展示扣 80 积分、失败自动退还、查看分享 0 扣费
+    // 确认弹窗已展示扣 30 积分、失败自动退还、查看分享 0 扣费
     const dialogText = document.body.textContent ?? ''
-    expect(dialogText).toContain('80 积分')
+    expect(dialogText).toContain('30 积分')
     expect(dialogText).toContain('失败自动全额退还')
     expect(dialogText).toContain('0 扣费')
     expect(fetchMock).not.toHaveBeenCalled()
@@ -264,7 +264,7 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
             pointCount: 12,
             areaNames: ['客厅'],
           },
-          generateCost: 80,
+          generateCost: 30,
           initialCredits: 200,
         }),
       )
@@ -293,8 +293,8 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
         new Response(
           JSON.stringify({
             ok: true,
-            charged: 80,
-            balanceAfter: 120,
+            charged: 30,
+            balanceAfter: 170,
             project: SAMPLE_SHELL_PAYLOAD,
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -330,7 +330,7 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
             pointCount: 1,
             areaNames: ['客厅'],
           },
-          generateCost: 80,
+          generateCost: 30,
           initialCredits: 200,
         }),
       )
@@ -389,7 +389,7 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('未规范复刻底图拦截 3D 生成入口（0 扣 80 积分），支持就地一键规范复刻（2 积分）后立即放行，存量 twin3d 正常查看但重生成仍需规范复刻', async () => {
+  it('未规范复刻底图拦截 3D 生成入口（0 扣 30 积分），支持就地一键规范复刻（2 积分）后立即放行，存量 twin3d 正常查看但重生成仍需规范复刻', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.endsWith('/point-map/standardize')) {
@@ -408,8 +408,8 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
         return new Response(
           JSON.stringify({
             ok: true,
-            charged: 80,
-            balanceAfter: 118,
+            charged: 30,
+            balanceAfter: 168,
             project: SAMPLE_SHELL_PAYLOAD,
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -438,7 +438,7 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
             pointCount: 4,
             areaNames: ['客厅'],
           },
-          generateCost: 80,
+          generateCost: 30,
           standardizeCost: 2,
           initialCredits: 200,
         }),
@@ -454,7 +454,7 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
     expect(gotoLink.textContent).toContain('去点位图完成规范复刻（2 积分）→')
     expect(gotoLink.getAttribute('href')).toBe('/projects/proj-unstd/point-map?action=standardize')
 
-    // 未规范化时生成 3D 按钮处于明确禁用态（绝不留伪可点按钮），点击 0 弹窗、0 请求、0 扣 80 积分
+    // 未规范化时生成 3D 按钮处于明确禁用态（绝不留伪可点按钮），点击 0 弹窗、0 请求、0 扣 30 积分
     const genBtn = host.querySelector('[data-slot="twin3d-generate-button"]') as HTMLButtonElement
     expect(genBtn.disabled).toBe(true)
     act(() => {
@@ -491,7 +491,7 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
     expect(host.querySelector('img[src="/api/media/file/std-plan.png"]')).not.toBeNull()
     expect(host.querySelector('[data-slot="twin3d-standardize-required-banner"]')).toBeNull()
 
-    // 复刻完成后立即放行：再次点生成 3D 按钮打开 80 积分确认框并可成功生成
+    // 复刻完成后立即放行：再次点生成 3D 按钮打开 30 积分确认框并可成功生成
     const genBtnAfter = host.querySelector(
       '[data-slot="twin3d-generate-button"]',
     ) as HTMLButtonElement
@@ -535,7 +535,7 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
             pointCount: 1,
             areaNames: ['客厅'],
           },
-          generateCost: 80,
+          generateCost: 30,
           standardizeCost: 2,
           initialCredits: 200,
         }),
@@ -587,7 +587,7 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
             pointCount: 8,
             areaNames: ['客厅', '主卧'],
           },
-          generateCost: 80,
+          generateCost: 30,
           standardizeCost: 2,
           initialCredits: 200,
         }),
@@ -657,7 +657,7 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
             pointCount: 4,
             areaNames: ['客厅'],
           },
-          generateCost: 80,
+          generateCost: 30,
           standardizeCost: 2,
           initialCredits: 200,
         }),
@@ -722,7 +722,7 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
             pointCount: 1,
             areaNames: ['客厅'],
           },
-          generateCost: 80,
+          generateCost: 30,
           initialCredits: 200,
         }),
       )
@@ -800,7 +800,7 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
             pointCount: 1,
             areaNames: ['次卧'],
           },
-          generateCost: 80,
+          generateCost: 30,
           initialCredits: 200,
         }),
       )
@@ -855,7 +855,7 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
               pointCount: 42,
               areaNames: ['客厅', '主卧'],
             },
-            generateCost: 80,
+            generateCost: 30,
             initialCredits: 200,
           }),
         )

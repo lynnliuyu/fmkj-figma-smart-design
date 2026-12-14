@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Check, Coins, Gift, History } from 'lucide-react'
+import { Check, Clock, Coins, Copy, Gift, HeartHandshake, History } from 'lucide-react'
 
 import { PageHeader, WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { Badge } from '@astryxdesign/core/Badge'
@@ -22,6 +22,7 @@ import { TextInput } from '@astryxdesign/core/TextInput'
 import { useToast } from '@astryxdesign/core/Toast'
 import type { CreditTaskId, UserCreditTaskStatus } from '@/lib/credit-tasks'
 import { classifyLaunchBonusReason, WELCOME_BONUS_TASK_ID } from '@/lib/credit-tasks-constants'
+import { TWIN_3D_GENERATE_DEFAULT_COST } from '@/lib/twin3d-credits'
 import { cn } from '@/lib/utils'
 
 import { claimTaskCredit } from './actions'
@@ -54,7 +55,33 @@ export function formatMembershipCredits(credits: number): string {
   return sign + String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
 
-/** 积分与账单：积分余额 → 兑换码充值 → 任务领分 → 积分明细 */
+const DONATION_TIERS = [
+  { amountCny: 10, credits: 30 },
+  { amountCny: 30, credits: 90 },
+  { amountCny: 50, credits: 150 },
+  { amountCny: 100, credits: 300 },
+] as const
+
+const DONATION_QR_CHANNELS = [
+  {
+    id: 'wechat',
+    name: '微信支付',
+    recipient: '智能玩家-L宇 (*宇)',
+    accentClass: 'bg-[#07C160]',
+    src: '/brand/donate-wechat-qr.webp',
+    alt: '微信支付捐赠收款码（智能玩家-L宇 *宇）',
+  },
+  {
+    id: 'alipay',
+    name: '支付宝',
+    recipient: '*宇',
+    accentClass: 'bg-[#1677FF]',
+    src: '/brand/donate-alipay-qr.webp',
+    alt: '支付宝捐赠收款码（*宇）',
+  },
+] as const
+
+/** 积分与账单：积分余额 → 捐赠返 3 倍积分 → 兑换码充值 → 任务领分 → 积分明细 */
 export function MembershipClient({
   initial,
 }: {
@@ -63,6 +90,8 @@ export function MembershipClient({
     upgradeHint: string
     ledger: LedgerRow[]
     creditTasks?: UserCreditTaskStatus[]
+    accountRemark?: string
+    twin3dGenerateCost?: number
   }
 }) {
   const router = useRouter()
@@ -70,6 +99,37 @@ export function MembershipClient({
   const [code, setCode] = useState('')
   const [pending, startTransition] = useTransition()
   const [claimingTaskId, setClaimingTaskId] = useState<string | null>(null)
+  const [copiedRemark, setCopiedRemark] = useState(false)
+
+  const accountRemark = initial.accountRemark?.trim() || ''
+  const twin3dCost = initial.twin3dGenerateCost ?? TWIN_3D_GENERATE_DEFAULT_COST
+
+  async function handleCopyAccountRemark() {
+    if (!accountRemark) {
+      showToast({ body: '请直接填写您的注册邮箱或登录账号作为转账备注', type: 'error' })
+      return
+    }
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(accountRemark)
+      } else if (typeof document !== 'undefined') {
+        const el = document.createElement('textarea')
+        el.value = accountRemark
+        el.setAttribute('readonly', '')
+        el.style.position = 'fixed'
+        el.style.opacity = '0'
+        document.body.appendChild(el)
+        el.select()
+        document.execCommand('copy')
+        el.remove()
+      }
+      setCopiedRemark(true)
+      showToast({ body: `已复制账号备注「${accountRemark}」，转账时直接粘贴即可` })
+      window.setTimeout(() => setCopiedRemark(false), 2200)
+    } catch {
+      showToast({ body: `复制失败，请手动填写：${accountRemark}`, type: 'error' })
+    }
+  }
 
   function handleRedeem(e: React.FormEvent) {
     e.preventDefault()
@@ -117,13 +177,16 @@ export function MembershipClient({
 
   return (
     <section className={WORKBENCH_PAGE_CLASS}>
-      <PageHeader title="积分与账单" description="AI 积分按次扣费，支持兑换码充值" />
+      <PageHeader
+        title="积分与账单"
+        description="AI 积分按次扣费，支持捐赠返 3 倍积分与兑换码充值"
+      />
 
       <AstryxCard
         padding={0}
         className="overflow-hidden border border-border bg-card text-sm text-card-foreground shadow-none"
       >
-        <div className="flex flex-wrap items-start justify-between gap-4 px-6 py-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-5">
           <div className="space-y-1">
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Coins className="size-3.5" />
@@ -132,6 +195,169 @@ export function MembershipClient({
             <p className="text-3xl font-semibold tabular-nums">
               {formatMembershipCredits(initial.aiCredits)}
             </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span className="rounded-full bg-muted/70 px-3 py-1 tabular-nums ring-1 ring-border/70">
+              3D 空间生成仅需{' '}
+              <strong className="font-semibold text-foreground">{twin3dCost}</strong> 积分 / 次
+            </span>
+          </div>
+        </div>
+      </AstryxCard>
+
+      {/* 支持与捐赠 · 返 3 倍积分 */}
+      <AstryxCard
+        padding={0}
+        data-slot="membership-donation-card"
+        className="overflow-hidden border border-border bg-card text-sm text-card-foreground shadow-none"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 px-6 py-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <HeartHandshake className="size-4 text-foreground" />
+            <h2 className="font-heading text-sm font-semibold tracking-tight text-foreground">
+              支持与捐赠 · 返 3 倍积分
+            </h2>
+            <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-500/20 dark:bg-emerald-400/14 dark:text-emerald-300 dark:ring-emerald-400/25">
+              每捐赠 ¥1 返 3 积分
+            </span>
+          </div>
+          <span className="text-xs text-muted-foreground">
+            10 分钟内后台手动返还 · 任意金额皆可
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:items-center">
+          {/* 左：返利参考档位 + 3 步 10 分钟到账指引 + 一键复制账号备注 */}
+          <div className="flex flex-col gap-5">
+            <div className="space-y-2.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                参考档位（任意金额均按 3 倍返）
+              </p>
+              <div className="grid grid-cols-2 gap-2" data-slot="donation-tier-grid">
+                {DONATION_TIERS.map((tier) => {
+                  const runs3d =
+                    twin3dCost > 0 && tier.credits % twin3dCost === 0
+                      ? tier.credits / twin3dCost
+                      : null
+                  const runNote = runs3d === 1 ? '1 次 3D 生成' : runs3d === 3 ? '3 次 3D' : null
+                  return (
+                    <div
+                      key={tier.amountCny}
+                      className="flex items-baseline justify-between gap-2 rounded-xl bg-muted/40 px-3.5 py-2.5 ring-1 ring-border/70"
+                    >
+                      <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
+                        ¥{tier.amountCny}
+                      </span>
+                      <div className="text-right">
+                        <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
+                          → {tier.credits} 分
+                        </span>
+                        {runNote ? (
+                          <span className="ml-1 text-[11px] text-muted-foreground">
+                            （{runNote}）
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            <ol className="space-y-2.5 text-xs leading-relaxed text-muted-foreground">
+              <li className="flex items-start gap-2.5">
+                <span className="mt-0.5 inline-flex size-4.5 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-[11px] font-semibold text-foreground ring-1 ring-border">
+                  1
+                </span>
+                <span>使用右侧微信或支付宝扫一扫，捐赠任意金额支持产品持续迭代。</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="mt-0.5 inline-flex size-4.5 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-[11px] font-semibold text-foreground ring-1 ring-border">
+                  2
+                </span>
+                <span>
+                  <strong className="font-medium text-foreground">
+                    转账时务必备注您的注册账号
+                  </strong>
+                  （邮箱或用户名），便于核对发放到对应账户。
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="mt-0.5 inline-flex size-4.5 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-[11px] font-semibold text-foreground ring-1 ring-border">
+                  3
+                </span>
+                <span>
+                  <strong className="font-medium text-foreground">
+                    10 分钟内后台手动返还所赠金额 × 3 倍积分
+                  </strong>
+                  ，到账后刷新本页即可在下方明细查看。
+                </span>
+              </li>
+            </ol>
+
+            {/* 一键复制当前用户的账号备注 */}
+            <div
+              data-slot="donation-copy-remark-box"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/45 px-4 py-3 ring-1 ring-border/80"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-[11px] text-muted-foreground">转账备注内容（您的注册账号）</p>
+                <p
+                  data-slot="donation-account-remark"
+                  className="truncate font-mono text-xs font-medium text-foreground"
+                >
+                  {accountRemark || '请填写您的注册邮箱或用户名'}
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                data-slot="donation-copy-remark-button"
+                onClick={handleCopyAccountRemark}
+                icon={copiedRemark ? <Check /> : <Copy />}
+                label={copiedRemark ? '已复制备注' : '一键复制我的账号备注'}
+              />
+            </div>
+
+            <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <Clock className="size-3.5 shrink-0" />
+              <span>
+                如超过 10
+                分钟仍未到账，可添加微信「智能玩家-L宇」发送转账截图与注册账号，人工秒处理。
+              </span>
+            </p>
+          </div>
+
+          {/* 右：微信 & 支付宝双收款码（浅/深色均保持纯白安全边距，确保 100% 顺畅扫码） */}
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            {DONATION_QR_CHANNELS.map((ch) => (
+              <div
+                key={ch.id}
+                data-slot={`donation-qr-${ch.id}`}
+                className="flex flex-col items-center rounded-2xl bg-muted/35 p-3.5 ring-1 ring-border/75"
+              >
+                <div className="mb-2.5 flex w-full items-center justify-between gap-2 px-0.5">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                    <span
+                      aria-hidden="true"
+                      className={cn('size-2 rounded-full', ch.accentClass)}
+                    />
+                    {ch.name}
+                  </span>
+                  <span className="truncate text-[11px] text-muted-foreground">{ch.recipient}</span>
+                </div>
+                <div className="flex w-full items-center justify-center rounded-xl bg-white p-2.5 shadow-2xs ring-1 ring-black/6">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- 静态高清晰收款二维码原图直出，避免二次压缩影响扫码识别率 */}
+                  <img
+                    src={ch.src}
+                    alt={ch.alt}
+                    loading="eager"
+                    decoding="async"
+                    className="aspect-[3/4] w-full max-w-[208px] rounded-lg object-contain"
+                  />
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </AstryxCard>
