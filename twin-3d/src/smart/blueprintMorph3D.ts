@@ -1,19 +1,19 @@
 import * as THREE from 'three';
 import { clamp, mm, smoothstep } from '../core/geometryUtils';
-import { getWallGeometry } from '../core/placementSolver';
 import { classifyAssetMaterialGroup, type BuiltThreeFloorPlan } from '../core/sceneCompiler';
 import type { CompiledFloorPlan, StudioTheme } from '../core/types';
 import {
   PLAN_TEXTURE_LOD_BIAS,
   createArchitecturalPlanTexture,
-  createCanvas2D,
   resolvePlanMarginMm,
   resolvePlanTextureSize,
   type PlanTextureSize,
 } from './blueprintPlanTexture';
 import {
-  OPTICAL_FLOOR_SWEEP_END,
   createLaserScanlineController,
+  evaluateBlueprintSoftDissolve,
+  evaluateStandaloneSheetFade,
+  smootherstep,
   wallRise,
   type LaserScanlineState,
 } from './laserScanline3D';
@@ -164,15 +164,6 @@ const easeOutCubic = (t: number) => {
   const u = 1 - clamp(t, 0, 1);
   return 1 - u * u * u;
 };
-const easeInOutSine = (t: number) => (1 - Math.cos(Math.PI * clamp(t, 0, 1))) * 0.5;
-const easeOutQuint = (t: number) => {
-  const u = 1 - clamp(t, 0, 1);
-  return 1 - u * u * u * u * u;
-};
-const easeInOutQuart = (t: number) => {
-  const x = clamp(t, 0, 1);
-  return x < 0.5 ? 8 * x * x * x * x : 1 - Math.pow(-2 * x + 2, 4) * 0.5;
-};
 
 const _tmpStartOffset = new THREE.Vector3();
 const _tmpEndOffset = new THREE.Vector3();
@@ -234,59 +225,17 @@ export function tweenCameraSpherical(
   }
 }
 
-/** 升维扫光过渡带：暖香槟金柔光（替代旧橙色炫光） */
-function createWarmRevealLineTexture(): THREE.CanvasTexture | null {
-  const created = createCanvas2D(64, 128);
-  if (!created) return null;
-  const { canvas, ctx } = created;
-  const g = ctx.createLinearGradient(0, 0, 0, 128);
-  g.addColorStop(0.0, 'rgba(214, 186, 128, 0.0)');
-  g.addColorStop(0.62, 'rgba(214, 186, 128, 0.1)');
-  g.addColorStop(0.88, 'rgba(232, 206, 150, 0.5)');
-  g.addColorStop(0.95, 'rgba(255, 244, 222, 0.92)');
-  g.addColorStop(1.0, 'rgba(214, 186, 128, 0.0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 128);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function buildArchitecturalWallInkGeometry(compiled: CompiledFloorPlan): THREE.BufferGeometry {
-  const positions: number[] = [];
-  for (const wall of compiled.spec.walls) {
-    const geo = getWallGeometry(wall, compiled.standards);
-    const yM = mm(wall.height ?? (wall.type === 'half' ? geo.height : Math.min(geo.height, 2680)));
-    const x0 = mm(wall.start[0]);
-    const z0 = mm(wall.start[1]);
-    const x1 = mm(wall.end[0]);
-    const z1 = mm(wall.end[1]);
-    positions.push(x0, yM, z0, x1, yM, z1, x0, 0, z0, x0, yM, z0, x1, 0, z1, x1, yM, z1);
-  }
-  const buf = new THREE.BufferGeometry();
-  buf.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  return buf;
-}
-
+/** 纯净 4K 平面图柔和交叉溶解着色器（保留负 LOD 偏置锐度，无对角扫描截断线与白雾带） */
 const NORM_SHEET_FRAG = `
 uniform sampler2D uMap;
 uniform float uOpacity;
-uniform float uDissolve;
-uniform vec3 uMistColor;
-uniform float uMistStrength;
 uniform float uLodBias;
 varying vec2 vUv;
 void main(){
   vec4 texel=texture2D(uMap,vUv,uLodBias);
-  if(texel.a<0.004) discard;
-  float diag=vUv.x*0.42+(1.0-vUv.y)*0.58;
-  float edge=mix(-0.50,1.50,uDissolve);
-  float reveal=1.0-smoothstep(edge-0.48,edge+0.48,diag);
-  float mist=exp(-pow((diag-edge)/0.26,2.0))*uMistStrength;
-  float alpha=texel.a*reveal*uOpacity;
+  float alpha=texel.a*uOpacity;
   if(alpha<0.004) discard;
-  gl_FragColor=vec4(mix(texel.rgb,uMistColor,clamp(mist*0.18,0.0,0.22)),alpha);
+  gl_FragColor=vec4(texel.rgb,alpha);
   #include <colorspace_fragment>
 }`;
 
@@ -445,8 +394,8 @@ export function createBlueprintMorphController(
   const normSheetUniforms = {
     uMap: { value: lightPlanTex ?? darkPlanTex },
     uOpacity: { value: 0 },
-    uDissolve: { value: 0 },
-    uMistColor: { value: new THREE.Color(0xffffff) },
+    // 兼容保留只读常量字段（#610 已移除对角扫描截断与白雾带，恒保持 1 / 0）
+    uDissolve: { value: 1 },
     uMistStrength: { value: 0 },
     uLodBias: { value: PLAN_TEXTURE_LOD_BIAS },
   };
@@ -463,27 +412,6 @@ export function createBlueprintMorphController(
   normSheetMesh.visible = false;
   normSheetMesh.raycast = NO_RAYCAST;
   root.add(normSheetMesh);
-
-  const revealTex = createWarmRevealLineTexture();
-  if (revealTex) trackedTexs.push(revealTex);
-  const revealTrailDepth = Math.max(0.85, sheetD * 0.1);
-  const revealMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      ...(revealTex ? { map: revealTex } : {}),
-      color: 0xe2c98f, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
-    })
-  );
-  const revealMesh = new THREE.Mesh(makeFlatPlane(sheetW * 0.96, revealTrailDepth), revealMat);
-  revealMesh.position.set(cxM, 0.04, czM);
-  revealMesh.renderOrder = 10;
-  revealMesh.raycast = NO_RAYCAST;
-  root.add(revealMesh);
-
-  const inkMat = trackMat(new THREE.LineBasicMaterial({ color: 0xe6d2a4, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
-  const inkLines = new THREE.LineSegments(trackGeo(buildArchitecturalWallInkGeometry(compiled)), inkMat);
-  inkLines.renderOrder = 9;
-  inkLines.raycast = NO_RAYCAST;
-  root.add(inkLines);
 
   const minZmm = boundsMm.minY;
   const depthMm = Math.max(1000, boundsMm.depth);
@@ -588,11 +516,7 @@ export function createBlueprintMorphController(
       }
       sheetMat.color.setHex(0xffffff);
     }
-    // 立体墙体生长建筑墨线：暗夜暖香槟发丝 / 日间石墨墨线
-    inkMat.color.setHex(isDark ? 0xe6d2a4 : 0x2e2924);
-    revealMat.color.setHex(isDark ? 0xe2c98f : 0xb08d52);
     if (desiredTex && normSheetUniforms.uMap.value !== desiredTex) normSheetUniforms.uMap.value = desiredTex;
-    normSheetUniforms.uMistColor.value.setHex(isDark ? 0x111216 : 0xfdfbf7);
   };
 
   const applyFlat2DPose = (built: BuiltThreeFloorPlan | null, isDark: boolean) => {
@@ -621,8 +545,6 @@ export function createBlueprintMorphController(
     normSheetUniforms.uDissolve.value = 1;
     normSheetUniforms.uMistStrength.value = 0;
     normSheetUniforms.uOpacity.value = isApple ? 1 : 0;
-    revealMesh.visible = inkLines.visible = false;
-    revealMat.opacity = inkMat.opacity = 0;
   };
 
   const applyFull3DPose = (built: BuiltThreeFloorPlan | null) => {
@@ -647,8 +569,8 @@ export function createBlueprintMorphController(
       built.architecturalPolish.setMorphState(1, 1);
     }
     laserScanline.hide();
-    root.visible = sheetMesh.visible = normSheetMesh.visible = revealMesh.visible = inkLines.visible = false;
-    sheetMat.opacity = normSheetUniforms.uOpacity.value = revealMat.opacity = inkMat.opacity = 0;
+    root.visible = sheetMesh.visible = normSheetMesh.visible = false;
+    sheetMat.opacity = normSheetUniforms.uOpacity.value = 0;
   };
 
   const makeStatus = (progress: number, isRunning: boolean, curViewMode: ViewDimensionMode, curDir: 'to_3d' | 'to_2d'): BlueprintMorphStatus => {
@@ -733,10 +655,13 @@ export function createBlueprintMorphController(
 
     if (!active) {
       if (viewMode === '2d') {
+        const isApple = paperStyle === 'apple';
         root.visible = true;
-        sheetMat.opacity = sheetFullAlpha;
+        sheetMesh.visible = !isApple;
+        sheetMat.opacity = isApple ? 0 : sheetFullAlpha;
+        normSheetMesh.visible = isApple;
+        normSheetUniforms.uOpacity.value = isApple ? 1 : 0;
         laserScanline.hide();
-        revealMesh.visible = inkLines.visible = false;
       }
       return lastStatus;
     }
@@ -760,7 +685,12 @@ export function createBlueprintMorphController(
 
     if (direction === 'to_3d' && elapsedSec < holdPlanSec) {
       applyFlat2DPose(built, isDark);
-      sheetMat.opacity = smoothstep(0, Math.min(0.18, holdPlanSec * 0.6), elapsedSec) * sheetFullAlpha;
+      const holdFade = smoothstep(0, Math.min(0.18, holdPlanSec * 0.6), elapsedSec);
+      if (paperStyle === 'apple') {
+        normSheetUniforms.uOpacity.value = holdFade;
+      } else {
+        sheetMat.opacity = holdFade * sheetFullAlpha;
+      }
       snapCameraPose(camera, targetVec, planCamPos, planTarget, planFov);
       lastStatus = makeStatus((elapsedSec / Math.max(0.01, holdPlanSec)) * 0.1, true, '3d', 'to_3d');
       return lastStatus;
@@ -768,15 +698,8 @@ export function createBlueprintMorphController(
 
     const p = clamp(Math.max(0, elapsedSec - holdPlanSec) / durationSec, 0, 1);
     const isApple = paperStyle === 'apple';
-    root.visible = true;
-    sheetMesh.visible = !isApple;
-    normSheetMesh.visible = isApple;
-    if (isApple) {
-      normSheetUniforms.uDissolve.value = 1;
-      normSheetUniforms.uMistStrength.value = 0;
-    } else {
-      normSheetUniforms.uOpacity.value = 0;
-    }
+    normSheetUniforms.uDissolve.value = 1;
+    normSheetUniforms.uMistStrength.value = 0;
 
     const arch = built ? getCachedArchGroups(built) : null;
     if (arch?.floorGroup) arch.floorGroup.visible = true;
@@ -786,30 +709,32 @@ export function createBlueprintMorphController(
       if (camera && targetVec) {
         tweenCameraSpherical(camera, targetVec, planCamPos, planTarget, planFov, finalCamPos, finalTarget, finalFov, easeInOutCubic(clamp(p / 0.86, 0, 1)));
       }
-      const fadeAlpha = (1 - smoothstep(0.56, 0.84, p)) * sheetFullAlpha;
+      const fadeAlpha = evaluateStandaloneSheetFade(p, 'to_3d', isApple ? 1 : sheetFullAlpha);
+      const sheetVisible = fadeAlpha > 0.005;
       if (isApple) {
-        normSheetUniforms.uOpacity.value = fadeAlpha;
-        normSheetMesh.visible = fadeAlpha > 0.005;
+        sheetMesh.visible = false;
+        sheetMat.opacity = 0;
+        normSheetUniforms.uOpacity.value = sheetVisible ? fadeAlpha : 0;
+        normSheetMesh.visible = sheetVisible;
       } else {
-        sheetMat.opacity = fadeAlpha;
+        normSheetMesh.visible = false;
+        normSheetUniforms.uOpacity.value = 0;
+        sheetMesh.visible = sheetVisible;
+        sheetMat.opacity = sheetVisible ? fadeAlpha : 0;
       }
+      root.visible = sheetMesh.visible || normSheetMesh.visible;
 
       const wallPhase = 0.16 + (p - 0.04) * 0.44;
-      const wallGrow = smoothstep(0.17, 0.378, wallPhase);
-      const floorGrow = easeOutCubic(clamp((p - 0.44) / 0.2, 0, 1));
+      const wallGrow = smootherstep(0.17, 0.378, wallPhase);
+      // 平层地板随图纸淡出显露，抬高地台在图纸淡出后半段（0.42..0.64）平滑升起，避免穿出 2D 图纸
+      const floorGrow = smootherstep(0.42, 0.64, p);
       if (built) {
         if (arch?.floorGroup) arch.floorGroup.scale.set(1, Math.max(0.001, floorGrow), 1);
-        const wallScaleY = Math.max(0.001, wallGrow);
         for (const wall of built.architecture.wallHandles) {
           const meta = wallWaveById.get(wall.wallId);
           const height = Math.max(0.001, meta ? wallRise(wallPhase, meta.isExterior, meta.wave) : wallGrow);
           wall.fullGroup.scale.y = wall.cutGroup.scale.y = height;
         }
-
-        const inkEnv = smoothstep(0.04, 0.16, p) * (1 - smoothstep(0.58, 0.8, p));
-        inkLines.visible = inkEnv > 0.01;
-        inkLines.scale.set(1, wallScaleY, 1);
-        inkMat.opacity = inkEnv * (isDark ? 0.62 : 0.72);
 
         for (const entry of itemEntries) {
           const rec = built.itemGroups.get(entry.itemId);
@@ -829,27 +754,20 @@ export function createBlueprintMorphController(
         }
       }
 
-      // 独立视图入场直接从立体扫光面开始（2D 平面掠光仅用于首页 Hero 节奏）
-      laserScanline.update(Math.max(OPTICAL_FLOOR_SWEEP_END, wallPhase + 0.37 * smoothstep(0.48, 1, p)), theme, elapsedSec);
-      built?.architecturalPolish.setMorphState(wallGrow, smoothstep(0.32, 0.72, p));
-
-      const revealT = clamp((p - 0.14) / 0.54, 0, 1);
-      const revealEnv = smoothstep(0.12, 0.2, p) * (1 - smoothstep(0.6, 0.72, p));
-      revealMesh.visible = revealEnv > 0.01;
-      revealMesh.position.z = mm(boundsMm.minY - 120 + (boundsMm.depth + 240) * revealT) - revealTrailDepth * 0.45;
-      revealMat.opacity = revealEnv * (isDark ? 0.45 : 0.34);
+      laserScanline.hide();
+      built?.architecturalPolish.setMorphState(wallGrow, smoothstep(0.36, 0.72, p));
 
       lastStatus = makeStatus(0.1 + p * 0.9, true, '3d', 'to_3d');
       return lastStatus;
     }
 
-    // 3D → 2D 反向降维折叠
+    // 3D → 2D 反向柔顺降维折叠
     if (camera && targetVec) {
       tweenCameraSpherical(camera, targetVec, exitFromCamPos, exitFromTarget, exitFromFov, planCamPos, planTarget, planFov, easeInOutCubic(clamp((p - 0.08) / 0.86, 0, 1)));
     }
-    const furnBack = 1 - easeInOutCubic(clamp(p / 0.46, 0, 1));
-    const wallBack = 1 - easeInOutCubic(clamp((p - 0.16) / 0.58, 0, 1));
-    const floorBack = 1 - easeInOutCubic(clamp((p - 0.26) / 0.34, 0, 1));
+    const furnBack = 1 - smootherstep(0.0, 0.46, p);
+    const wallBack = 1 - smootherstep(0.16, 0.74, p);
+    const floorBack = 1 - smootherstep(0.28, 0.62, p);
 
     if (built) {
       if (arch?.floorGroup) arch.floorGroup.scale.set(1, Math.max(0.001, floorBack), 1);
@@ -863,23 +781,24 @@ export function createBlueprintMorphController(
         rec.group.scale.set(sxz, sy, sxz);
         rec.group.position.y = entry.baseY;
       }
-      const inkEnv = smoothstep(0.14, 0.3, p) * (1 - smoothstep(0.72, 0.9, p));
-      inkLines.visible = inkEnv > 0.01;
-      inkLines.scale.set(1, wallScaleY, 1);
-      inkMat.opacity = inkEnv * (isDark ? 0.56 : 0.68);
     }
 
     laserScanline.hide();
     built?.architecturalPolish.setMorphState(wallBack, furnBack);
-    revealMesh.visible = false;
-    revealMat.opacity = 0;
-    const foldAlpha = smoothstep(0.42, 0.86, p) * sheetFullAlpha;
+    const foldAlpha = evaluateStandaloneSheetFade(p, 'to_2d', isApple ? 1 : sheetFullAlpha);
+    const foldVisible = foldAlpha > 0.005;
     if (isApple) {
-      normSheetUniforms.uOpacity.value = foldAlpha;
-      normSheetMesh.visible = foldAlpha > 0.005;
+      sheetMesh.visible = false;
+      sheetMat.opacity = 0;
+      normSheetUniforms.uOpacity.value = foldVisible ? foldAlpha : 0;
+      normSheetMesh.visible = foldVisible;
     } else {
-      sheetMat.opacity = foldAlpha;
+      normSheetMesh.visible = false;
+      normSheetUniforms.uOpacity.value = 0;
+      sheetMesh.visible = foldVisible;
+      sheetMat.opacity = foldVisible ? foldAlpha : 0;
     }
+    root.visible = sheetMesh.visible || normSheetMesh.visible;
 
     lastStatus = makeStatus(p, true, '2d', 'to_2d');
     return lastStatus;
@@ -933,56 +852,38 @@ export function createBlueprintMorphController(
     direction = 'to_3d';
     viewMode = p < 0.18 ? '2d' : '3d';
     syncThemePalette(theme);
-    const isDark = theme === 'night';
 
     const isPortrait = aspect < 0.92;
     heroPlanTargetVec.set(normCxM, 0, normCzM + spanM * (isPortrait ? 0.05 : HERO_PLAN_LANDSCAPE_LIFT));
     heroPlanPosVec.set(heroPlanTargetVec.x, computeHeroPlanCameraHeight(spanM, aspect, planFov), heroPlanTargetVec.z + spanM * 0.04);
 
-    const camU = clamp((p - 0.18) / 0.74, 0, 1);
     if (camera && targetVec && !allowOrbitOverride) {
-      tweenCameraSpherical(camera, targetVec, heroPlanPosVec, heroPlanTargetVec, planFov, finalCamPos, finalTarget, finalFov, camU * camU * camU * (camU * (camU * 6 - 15) + 10));
+      tweenCameraSpherical(camera, targetVec, heroPlanPosVec, heroPlanTargetVec, planFov, finalCamPos, finalTarget, finalFov, smootherstep(0.18, 0.92, p));
     }
 
     if (pedestalRoot) {
-      const pedGrow = easeInOutSine(clamp((p - 0.18) / 0.08, 0, 1));
+      const pedGrow = smootherstep(0.17, 0.3, p);
       pedestalRoot.visible = pedGrow > 0.01;
       pedestalRoot.scale.set(1, Math.max(0.01, pedGrow), 1);
     }
 
-    const normFadeOut = 1 - easeInOutSine(clamp((p - 0.34) / 0.16, 0, 1));
-    if (paperStyle === 'apple') {
-      sheetMesh.visible = false;
-      const normShow = normFadeOut > 0.005;
-      normSheetMesh.visible = normShow;
-      normSheetUniforms.uDissolve.value = 1;
-      normSheetUniforms.uMistStrength.value = 0;
-      normSheetUniforms.uOpacity.value = normShow
-        ? (p < 0.19 ? 1.0 : THREE.MathUtils.lerp(1.0, 0.62, easeInOutSine(clamp((p - 0.19) / 0.14, 0, 1))) * normFadeOut)
-        : 0;
-    } else {
-      const rawVisible = p < 0.165;
-      sheetMesh.visible = rawVisible;
-      sheetMat.opacity = rawVisible ? (1 - smoothstep(0.13, 0.165, p)) * 0.98 : 0;
-      const normShow = p > 0.002 && normFadeOut > 0.005;
-      normSheetMesh.visible = normShow;
-      normSheetUniforms.uDissolve.value = easeInOutSine(clamp((p - 0.002) / 0.143, 0, 1));
-      normSheetUniforms.uMistStrength.value = smoothstep(0.004, 0.03, p) * (1 - smoothstep(0.12, 0.16, p));
-      normSheetUniforms.uOpacity.value = normShow
-        ? (p < 0.19 ? 0.99 : THREE.MathUtils.lerp(0.99, 0.62, easeInOutSine(clamp((p - 0.19) / 0.14, 0, 1))) * normFadeOut)
-        : 0;
-    }
+    const dissolve = evaluateBlueprintSoftDissolve(p, paperStyle);
+    sheetMesh.visible = dissolve.rawSheetVisible;
+    sheetMat.opacity = dissolve.rawSheetVisible ? dissolve.rawSheetOpacity : 0;
+    normSheetMesh.visible = dissolve.normSheetVisible;
+    normSheetUniforms.uDissolve.value = 1;
+    normSheetUniforms.uMistStrength.value = 0;
+    normSheetUniforms.uOpacity.value = dissolve.normSheetVisible ? dissolve.normSheetOpacity : 0;
 
-    revealMesh.visible = false;
-    revealMat.opacity = 0;
-
-    const floorGrow = easeInOutSine(clamp((p - 0.18) / 0.07, 0, 1));
+    // 平层地板在 p > 0.17 时随 2D 图纸淡出自然显露，抬高地台则在图纸淡出后半段（0.28..0.44）平滑升起，绝不穿出 2D 图纸
+    const floorReveal = smootherstep(0.17, 0.24, p);
+    const floorGrow = smootherstep(0.28, 0.44, p);
     let maxWallGrow = 0;
 
     if (built) {
       const { floorGroup, wallsGroup, openingEntries } = getCachedArchGroups(built);
       if (floorGroup) {
-        floorGroup.visible = floorGrow > 0.004;
+        floorGroup.visible = floorReveal > 0.004;
         floorGroup.scale.set(1, Math.max(0.001, floorGrow), 1);
       }
 
@@ -998,7 +899,7 @@ export function createBlueprintMorphController(
 
       for (const oe of openingEntries) {
         const openT = clamp((p - (0.36 + oe.wave * 0.06)) / 0.08, 0, 1);
-        const oeGrow = easeOutQuint(openT);
+        const oeGrow = smootherstep(0, 1, openT);
         oe.group.visible = openT > 0.004;
         const sx = Math.max(0.0001, oeGrow);
         oe.group.scale.set(sx, openT <= 0.004 ? 0.0001 : Math.max(0.0001, 0.85 + 0.15 * oeGrow), sx);
@@ -1023,7 +924,7 @@ export function createBlueprintMorphController(
           rec.group.scale.set(pop.scaleXZ, pop.scaleY, pop.scaleXZ);
           rec.group.position.y = entry.baseY + pop.offsetY;
         } else {
-          const eased = easeOutQuint(localT);
+          const eased = smootherstep(0, 1, localT);
           const sxz = localT <= 0.001 ? 0.0001 : 0.9 + 0.1 * eased;
           rec.group.scale.set(sxz, Math.max(0.0001, eased), sxz);
           rec.group.position.y = entry.baseY - (1 - eased) * 0.05;
@@ -1031,16 +932,11 @@ export function createBlueprintMorphController(
       }
     }
 
-    const laserState = laserScanline.update(p, theme, p * 4.0);
-    built?.architecturalPolish.setMorphState(maxWallGrow, smoothstep(0.42, 0.74, p));
+    laserScanline.hide();
+    // 家具接触阴影随家具进场段（0.50..0.76）柔和显影，避免空室阶段地坪提前出现悬浮影斑
+    built?.architecturalPolish.setMorphState(maxWallGrow, smoothstep(0.5, 0.76, p));
 
-    // 立体墙体生长建筑墨线：随外墙→隔墙错落拔起同步生长，门窗落位后柔和消隐
-    const inkEnv = easeInOutSine(clamp((p - 0.17) / 0.05, 0, 1)) * (1 - easeInOutSine(clamp((p - 0.37) / 0.09, 0, 1)));
-    inkLines.visible = inkEnv > 0.01;
-    inkLines.scale.set(1, Math.max(0.001, easeInOutQuart(clamp((p - 0.17) / 0.2, 0, 1))), 1);
-    inkMat.opacity = inkEnv * (isDark ? 0.82 : 0.7);
-
-    root.visible = sheetMesh.visible || normSheetMesh.visible || inkLines.visible || laserState.visible;
+    root.visible = sheetMesh.visible || normSheetMesh.visible;
 
     const [stageId, stageIndex, stageLabel]: [BlueprintMorphStageId, 1 | 2 | 3 | 4, string] =
       p < 0.18 ? ['normalize_2d', 1, '原始平面图 → 规范 2D 线稿']
@@ -1052,8 +948,8 @@ export function createBlueprintMorphController(
 
     lastStatus = {
       active: false, viewMode, direction: 'to_3d', progress: p, stageId, stageIndex, stageLabel,
-      smartIgnition: easeInOutSine(clamp((p - 0.72) / 0.15, 0, 1)),
-      annotationOpacity: easeInOutSine(clamp((p - 0.92) / 0.05, 0, 1)),
+      smartIgnition: smootherstep(0.72, 0.87, p),
+      annotationOpacity: smootherstep(0.92, 0.97, p),
     };
     return lastStatus;
   };

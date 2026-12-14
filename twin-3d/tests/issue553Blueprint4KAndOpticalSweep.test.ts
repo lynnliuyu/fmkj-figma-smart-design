@@ -22,6 +22,7 @@ import {
   OPTICAL_FLOOR_SWEEP_START,
   OPTICAL_SWEEP_COLORS,
   createLaserScanlineController,
+  evaluateBlueprintSoftDissolve,
   sampleOpticalSweep,
 } from '../src/smart/laserScanline3D';
 
@@ -76,43 +77,36 @@ describe('Issue #553: 4K architectural blueprint texture & cinematic optical swe
     expect(OPTICAL_SWEEP_COLORS.light.glow).not.toBe(0x3be8c8);
   });
 
-  it('drives 2D floor optical sweep then continuous 3D elevation sweep with zero residue at 0 and 1', () => {
+  it('disables 2D floor optical sweep and 3D laser scanline geometry across 0..1 (#610)', () => {
     const maxH = 2.8;
-    expect(sampleOpticalSweep(0, maxH).visible).toBe(false);
-    expect(sampleOpticalSweep(OPTICAL_FLOOR_SWEEP_START, maxH).visible).toBe(false);
-
-    const floorMid = sampleOpticalSweep((OPTICAL_FLOOR_SWEEP_START + OPTICAL_FLOOR_SWEEP_END) * 0.5, maxH);
-    expect(floorMid.visible).toBe(true);
-    expect(floorMid.floorSweep).toBe(1);
-    expect(floorMid.envelope).toBeGreaterThan(0.8);
-
-    const rise28 = sampleOpticalSweep(0.28, maxH);
-    const rise37 = sampleOpticalSweep(0.37, maxH);
-    expect(rise28.visible && rise37.visible).toBe(true);
-    expect(rise28.floorSweep).toBe(0);
-    expect(rise37.scanYM).toBeGreaterThan(rise28.scanYM);
-
-    expect(sampleOpticalSweep(0.95, maxH).visible).toBe(false);
-    expect(sampleOpticalSweep(1, maxH).visible).toBe(false);
+    for (const p of [0, OPTICAL_FLOOR_SWEEP_START, (OPTICAL_FLOOR_SWEEP_START + OPTICAL_FLOOR_SWEEP_END) * 0.5, 0.25, 0.28, 0.37, 0.45, 0.65, 0.95, 1]) {
+      const sample = sampleOpticalSweep(p, maxH);
+      expect(sample, `sampleOpticalSweep(${p})`).toEqual({
+        visible: false,
+        scanYM: 0,
+        envelope: 0,
+        floorSweep: 0,
+        sweepPhase: 0,
+      });
+    }
 
     const compiled = compilePlan('reference_residence_110');
     const scan = createLaserScanlineController(compiled.boundsMm, 2720);
     try {
-      const darkFloor = scan.update(0.08, 'night', 0.5);
-      expect(darkFloor.visible).toBe(true);
-      const dayMid = scan.update(0.3, 'sunny', 1.2);
-      expect(dayMid.visible).toBe(true);
-      const planeMat = (scan.root.getObjectByName('laser_scan_plane') as THREE.Mesh).material as THREE.ShaderMaterial;
-      expect(planeMat.blending).toBe(THREE.NormalBlending);
-      scan.update(0.3, 'night', 1.2);
-      expect(planeMat.blending).toBe(THREE.AdditiveBlending);
-      expect(scan.update(1, 'night', 4.0).visible).toBe(false);
+      expect(scan.root.children).toHaveLength(0);
+      expect(scan.root.getObjectByName('laser_scan_plane')).toBeUndefined();
+      expect(scan.root.getObjectByName('laser_scan_curtain')).toBeUndefined();
+      expect(scan.update(0.08, 'night', 0.5)).toEqual({ visible: false, scanYM: 0, intensity: 0 });
+      expect(scan.update(0.3, 'sunny', 1.2)).toEqual({ visible: false, scanYM: 0, intensity: 0 });
+      expect(scan.update(0.3, 'night', 1.2)).toEqual({ visible: false, scanYM: 0, intensity: 0 });
+      expect(scan.update(1, 'night', 4.0)).toEqual({ visible: false, scanYM: 0, intensity: 0 });
+      expect(scan.root.visible).toBe(false);
     } finally {
       scan.dispose();
     }
   });
 
-  it('keeps architectural ink lines crisp during wall extrusion and hidden on settled 2D/3D across 110㎡ & 180㎡', () => {
+  it('cross-dissolves 2D blueprint smoothly into 3D without laser scanlines across 110㎡ & 180㎡ in night and sunny themes (#610)', () => {
     for (const planId of ['reference_residence_110', 'villa_garage_180']) {
       const compiled = compilePlan(planId);
       const materials = createWhiteModelMaterials('night');
@@ -123,14 +117,26 @@ describe('Issue #553: 4K architectural blueprint texture & cinematic optical swe
       const finalCam = new THREE.Vector3(12, 10, 14);
       const finalTarget = new THREE.Vector3(5, 0.2, 5);
       try {
-        morph.applyHeroProgress(0, 'night', built, camera, target, finalCam, finalTarget, 32);
-        expect(morph.getLaserScanlineState().visible).toBe(false);
-        morph.applyHeroProgress(0.28, 'night', built, camera, target, finalCam, finalTarget, 32);
-        expect(morph.getLaserScanlineState().visible).toBe(true);
-        morph.applyHeroProgress(1, 'night', built, camera, target, finalCam, finalTarget, 32);
-        expect(morph.getLaserScanlineState().visible).toBe(false);
+        for (const theme of ['night', 'sunny'] as const) {
+          for (const p of [0, 0.12, 0.25, 0.45, 0.65, 1]) {
+            morph.applyHeroProgress(p, theme, built, camera, target, finalCam, finalTarget, 32);
+            expect(morph.getLaserScanlineState()).toEqual({ visible: false, scanYM: 0, intensity: 0 });
+          }
+          expect(morph.root.visible).toBe(false);
+        }
+        // warm 模式下同样为连续交叉溶解，无扫描截断与跳变
+        let prevWarmTotal = 0;
+        for (let i = 0; i <= 50; i++) {
+          const p = i / 50;
+          const d = evaluateBlueprintSoftDissolve(p, 'warm');
+          const sum = d.rawSheetOpacity + d.normSheetOpacity;
+          if (i > 0) expect(Math.abs(sum - prevWarmTotal)).toBeLessThan(0.28);
+          prevWarmTotal = sum;
+        }
       } finally {
         morph.dispose();
+        built.disposeDynamicMaterials();
+        materials.dispose();
       }
     }
   });
