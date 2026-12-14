@@ -34,6 +34,16 @@
 #    冒烟测试使用本机 PostgreSQL (:55432)，由 `scripts/dev-db-ensure.sh` 确保可用。
 # 3. **不能用 `pnpm/action-setup`** —— 本机 pnpm 已经是仓库 pin 的 10.34.3。
 # 4. 工作区默认不清理，所以要在开头显式 `git clean`，否则上一轮的残留会污染这一轮。
+#
+# 变更路径分流提速（Issue #612）
+# ------------------------------
+# · 由纯 Node 零依赖脚本 `scripts/ci-detect-scope.mjs` 计算变更 scope：
+#     full    —— 核心代码/配置/workflow/混合变更，或 push main / workflow_dispatch / 浅克隆回退
+#     twin3d  —— 纯 `twin-3d/**`（含 `public/twin-3d/**`）变更：快车道 ~2 分钟
+#     desktop —— 纯 `desktop/**` 变更：纳入 PR 门禁 + 桌面快车道冒烟
+#     docs    —— 纯 `docs/**` 或根目录 `*.md` 变更：快检放行
+# · 始终保留同名必需状态检查 job `verify` 与 `smoke`（严禁改名或删掉 Required Checks），
+#   并用 `!= 'false'` 守卫全量步骤，确保任何异常均 100% fail-safe 回退为全量运行。
 # ─────────────────────────────────────────────────────────────────────────────
 name: CI (self-hosted)
 
@@ -66,17 +76,36 @@ jobs:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
 
     steps:
+      # fetch-depth: 0 确保多提交 PR 上 `git merge-base` 始终可用；自托管持久化工作区仅拉增量。
+      # 即便意外退化为浅克隆，`scripts/ci-detect-scope.mjs` 也会 100% fail-safe 回退为 full。
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
-      - name: 桌面端 PR 校验
-        if: github.event_name == 'pull_request'
+      - name: 检测变更范围（CI 路径分流）
+        id: scope
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci-detect-scope.mjs
+
+      # 自托管工作区是持久化的：先清掉上一轮留下的构建产物与配置改写，
+      # 否则 .next 缓存会让「生产构建」这一步变成空跑（实测 18 秒就"成功"）。
+      - name: 清理上一轮残留
         run: |
-          changed_files=$(git diff --name-only HEAD^1 HEAD -- desktop/)
-          if [ -z "$changed_files" ]; then
-            exit 0
-          fi
+          rm -rf .next node_modules/.cache tsconfig.tsbuildinfo twin-3d/dist public/twin-3d
+          git checkout -- src/payload.config.ts 2>/dev/null || true
+          echo "已清理（scope=${{ steps.scope.outputs.scope }}, reason=${{ steps.scope.outputs.reason }}）"
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 核心木桩快检（check:stakes）
+        run: pnpm run check:stakes
+
+      - name: 桌面端校验（lockfile 一致性 + npm run check）
+        if: steps.scope.outputs.run_desktop != 'false'
+        run: |
           cd desktop
           node --input-type=commonjs <<'NODE'
           const assert = require('node:assert/strict')
@@ -88,43 +117,41 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm run check
 
-      # 自托管工作区是持久化的：先清掉上一轮留下的构建产物与配置改写，
-      # 否则 .next 缓存会让「生产构建」这一步变成空跑（实测 18 秒就"成功"）。
-      - name: 清理上一轮残留
+      - name: 安装与校验 twin-3d（lint + typecheck + test + build）
+        if: steps.scope.outputs.run_twin3d != 'false'
         run: |
-          rm -rf .next node_modules/.cache tsconfig.tsbuildinfo twin-3d/dist public/twin-3d
-          git checkout -- src/payload.config.ts 2>/dev/null || true
-          echo "已清理"
+          pnpm --dir twin-3d install --frozen-lockfile
+          pnpm run twin3d:verify
+          pnpm run twin3d:build
+
+      - name: 代码格式检查
+        if: steps.scope.outputs.run_web_verify != 'false' || steps.scope.outputs.scope == 'docs'
+        run: pnpm exec oxfmt --check
 
       # CI 里没有 Figma Make 环境（FIGMA_EID），默认的 src/payload.config.ts
       # （buildFigmaConfig）会让任何 payload 命令直接抛 "Environment ID could not be resolved"。
       - name: 切换到自托管构建配置
+        if: steps.scope.outputs.run_web_verify != 'false'
         run: printf "export { default } from './payload.selfhost.config'\n" > src/payload.config.ts
 
-      - name: 安装依赖
-        run: pnpm install --frozen-lockfile
-
-      - name: 安装与校验 twin-3d（lint + typecheck + test + build）
-        run: |
-          pnpm --dir twin-3d install --frozen-lockfile
-          pnpm run twin3d:verify
-
-      - name: 代码格式检查
-        run: pnpm exec oxfmt --check
-
       - name: ESLint 语义检查
+        if: steps.scope.outputs.run_web_verify != 'false'
         run: pnpm exec eslint . --max-warnings 0
 
       - name: TypeScript 类型检查
+        if: steps.scope.outputs.run_web_verify != 'false'
         run: pnpm exec tsc --noEmit
 
       - name: 领域知识库与规则回归测试
+        if: steps.scope.outputs.run_web_verify != 'false'
         run: pnpm run knowledge:check
 
       - name: 单元测试与覆盖率
+        if: steps.scope.outputs.run_web_verify != 'false'
         run: pnpm run test:coverage
 
       - name: 生产构建
+        if: steps.scope.outputs.run_web_verify != 'false'
         run: |
           pnpm exec payload generate:importmap
           pnpm build
@@ -155,8 +182,78 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 检测变更范围（CI 路径分流）
+        id: scope
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci-detect-scope.mjs
+
+      - name: 文档快车道冒烟放行
+        if: steps.scope.outputs.scope == 'docs'
+        run: |
+          echo "✓ scope=docs（${{ steps.scope.outputs.reason }}）：纯文档变更跳过重型 Web PG 冒烟，Required Check smoke 快速通过"
+
+      - name: 桌面端快车道冒烟（依赖完整 + 全脚本语法检查）
+        if: steps.scope.outputs.scope == 'desktop'
+        run: |
+          cd desktop
+          node --input-type=commonjs <<'NODE'
+          const assert = require('node:assert/strict')
+          const pkg = require('./package.json')
+          const lock = require('./package-lock.json')
+          assert.equal(lock.version, pkg.version, 'package-lock.json 的版本必须与 package.json 一致')
+          assert.equal(lock.packages?.['']?.version, pkg.version, 'lockfile 根软件包版本必须与 package.json 一致')
+          NODE
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --input-type=commonjs <<'NODE'
+          const fs = require('node:fs')
+          const path = require('node:path')
+          const { execFileSync } = require('node:child_process')
+          const pkg = require('./package.json')
+          for (const dep of Object.keys(pkg.dependencies || {})) {
+            require.resolve(dep)
+          }
+          require.resolve('@electron/asar')
+          const files = []
+          const walk = (dir) => {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, entry.name)
+              if (entry.isDirectory()) walk(full)
+              else if (/\.(c?js|mjs)$/.test(entry.name)) files.push(full)
+            }
+          }
+          walk('src')
+          walk('scripts')
+          for (const file of files) {
+            execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' })
+          }
+          console.log(`✓ desktop smoke 通过：runtime deps 完整，${files.length} 个脚本语法无误`)
+          NODE
+
+      - name: twin-3d 快车道冒烟（产物完整 + vendor-zod=0 + 55 个 GLB）
+        if: steps.scope.outputs.scope == 'twin3d'
+        run: |
+          rm -rf twin-3d/dist public/twin-3d
+          pnpm --dir twin-3d install --frozen-lockfile
+          pnpm run twin3d:build
+          test -f public/twin-3d/index.html || { echo "❌ 缺少 public/twin-3d/index.html"; exit 1; }
+          test -s public/twin-3d/index.html || { echo "❌ public/twin-3d/index.html 为空"; exit 1; }
+          zod_chunks=$(find public/twin-3d/assets -maxdepth 1 -name 'vendor-zod*' 2>/dev/null | wc -l | tr -d ' ')
+          echo "vendor-zod chunk 数: ${zod_chunks}"
+          [ "$zod_chunks" -eq 0 ] || { echo "❌ 检测到残留 vendor-zod chunk（期望 0，实际 ${zod_chunks}）"; exit 1; }
+          src_glb_count=$(find twin-3d/public/models -name '*.glb' 2>/dev/null | wc -l | tr -d ' ')
+          dist_glb_count=$(find public/twin-3d/models -name '*.glb' -size +0c 2>/dev/null | wc -l | tr -d ' ')
+          echo "GLB 模型数: dist=${dist_glb_count}, src=${src_glb_count}"
+          [ "$dist_glb_count" -ge 55 ] || { echo "❌ public/twin-3d/models 非空 .glb 不足 55 个（实际 ${dist_glb_count}）"; exit 1; }
+          [ "$dist_glb_count" -eq "$src_glb_count" ] || { echo "❌ 构建产物 .glb 数（${dist_glb_count}）与源码（${src_glb_count}）不一致"; exit 1; }
+          echo "✓ twin-3d smoke 通过：public/twin-3d/index.html 就位、vendor-zod=0、${dist_glb_count} 个 .glb 完整"
 
       - name: 确保本机 PostgreSQL 可用
+        if: steps.scope.outputs.run_web_smoke != 'false'
         run: bash scripts/dev-db-ensure.sh
 
       # ⚠️ 用的是 **CI 专用库 fmkj_ci**，不是开发用的 fmkj。
@@ -169,23 +266,32 @@ jobs:
       # 生产服务没有 stdin，于是**永远卡在这里**，冒烟测试挂死到超时。
       # 从零 create database + 只用 `payload migrate` 建表就没有这个问题。
       - name: 清理上一轮残留
+        if: steps.scope.outputs.run_web_smoke != 'false'
         run: |
           rm -rf .next tsconfig.tsbuildinfo twin-3d/dist public/twin-3d
           git checkout -- src/payload.config.ts 2>/dev/null || true
 
       - name: 切换到自托管构建配置
+        if: steps.scope.outputs.run_web_smoke != 'false'
         run: printf "export { default } from './payload.selfhost.config'\n" > src/payload.config.ts
 
       - name: 安装依赖
+        if: steps.scope.outputs.run_web_smoke != 'false'
         run: pnpm install --frozen-lockfile
 
       - name: 安装并构建 twin-3d 到 public/twin-3d
+        if: steps.scope.outputs.run_web_smoke != 'false'
         run: |
           pnpm --dir twin-3d install --frozen-lockfile
           pnpm run twin3d:build
           test -f public/twin-3d/index.html || { echo "❌ 缺少 public/twin-3d/index.html"; exit 1; }
+          zod_chunks=$(find public/twin-3d/assets -maxdepth 1 -name 'vendor-zod*' 2>/dev/null | wc -l | tr -d ' ')
+          [ "$zod_chunks" -eq 0 ] || { echo "❌ 检测到残留 vendor-zod chunk（期望 0，实际 ${zod_chunks}）"; exit 1; }
+          dist_glb_count=$(find public/twin-3d/models -name '*.glb' -size +0c 2>/dev/null | wc -l | tr -d ' ')
+          [ "$dist_glb_count" -ge 55 ] || { echo "❌ public/twin-3d/models 非空 .glb 不足 55 个（实际 ${dist_glb_count}）"; exit 1; }
 
       - name: 重建 CI 专用库
+        if: steps.scope.outputs.run_web_smoke != 'false'
         run: |
           set +e   # 诊断阶段不许任何命令中断我们
           {
@@ -203,10 +309,12 @@ jobs:
           node scripts/ci-reset-db.mjs
 
       - name: 跑数据库迁移
+        if: steps.scope.outputs.run_web_smoke != 'false'
         run: pnpm exec payload migrate
 
       - name: 造种子数据（账号 + 示例项目）
         id: seed
+        if: steps.scope.outputs.run_web_smoke != 'false'
         run: |
           pnpm exec payload run --input '{"scriptPath":"scripts/seed-smoke.ts"}' | tee /tmp/seed.log
           echo "project_id=$(grep -oE 'SMOKE_PROJECT_ID=\S+' /tmp/seed.log | tail -1 | cut -d= -f2)" >> "$GITHUB_OUTPUT"
@@ -217,6 +325,7 @@ jobs:
       #   ② 生产模式更接近线上，冒烟的价值更高。
       # 切到 :3100 是为了不和用户的 :3000 撞端口。
       - name: 生产构建
+        if: steps.scope.outputs.run_web_smoke != 'false'
         run: |
           pnpm exec payload generate:importmap
           pnpm build
@@ -228,6 +337,7 @@ jobs:
       #    好处是**冒烟测的就是生产镜像里跑的那份产物**。
       # standalone 产物不自带静态资源，要手工把 .next/static 和 public 拷进去。
       - name: 组装 standalone 产物
+        if: steps.scope.outputs.run_web_smoke != 'false'
         run: |
           # ⚠️ `cp -r src dst` 在 dst 已存在时会套娃成 dst/src/ —— 自托管工作区
           # 上一轮留下的 .next/standalone/.next/static 会让这一轮变成
@@ -247,6 +357,7 @@ jobs:
           ls .next/standalone/server.js
 
       - name: 启动服务并等待就绪
+        if: steps.scope.outputs.run_web_smoke != 'false'
         env:
           HOSTNAME: '127.0.0.1'
         run: |
@@ -295,6 +406,7 @@ jobs:
       # ⚠️ 必须有整体超时：实测冒烟曾在某一页无限等待，把 runner 占住 12 分钟不结束。
       # `timeout` 命令在 macOS 上不存在，用 perl 的 alarm 实现（同 CI 里的其它写法）。
       - name: 页面冒烟测试
+        if: steps.scope.outputs.run_web_smoke != 'false'
         env:
           SMOKE_PROJECT_ID: ${{ steps.seed.outputs.project_id }}
         run: |
