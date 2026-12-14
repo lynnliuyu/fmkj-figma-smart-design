@@ -3,12 +3,12 @@
  * 原创零版权高定极简建筑氛围背景音乐生成器（Issue #626）
  *
  * 声学设计（参考北欧极简建筑展厅 / 坂本龙一 & Nils Frahm 极简毛毡钢琴氛围）：
- * - 52 秒无缝循环（16 小节 × 3.25s/小节，C 大调 / F 大调九和弦极简呼吸留白编配）
+ * - 34.2 秒无缝循环（12 小节 × 2.85s/小节，C 大调 / F 大调九和弦极简呼吸留白编配）
  * - 真实双段衰减毛毡钢琴（双段音板起落包络：瞬态泛音绽放 + 柔和长余韵，8 次轻微非谐泛音 + 双弦微失谐 + 毛毡击弦微瞬态）
  * - 极轻暖云空气弦乐长音垫（微失谐 6 声部立体声柔光铺底，低中频温润低通，零廉价电子锯齿/管风琴感）
  * - 8 通道 Hadamard 反馈延迟网络（FDN）+ 级联 Schroeder 全通扩散立体声建筑展厅混响（RT60 ≈ 4.1s）
  * - 8 秒自然混响尾音折返叠加 + 首尾 2 秒等功率交叉淡变确保零接缝咔哒声
- * - FFmpeg 线性增益精确校准至约 -20.0 LUFS（48kHz / 128k 立体声 MP3，体积 <= 1.2 MB）
+ * - FFmpeg 线性增益精确校准至约 -20.0 LUFS（44.1kHz / 56k 立体声 MP3，体积 <= 320 KB，守住 public/ 40 MiB 预算）
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -18,16 +18,17 @@ import path from 'node:path'
 const ROOT = path.resolve(import.meta.dirname, '..')
 const OUTPUT_MP3 = path.join(ROOT, 'public/audio/home-ambient.mp3')
 
-const SAMPLE_RATE = 48_000
-const BAR_SEC = 3.25
-const TOTAL_BARS = 16
-const LOOP_SEC = BAR_SEC * TOTAL_BARS // 52.0s
+const SAMPLE_RATE = 44_100
+const BAR_SEC = 2.85
+const TOTAL_BARS = 12
+const LOOP_SEC = BAR_SEC * TOTAL_BARS // 34.2s
 const TAIL_SEC = 8.0
 const CROSSFADE_SEC = 2.0
-const RENDER_SEC = LOOP_SEC + TAIL_SEC // 60.0s
+const RENDER_SEC = LOOP_SEC + TAIL_SEC // 42.2s
 const LOOP_SAMPLES = Math.round(LOOP_SEC * SAMPLE_RATE)
 const RENDER_SAMPLES = Math.round(RENDER_SEC * SAMPLE_RATE)
 const TARGET_LUFS = -20.0
+const OUTPUT_BITRATE = '56k'
 
 function midiToHz(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12)
@@ -44,8 +45,9 @@ function createPrng(seed) {
 }
 
 /**
- * 16 小节极简建筑展厅九和弦进行（Cmaj9 / Fmaj9 / Am9 / Dm9 / G6(9)）：
- * 采用舒展留白式分解和弦与诗意短句（每小节仅 3–5 个错落钢琴音，留足建筑空间混响呼吸）。
+ * 12 小节极简建筑展厅九和弦进行（Cmaj9 / Fmaj9 / Em9 / Dm9 / G6(9)）：
+ * 分为「晨光入室 → 通透微光 → 暮色归位」三段起承转合，每小节仅 3–5 个错落毛毡钢琴音，
+ * 留足建筑空间混响呼吸并由末小节 G6(9) 顺滑衔回首小节 Cmaj9。
  */
 const BARS = [
   // Phrase A — 晨光入室（开阔静谧）
@@ -54,10 +56,10 @@ const BARS = [
     pad: [48, 55, 64, 71],
     notes: [
       { beat: 0.0, midi: 48, vel: 0.56 },
-      { beat: 0.14, midi: 55, vel: 0.44 },
-      { beat: 0.95, midi: 62, vel: 0.54 },
-      { beat: 1.78, midi: 64, vel: 0.48 },
-      { beat: 2.52, midi: 71, vel: 0.42 },
+      { beat: 0.13, midi: 55, vel: 0.44 },
+      { beat: 0.88, midi: 62, vel: 0.54 },
+      { beat: 1.64, midi: 64, vel: 0.48 },
+      { beat: 2.32, midi: 71, vel: 0.42 },
     ],
   },
   {
@@ -65,9 +67,9 @@ const BARS = [
     pad: [52, 59, 64, 71],
     notes: [
       { beat: 0.0, midi: 52, vel: 0.52 },
-      { beat: 0.88, midi: 67, vel: 0.5 },
-      { beat: 1.85, midi: 74, vel: 0.46 },
-      { beat: 2.65, midi: 71, vel: 0.36 },
+      { beat: 0.82, midi: 67, vel: 0.5 },
+      { beat: 1.7, midi: 74, vel: 0.46 },
+      { beat: 2.44, midi: 71, vel: 0.36 },
     ],
   },
   {
@@ -75,10 +77,10 @@ const BARS = [
     pad: [53, 60, 69, 76],
     notes: [
       { beat: 0.0, midi: 53, vel: 0.58 },
-      { beat: 0.15, midi: 60, vel: 0.45 },
-      { beat: 0.98, midi: 67, vel: 0.54 },
-      { beat: 1.82, midi: 76, vel: 0.5 },
-      { beat: 2.68, midi: 72, vel: 0.38 },
+      { beat: 0.14, midi: 60, vel: 0.45 },
+      { beat: 0.9, midi: 67, vel: 0.54 },
+      { beat: 1.68, midi: 76, vel: 0.5 },
+      { beat: 2.46, midi: 72, vel: 0.38 },
     ],
   },
   {
@@ -86,63 +88,20 @@ const BARS = [
     pad: [53, 60, 67, 74],
     notes: [
       { beat: 0.0, midi: 53, vel: 0.5 },
-      { beat: 1.1, midi: 69, vel: 0.48 },
-      { beat: 2.15, midi: 74, vel: 0.44 },
+      { beat: 1.02, midi: 69, vel: 0.48 },
+      { beat: 1.98, midi: 74, vel: 0.44 },
     ],
   },
-  // Phrase B — 光影掠过石材（温润内敛）
-  {
-    bass: 45,
-    pad: [45, 52, 60, 67],
-    notes: [
-      { beat: 0.0, midi: 45, vel: 0.56 },
-      { beat: 0.16, midi: 52, vel: 0.44 },
-      { beat: 0.96, midi: 59, vel: 0.52 },
-      { beat: 1.72, midi: 64, vel: 0.48 },
-      { beat: 2.48, midi: 71, vel: 0.44 },
-    ],
-  },
-  {
-    bass: 43,
-    pad: [43, 50, 59, 67],
-    notes: [
-      { beat: 0.0, midi: 43, vel: 0.5 },
-      { beat: 0.92, midi: 62, vel: 0.48 },
-      { beat: 1.88, midi: 67, vel: 0.46 },
-      { beat: 2.62, midi: 74, vel: 0.38 },
-    ],
-  },
-  {
-    bass: 41,
-    pad: [53, 60, 67, 72],
-    notes: [
-      { beat: 0.0, midi: 53, vel: 0.56 },
-      { beat: 0.14, midi: 60, vel: 0.44 },
-      { beat: 0.94, midi: 69, vel: 0.52 },
-      { beat: 1.78, midi: 72, vel: 0.46 },
-      { beat: 2.58, midi: 76, vel: 0.42 },
-    ],
-  },
-  {
-    bass: 43,
-    pad: [43, 50, 60, 67],
-    notes: [
-      { beat: 0.0, midi: 43, vel: 0.52 },
-      { beat: 0.88, midi: 57, vel: 0.44 },
-      { beat: 1.78, midi: 62, vel: 0.48 },
-      { beat: 2.55, midi: 71, vel: 0.4 },
-    ],
-  },
-  // Phrase C — 通透玻璃高空（轻盈上扬，高音微光）
+  // Phrase B — 通透玻璃高空（轻盈上扬，高音微光）
   {
     bass: 36,
     pad: [48, 55, 64, 74],
     notes: [
       { beat: 0.0, midi: 48, vel: 0.58 },
-      { beat: 0.15, midi: 55, vel: 0.46 },
-      { beat: 0.92, midi: 64, vel: 0.52 },
-      { beat: 1.66, midi: 74, vel: 0.5 },
-      { beat: 2.42, midi: 79, vel: 0.42 },
+      { beat: 0.14, midi: 55, vel: 0.46 },
+      { beat: 0.85, midi: 64, vel: 0.52 },
+      { beat: 1.54, midi: 74, vel: 0.5 },
+      { beat: 2.24, midi: 79, vel: 0.42 },
     ],
   },
   {
@@ -150,9 +109,9 @@ const BARS = [
     pad: [52, 59, 67, 74],
     notes: [
       { beat: 0.0, midi: 52, vel: 0.54 },
-      { beat: 0.86, midi: 71, vel: 0.5 },
-      { beat: 1.72, midi: 76, vel: 0.48 },
-      { beat: 2.56, midi: 74, vel: 0.38 },
+      { beat: 0.8, midi: 71, vel: 0.5 },
+      { beat: 1.6, midi: 76, vel: 0.48 },
+      { beat: 2.36, midi: 74, vel: 0.38 },
     ],
   },
   {
@@ -160,10 +119,10 @@ const BARS = [
     pad: [53, 60, 69, 76],
     notes: [
       { beat: 0.0, midi: 53, vel: 0.58 },
-      { beat: 0.14, midi: 60, vel: 0.46 },
-      { beat: 0.95, midi: 69, vel: 0.54 },
-      { beat: 1.76, midi: 76, vel: 0.52 },
-      { beat: 2.54, midi: 81, vel: 0.38 },
+      { beat: 0.13, midi: 60, vel: 0.46 },
+      { beat: 0.88, midi: 69, vel: 0.54 },
+      { beat: 1.62, midi: 76, vel: 0.52 },
+      { beat: 2.34, midi: 81, vel: 0.38 },
     ],
   },
   {
@@ -171,20 +130,20 @@ const BARS = [
     pad: [50, 57, 65, 72],
     notes: [
       { beat: 0.0, midi: 50, vel: 0.54 },
-      { beat: 0.94, midi: 64, vel: 0.5 },
-      { beat: 1.88, midi: 72, vel: 0.48 },
-      { beat: 2.66, midi: 76, vel: 0.38 },
+      { beat: 0.86, midi: 64, vel: 0.5 },
+      { beat: 1.72, midi: 72, vel: 0.48 },
+      { beat: 2.45, midi: 76, vel: 0.38 },
     ],
   },
-  // Phrase D — 暮色沉静归位（缓缓收拢，无缝衔回 Bar 0）
+  // Phrase C — 暮色沉静归位（缓缓收拢，无缝衔回 Bar 0）
   {
     bass: 41,
     pad: [53, 60, 67, 76],
     notes: [
       { beat: 0.0, midi: 53, vel: 0.54 },
-      { beat: 0.16, midi: 60, vel: 0.42 },
-      { beat: 1.02, midi: 69, vel: 0.48 },
-      { beat: 2.02, midi: 74, vel: 0.44 },
+      { beat: 0.15, midi: 60, vel: 0.42 },
+      { beat: 0.94, midi: 69, vel: 0.48 },
+      { beat: 1.86, midi: 74, vel: 0.44 },
     ],
   },
   {
@@ -192,8 +151,8 @@ const BARS = [
     pad: [52, 59, 64, 71],
     notes: [
       { beat: 0.0, midi: 52, vel: 0.5 },
-      { beat: 0.96, midi: 64, vel: 0.46 },
-      { beat: 1.96, midi: 71, vel: 0.44 },
+      { beat: 0.88, midi: 64, vel: 0.46 },
+      { beat: 1.8, midi: 71, vel: 0.44 },
     ],
   },
   {
@@ -201,9 +160,9 @@ const BARS = [
     pad: [50, 57, 64, 72],
     notes: [
       { beat: 0.0, midi: 50, vel: 0.5 },
-      { beat: 0.16, midi: 57, vel: 0.4 },
-      { beat: 1.04, midi: 64, vel: 0.46 },
-      { beat: 2.06, midi: 72, vel: 0.42 },
+      { beat: 0.15, midi: 57, vel: 0.4 },
+      { beat: 0.96, midi: 64, vel: 0.46 },
+      { beat: 1.9, midi: 72, vel: 0.42 },
     ],
   },
   {
@@ -211,9 +170,9 @@ const BARS = [
     pad: [43, 50, 57, 67],
     notes: [
       { beat: 0.0, midi: 43, vel: 0.5 },
-      { beat: 0.94, midi: 57, vel: 0.44 },
-      { beat: 1.92, midi: 62, vel: 0.44 },
-      { beat: 2.68, midi: 67, vel: 0.36 },
+      { beat: 0.86, midi: 57, vel: 0.44 },
+      { beat: 1.76, midi: 62, vel: 0.44 },
+      { beat: 2.46, midi: 67, vel: 0.36 },
     ],
   },
 ]
@@ -547,11 +506,11 @@ function main() {
   const padL = new Float64Array(RENDER_SAMPLES)
   const padR = new Float64Array(RENDER_SAMPLES)
 
-  // 1. 编排 16 小节极简留白毛毡钢琴（自然微揉拍 + 温润力度呼吸）
+  // 1. 编排 12 小节极简留白毛毡钢琴（自然微揉拍 + 温润力度呼吸）
   for (let bar = 0; bar < TOTAL_BARS; bar += 1) {
     const spec = BARS[bar]
     const barStart = bar * BAR_SEC
-    const phraseGain = bar < 4 ? 0.92 : bar < 8 ? 0.98 : bar < 12 ? 1.05 : 0.9
+    const phraseGain = bar < 4 ? 0.94 : bar < 8 ? 1.04 : 0.91
 
     for (const note of spec.notes) {
       const humanizeSec = (rand() - 0.5) * 0.024
@@ -560,7 +519,7 @@ function main() {
         pianoL,
         pianoR,
         {
-          startSec: Math.max(0, barStart + note.beat + humanizeSec),
+          startSec: Math.max(0, barStart + note.beat * (BAR_SEC / 3.0) + humanizeSec),
           midi: note.midi,
           velocity: note.vel * phraseGain * velJitter,
           durationSec: BAR_SEC * 1.15,
@@ -618,7 +577,7 @@ function main() {
     loopR[endIdx] *= 0.85 + 0.15 * w
   }
 
-  // 5. 临时 WAV → 实测响度 → 精确线性增益校准至约 -20.0 LUFS → 压制 48kHz / 128k MP3
+  // 5. 临时 WAV → 实测响度 → 精确线性增益校准至约 -20.0 LUFS → 压制 44.1kHz / 56k 立体声 MP3
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eevee-ambient-'))
   const rawWav = path.join(tmpDir, 'raw.wav')
   fs.mkdirSync(path.dirname(OUTPUT_MP3), { recursive: true })
@@ -649,7 +608,9 @@ function main() {
         '-c:a',
         'libmp3lame',
         '-b:a',
-        '128k',
+        OUTPUT_BITRATE,
+        '-compression_level',
+        '0',
         '-metadata',
         'title=Eevee Architectural Ambient',
         '-metadata',

@@ -135,12 +135,12 @@ describe('useHomeAmbientAudio & AmbientAudioButton (#626)', () => {
     expect(unhandledErrors).toHaveLength(0)
   })
 
-  it('keeps original public/audio/home-ambient.mp3 present and strictly <= 1.2 MB', () => {
+  it('keeps original public/audio/home-ambient.mp3 present and strictly <= 320 KB', () => {
     const filePath = path.resolve(process.cwd(), 'public/audio/home-ambient.mp3')
     expect(fs.existsSync(filePath)).toBe(true)
     const sizeBytes = fs.statSync(filePath).size
     expect(sizeBytes).toBeGreaterThan(100_000)
-    expect(sizeBytes).toBeLessThanOrEqual(1.2 * 1024 * 1024)
+    expect(sizeBytes).toBeLessThanOrEqual(320 * 1024)
   })
 
   it('unlocks silently on first pointerdown/keydown with ~1.8s fade-in when browser blocks autoplay (0 unhandled rejections)', async () => {
