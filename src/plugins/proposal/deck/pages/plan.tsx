@@ -19,14 +19,22 @@ import {
   type DeckCtx,
 } from '../parts'
 
-/** 需求色带（4 栏渐变） */
+/** 极简需求四栏：去掉饱和渐变横幅，改为瑞士画册 1px 细线排版条 */
 function NeedsBand({ ctx }: { ctx: DeckCtx }) {
   return (
-    <div className="grid min-h-[48px] w-full shrink-0 grid-cols-4 overflow-hidden rounded-(--deck-radius-sm) border border-(--deck-panel-border) bg-linear-to-r from-doc-soft to-doc-soft-to">
-      {ctx.m.needs.map((n) => (
-        <div key={n.label} className="flex min-w-0 items-center gap-[14px] px-[18px] py-[10px]">
-          <p className="doc-body shrink-0 text-[13px] leading-normal text-doc-muted">{n.label}</p>
-          <p className="doc-strong min-w-0 text-[17px] leading-[1.35] wrap-anywhere">{n.value}</p>
+    <div className="grid min-h-[54px] w-full shrink-0 grid-cols-4 divide-x divide-doc-rule/70 border-y border-doc-rule/80 py-[10px]">
+      {ctx.m.needs.map((n, i) => (
+        <div
+          key={n.label}
+          className={cn(
+            'flex min-w-0 flex-col justify-center gap-[3px]',
+            i === 0 ? 'pr-[18px]' : 'px-[18px]',
+          )}
+        >
+          <p className="doc-body text-[11px] leading-none tracking-[0.08em] text-doc-muted/85">
+            {n.label}
+          </p>
+          <p className="doc-strong min-w-0 text-[15.5px] leading-[1.35] wrap-anywhere">{n.value}</p>
         </div>
       ))}
     </div>
@@ -111,21 +119,21 @@ export function PlanPage({
         </div>
         <div className="flex w-[368px] shrink-0 flex-col gap-[12px] overflow-hidden">
           <SectionTitle title="点位索引" note={`${s.points.length}点 / ${s.types}类设备`} />
-          <div className="flex flex-col">
+          <div className="flex flex-col border-t border-doc-rule/80">
             {perPoint
               ? s.points.map((p) => (
                   <div
                     key={p.id}
-                    className="flex items-center gap-[12px] border-b border-doc-rule"
+                    className="flex items-center gap-[12px] border-b border-doc-rule/70"
                     style={{ height: ROW }}
                   >
-                    <PointMarker type={p.deviceType} className="size-[24px] shrink-0" />
+                    <PointMarker type={p.deviceType} className="size-[22px] shrink-0" />
                     <div className="min-w-0 flex-1 leading-[1.35]">
-                      <p className="doc-body line-clamp-2 text-[16px] leading-[1.4] wrap-anywhere">
+                      <p className="doc-body line-clamp-2 text-[15px] leading-[1.4] wrap-anywhere">
                         {p.room} · {p.typeName}
                       </p>
                     </div>
-                    <p className="doc-latin max-w-[116px] shrink-0 text-right text-[12px] leading-[1.35] text-doc-muted wrap-anywhere">
+                    <p className="doc-latin max-w-[116px] shrink-0 text-right text-[11.5px] leading-[1.35] text-doc-muted tabular-nums wrap-anywhere">
                       {p.ref ?? (p.productId ? '未纳入本次报价' : '待选型')} / 1
                       {m.itemOf.get(p.ref ?? '')?.unit ?? '个'}
                     </p>
@@ -139,7 +147,7 @@ export function PlanPage({
                   return (
                     <div
                       key={g.key}
-                      className="flex items-center gap-[10px] border-b border-doc-rule"
+                      className="flex items-center gap-[12px] border-b border-doc-rule/70"
                       style={{ height: groupRow }}
                     >
                       <span className="flex min-w-[42px] shrink-0 items-center -space-x-1">
@@ -152,13 +160,16 @@ export function PlanPage({
                         ))}
                       </span>
                       <div className="min-w-0 flex-1 leading-[1.35]">
-                        <p className="doc-body line-clamp-2 text-[16px] leading-[1.3] wrap-anywhere">
-                          {g.name} · {g.points.length}点
+                        <p className="doc-strong line-clamp-2 text-[15px] leading-[1.35] wrap-anywhere">
+                          {g.name}{' '}
+                          <span className="doc-latin font-normal text-doc-muted tabular-nums">
+                            · {g.points.length}点
+                          </span>
                         </p>
                         <p
                           className={cn(
-                            'doc-body line-clamp-2 leading-[1.35] text-doc-muted wrap-anywhere',
-                            groupRow < 60 ? 'text-[12px]' : 'text-[13px]',
+                            'doc-body mt-[2px] line-clamp-2 leading-[1.35] text-doc-muted wrap-anywhere',
+                            groupRow < 60 ? 'text-[11.5px]' : 'text-[12.5px]',
                           )}
                         >
                           {types
@@ -169,7 +180,7 @@ export function PlanPage({
                             .join('  ')}
                         </p>
                       </div>
-                      <p className="doc-latin max-w-[78px] shrink-0 text-right text-[12px] leading-[1.4] text-doc-muted wrap-anywhere">
+                      <p className="doc-latin max-w-[78px] shrink-0 text-right text-[11.5px] leading-[1.4] text-doc-muted tabular-nums wrap-anywhere">
                         {refs.slice(0, 3).join(' ')}
                         {refs.length > 3 ? ' …' : ''}
                       </p>
@@ -178,14 +189,14 @@ export function PlanPage({
                 })}
             {!perPoint && hidden > 0 ? (
               <p
-                className="doc-body flex items-center border-b border-doc-rule text-[13px] text-doc-muted"
+                className="doc-body flex items-center border-b border-doc-rule/70 text-[12.5px] text-doc-muted"
                 style={{ height: groupRow }}
               >
                 另有 {hidden} 个空间，详见各空间章节与报价明细
               </p>
             ) : null}
           </div>
-          <p className="doc-body text-[13px] leading-[1.65] text-doc-muted">{m.indexNote}</p>
+          <p className="doc-body text-[12.5px] leading-[1.65] text-doc-muted/90">{m.indexNote}</p>
         </div>
       </div>
     </Slide>

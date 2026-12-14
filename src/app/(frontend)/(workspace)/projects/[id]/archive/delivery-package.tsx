@@ -198,13 +198,17 @@ export function DeliveryPackage({
   return (
     <section
       aria-labelledby="package-title"
-      className="rounded-[var(--radius-container)] bg-card shadow-xs ring-1 ring-border"
+      data-slot="archive-delivery-package"
+      className="flex min-w-0 flex-col overflow-hidden rounded-2xl bg-card text-card-foreground shadow-2xs ring-1 ring-border/80"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b px-5 py-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <h3 id="package-title" className="text-base font-semibold">
-            交付资料包
-          </h3>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-6 py-4">
+        <div className="flex min-w-0 items-baseline gap-2.5">
+          <h2 id="package-title" className="text-sm font-medium tracking-[-0.01em] text-foreground">
+            交付文件打包导出
+          </h2>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            已选 {chosen.length}/{docs.filter((d) => d.url).length}
+          </span>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button
@@ -217,18 +221,23 @@ export function DeliveryPackage({
             label="下载 ZIP"
           />
           <Button
+            variant="primary"
             size="sm"
             isDisabled={busy || !chosen.length}
             isLoading={busy}
             onClick={() => void build('pdf')}
             icon={<FileStack />}
-            label="合并为一份 PDF"
+            label="合并 PDF"
           />
         </div>
       </div>
 
       {progress ? (
-        <div className="space-y-1.5 border-b px-5 py-3" role="status" aria-live="polite">
+        <div
+          className="space-y-1.5 border-b border-border/70 bg-subtle/40 px-6 py-3"
+          role="status"
+          aria-live="polite"
+        >
           <div className="flex justify-between text-xs text-muted-foreground">
             <span>{progress.label}…</span>
             <span className="tabular-nums">
@@ -244,9 +253,12 @@ export function DeliveryPackage({
         </div>
       ) : null}
 
-      <ul className="divide-y">
+      <ul className="divide-y divide-border/60">
         {docs.map((d) => (
-          <li key={d.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3">
+          <li
+            key={d.key}
+            className="flex flex-wrap items-center gap-x-3 gap-y-2 px-6 py-3 transition-colors hover:bg-subtle/35"
+          >
             <CheckboxInput
               label={'选择'}
               isLabelHidden
@@ -259,15 +271,17 @@ export function DeliveryPackage({
             <label
               htmlFor={`pkg-${d.key}`}
               className={cn(
-                // min-w-44 在 390px 下会把标题挤成两行（「售后维 / 保卡」），窄屏不再强制最小宽度
-                'flex flex-1 items-center gap-2 sm:min-w-44',
+                'flex min-w-0 flex-1 items-baseline gap-2',
                 !d.url && 'text-muted-foreground',
               )}
             >
-              {/* nowrap：标题都不长，窄屏下被挤成「售后维 / 保卡」比换行更难读 */}
-              <span className="text-sm font-medium whitespace-nowrap">{d.title}</span>
-              {d.note ? (
-                <span className="text-xs text-muted-foreground tabular-nums">{d.note}</span>
+              <span className="text-sm font-medium whitespace-nowrap text-foreground">
+                {d.title}
+              </span>
+              {d.note && !(d.key === 'quote' && quotes.length > 1) ? (
+                <span className="truncate text-xs text-muted-foreground tabular-nums">
+                  {d.note}
+                </span>
               ) : null}
             </label>
             {d.key === 'quote' && quotes.length > 1 ? (

@@ -2,6 +2,7 @@
 /** 场景原图上的可更新产品图叠层：设备位置来自模板，型号与图片来自当前点位。 */
 import Image from 'next/image'
 
+import { PointMarker } from '@/components/point-marker'
 import { deviceTypeOf } from '@/lib/device-types'
 import type { SceneVisual } from '@/lib/scene-visuals'
 import { cn } from '@/lib/utils'
@@ -12,7 +13,8 @@ type Rect = { x: number; y: number; w: number; h: number }
 type Target = { x: number; y: number }
 type Placement = Rect & { callout: SceneProductCallout; target: Target }
 
-const OVERLAY_TEXT = 'text-white [text-shadow:0_1px_3px_#000,0_0_7px_#0008]'
+const CAPTION_PILL =
+  'rounded-full bg-black/50 px-[10px] py-[3px] text-[10px] leading-[1.35] !text-white/92 backdrop-blur-[4px]'
 
 const clamp = (n: number, min: number, max: number) =>
   Math.min(Math.max(n, min), Math.max(min, max))
@@ -187,8 +189,8 @@ export function SceneProductFigure({
       {note ? (
         <figcaption
           className={cn(
-            'doc-body absolute top-[10px] left-[10px] max-w-[calc(100%-20px)] text-[10px] leading-[1.4]',
-            OVERLAY_TEXT,
+            'doc-body absolute top-[12px] left-[12px] max-w-[calc(100%-24px)] truncate',
+            CAPTION_PILL,
           )}
         >
           {note}
@@ -210,17 +212,16 @@ export function SceneProductFigure({
               .filter(Boolean)
               .join(' · ')}
             className={cn(
-              'absolute flex items-center gap-[8px] rounded-[8px] bg-black/42 px-[6px] py-[4px] ring-1 ring-white/15 backdrop-blur-[2px]',
+              'absolute flex items-center gap-[8px] rounded-[10px] bg-white/94 px-[8px] py-[5px] shadow-[0_4px_14px_rgba(0,0,0,0.14)] ring-1 ring-black/8 backdrop-blur-[6px]',
               imageOnRight && 'flex-row-reverse',
-              OVERLAY_TEXT,
             )}
             style={{ left: x, top: y, width: w, height: h }}
           >
             <span
               data-scene-product-image
               className={cn(
-                'flex shrink-0 items-center justify-center rounded-[5px] bg-white/92 p-[2px]',
-                compact ? 'size-[40px]' : 'size-[48px]',
+                'flex shrink-0 items-center justify-center rounded-[7px] bg-neutral-100/90 p-[3px]',
+                compact ? 'size-[40px]' : 'size-[46px]',
               )}
             >
               {image ? (
@@ -230,30 +231,31 @@ export function SceneProductFigure({
                   width={96}
                   height={96}
                   loading={lazy ? 'lazy' : 'eager'}
-                  className="size-full object-contain drop-shadow-[0_2px_4px_#0006]"
+                  className="size-full object-contain"
                 />
               ) : (
-                <span className="doc-body text-center text-[9px] leading-[1.35] text-neutral-700 [text-shadow:none]">
-                  {stateLabel(callout)}
-                </span>
+                <PointMarker
+                  type={callout.deviceType}
+                  className={compact ? 'size-[24px]' : 'size-[28px]'}
+                />
               )}
             </span>
             <div
               className={cn('flex min-w-0 flex-1 flex-col gap-[2px]', imageOnRight && 'text-right')}
             >
-              <p className="doc-body flex items-center justify-between gap-[4px] text-[10px] leading-[1.25]">
+              <p className="doc-latin flex items-center justify-between gap-[4px] text-[10px] leading-[1.2] !text-[#6e6e73] tabular-nums">
                 <span className="truncate">{codes}</span>
-                <span className="shrink-0">×{callout.count}</span>
+                <span className="shrink-0 font-medium !text-[#1d1d1f]">×{callout.count}</span>
               </p>
               <p
                 className={cn(
-                  'doc-strong truncate leading-[1.3]',
+                  'doc-strong truncate leading-[1.3] !text-[#1d1d1f]',
                   compact ? 'text-[11px]' : 'text-[12px]',
                 )}
               >
                 {title}
               </p>
-              <p className="doc-latin truncate text-[9px] leading-[1.3] opacity-85">
+              <p className="doc-latin truncate text-[9.5px] leading-[1.25] !text-[#6e6e73]">
                 {callout.product?.sku || typeName}
               </p>
             </div>
@@ -261,7 +263,7 @@ export function SceneProductFigure({
         )
       })}
       {hidden ? (
-        <p className={cn('doc-body absolute right-[10px] bottom-[10px] text-[10px]', OVERLAY_TEXT)}>
+        <p className={cn('doc-body absolute right-[12px] bottom-[12px]', CAPTION_PILL)}>
           另 {hidden} 组配置，见清单
         </p>
       ) : null}

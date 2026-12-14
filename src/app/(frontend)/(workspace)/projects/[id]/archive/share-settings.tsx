@@ -1,8 +1,9 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { KeyRound } from 'lucide-react'
+import { ChevronDown, KeyRound } from 'lucide-react'
 
+import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { DateTimeInput } from '@astryxdesign/core/DateTimeInput'
@@ -11,6 +12,7 @@ import { Field } from '@astryxdesign/core/Field'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { useToast } from '@astryxdesign/core/Toast'
 import type { presentShareConfig } from '@/lib/project-access'
+import { cn } from '@/lib/utils'
 
 import { setShareSettings } from './actions'
 
@@ -32,18 +34,33 @@ function toLocalInput(iso: string | null | undefined): string {
 export function ShareSettings({
   projectId,
   config,
+  embedded = false,
+  defaultExpanded = !embedded,
 }: {
   projectId: string
   config: ReturnType<typeof presentShareConfig>
+  /** 嵌入右侧综合卡时去掉外层重复边框，并默认折叠表单保持页面克制。 */
+  embedded?: boolean
+  defaultExpanded?: boolean
 }) {
+  const [expanded, setExpanded] = useState(defaultExpanded)
   const [expiresAt, setExpiresAt] = useState(toLocalInput(config.expiresAt))
+  const [savedExpiresAt, setSavedExpiresAt] = useState<string | null>(config.expiresAt ?? null)
   const [password, setPassword] = useState('')
   const [clearPassword, setClearPassword] = useState(false)
   const [saving, startSave] = useTransition()
   const showToast = useToast()
 
   const [hasPassword, setHasPassword] = useState(config.hasPassword)
-  const expired = Boolean(config.expiresAt) && Date.parse(config.expiresAt as string) < Date.now()
+  const expired = Boolean(savedExpiresAt) && Date.parse(savedExpiresAt as string) < Date.now()
+  const statusSummary = [
+    savedExpiresAt
+      ? expired
+        ? '链接已过期'
+        : `有效至 ${new Date(savedExpiresAt).toLocaleDateString('zh-CN')}`
+      : '永久有效',
+    hasPassword ? '已设访问密码' : '无需密码',
+  ].join(' · ')
 
   function save() {
     startSave(async () => {
@@ -59,6 +76,7 @@ export function ShareSettings({
       setPassword('')
       setClearPassword(false)
       setHasPassword(res.config.hasPassword)
+      setSavedExpiresAt(res.config.expiresAt ?? null)
       showToast({
         body: (
           <>
@@ -72,6 +90,96 @@ export function ShareSettings({
         ),
       })
     })
+  }
+
+  const formBody = (
+    <div className={cn('flex flex-col gap-4', embedded ? 'pt-4' : 'px-5 py-4')}>
+      <Field label="有效期" inputID="share-expires">
+        <DateTimeInput
+          id="share-expires"
+          label="有效期"
+          isLabelHidden
+          value={(expiresAt || undefined) as ISODateTimeString | undefined}
+          onChange={(value) => setExpiresAt(value ?? '')}
+          width="100%"
+          containerClassName="max-w-xs"
+        />
+        <p className="text-xs text-muted-foreground">
+          留空 = 永久有效。到期后业主打开链接会看到「链接已过期」，不影响你自己登录查看。
+        </p>
+      </Field>
+
+      <Field label="访问密码" inputID="share-password">
+        <TextInput
+          label={'share-password'}
+          isLabelHidden
+          id="share-password"
+          type="text"
+          value={password}
+          isDisabled={clearPassword}
+          placeholder={hasPassword ? '已设置；留空则保持不变' : '留空则不需要密码'}
+          onChange={(v) => setPassword(v)}
+          controlClassName="w-full max-w-xs"
+          autoComplete="new-password"
+        />
+        {hasPassword ? (
+          <CheckboxInput
+            label="清除访问密码（业主可直接打开链接）"
+            value={clearPassword}
+            onChange={(checked) => {
+              setClearPassword(checked)
+              if (checked) setPassword('')
+            }}
+          />
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            设置后，业主首次打开链接需要输入密码。密码只保存摘要，无法找回，只能重设。
+          </p>
+        )}
+      </Field>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          variant="primary"
+          size="sm"
+          className="shrink-0"
+          isDisabled={saving}
+          isLoading={saving}
+          onClick={save}
+          label="保存设置"
+        />
+        <span className="text-xs text-muted-foreground">
+          只影响业主预览链接，不改变你和协作成员的访问权限。
+        </span>
+      </div>
+    </div>
+  )
+
+  if (embedded) {
+    return (
+      <div data-slot="archive-share-security" className="pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+            <KeyRound className="size-3.5 shrink-0" />
+            <span className="truncate tabular-nums">{statusSummary}</span>
+            {expired ? <Badge variant="warning" label="已过期" /> : null}
+          </div>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+          >
+            <span>{expanded ? '收起安全设置' : '密码与有效期'}</span>
+            <ChevronDown
+              className={cn('size-3.5 transition-transform', expanded && 'rotate-180')}
+            />
+          </button>
+        </div>
+        {expanded ? formBody : null}
+      </div>
+    )
   }
 
   return (
@@ -89,70 +197,7 @@ export function ShareSettings({
           </span>
         ) : null}
       </div>
-
-      <div className="flex flex-col gap-4 px-5 py-4">
-        <Field label="有效期" inputID="share-expires">
-          <DateTimeInput
-            id="share-expires"
-            label="有效期"
-            isLabelHidden
-            value={(expiresAt || undefined) as ISODateTimeString | undefined}
-            onChange={(value) => setExpiresAt(value ?? '')}
-            width="100%"
-            containerClassName="max-w-xs"
-          />
-          <p className="text-xs text-muted-foreground">
-            留空 = 永久有效。到期后业主打开链接会看到「链接已过期」，不影响你自己登录查看。
-          </p>
-        </Field>
-
-        <Field label="访问密码" inputID="share-password">
-          <TextInput
-            label={'share-password'}
-            isLabelHidden
-            id="share-password"
-            type="text"
-            value={password}
-            isDisabled={clearPassword}
-            placeholder={hasPassword ? '已设置；留空则保持不变' : '留空则不需要密码'}
-            onChange={(v) => setPassword(v)}
-            controlClassName="w-full max-w-xs"
-            autoComplete="new-password"
-          />
-          {hasPassword ? (
-            <CheckboxInput
-              label="清除访问密码（业主可直接打开链接）"
-              value={clearPassword}
-              onChange={(checked) => {
-                setClearPassword(checked)
-                if (checked) setPassword('')
-              }}
-            />
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              设置后，业主首次打开链接需要输入密码。密码只保存摘要，无法找回，只能重设。
-            </p>
-          )}
-        </Field>
-
-        <div className="flex items-center gap-3">
-          {/* shrink-0：窄屏（390px 实测）下按钮默认 `flex:0 1 auto; min-width:0`，
-              会被右侧说明文字压成「保存…」。 */}
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            className="shrink-0"
-            isDisabled={saving}
-            isLoading={saving}
-            onClick={save}
-            label="保存设置"
-          />
-          <span className="text-xs text-muted-foreground">
-            只影响业主预览链接，不改变你和协作成员的访问权限。
-          </span>
-        </div>
-      </div>
+      {formBody}
     </section>
   )
 }

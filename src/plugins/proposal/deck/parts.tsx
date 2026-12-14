@@ -63,9 +63,9 @@ export function Slide({
       data-export-page
       data-figma-frame={name}
       className={cn(
-        'relative mx-auto flex h-[960px] w-[1440px] shrink-0 flex-col overflow-hidden bg-doc-paper text-doc-ink shadow-sm print:shadow-none print:[zoom:0.7795]',
+        'relative mx-auto flex h-[960px] w-[1440px] shrink-0 flex-col overflow-hidden bg-doc-paper text-doc-ink antialiased shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_-12px_rgba(0,0,0,0.08)] ring-1 ring-black/6 print:shadow-none print:ring-0 print:[zoom:0.7795]',
         no >= total ? 'break-after-auto' : 'break-after-page',
-        !cover && 'gap-[24px] px-[56px] pt-[36px] pb-[72px]',
+        !cover && 'gap-[22px] px-[56px] pt-[36px] pb-[72px]',
       )}
     >
       {cover ? (
@@ -130,12 +130,12 @@ export const headerTagline = (ctx: DeckCtx, tagline = ctx.theme.tagline) =>
 /** 页眉（节点 8:6730）：品牌 + 英文副标 */
 export function DeckHeader({ ctx }: { ctx: DeckCtx }) {
   return (
-    <div className="flex h-[32px] w-full shrink-0 items-center justify-between overflow-hidden">
+    <div className="flex h-[34px] w-full shrink-0 items-center justify-between overflow-hidden border-b border-doc-rule/55 pb-[6px]">
       <Brand ctx={ctx} />
       <p
         className={cn(
-          'doc-latin text-[11px] leading-normal whitespace-pre text-doc-muted',
-          ctx.theme.trackedTagline && 'tracking-[0.18em]',
+          'doc-latin text-[10.5px] leading-normal tracking-[0.22em] whitespace-pre text-doc-muted/85',
+          ctx.theme.trackedTagline && 'tracking-[0.24em]',
         )}
       >
         {headerTagline(ctx)}
@@ -149,9 +149,11 @@ export function PageNumber({ ctx, no, total }: { ctx: DeckCtx; no: number; total
   return (
     <div
       data-page-number
-      className="doc-latin flex shrink-0 items-center gap-[8px] text-[12px] whitespace-nowrap text-doc-ink"
+      className="doc-latin flex shrink-0 items-center gap-[8px] text-[11.5px] tracking-[0.06em] whitespace-nowrap text-doc-muted tabular-nums"
     >
-      <span>{`${pad(no)} / ${pad(total)}`}</span>
+      <span className="text-doc-ink">{pad(no)}</span>
+      <span className="opacity-45">/</span>
+      <span>{pad(total)}</span>
     </div>
   )
 }
@@ -165,19 +167,21 @@ export function DeckFooter({ ctx, no, total }: { ctx: DeckCtx; no: number; total
       data-deck-footer
       className="absolute inset-x-[56px] top-[906px] flex flex-col gap-[4px] overflow-hidden"
     >
-      <div className="h-px w-full bg-doc-rule" />
+      <div className="h-px w-full bg-doc-rule/75" />
       <div className="flex h-[42px] w-full items-center justify-between gap-6 leading-normal">
-        <p className="doc-body max-w-[640px] overflow-hidden text-[11px] text-ellipsis whitespace-pre text-doc-muted">
+        <p className="doc-body max-w-[640px] overflow-hidden text-[11px] text-ellipsis whitespace-pre text-doc-muted/85">
           {left}
         </p>
-        <p className="doc-latin text-[11px] whitespace-pre text-doc-muted">{m.date}</p>
+        <p className="doc-latin text-[11px] tracking-[0.04em] whitespace-pre text-doc-muted/85 tabular-nums">
+          {m.date}
+        </p>
         <PageNumber ctx={ctx} no={no} total={total} />
       </div>
     </div>
   )
 }
 
-/** 章节标题（节点 8:6735）：栖序 = 细体大编号；墨金 = 金色眉标 + 淡金大编号；原木 = 圆形编号徽章 */
+/** 章节标题：克制有力的瑞士画册层级（细体大编号 / 眉标 / 极细圆标），保持三类主题风貌。 */
 export function Chapter({
   ctx,
   no,
@@ -194,17 +198,21 @@ export function Chapter({
   const style = ctx.theme.chapter
   const num = pad(no)
   const sub = subtitle ? (
-    <p className="doc-body w-full truncate text-[14px] leading-normal text-doc-muted">{subtitle}</p>
+    <p className="doc-body w-full truncate text-[13.5px] leading-relaxed text-doc-muted/90">
+      {subtitle}
+    </p>
   ) : null
   if (style === 'eyebrow') {
     return (
-      <div className="flex h-[92px] w-full shrink-0 items-end gap-[24px] overflow-hidden">
+      <div className="flex h-[88px] w-full shrink-0 items-end gap-[24px] overflow-hidden">
         <div className="flex min-w-px flex-1 flex-col gap-[4px] overflow-hidden">
-          <p className="doc-latin text-[11px] leading-normal tracking-[0.32em] whitespace-nowrap text-doc-accent">{`CHAPTER ${num}  ·  ${tag}`}</p>
-          <p className="doc-display w-full truncate text-[36px] leading-[1.3]">{title}</p>
+          <p className="doc-latin text-[10.5px] leading-normal tracking-[0.3em] whitespace-nowrap text-doc-accent/90 tabular-nums">{`CHAPTER ${num}  ·  ${tag}`}</p>
+          <p className="doc-display w-full truncate text-[34px] leading-[1.22] tracking-[-0.02em]">
+            {title}
+          </p>
           {sub}
         </div>
-        <p className="doc-numeral text-[96px] leading-[0.8] whitespace-nowrap text-doc-accent/25">
+        <p className="doc-numeral text-[86px] leading-[0.8] whitespace-nowrap text-doc-accent/18 tabular-nums">
           {num}
         </p>
       </div>
@@ -214,24 +222,24 @@ export function Chapter({
   return (
     <div
       className={cn(
-        'flex h-[92px] w-full shrink-0 items-end overflow-hidden',
-        badge ? 'gap-[22px]' : 'gap-[24px]',
+        'flex h-[88px] w-full shrink-0 items-end overflow-hidden',
+        badge ? 'gap-[20px]' : 'gap-[22px]',
       )}
     >
       {badge ? (
-        <span className="doc-numeral mb-[2px] flex size-[72px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-doc-accent text-[28px] text-doc-accent">
+        <span className="doc-numeral mb-[2px] flex size-[64px] shrink-0 items-center justify-center rounded-full border border-doc-accent/65 text-[24px] text-doc-accent tabular-nums">
           {num}
         </span>
       ) : (
-        <p className="doc-numeral text-[68px] leading-normal whitespace-nowrap text-doc-accent">
+        <p className="doc-numeral text-[60px] leading-[0.95] tracking-[-0.03em] whitespace-nowrap text-doc-accent/85 tabular-nums">
           {num}
         </p>
       )}
-      <div className="flex min-w-px flex-1 flex-col gap-[6px] overflow-hidden">
+      <div className="flex min-w-px flex-1 flex-col gap-[5px] overflow-hidden">
         <p
           className={cn(
-            'doc-display w-full truncate leading-[1.25]',
-            badge ? 'text-[38px]' : 'text-[40px]',
+            'doc-display w-full truncate leading-[1.2] tracking-[-0.02em]',
+            badge ? 'text-[34px]' : 'text-[36px]',
           )}
         >
           {title}
@@ -240,8 +248,8 @@ export function Chapter({
       </div>
       <p
         className={cn(
-          'doc-latin text-[11px] leading-normal whitespace-nowrap',
-          badge ? 'tracking-[0.22em] text-doc-accent' : 'text-doc-muted',
+          'doc-latin mb-[4px] text-[10.5px] leading-normal tracking-[0.22em] whitespace-nowrap',
+          badge ? 'text-doc-accent/85' : 'text-doc-muted/80',
         )}
       >
         {tag}
@@ -250,7 +258,7 @@ export function Chapter({
   )
 }
 
-/** 分节标题（节点 8:6764）：23px 标题 + 13px 强调色旁注 */
+/** 分节标题：克制排版标题 + 轻量旁注 */
 export function SectionTitle({
   title,
   note,
@@ -263,19 +271,23 @@ export function SectionTitle({
   return (
     <div
       className={cn(
-        'flex w-full shrink-0 items-center justify-between gap-4 overflow-hidden leading-normal whitespace-nowrap',
+        'flex w-full shrink-0 items-baseline justify-between gap-4 overflow-hidden leading-normal whitespace-nowrap',
         className,
       )}
     >
-      <p className="doc-display truncate text-[23px]">{title}</p>
-      {note ? <p className="doc-body shrink-0 text-[13px] text-doc-accent">{note}</p> : null}
+      <p className="doc-display truncate text-[20px] tracking-[-0.015em]">{title}</p>
+      {note ? (
+        <p className="doc-body shrink-0 text-[12px] tracking-[0.02em] text-doc-muted tabular-nums">
+          {note}
+        </p>
+      ) : null}
     </div>
   )
 }
 
 export type DeckColumn = { label: string; className: string }
 
-/** 明细表（节点 8:6783）：栖序 = 深灰表头 + 斑马纹；墨金 = 金线表头；原木 = 圆角浅绿表头 */
+/** Apple / 瑞士画册极简明细表：去掉厚重实色表头与斑马纹，以 1px 柔和细线与清晰对齐呈现专业数据。 */
 export function DeckTable({
   ctx,
   columns,
@@ -291,22 +303,17 @@ export function DeckTable({
 }) {
   const t = ctx.theme.table
   return (
-    <div
-      className={cn(
-        'flex w-full shrink-0 flex-col overflow-hidden',
-        t === 'soft' && 'rounded-(--deck-radius-sm) border border-doc-rule',
-      )}
-    >
+    <div className="flex w-full shrink-0 flex-col overflow-hidden">
       <div
         className={cn(
-          'doc-strong flex h-[38px] w-full shrink-0 items-center text-[12px] leading-normal',
+          'doc-strong flex h-[36px] w-full shrink-0 items-center border-b text-[11.5px] leading-normal tracking-[0.06em]',
           t === 'gold'
-            ? 'border-b border-doc-accent/60 tracking-[0.12em] text-doc-accent'
-            : 'bg-doc-head text-doc-head-fg',
+            ? 'border-doc-accent/55 text-doc-accent'
+            : 'border-doc-ink/20 text-doc-muted',
         )}
       >
         {columns.map((c) => (
-          <p key={c.label} className={cn('shrink-0 truncate pl-[12px]', c.className)}>
+          <p key={c.label} className={cn('shrink-0 truncate px-[10px] first:pl-0', c.className)}>
             {c.label}
           </p>
         ))}
@@ -315,22 +322,16 @@ export function DeckTable({
         <div
           key={i}
           className={cn(
-            'flex w-full shrink-0 items-center overflow-hidden border-b border-doc-rule leading-[1.4]',
+            'flex w-full shrink-0 items-center overflow-hidden border-b border-doc-rule/75 leading-[1.45]',
             rowClassName,
-            tinted?.[i]
-              ? 'bg-(--deck-service-row)'
-              : t === 'dark' && i % 2
-                ? 'bg-doc-stripe'
-                : t === 'soft'
-                  ? 'bg-(--deck-card)'
-                  : '',
-            t === 'soft' && i === rows.length - 1 && 'border-b-0',
+            tinted?.[i] && 'bg-(--deck-service-row)/55',
+            i === rows.length - 1 && 'border-doc-rule/90',
           )}
         >
           {cells.map((cell, j) => (
             <div
               key={j}
-              className={cn('min-w-0 shrink-0 truncate pl-[12px]', columns[j].className)}
+              className={cn('min-w-0 shrink-0 truncate px-[10px] first:pl-0', columns[j].className)}
             >
               {cell}
             </div>
@@ -341,7 +342,7 @@ export function DeckTable({
   )
 }
 
-/** 说明卡（设计稿里的浅紫提示框）：标题 + 正文 */
+/** 极简提示卡：去掉重描边盒子，采用低饱和底色与极细左侧强调线，克制承载交付边界说明。 */
 export function Panel({
   title,
   children,
@@ -354,17 +355,19 @@ export function Panel({
   return (
     <div
       className={cn(
-        'flex w-full shrink-0 flex-col gap-[6px] overflow-hidden rounded-(--deck-radius-sm) border border-(--deck-panel-border) bg-(--deck-panel) px-[18px] py-[16px]',
+        'flex w-full shrink-0 flex-col gap-[6px] overflow-hidden rounded-[6px] border-l-2 border-doc-accent/65 bg-(--deck-panel)/55 px-[18px] py-[14px]',
         className,
       )}
     >
-      {title ? <p className="doc-display text-[15px] leading-[1.6]">{title}</p> : null}
-      <div className="doc-body text-[13px] leading-[1.75] text-doc-muted">{children}</div>
+      {title ? (
+        <p className="doc-display text-[15px] leading-[1.5] tracking-[-0.01em]">{title}</p>
+      ) : null}
+      <div className="doc-body text-[13px] leading-[1.7] text-doc-muted">{children}</div>
     </div>
   )
 }
 
-/** 氛围照片 */
+/** 氛围照片：极简画廊装裱 + 通透磨砂角标 */
 export function Photo({
   src,
   width,
@@ -378,7 +381,7 @@ export function Photo({
 }) {
   return (
     <div
-      className="relative shrink-0 overflow-hidden rounded-(--deck-radius) bg-doc-stripe"
+      className="relative shrink-0 overflow-hidden rounded-(--deck-radius) bg-doc-stripe ring-1 ring-black/6"
       style={{ width, height }}
     >
       <img
@@ -389,7 +392,7 @@ export function Photo({
         className="absolute inset-0 size-full object-cover"
       />
       {note ? (
-        <span className="doc-body absolute top-[18px] left-[18px] rounded-[calc(var(--deck-radius-sm)/2)] bg-(--deck-chip) px-[10px] py-[4px] text-[11px] text-(--deck-chip-ink)">
+        <span className="doc-body absolute bottom-[14px] left-[16px] rounded-full bg-black/48 px-[11px] py-[4px] text-[10.5px] tracking-[0.02em] !text-white/92 backdrop-blur-[4px]">
           {note}
         </span>
       ) : null}
@@ -453,14 +456,15 @@ export function contentCrop(sheet: SheetInfo, areas: AreaInfo[], points: DeckPoi
 }
 
 /**
- * 户型平面 + 点位：底图用 <img>，点位用 SVG（编号圆点 + 代号，或设备图标 + 编号）。
- * crop 为场景单位的显示范围（房间小平面）；不传则显示整张图纸。点位很多时只显示编号。
+ * 户型平面 + 点位：底图用 <img>，点位用 SVG（设备图标 + 可选覆盖代号）。
+ * 默认 `showAreas=false` 干净呈现户型底图与点位，不叠生硬区域框线（区域信息仍用于自动居中裁切）。
  */
 export function PlanView({
   ctx,
   sheet,
   points,
   areas = [],
+  showAreas = false,
   width,
   height,
   crop,
@@ -473,6 +477,8 @@ export function PlanView({
   sheet: SheetInfo
   points: DeckPoint[]
   areas?: AreaInfo[]
+  /** 是否在底图上叠加区域框线（默认 false，保持画廊级干净平面图）。 */
+  showAreas?: boolean
   width: number
   height: number
   crop?: Crop | null
@@ -539,37 +545,39 @@ export function PlanView({
       >
         {effectsEnabled ? <PointDisplayEffects effects={effects} idPrefix="proposal-plan" /> : null}
         {grid ? <PlanGrid x0={vx} y0={vy} x1={vx + vw} y1={vy + vh} /> : null}
-        {areas.map((a) => {
-          const px = (x: number) => ((x - sheet.x) / sheet.width) * SW
-          const py = (y: number) => ((y - sheet.y) / sheet.height) * SH
-          const [lx, ly] = areaLabelAnchor(a)
-          return (
-            <g key={a.id}>
-              <polygon
-                points={areaOutline(a)
-                  .map(([x, y]) => `${px(x)},${py(y)}`)
-                  .join(' ')}
-                fill="none"
-                style={{ stroke: 'var(--deck-plan-code)' }}
-                strokeOpacity={0.4}
-                strokeWidth={u(1.1)}
-                strokeLinejoin="round"
-              />
-              <text
-                x={px(lx) + u(6)}
-                y={py(ly) + u(15)}
-                fontSize={u(11)}
-                style={{ fill: 'var(--deck-plan-code)', fontFamily: 'var(--doc-font-body)' }}
-                fillOpacity={0.85}
-                stroke="#ffffff"
-                strokeWidth={u(3)}
-                paintOrder="stroke"
-              >
-                {a.name}
-              </text>
-            </g>
-          )
-        })}
+        {showAreas
+          ? areas.map((a) => {
+              const px = (x: number) => ((x - sheet.x) / sheet.width) * SW
+              const py = (y: number) => ((y - sheet.y) / sheet.height) * SH
+              const [lx, ly] = areaLabelAnchor(a)
+              return (
+                <g key={a.id}>
+                  <polygon
+                    points={areaOutline(a)
+                      .map(([x, y]) => `${px(x)},${py(y)}`)
+                      .join(' ')}
+                    fill="none"
+                    style={{ stroke: 'var(--deck-plan-code)' }}
+                    strokeOpacity={0.35}
+                    strokeWidth={u(1)}
+                    strokeLinejoin="round"
+                  />
+                  <text
+                    x={px(lx) + u(6)}
+                    y={py(ly) + u(15)}
+                    fontSize={u(11)}
+                    style={{ fill: 'var(--deck-plan-code)', fontFamily: 'var(--doc-font-body)' }}
+                    fillOpacity={0.85}
+                    stroke="#ffffff"
+                    strokeWidth={u(3)}
+                    paintOrder="stroke"
+                  >
+                    {a.name}
+                  </text>
+                </g>
+              )
+            })
+          : null}
         {points.map((p) => {
           if (p.rx == null || p.ry == null) return null
           const cx = p.rx * SW
@@ -637,7 +645,7 @@ function PlanGrid({ x0, y0, x1, y1 }: { x0: number; y0: number; x1: number; y1: 
   )
 }
 
-/** 平面卡片（白底，墨金为象牙色），内含左右两个小标签 */
+/** 平面画框（纯白/象牙画布，极细 1px 柔和边框），内含安静顶栏标签 */
 export function PlanCard({
   left,
   right,
@@ -652,14 +660,14 @@ export function PlanCard({
   return (
     <div
       className={cn(
-        'relative flex shrink-0 flex-col overflow-hidden rounded-(--deck-radius) border border-(--deck-card-border) bg-(--deck-card) text-[#252523]',
+        'relative flex shrink-0 flex-col overflow-hidden rounded-[8px] border border-doc-rule/75 bg-(--deck-card) text-[#1d1d1f]',
         className,
       )}
     >
       {left || right ? (
-        <div className="doc-body absolute inset-x-[24px] top-[14px] z-10 flex justify-between text-[12px] text-[#787771]">
+        <div className="doc-body absolute inset-x-[24px] top-[14px] z-10 flex items-baseline justify-between text-[12px] text-[#6e6e73]">
           <span>{left}</span>
-          <span>{right}</span>
+          <span className="tabular-nums">{right}</span>
         </div>
       ) : null}
       {children}

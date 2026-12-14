@@ -190,11 +190,11 @@ export function NetworkCameraPage({
             {notPlotted && s ? `本层另有 ${notPlotted} 个点位待定位，已计入右侧配置。` : ''}
           </p>
         </div>
-        <div className="flex w-[328px] shrink-0 flex-col gap-[16px] overflow-hidden">
+        <div className="flex w-[328px] shrink-0 flex-col gap-[18px] overflow-hidden">
           <SectionTitle title={s ? '本层配置' : '待定位配置'} note={`${points.length} 点`} />
           <div
             className={cn(
-              'grid rounded-(--deck-radius-sm) border border-doc-rule bg-(--deck-diagram)',
+              'grid divide-x divide-doc-rule/70 border-y border-doc-rule/80 py-[12px]',
               stats.length === 3
                 ? 'grid-cols-3'
                 : stats.length === 2
@@ -203,12 +203,9 @@ export function NetworkCameraPage({
             )}
           >
             {stats.map((stat, i) => (
-              <div
-                key={stat.label}
-                className={cn('px-[15px] py-[14px]', i > 0 && 'border-l border-doc-rule')}
-              >
-                <p className="doc-body text-[12px] text-doc-muted">{stat.label}</p>
-                <p className="doc-latin mt-[5px] text-[30px] leading-none text-doc-accent">
+              <div key={stat.label} className={cn(i === 0 ? 'pr-[14px]' : 'px-[14px]')}>
+                <p className="doc-body text-[11.5px] text-doc-muted">{stat.label}</p>
+                <p className="doc-latin mt-[6px] text-[28px] leading-none text-doc-ink tabular-nums">
                   {stat.count}
                 </p>
               </div>
@@ -220,18 +217,18 @@ export function NetworkCameraPage({
               return (
                 <div
                   key={group.type}
-                  className="flex min-h-[64px] items-center gap-[12px] border-b border-doc-rule py-[9px]"
+                  className="flex min-h-[62px] items-center gap-[12px] border-b border-doc-rule/70 py-[9px]"
                 >
-                  <PointMarker type={group.type} className="size-[30px] shrink-0" />
+                  <PointMarker type={group.type} className="size-[26px] shrink-0" />
                   <div className="min-w-0 flex-1">
-                    <p className="doc-strong flex items-center justify-between gap-[10px] text-[16px]">
+                    <p className="doc-strong flex items-center justify-between gap-[10px] text-[15px]">
                       <span>{deviceTypeOf(group.type)?.name ?? '设备'}</span>
-                      <span className="doc-latin shrink-0 text-doc-accent">
+                      <span className="doc-latin shrink-0 text-[13.5px] text-doc-accent tabular-nums">
                         ×{group.points.length}
                       </span>
                     </p>
                     <p
-                      className="doc-body mt-[5px] truncate text-[11px] text-doc-muted"
+                      className="doc-latin mt-[4px] truncate text-[11px] text-doc-muted tabular-nums"
                       title={group.points.map((p) => p.code).join('、')}
                     >
                       {codeRange(group.points.map((p) => p.code)) || '待编号'}
@@ -242,13 +239,13 @@ export function NetworkCameraPage({
               )
             })}
             {hidden.length ? (
-              <p className="doc-body border-b border-doc-rule py-[10px] text-[12px] text-doc-muted">
+              <p className="doc-body border-b border-doc-rule/70 py-[10px] text-[12px] text-doc-muted">
                 另 {hidden.length} 类 / {hidden.reduce((n, g) => n + g.points.length, 0)}{' '}
                 个点位，见完整平面与报价。
               </p>
             ) : null}
           </div>
-          <div className="doc-body rounded-(--deck-radius-sm) border border-doc-rule bg-(--deck-box) px-[17px] py-[15px] text-[12px] leading-[1.7] text-doc-muted">
+          <div className="doc-body rounded-[6px] border-l-2 border-doc-accent/60 bg-(--deck-panel)/50 px-[16px] py-[13px] text-[12px] leading-[1.65] text-doc-muted">
             <p>图上编号对应本页配置；完整型号与数量可继续对照报价明细。</p>
           </div>
         </div>

@@ -6,7 +6,13 @@ import { Check, Share2 } from 'lucide-react'
 import { Button } from '@astryxdesign/core/Button'
 import { useToast } from '@astryxdesign/core/Toast'
 
-export function CopyClientLinkButton({ token }: { token: string }) {
+export function CopyClientLinkButton({
+  token,
+  label = '分享给业主',
+}: {
+  token: string
+  label?: string
+}) {
   const [copied, setCopied] = useState(false)
   const showToast = useToast()
 
@@ -38,9 +44,9 @@ export function CopyClientLinkButton({ token }: { token: string }) {
       variant="secondary"
       size="sm"
       onClick={() => void handleCopy()}
-      tooltip="业主可在链接里对比方案、勾选暂缓设备并签名确认意向"
+      tooltip="业主可在链接里预览方案、对比报价并签名确认意向"
       icon={copied ? <Check className="text-success" /> : <Share2 />}
-      label={copied ? '已复制业主预览链接' : '复制业主预览链接'}
+      label={copied ? '已复制链接' : label}
     />
   )
 }

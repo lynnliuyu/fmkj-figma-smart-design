@@ -41,22 +41,24 @@ function Page({
     <section
       data-export-page
       className={cn(
-        'relative mx-auto flex h-[210mm] w-[297mm] min-w-[297mm] shrink-0 flex-col overflow-hidden bg-white px-[14mm] py-[11mm] text-neutral-900 shadow-sm break-after-page last:break-after-auto print:h-[209mm] print:shadow-none',
+        'relative mx-auto flex h-[210mm] w-[297mm] min-w-[297mm] shrink-0 flex-col overflow-hidden bg-white px-[15mm] py-[12mm] text-[#1d1d1f] antialiased shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_-12px_rgba(0,0,0,0.08)] ring-1 ring-black/6 break-after-page last:break-after-auto print:h-[209mm] print:shadow-none print:ring-0',
       )}
     >
       {title ? (
-        <header className="mb-[6mm] flex items-end justify-between border-b border-neutral-200 pb-[3mm]">
-          <h2 className="text-[19px] font-semibold tracking-tight">{title}</h2>
-          <span className="text-[10px] text-neutral-500">
+        <header className="mb-[6mm] flex items-baseline justify-between border-b border-neutral-200/90 pb-[3mm]">
+          <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#1d1d1f]">{title}</h2>
+          <span className="text-[10px] tracking-[0.04em] text-neutral-500">
             {ctx.d.company.name} · {ctx.d.project.name}
           </span>
         </header>
       ) : null}
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       {title ? (
-        <footer className="mt-[4mm] flex justify-between text-[9px] text-neutral-400">
-          <span>施工交底 · 以现场复核为准</span>
-          <span className="tabular-nums">{String(no).padStart(2, '0')}</span>
+        <footer className="mt-[4mm] flex items-center justify-between border-t border-neutral-200/70 pt-[2.5mm] text-[9px] tracking-[0.04em] text-neutral-400">
+          <span>CONSTRUCTION BRIEF · 施工交底 · 以现场复核为准</span>
+          <span className="font-mono tabular-nums text-neutral-600">
+            {String(no).padStart(2, '0')}
+          </span>
         </footer>
       ) : null}
     </section>
@@ -76,7 +78,7 @@ function Cover({ ctx }: { ctx: Ctx }) {
   return (
     <Page ctx={ctx} no={1}>
       <div className="flex h-full flex-col">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between border-b border-neutral-200/80 pb-4">
           <div className="flex items-center gap-3">
             {logo ? (
               <Image
@@ -84,50 +86,52 @@ function Cover({ ctx }: { ctx: Ctx }) {
                 alt={logo.alt}
                 width={logo.width ?? 96}
                 height={logo.height ?? 96}
-                className="h-11 w-auto"
+                className="h-9 w-auto"
                 unoptimized
               />
             ) : null}
             <div>
-              <div className="text-base font-semibold">{d.company.name}</div>
+              <div className="text-[15px] font-semibold tracking-[-0.01em]">{d.company.name}</div>
               {d.company.slogan ? (
-                <div className="text-[11px] text-neutral-500">{d.company.slogan}</div>
+                <div className="text-[10.5px] text-neutral-500">{d.company.slogan}</div>
               ) : null}
             </div>
           </div>
-          <div className="flex h-2 w-40 overflow-hidden rounded-full">
-            {d.categories.map((c) => (
-              <span
-                key={c.slug}
-                className="h-full"
-                style={{ backgroundColor: c.color, flex: c.count }}
-              />
-            ))}
-          </div>
+          <span className="font-mono text-[10px] tracking-[0.28em] text-neutral-400 uppercase">
+            CONSTRUCTION BRIEF · NO PRICE
+          </span>
         </div>
-        <div className="my-auto space-y-5">
-          <p className="text-sm text-neutral-500">施工交底 · 点位布置与设备清单</p>
-          <h1 className="text-[40px] leading-tight font-bold tracking-tight">{d.project.name}</h1>
-          <div className="flex gap-10 text-[13px]">
+        <div className="my-auto max-w-[190mm] space-y-6">
+          <div className="space-y-2.5">
+            <p className="text-[12px] tracking-[0.14em] text-neutral-500">
+              施工交底 · 点位布置与设备清单（不含价格）
+            </p>
+            <h1 className="text-[44px] leading-[1.12] font-semibold tracking-[-0.03em] text-[#1d1d1f]">
+              {d.project.name}
+            </h1>
+          </div>
+          <div className="grid max-w-[120mm] grid-cols-3 divide-x divide-neutral-200 border-y border-neutral-200/90 py-4 text-[12px]">
             {(
               [
                 ['智能点位', d.points.length],
                 ['覆盖房间', d.rooms.length],
                 ['设计图纸', d.sheets.length],
               ] as const
-            ).map(([label, n]) => (
-              <div key={label}>
-                <div className="text-3xl font-semibold tabular-nums">{n}</div>
-                <div className="text-neutral-500">{label}</div>
+            ).map(([label, n], i) => (
+              <div key={label} className={cn(i > 0 && 'pl-6')}>
+                <div className="font-mono text-[30px] leading-none font-semibold tracking-[-0.02em] text-[#1d1d1f] tabular-nums">
+                  {n}
+                </div>
+                <div className="mt-1.5 text-neutral-500">{label}</div>
               </div>
             ))}
           </div>
         </div>
-        <dl className="grid grid-cols-5 gap-4 border-t border-neutral-200 pt-4 text-[12px]">
+        <dl className="grid grid-cols-5 gap-6 border-t border-neutral-200/90 pt-4 text-[11.5px]">
           {facts.map(([k, v]) => (
             <div key={k}>
-              <dt className="text-neutral-500">{k}</dt>
-              <dd className="mt-0.5 font-medium">{v}</dd>
+              <dt className="text-[10.5px] tracking-[0.06em] text-neutral-400">{k}</dt>
+              <dd className="mt-1 font-medium text-[#1d1d1f]">{v}</dd>
             </div>
           ))}
         </dl>
@@ -162,67 +166,79 @@ function Overview({ ctx, no }: { ctx: Ctx; no: number }) {
   return (
     <Page ctx={ctx} no={no} title="方案概览">
       <div className="grid flex-1 grid-cols-[1.1fr_1fr] gap-[10mm]">
-        <div className="space-y-[5mm]">
-          <div className="grid grid-cols-4 gap-3">
+        <div className="space-y-[5.5mm]">
+          <div className="grid grid-cols-4 divide-x divide-neutral-200/80 border-y border-neutral-200/90 py-3">
             {[
               ['智能点位', d.points.length],
               ['房间', d.rooms.length],
               ['设备型号', d.products.length],
               ['待选型', d.pending],
-            ].map(([k, v]) => (
-              <div key={k} className="rounded-lg border border-neutral-200 px-3 py-3.5">
-                <div className="text-[12px] text-neutral-500">{k}</div>
-                <div className="mt-1 text-[26px] font-semibold leading-tight tabular-nums">{v}</div>
+            ].map(([k, v], i) => (
+              <div key={k} className={cn(i === 0 ? 'pr-3' : 'px-3.5')}>
+                <div className="text-[11px] text-neutral-500">{k}</div>
+                <div className="mt-1 font-mono text-[24px] leading-tight font-semibold tracking-[-0.02em] text-[#1d1d1f] tabular-nums">
+                  {v}
+                </div>
               </div>
             ))}
           </div>
           <div>
-            <h3 className="mb-2 text-[14px] font-semibold">设备构成</h3>
-            <div className="space-y-1.5">
+            <h3 className="mb-2.5 text-[13px] font-semibold tracking-[-0.01em] text-[#1d1d1f]">
+              设备构成
+            </h3>
+            <div className="space-y-2">
               {d.categories.map((c) => (
                 <div
                   key={c.slug}
-                  className="grid grid-cols-[5rem_1fr_2.5rem] items-center gap-2 text-[12px]"
+                  className="grid grid-cols-[5.5rem_1fr_2.5rem] items-center gap-2.5 text-[11.5px]"
                 >
-                  <span className="flex items-center gap-1.5">
-                    <span className="size-2 rounded-full" style={{ backgroundColor: c.color }} />
+                  <span className="flex items-center gap-2 text-neutral-700">
+                    <span className="size-1.5 rounded-full" style={{ backgroundColor: c.color }} />
                     {c.name}
                   </span>
-                  <span className="h-2 rounded-full bg-neutral-100">
+                  <span className="h-[5px] overflow-hidden rounded-full bg-neutral-100">
                     <span
-                      className="block h-full rounded-full"
-                      style={{ width: `${(c.count / max) * 100}%`, backgroundColor: c.color }}
+                      className="block h-full rounded-full bg-neutral-800/80"
+                      style={{ width: `${(c.count / max) * 100}%` }}
                     />
                   </span>
-                  <span className="text-right tabular-nums">{c.count}</span>
+                  <span className="text-right font-mono text-neutral-700 tabular-nums">
+                    {c.count}
+                  </span>
                 </div>
               ))}
             </div>
           </div>
-          <div className="rounded-lg border border-neutral-200 bg-neutral-50/60 p-3">
+          <div className="rounded-lg border border-neutral-200/80 bg-neutral-50/55 p-3.5">
             <div className="flex flex-col items-start gap-1 text-[12px]">
-              <span className="font-semibold">网络与中控拓扑（AC 控制 + 各房间 AP 节点）</span>
-              <span className="text-[11px] leading-snug text-neutral-500">
+              <span className="font-semibold tracking-[-0.01em] text-[#1d1d1f]">
+                网络与中控拓扑（AC 控制 + 各房间 AP 节点）
+              </span>
+              <span className="text-[11px] leading-snug text-neutral-500 tabular-nums">
                 AC 核心 ×{acRouters.length || 1} · AP 房间 ×{apRooms.length}（共 {allAps.length} 台
                 AP）· 中枢网关 ×{gateways.length}
               </span>
             </div>
-            <div className="mt-2 grid grid-cols-3 gap-1.5 text-[11px]">
-              <div className="col-span-3 flex flex-col items-start gap-1 rounded border border-neutral-300 bg-white px-2.5 py-2">
-                <span className="font-medium">
+            <div className="mt-2.5 grid grid-cols-3 gap-2 text-[11px]">
+              <div className="col-span-3 flex flex-col items-start gap-0.5 rounded-md border border-neutral-200/90 bg-white px-3 py-2">
+                <span className="font-medium text-[#1d1d1f]">
                   {acRouters.length
                     ? `${acRouters.map((p) => p.code).join('、')} AC 控制器 / PoE 核心交换`
                     : '弱电箱 AC 控制器 / PoE 核心交换机'}
                 </span>
-                <span className="text-neutral-500">统一管控全屋 AP 漫游与千兆 PoE 供电</span>
+                <span className="text-[10.5px] text-neutral-500">
+                  统一管控全屋 AP 漫游与千兆 PoE 供电
+                </span>
               </div>
               {apRooms.slice(0, 6).map((r) => (
                 <div
                   key={r.room}
-                  className="flex min-w-0 flex-col gap-1 rounded border border-neutral-200 bg-white px-2 py-1.5"
+                  className="flex min-w-0 flex-col gap-0.5 rounded-md border border-neutral-200/80 bg-white px-2.5 py-1.5"
                 >
-                  <span className="wrap-anywhere font-medium leading-snug">{r.room}</span>
-                  <span className="font-mono text-[10px] text-cyan-700 wrap-anywhere">
+                  <span className="leading-snug font-medium text-[#1d1d1f] wrap-anywhere">
+                    {r.room}
+                  </span>
+                  <span className="font-mono text-[10px] text-neutral-500 tabular-nums wrap-anywhere">
                     {r.codes}
                   </span>
                 </div>
@@ -230,22 +246,24 @@ function Overview({ ctx, no }: { ctx: Ctx; no: number }) {
             </div>
           </div>
         </div>
-        <div className="space-y-[6mm]">
+        <div className="space-y-[5.5mm]">
           <div>
-            <h3 className="mb-2 text-[14px] font-semibold">方案亮点</h3>
-            <ul className="space-y-2 text-[13px] leading-[1.55]">
+            <h3 className="mb-2.5 text-[13px] font-semibold tracking-[-0.01em] text-[#1d1d1f]">
+              方案亮点
+            </h3>
+            <ul className="space-y-2 text-[12.5px] leading-[1.55] text-neutral-700">
               {d.analysis.highlights.map((h) => (
                 <li key={h} className="flex gap-2">
-                  <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
+                  <Check className="mt-0.5 size-3.5 shrink-0 text-neutral-900" />
                   {h}
                 </li>
               ))}
             </ul>
           </div>
           {d.analysis.warnings.length || d.pending ? (
-            <div>
-              <h3 className="mb-2 text-[14px] font-semibold">需要确认</h3>
-              <ul className="space-y-1.5 text-[12px] leading-[1.55] text-neutral-600">
+            <div className="rounded-lg border-l-2 border-amber-600/70 bg-amber-50/45 px-3.5 py-2.5">
+              <h3 className="mb-1.5 text-[12.5px] font-semibold text-neutral-900">需要确认</h3>
+              <ul className="space-y-1 text-[11.5px] leading-[1.55] text-neutral-600">
                 {d.pending ? (
                   <li className="flex gap-2">
                     <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
@@ -263,35 +281,37 @@ function Overview({ ctx, no }: { ctx: Ctx; no: number }) {
           ) : null}
           {d.rooms.length ? (
             <div>
-              <h3 className="mb-2 text-[14px] font-semibold">
-                房间配置完整度
+              <h3 className="mb-2.5 flex items-baseline justify-between text-[13px] font-semibold tracking-[-0.01em]">
+                <span>房间配置完整度</span>
                 {d.analysis.score !== null ? (
-                  <span className="ml-2 font-normal text-neutral-500">
+                  <span className="font-mono text-[11.5px] font-normal text-neutral-500 tabular-nums">
                     平均 {d.analysis.score}%
                   </span>
                 ) : null}
               </h3>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-2">
                 {d.rooms.slice(0, 12).map((r) => (
                   <div
                     key={r.areaId}
-                    className="min-w-0 rounded-md border border-neutral-200 px-2 py-2 text-[11px]"
+                    className="min-w-0 rounded-md border border-neutral-200/80 bg-neutral-50/35 px-2.5 py-2 text-[11px]"
                   >
                     <div className="flex items-start justify-between gap-1">
-                      <span className="min-w-0 line-clamp-2 font-medium leading-snug wrap-anywhere">
+                      <span className="line-clamp-2 min-w-0 leading-snug font-medium text-[#1d1d1f] wrap-anywhere">
                         {r.displayName}
                       </span>
-                      <span className="shrink-0 tabular-nums text-neutral-500">{r.score}%</span>
+                      <span className="shrink-0 font-mono text-[10.5px] text-neutral-500 tabular-nums">
+                        {r.score}%
+                      </span>
                     </div>
-                    <div className="mt-1 h-1 rounded-full bg-neutral-100">
+                    <div className="mt-1.5 h-[3px] overflow-hidden rounded-full bg-neutral-200/80">
                       <div
                         className={cn(
                           'h-full rounded-full',
                           r.score >= 100
-                            ? 'bg-emerald-500'
+                            ? 'bg-neutral-900'
                             : r.score >= 60
-                              ? 'bg-neutral-700'
-                              : 'bg-amber-500',
+                              ? 'bg-neutral-600'
+                              : 'bg-neutral-400',
                         )}
                         style={{ width: `${r.score}%` }}
                       />
@@ -320,7 +340,7 @@ function PlanPage({ ctx, no, sheetId }: { ctx: Ctx; no: number; sheetId: string 
       title={`${sheet.name} · ${ctx.d.scope === 'switch' ? '开关布局图' : ctx.d.scope === 'switch-light' ? '灯光开关布局图' : '点位图'}`}
     >
       <div className="grid min-h-0 flex-1 grid-cols-[1fr_56mm] gap-[6mm]">
-        <div className="flex items-center rounded-lg border border-neutral-200">
+        <div className="flex items-center rounded-lg border border-neutral-200/80 bg-white p-1.5">
           <PlanFigure
             sheetUrl={sheet.url}
             points={pts.map((p) => ({
@@ -330,7 +350,7 @@ function PlanPage({ ctx, no, sheetId }: { ctx: Ctx; no: number; sheetId: string 
             areas={areas}
             mode={markers}
             showCodes
-            showAreas
+            showAreas={false}
             className="w-full"
           />
         </div>
@@ -370,30 +390,30 @@ function PlanPage({ ctx, no, sheetId }: { ctx: Ctx; no: number; sheetId: string 
 function RoomCard({ r }: { r: Room }) {
   const core = r.missing.filter((m) => m.level !== 'optional')
   return (
-    <div className="flex min-w-0 flex-col self-start rounded-lg border border-neutral-200 p-[4mm] text-[11px] leading-[1.5]">
+    <div className="flex min-w-0 flex-col self-start rounded-lg border border-neutral-200/80 bg-white p-[4mm] text-[11px] leading-[1.5]">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-[16px] font-semibold leading-snug wrap-anywhere">
+          <div className="text-[15.5px] leading-snug font-semibold tracking-[-0.01em] text-[#1d1d1f] wrap-anywhere">
             {r.displayName}
           </div>
-          <div className="text-neutral-500">
+          <div className="text-[10.5px] text-neutral-500 tabular-nums">
             {r.typeLabel} · {r.total} 个点位{r.sheets.length ? ` · ${r.sheets.join('、')}` : ''}
           </div>
         </div>
         <div className="shrink-0 text-right">
           <div
             className={cn(
-              'text-[16px] font-semibold tabular-nums',
+              'font-mono text-[15px] font-semibold tabular-nums',
               r.score >= 100
-                ? 'text-emerald-600'
+                ? 'text-[#1d1d1f]'
                 : r.score >= 60
-                  ? 'text-neutral-900'
-                  : 'text-amber-600',
+                  ? 'text-neutral-700'
+                  : 'text-amber-700',
             )}
           >
             {r.score}%
           </div>
-          <div className="text-[9px] text-neutral-500">配置完整度</div>
+          <div className="text-[9px] text-neutral-400">配置完整度</div>
         </div>
       </div>
       <div className="mt-2 divide-y divide-neutral-100 border-y border-neutral-100 py-1">
@@ -471,17 +491,17 @@ function StandardsPage({
           <section
             key={title}
             data-construction-standard
-            className="space-y-2 rounded-lg border border-neutral-200 p-[4mm]"
+            className="space-y-2.5 rounded-lg border border-neutral-200/80 bg-white p-[4.5mm]"
           >
-            <h3 className="text-[16px] leading-snug font-semibold">
+            <h3 className="text-[15.5px] leading-snug font-semibold tracking-[-0.01em] text-[#1d1d1f]">
               {trade} · {title}
             </h3>
-            <ul className="list-disc space-y-1 pl-5 text-[13px] leading-relaxed">
+            <ul className="list-disc space-y-1 pl-5 text-[12.5px] leading-relaxed text-neutral-700">
               {hardSpecs.map((spec) => (
                 <li key={spec}>{spec}</li>
               ))}
             </ul>
-            <p className="rounded bg-amber-50 px-3 py-2 text-[13px] leading-relaxed text-amber-900">
+            <p className="rounded-md border-l-2 border-amber-600/70 bg-amber-50/45 px-3 py-2 text-[12.5px] leading-relaxed text-neutral-800">
               {pitfallNote}
             </p>
           </section>
@@ -508,7 +528,7 @@ function ProductsPage({
         {rows.map((r) => (
           <div
             key={r.product.id}
-            className="flex min-h-[44mm] min-w-0 gap-[3mm] rounded-lg border border-neutral-200 p-[3mm] text-[11px]"
+            className="flex min-h-[44mm] min-w-0 gap-[3.5mm] rounded-lg border border-neutral-200/80 bg-white p-[3.5mm] text-[11px]"
           >
             {r.product.image ? (
               <ProductThumb
@@ -566,13 +586,13 @@ function SchedulePage({
     <Page ctx={ctx} no={no} title={title}>
       <table className="w-full border-collapse text-[9.5px]">
         <thead>
-          <tr className="border-y border-neutral-300 bg-neutral-50 text-left">
-            <th className="py-1 pl-2">代号</th>
-            <th>设备</th>
-            <th>房间</th>
-            <th>图纸</th>
-            <th>型号</th>
-            <th className="pr-2 text-right">完成</th>
+          <tr className="border-b border-neutral-300 text-left text-[9px] tracking-[0.06em] text-neutral-500">
+            <th className="py-1.5 pl-1 font-medium">代号</th>
+            <th className="font-medium">设备</th>
+            <th className="font-medium">房间</th>
+            <th className="font-medium">图纸</th>
+            <th className="font-medium">型号</th>
+            <th className="pr-1 text-right font-medium">完成</th>
           </tr>
         </thead>
         <tbody>
@@ -580,19 +600,16 @@ function SchedulePage({
             const product = p.productId ? d.productById.get(p.productId) : null
             return (
               <tr key={p.id} className="border-b border-neutral-100">
-                <td
-                  className="py-[1.1mm] pl-2 font-semibold tabular-nums"
-                  style={{ color: categoryOfType(p.deviceType)?.color }}
-                >
+                <td className="py-[1.15mm] pl-1 font-mono font-semibold text-[#1d1d1f] tabular-nums">
                   {p.code}
                 </td>
-                <td>{deviceTypeOf(p.deviceType)?.name}</td>
-                <td>{p.areaId ? area.get(p.areaId) : '—'}</td>
+                <td className="text-neutral-800">{deviceTypeOf(p.deviceType)?.name}</td>
+                <td className="text-neutral-700">{p.areaId ? area.get(p.areaId) : '—'}</td>
                 <td className="text-neutral-500">{p.sheetId ? sheet.get(p.sheetId) : '—'}</td>
                 <td className="max-w-[90mm] text-neutral-600 wrap-anywhere">
                   {product ? product.sku || product.name : '待选型'}
                 </td>
-                <td className="pr-2 text-right text-neutral-300">□</td>
+                <td className="pr-1 text-right text-neutral-300">□</td>
               </tr>
             )
           })}
