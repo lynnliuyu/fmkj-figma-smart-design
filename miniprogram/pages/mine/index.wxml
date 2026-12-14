@@ -1,105 +1,89 @@
 <view class="page page-pad-bottom">
+  <!-- 业主访客态 -->
   <view wx:if="{{guest}}" class="hero">
     <view class="eyebrow hero-eyebrow">{{identityLabel}}</view>
     <view class="h1 mt-8">免登录使用</view>
-    <view class="small muted mt-8">需求、清单和顾问都在底部导航里，不用注册。</view>
+    <view class="small muted mt-8">方案、清单和顾问都在底部导航里，无需注册。</view>
   </view>
 
+  <!-- 集成商极简账号头 -->
   <view wx:if="{{!guest}}" class="profile">
     <view class="avatar">{{initial}}</view>
     <view class="grow">
-      <view class="row gap-8"><text class="h2 truncate">{{me.name}}</text><text wx:if="{{me.membershipBadge}}" class="tier-pill {{me.membershipBadge}}">{{me.membershipBadge}}</text></view>
-      <view class="small muted mt-4 truncate">{{me.email}}</view>
-      <view class="small muted truncate">{{me.phone || '未填写手机号'}}</view>
+      <view class="h2 truncate">{{me.name || '未设置姓名'}}</view>
+      <view class="small muted mt-4 truncate">{{me.email || me.phone || '已登录'}}</view>
     </view>
     <view class="icon-btn" hover-class="btn-hover" bindtap="openEdit"><image class="icon-sm" src="/assets/icons/pencil.svg" /></view>
   </view>
 
-  <view wx:if="{{!guest}}" class="wallet mt-24">
-    <view class="wallet-item" hover-class="btn-hover" bindtap="openRedeem">
-      <view class="label">AI 积分</view>
-      <view class="wallet-num mt-8">{{me.aiCredits || 0}}</view>
-      <view class="small link mt-4">兑换 / 充值</view>
+  <!-- 纯积分余量卡 -->
+  <view wx:if="{{!guest}}" class="card credits-card mt-24" hover-class="list-item-hover" bindtap="openRedeem">
+    <view class="grow">
+      <view class="label">AI 积分余量</view>
+      <view class="credits-num mt-8">{{me.aiCredits || 0}}</view>
+      <view class="small muted mt-8">用于 AI 对话与户型图问答</view>
     </view>
-    <view class="wallet-item" hover-class="btn-hover" bindtap="openRedeem">
-      <view class="label">会员等级</view>
-      <view class="wallet-num mt-8">{{me.membershipBadge || 'Go'}}</view>
-      <view class="small link mt-4">查看权益</view>
-    </view>
+    <view class="redeem-pill">兑换积分</view>
   </view>
 
-  <view class="group-label">功能</view>
+  <!-- 桌面端扫码登录主引导卡 -->
+  <view wx:if="{{!guest}}" class="desktop-guide mt-20" hover-class="list-item-hover" bindtap="scanWebLogin">
+    <view class="desktop-guide-icon">
+      <image class="icon-sm" src="/assets/icons/scan-line.svg" />
+    </view>
+    <view class="grow">
+      <view class="desktop-guide-title">扫码登录 Eevee 桌面端</view>
+      <view class="desktop-guide-desc">点位编辑、3D 建模与导出交付请前往电脑端</view>
+    </view>
+    <view class="guide-pill">扫一扫</view>
+  </view>
+
+  <!-- 极简设置列表 -->
+  <view class="group-label">设置</view>
   <view class="card card-flush">
     <view class="list-item" hover-class="list-item-hover" bindtap="switchIdentity">
-      <view class="icon-tile"><image class="icon" src="/assets/icons/users.svg" /></view>
+      <view class="icon-tile"><image class="icon-sm" src="/assets/icons/users.svg" /></view>
       <text class="grow">切换身份</text>
       <text class="small muted">{{identityLabel}}</text>
       <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
-    <view class="list-item" hover-class="list-item-hover" bindtap="openNeed">
-      <view class="icon-tile icon-tile-brand"><image class="icon" src="/assets/icons/sparkles-brand.svg" /></view>
+    <view wx:if="{{guest}}" class="list-item" hover-class="list-item-hover" bindtap="openNeed">
+      <view class="icon-tile icon-tile-brand"><image class="icon-sm" src="/assets/icons/sparkles-brand.svg" /></view>
       <text class="grow">帮我出方案</text>
-      <text class="small muted">选几个问题就有清单</text>
+      <text class="small muted">选几个问题生成清单</text>
       <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
-    <view wx:if="{{!guest}}" class="list-item" hover-class="list-item-hover" bindtap="openRedeem">
-      <view class="icon-tile"><image class="icon" src="/assets/icons/crown.svg" /></view>
-      <text class="grow">兑换码激活 / 充积分</text>
-      <text class="small muted">{{me.membershipLabel || '输入兑换码'}}</text>
-      <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
-    </view>
-    <view wx:if="{{!guest}}" class="list-item" hover-class="list-item-hover" bindtap="scanWebLogin">
-      <view class="icon-tile"><image class="icon" src="/assets/icons/scan-line.svg" /></view>
-      <text class="grow">扫码登录电脑端</text>
-      <text class="small muted">扫一扫电脑二维码</text>
-      <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
-    </view>
-  </view>
-
-  <view wx:if="{{!guest}}" class="group-label">账号与公司</view>
-  <view wx:if="{{!guest}}" class="card card-flush">
-    <view class="list-item" hover-class="list-item-hover" bindtap="wechat">
-      <view class="icon-tile"><image class="icon" src="/assets/icons/link.svg" /></view>
+    <view wx:if="{{!guest}}" class="list-item" hover-class="list-item-hover" bindtap="wechat">
+      <view class="icon-tile"><image class="icon-sm" src="/assets/icons/link.svg" /></view>
       <text class="grow">微信绑定</text>
-      <text class="small muted">{{me.wechatBound ? '解除绑定' : '用微信登录时绑定'}}</text>
+      <text class="small muted">{{me.wechatBound ? '已绑定 · 解除' : '未绑定'}}</text>
       <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
-    <view class="list-item" hover-class="list-item-hover" bindtap="company">
-      <view class="icon-tile"><image class="icon" src="/assets/icons/building.svg" /></view>
+    <view wx:if="{{!guest}}" class="list-item" hover-class="list-item-hover" bindtap="company">
+      <view class="icon-tile"><image class="icon-sm" src="/assets/icons/building.svg" /></view>
       <text class="grow">公司信息</text>
       <text class="small muted truncate name-col">{{companyName}}</text>
       <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
-    <view class="list-item" hover-class="list-item-hover" bindtap="plugins">
-      <view class="icon-tile"><image class="icon" src="/assets/icons/layers.svg" /></view>
-      <text class="grow">已启用插件</text>
-      <text class="small muted">{{pluginCount}} 个</text>
-      <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
-    </view>
-  </view>
-
-  <view class="group-label">关于</view>
-  <view class="card card-flush">
-    <view wx:if="{{!guest}}" class="list-item">
-      <view class="icon-tile"><image class="icon" src="/assets/icons/file.svg" /></view>
-      <text class="grow">服务器</text>
-      <text class="small muted truncate name-col">{{host}}</text>
-    </view>
     <view class="list-item">
-      <view class="icon-tile"><image class="icon" src="/assets/icons/badge-check.svg" /></view>
+      <view class="icon-tile"><image class="icon-sm" src="/assets/icons/badge-check.svg" /></view>
       <text class="grow">版本</text>
       <text class="small muted">v{{version}}</text>
     </view>
     <view class="list-item" hover-class="list-item-hover" bindtap="privacy">
-      <view class="icon-tile"><image class="icon" src="/assets/icons/shield-check.svg" /></view>
+      <view class="icon-tile"><image class="icon-sm" src="/assets/icons/shield-check.svg" /></view>
       <text class="grow">隐私保护指引</text>
       <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
   </view>
-  <view wx:if="{{!guest}}" class="small faint mt-24 foot">账号、产品库和插件由管理员在网页版后台维护，小程序与网页版使用同一份数据。</view>
 
-  <button wx:if="{{!guest}}" class="btn btn-danger btn-block mt-32" hover-class="btn-hover" bindtap="logout"><image class="icon-sm" src="/assets/icons/logout.svg" />退出登录</button>
+  <view wx:if="{{!guest}}" class="small faint mt-20 foot">小程序与 Eevee 桌面端共用同一份项目与积分数据。</view>
 
+  <button wx:if="{{!guest}}" class="btn btn-danger btn-block mt-24" hover-class="btn-hover" bindtap="logout">
+    <image class="icon-sm" src="/assets/icons/logout.svg" />退出登录
+  </button>
+
+  <!-- 修改资料抽屉 -->
   <block wx:if="{{editing}}">
     <view class="mask" bindtap="closeEdit" />
     <view class="sheet">
@@ -112,45 +96,17 @@
     </view>
   </block>
 
+  <!-- 纯积分兑换抽屉 -->
   <block wx:if="{{redeeming}}">
     <view class="mask" bindtap="closeRedeem" />
     <view class="sheet">
-      <view class="sheet-head"><text class="h2">会员权益与兑换</text><view class="sheet-close" hover-class="btn-hover" bindtap="closeRedeem"><image class="icon-sm" src="/assets/icons/x.svg" /></view></view>
-      <scroll-view scroll-y class="sheet-body tier-sheet-body">
-        <view class="tier-list">
-          <view class="tier-card tier-pro">
-            <view class="row between">
-              <text class="tier-title">Plus 专业版</text>
-              <text class="badge badge-ink">推荐</text>
-            </view>
-            <view class="small muted mt-4">独立设计师与工作室高定交付首选</view>
-            <view class="tier-perks mt-16">
-              <view class="tier-perk"><image class="icon-xs perk-icon" src="/assets/icons/check.svg" /><text>每月赠 300 AI 积分 · 50 个项目 · 5 人协同</text></view>
-              <view class="tier-perk"><image class="icon-xs perk-icon" src="/assets/icons/check.svg" /><text>解锁 Plus 高阶视觉多模态模型（Qwen-VL-Max / 豆包 Vision / GLM-4V-Plus）</text></view>
-              <view class="tier-perk"><image class="icon-xs perk-icon" src="/assets/icons/check.svg" /><text>解锁墨金臻选、智域科技、晨曦暖调、素白极简模板与 6 套报价风格</text></view>
-              <view class="tier-perk"><image class="icon-xs perk-icon" src="/assets/icons/check.svg" /><text>解锁 DWG 导入、强弱电布线表、场景移交单与一键交付资料包</text></view>
-            </view>
-          </view>
-
-          <view class="tier-card">
-            <view class="row between">
-              <text class="tier-title">Pro 旗舰版</text>
-              <text class="badge">旗舰尊享</text>
-            </view>
-            <view class="small muted mt-4">适合全屋智能集成商与工程交付团队</view>
-            <view class="tier-perks mt-16">
-              <view class="tier-perk"><image class="icon-xs perk-icon" src="/assets/icons/check.svg" /><text>每月赠 1,000 AI 积分 · 不限项目数 · 不限协作成员</text></view>
-              <view class="tier-perk"><image class="icon-xs perk-icon" src="/assets/icons/check.svg" /><text>独占 Pro 满血深度推理模型（DeepSeek-R1 / 通义 QwQ-Plus / QVQ-Max）</text></view>
-              <view class="tier-perk"><image class="icon-xs perk-icon" src="/assets/icons/check.svg" /><text>包含 Plus 全部特权，并独占「东方雅韵」顶奢别墅模板与采购备货核验单</text></view>
-            </view>
-          </view>
-        </view>
-
+      <view class="sheet-head"><text class="h2">兑换 AI 积分</text><view class="sheet-close" hover-class="btn-hover" bindtap="closeRedeem"><image class="icon-sm" src="/assets/icons/x.svg" /></view></view>
+      <scroll-view scroll-y class="sheet-body redeem-body">
         <view class="field">
-          <view class="field-label">兑换码（激活会员时长或充值 AI 积分）</view>
+          <view class="field-label">积分兑换码</view>
           <input class="input" placeholder="如 FMKJ-XXXX-XXXX-XXXX" placeholder-class="placeholder" value="{{redeemCode}}" bindinput="onRedeemInput" />
         </view>
-        <button class="btn btn-primary btn-block mt-24" hover-class="btn-hover" loading="{{saving}}" bindtap="submitRedeem">立即兑换</button>
+        <button class="btn btn-primary btn-block mt-16" hover-class="btn-hover" loading="{{saving}}" bindtap="submitRedeem">立即兑换</button>
 
         <view wx:if="{{me.creditTasks && me.creditTasks.length}}" class="mt-32">
           <view class="eyebrow">免费领积分</view>

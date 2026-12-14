@@ -3,16 +3,18 @@ const { guardVendorPage } = require('../../utils/auth')
 const { BASE_URL } = require('../../config')
 
 const WEBVIEW_TIMEOUT = 20000
+const PUBLIC_SHARE_RE = /^\/share\/[A-Za-z0-9_-]{4,80}(?:[?#].*)?$/
 
 Page({
-  data: { src: '', path: '', failed: false, loading: false, host: BASE_URL },
+  data: { src: '', path: '', failed: false, loading: false, host: BASE_URL, isPublic: false },
 
   onLoad(query) {
-    if (!guardVendorPage()) return
     if (query.title) wx.setNavigationBarTitle({ title: decodeURIComponent(query.title) })
     const path = decodeURIComponent(query.path || '')
     if (!path) return
-    this.setData({ path })
+    const isPublic = PUBLIC_SHARE_RE.test(path)
+    if (!isPublic && !guardVendorPage()) return
+    this.setData({ path, isPublic })
     return this.retry()
   },
 
@@ -39,6 +41,11 @@ Page({
     if (!this.data.path || this.data.loading) return
     this.clearTimer()
     this.setData({ src: '', loading: true, failed: false })
+    if (this.data.isPublic) {
+      this.setData({ src: absUrl(this.data.path) })
+      this.timer = setTimeout(() => this.onWebError(), WEBVIEW_TIMEOUT)
+      return
+    }
     try {
       const { url } = await api.post('/web-ticket', { path: this.data.path }, { silent: true })
       if (this.closed) return

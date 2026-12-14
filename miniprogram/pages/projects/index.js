@@ -1,6 +1,7 @@
 const { api } = require('../../utils/request')
 const { syncTabBar } = require('../../utils/tabbar-sync')
 const { guardVendorPage } = require('../../utils/auth')
+const { scanAndConfirmWebLogin } = require('../../utils/web-login')
 const decorate = require('../../utils/decorate')
 const { dateTime, yuan } = require('../../utils/format')
 
@@ -12,7 +13,7 @@ Page({
       { value: 'active', label: '进行中' },
       { value: 'archived', label: '已归档' },
       { value: 'all', label: '全部' },
-      { value: 'unassigned', label: '未分配公海' },
+      { value: 'unassigned', label: '公海' },
     ],
     items: [],
     page: 1,
@@ -49,10 +50,20 @@ Page({
     try {
       const d = await api.get('/projects', { q, status, page, limit: 20 })
       if (this.requestId !== requestId) return
-      const items = status === 'unassigned'
-        ? d.items.map((item) => ({ ...item, budgetText: item.budget == null ? '待估算' : yuan(item.budget), date: dateTime(item.submittedAt) }))
-        : d.items.map(decorate.project)
-      this.setData({ items: page === 1 ? items : this.data.items.concat(items), page, hasMore: d.hasMore, total: d.total })
+      const items =
+        status === 'unassigned'
+          ? d.items.map((item) => ({
+              ...item,
+              budgetText: item.budget == null ? '待估算' : yuan(item.budget),
+              date: dateTime(item.submittedAt),
+            }))
+          : d.items.map(decorate.project)
+      this.setData({
+        items: page === 1 ? items : this.data.items.concat(items),
+        page,
+        hasMore: d.hasMore,
+        total: d.total,
+      })
     } finally {
       if (this.requestId === requestId) this.setData({ loading: false })
     }
@@ -75,7 +86,7 @@ Page({
     const view = this.data.status === 'unassigned' ? '&view=unassigned' : ''
     wx.navigateTo({ url: '/pages/project/index?id=' + e.currentTarget.dataset.id + view })
   },
-  create() {
-    wx.navigateTo({ url: '/pages/project-edit/index' })
+  scanWebLogin() {
+    scanAndConfirmWebLogin()
   },
 })

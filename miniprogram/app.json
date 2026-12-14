@@ -24,34 +24,26 @@
     { "root": "pages/webview", "pages": ["index"] }
   ],
   "window": {
-    "navigationBarBackgroundColor": "#f7f4ee",
+    "navigationBarBackgroundColor": "#f8f9fb",
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "繁梦空间",
-    "backgroundColor": "#f7f4ee",
+    "backgroundColor": "#f8f9fb",
     "backgroundTextStyle": "dark"
   },
   "tabBar": {
     "custom": true,
-    "color": "#776f65",
-    "selectedColor": "#15110c",
-    "backgroundColor": "#f7f4ee",
+    "color": "#64748b",
+    "selectedColor": "#111827",
+    "backgroundColor": "#f8f9fb",
     "borderStyle": "white",
     "list": [
-      {
-        "pagePath": "pages/home/index",
-        "text": "工作台"
-      },
-      {
-        "pagePath": "pages/projects/index",
-        "text": "项目"
-      },
       {
         "pagePath": "pages/ai/index",
         "text": "AI 助手"
       },
       {
-        "pagePath": "pages/products/index",
-        "text": "产品库"
+        "pagePath": "pages/projects/index",
+        "text": "项目"
       },
       {
         "pagePath": "pages/mine/index",

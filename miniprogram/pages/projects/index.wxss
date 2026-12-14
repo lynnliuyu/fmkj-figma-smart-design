@@ -1,7 +1,6 @@
 .clear { position: relative; width: 40rpx; height: 40rpx; border-radius: 50%; background: var(--faint); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.proj { align-items: flex-start; }
-.proj-side { display: flex; flex-direction: column; align-items: flex-end; gap: 12rpx; flex-shrink: 0; }
-.mini-steps { display: flex; gap: 6rpx; width: 220rpx; }
-.mini-step { flex: 1; height: 8rpx; border-radius: 8rpx; background: var(--rule-strong); }
-.mini-step.done { background: var(--ink-primary); }
 .clear::before { content: ''; position: absolute; top: -24rpx; right: -24rpx; bottom: -24rpx; left: -24rpx; }
+.proj { align-items: center; }
+.proj-side { display: flex; flex-direction: column; align-items: flex-end; gap: 10rpx; flex-shrink: 0; }
+.proj-budget { color: var(--ink-secondary); }
+.guide-pill { display: inline-flex; align-items: center; height: 56rpx; padding: 0 22rpx; border-radius: 999rpx; background: var(--ink-primary); color: #ffffff; font-size: 22rpx; font-weight: 600; flex-shrink: 0; }
