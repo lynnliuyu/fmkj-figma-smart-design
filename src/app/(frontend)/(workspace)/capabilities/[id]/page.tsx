@@ -283,7 +283,7 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
                           </p>
                           <p className="text-muted-foreground">
                             实际客户项目请在项目内从已上传户型图主动点击「生成本项目 3D 空间（消耗
-                            80 积分）」，失败自动全额退还。
+                            30 积分）」，失败自动全额退还。
                           </p>
                         </div>
                         <Button

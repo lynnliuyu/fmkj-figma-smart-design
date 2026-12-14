@@ -495,7 +495,7 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
     if (!unstd2F.body.ok) expect(unstd2F.body.code).toBe('FLOORPLAN_NOT_STANDARDIZED')
     expect(mocks.balance).toBe(300)
 
-    // 3. 生成 1F（消耗 80 积分）
+    // 3. 生成 1F（消耗 30 积分）
     const gen1 = await generateProjectTwin3d({
       projectId: PROJ_UUID,
       user: { id: 'user-owner', aiCredits: 300 } as never,
@@ -503,7 +503,7 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
       deps: { loadImage, extractShell },
     })
     expect(gen1.status).toBe(200)
-    expect(mocks.balance).toBe(220)
+    expect(mocks.balance).toBe(270)
     if (gen1.status === 200 && gen1.body.ok) {
       expect(gen1.body.sheetId).toBe(sheet1Id)
       expect((gen1.body.floors ?? []).map((f) => [f.sheetId, f.hasShell])).toEqual([
@@ -529,12 +529,12 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
     curProj.pointMap = compactScene(encodeDoc(upd2.doc), upd2.files)
     const gen2 = await generateProjectTwin3d({
       projectId: PROJ_UUID,
-      user: { id: 'user-owner', aiCredits: 220 } as never,
+      user: { id: 'user-owner', aiCredits: 270 } as never,
       sheetId: sheet2Id,
       deps: { loadImage, extractShell },
     })
     expect(gen2.status).toBe(200)
-    expect(mocks.balance).toBe(140)
+    expect(mocks.balance).toBe(240)
     const savedTwin3d = mocks.projects.get(PROJ_UUID)!.twin3d
     expect(isTwin3dMultiFloorStore(savedTwin3d)).toBe(true)
 

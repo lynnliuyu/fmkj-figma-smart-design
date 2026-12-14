@@ -206,19 +206,19 @@ describe('twin3d-credits & twin3d-vision', () => {
     }
   })
 
-  it('默认每次生成消耗 80 积分，支持合法环境变量覆盖并忽略非法值', () => {
+  it('默认每次生成消耗 30 积分，支持合法环境变量覆盖并忽略非法值', () => {
     delete process.env.TWIN_3D_GENERATE_CREDITS
-    expect(TWIN_3D_GENERATE_DEFAULT_COST).toBe(80)
-    expect(getTwin3dGenerateCost()).toBe(80)
+    expect(TWIN_3D_GENERATE_DEFAULT_COST).toBe(30)
+    expect(getTwin3dGenerateCost()).toBe(30)
 
     process.env.TWIN_3D_GENERATE_CREDITS = '120'
     expect(getTwin3dGenerateCost()).toBe(120)
 
     process.env.TWIN_3D_GENERATE_CREDITS = '-10'
-    expect(getTwin3dGenerateCost()).toBe(80)
+    expect(getTwin3dGenerateCost()).toBe(30)
 
     process.env.TWIN_3D_GENERATE_CREDITS = 'abc'
-    expect(getTwin3dGenerateCost()).toBe(80)
+    expect(getTwin3dGenerateCost()).toBe(30)
   })
 
   it('inspectProjectFloorplan 识别空图纸 / blank-sheet 为未上传，识别真实图纸及归一化区域', () => {
@@ -992,7 +992,7 @@ describe('twin3d-credits & twin3d-vision', () => {
       }),
     ).rejects.toMatchObject({
       status: 502,
-      message: expect.stringContaining('80 积分已全额退还'),
+      message: expect.stringContaining('30 积分已全额退还'),
     })
 
     expect(callVisionMock).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 270_000 }))
@@ -1001,7 +1001,7 @@ describe('twin3d-credits & twin3d-vision', () => {
       expect.objectContaining({
         modelId: 'gemini-4-neon',
         durationMs: 12_345,
-        reason: expect.stringContaining('80 积分已全额退还'),
+        reason: expect.stringContaining('30 积分已全额退还'),
         responseChars: badJsonText.length,
         topLevelKeys: ['walls'],
       }),

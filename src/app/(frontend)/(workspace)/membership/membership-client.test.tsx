@@ -177,4 +177,61 @@ describe('MembershipClient 水合一致性与格式化 (#584)', () => {
     expect(recoverableErrors).toEqual([])
     expect(errorSpy).not.toHaveBeenCalled()
   })
+
+  it('展示「支持与捐赠 · 返 3 倍积分」双收款码卡片、30 积分 3D 档位参考与一键复制账号备注 (#643)', async () => {
+    const writeTextMock = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    })
+
+    const props = {
+      initial: {
+        aiCredits: 100,
+        upgradeHint: '兑换码充值即刻到账',
+        ledger: [],
+        creditTasks: [],
+        accountRemark: 'owner@fmkj.local',
+        twin3dGenerateCost: 30,
+      },
+    }
+
+    const ssrHtml = renderToString(<MembershipClient {...props} />)
+    expect(ssrHtml).toContain('支持与捐赠 · 返 3 倍积分')
+    expect(ssrHtml).toContain('每捐赠 ¥1 返 3 积分')
+    expect(ssrHtml).toContain('10 分钟内后台手动返还所赠金额 × 3 倍积分')
+    expect(ssrHtml).toContain('1 次 3D 生成')
+    expect(ssrHtml).toContain('3 次 3D')
+    expect(ssrHtml).toContain('/brand/donate-wechat-qr.webp')
+    expect(ssrHtml).toContain('/brand/donate-alipay-qr.webp')
+    expect(ssrHtml).toContain('owner@fmkj.local')
+
+    container.innerHTML = ssrHtml
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const recoverableErrors: unknown[] = []
+
+    await act(async () => {
+      root = hydrateRoot(container, <MembershipClient {...props} />, {
+        onRecoverableError: (err) => recoverableErrors.push(err),
+      })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(recoverableErrors).toEqual([])
+    expect(errorSpy).not.toHaveBeenCalled()
+
+    const copyBtn = container.querySelector<HTMLButtonElement>(
+      '[data-slot="donation-copy-remark-button"]',
+    )
+    expect(copyBtn).not.toBeNull()
+
+    await act(async () => {
+      copyBtn!.click()
+      await Promise.resolve()
+    })
+
+    expect(writeTextMock).toHaveBeenCalledWith('owner@fmkj.local')
+    expect(copyBtn!.textContent).toContain('已复制备注')
+  })
 })

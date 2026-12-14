@@ -85,7 +85,7 @@ export const coreAiSpec: PluginAiSpec = {
       name: 'generate_twin_3d',
       title: '生成项目 3D 空间',
       description:
-        '从当前项目已标准化的户型底图生成并保存 3D 空间。服务检查余额、预扣积分（默认 80 积分）、阻止重复生成并在失败时全额退还。',
+        '从当前项目已标准化的户型底图生成并保存 3D 空间。服务检查余额、预扣积分（默认 30 积分）、阻止重复生成并在失败时全额退还。',
       permissions: ['projects:write', 'point-map:read'],
       creditCost: 0,
       scope: 'project',

@@ -344,7 +344,7 @@ describe('POST /api/projects/[id]/twin-3d/generate 与积分/权限契约', () =
     expect(state.ledger).toHaveLength(0)
   })
 
-  it('未上传户型图返回 400 且 0 扣费；余额 < 80 返回 402 且 0 扣费', async () => {
+  it('未上传户型图返回 400 且 0 扣费；余额 < 30 返回 402 且 0 扣费', async () => {
     const noSheet = await generateProjectTwin3d({
       projectId: 'proj-no-sheet',
       user: { id: 'user-owner', aiCredits: 200 } as never,
@@ -352,10 +352,10 @@ describe('POST /api/projects/[id]/twin-3d/generate 与积分/权限契约', () =
     expect(noSheet.status).toBe(400)
     expect(state.ledger).toHaveLength(0)
 
-    state.balance = 79
+    state.balance = 29
     const lowBalance = await generateProjectTwin3d({
       projectId: 'proj-1',
-      user: { id: 'user-owner', aiCredits: 79 } as never,
+      user: { id: 'user-owner', aiCredits: 29 } as never,
       deps: {
         loadImage: makeImageLoader(),
         extractShell: makeExtractor(),
@@ -364,16 +364,16 @@ describe('POST /api/projects/[id]/twin-3d/generate 与积分/权限契约', () =
     expect(lowBalance.status).toBe(402)
     expect(lowBalance.body.ok).toBe(false)
     if (!lowBalance.body.ok) {
-      expect(lowBalance.body.requiredCredits).toBe(80)
-      expect(lowBalance.body.currentBalance).toBe(79)
+      expect(lowBalance.body.requiredCredits).toBe(30)
+      expect(lowBalance.body.currentBalance).toBe(29)
     }
-    expect(state.balance).toBe(79)
+    expect(state.balance).toBe(29)
     expect(state.ledger).toHaveLength(0)
     expect(state.projects.get('proj-1')?.twin3d).toBeNull()
   })
 
-  it('视觉模型失败 / JSON 损坏 / 写库异常时自动全额退还 +80 积分并保持 Projects.twin3d 不变', async () => {
-    // 1. 视觉不可用 -> -80 后自动 +80
+  it('视觉模型失败 / JSON 损坏 / 写库异常时自动全额退还 +30 积分并保持 Projects.twin3d 不变', async () => {
+    // 1. 视觉不可用 -> -30 后自动 +30
     state.visionAvailable = false
     const resUnavail = await generateProjectTwin3d({
       projectId: 'proj-1',
@@ -382,10 +382,10 @@ describe('POST /api/projects/[id]/twin-3d/generate 与积分/权限契约', () =
     })
     expect(resUnavail.status).toBe(503)
     expect(state.balance).toBe(200)
-    expect(state.ledger.map((l) => l.delta)).toEqual([-80, 80])
+    expect(state.ledger.map((l) => l.delta)).toEqual([-30, 30])
     expect(state.projects.get('proj-1')?.twin3d).toBeNull()
 
-    // 2. JSON 不可解析 -> -80 后自动 +80
+    // 2. JSON 不可解析 -> -30 后自动 +30
     state.ledger = []
     state.visionAvailable = true
     state.visionResultText = '{broken json'
@@ -396,10 +396,10 @@ describe('POST /api/projects/[id]/twin-3d/generate 与积分/权限契约', () =
     })
     expect(resBadJson.status).toBe(502)
     expect(state.balance).toBe(200)
-    expect(state.ledger.map((l) => l.delta)).toEqual([-80, 80])
+    expect(state.ledger.map((l) => l.delta)).toEqual([-30, 30])
     expect(state.projects.get('proj-1')?.twin3d).toBeNull()
 
-    // 3. 落库异常 -> -80 后自动 +80
+    // 3. 落库异常 -> -30 后自动 +30
     state.ledger = []
     state.visionResultText = VALID_VISION_JSON
     state.updateShouldThrow = true
@@ -410,11 +410,11 @@ describe('POST /api/projects/[id]/twin-3d/generate 与积分/权限契约', () =
     })
     expect(resDbFail.status).toBe(500)
     expect(state.balance).toBe(200)
-    expect(state.ledger.map((l) => l.delta)).toEqual([-80, 80])
+    expect(state.ledger.map((l) => l.delta)).toEqual([-30, 30])
     expect(state.projects.get('proj-1')?.twin3d).toBeNull()
   })
 
-  it('成功生成精确扣除 80 积分并落库，防并发连点绝不双扣', async () => {
+  it('成功生成精确扣除 30 积分并落库，防并发连点绝不双扣', async () => {
     const req1 = generateProjectTwin3d({
       projectId: 'proj-1',
       user: { id: 'user-owner' } as never,
@@ -435,12 +435,12 @@ describe('POST /api/projects/[id]/twin-3d/generate 与积分/权限契约', () =
     expect(r1.status).toBe(200)
     expect(r2.status).toBe(409)
     expect(r3.status).toBe(429)
-    expect(state.balance).toBe(120)
+    expect(state.balance).toBe(170)
     expect(state.ledger).toHaveLength(1)
-    expect(state.ledger[0]?.delta).toBe(-80)
+    expect(state.ledger[0]?.delta).toBe(-30)
     if (r1.status === 200 && r1.body.ok) {
-      expect(r1.body.charged).toBe(80)
-      expect(r1.body.balanceAfter).toBe(120)
+      expect(r1.body.charged).toBe(30)
+      expect(r1.body.balanceAfter).toBe(170)
       expect(r1.body.project.shell.walls.length).toBe(4)
     }
     expect(state.projects.get('proj-1')?.twin3d).not.toBeNull()
@@ -538,6 +538,6 @@ describe('POST /api/projects/[id]/twin-3d/generate 与积分/权限契约', () =
     expect(extractToggled.mock.calls[0]?.[0]?.backdropImageUrl).toBe(
       '/api/media/file/std-forced.png',
     )
-    expect(state.balance).toBe(120)
+    expect(state.balance).toBe(170)
   })
 })
