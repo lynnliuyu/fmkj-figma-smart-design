@@ -104,19 +104,41 @@ export type QuoteLine = {
 }
 export type QuoteFee = { amount?: number | null }
 
-const round2 = (n: number) => Math.round(n * 100) / 100
+const safeNonNegative = (n: unknown): number =>
+  typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0
+
+/** 精确分币整数四舍五入，消除 `1.005 * 100 === 100.49999999999999` 等 IEEE-754 半入位漂移。 */
+const toCents = (n: number): number => {
+  if (!Number.isFinite(n) || n <= 0) return 0
+  return Math.round(n * 100 + 1e-9)
+}
 
 export function quoteTotals(items: QuoteLine[] = [], fees: QuoteFee[] = [], discount = 0) {
-  const productTotal = round2(
-    items.reduce((s, i) => {
-      if (i.pricePending === true) return s
-      return s + (i.price ?? 0) * (i.quantity ?? 0)
-    }, 0),
-  )
-  const feeTotal = round2(fees.reduce((s, f) => s + (f.amount ?? 0), 0))
-  const discountAmount = Math.max(0, discount || 0) // 负数优惠视为无优惠，不允许变相加价
-  const total = round2(Math.max(0, productTotal + feeTotal - discountAmount))
-  return { productTotal, feeTotal, total }
+  let productCents = 0
+  for (const i of items) {
+    if (!i || i.pricePending === true) continue
+    const price = safeNonNegative(i.price)
+    const qty = safeNonNegative(i.quantity)
+    const lineRaw = price * qty
+    if (!Number.isFinite(lineRaw) || lineRaw > Number.MAX_SAFE_INTEGER / 100) continue
+    productCents += toCents(lineRaw)
+  }
+  let feeCents = 0
+  for (const f of fees) {
+    if (!f) continue
+    const amount = safeNonNegative(f.amount)
+    if (amount > Number.MAX_SAFE_INTEGER / 100) continue
+    feeCents += toCents(amount)
+  }
+  const discountSafe = safeNonNegative(discount)
+  const discountCents =
+    discountSafe > Number.MAX_SAFE_INTEGER / 100 ? Number.MAX_SAFE_INTEGER : toCents(discountSafe)
+  const totalCents = Math.max(0, productCents + feeCents - discountCents)
+  return {
+    productTotal: productCents / 100,
+    feeTotal: feeCents / 100,
+    total: totalCents / 100,
+  }
 }
 
 /** 报价明细行的存储形状（字段允许为空，兼容旧数据）。 */
@@ -260,10 +282,17 @@ function isExplicitPendingQuoteListItem(item: unknown): boolean {
   }
   if (isPositiveQuotePrice(row.price)) return false
   if (row.pricePending === true || row.pendingPrice === true) return true
+  // 若投影中显式携带了 price 字段但值为 null / undefined / NaN / 负数，视为缺价待定价（保留精简投影 `{ id }` 不误判）
+  if (
+    'price' in row &&
+    (typeof row.price !== 'number' || !Number.isFinite(row.price) || row.price < 0)
+  ) {
+    return true
+  }
   if (row.product) return false
   if (typeof row.price === 'number' && row.price === 0 && typeof row.name === 'string') {
     const trimmed = row.name.trim()
-    return trimmed === '已删除产品' || /^已删除产品（.+）$/.test(trimmed)
+    return !trimmed || trimmed === '已删除产品' || /^已删除产品（.+）$/.test(trimmed)
   }
   return false
 }

@@ -17,6 +17,12 @@ import type { Project } from '@/payload-types'
 
 const MEDIA_FILE_PREFIX = '/api/media/file/'
 const DEMO_PLAN_PREFIX = '/demo-plans/'
+const BLANK_SHEET_PATH = '/blank-sheet.svg'
+/** 显式拦截 ASCII 控制字符（含 NUL / CR / LF），防止路径与响应头注入 */
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
+const SAFE_DATA_IMAGE_RE =
+  /^data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=\s]+$/i
+const RAW_TRAVERSAL_RE = /(?:^|[\\/])\.\.(?:[\\/]|$)|%2e%2e|%2f|%5c/i
 
 export type ShareIndexedProject = Pick<Project, 'id'> & {
   shareConfig?: unknown
@@ -186,7 +192,7 @@ export function extractMediaFilenameFromUrl(rawUrl: string | null | undefined): 
     !decoded ||
     decoded.includes('/') ||
     decoded.includes('\\') ||
-    decoded.includes('\0') ||
+    CONTROL_CHAR_RE.test(decoded) ||
     decoded === '.' ||
     decoded === '..' ||
     decoded.includes('..')
@@ -196,17 +202,26 @@ export function extractMediaFilenameFromUrl(rawUrl: string | null | undefined): 
   return decoded
 }
 
-/** 从 `/demo-plans/<file>` 安全提取单一文件名。 */
+/** 从 `/demo-plans/<file>` 安全提取单一文件名（解码后严格拦截路径穿越、多段路径与控制字符）。 */
 export function extractDemoPlanFilename(rawUrl: string | null | undefined): string | null {
   if (typeof rawUrl !== 'string') return null
   const trimmed = rawUrl.trim().split(/[?#]/, 1)[0] ?? ''
   if (!trimmed.startsWith(DEMO_PLAN_PREFIX)) return null
-  const name = trimmed.slice(DEMO_PLAN_PREFIX.length)
+  const encoded = trimmed.slice(DEMO_PLAN_PREFIX.length)
+  if (!encoded) return null
+  let name: string
+  try {
+    name = decodeURIComponent(encoded)
+  } catch {
+    return null
+  }
   if (
     !name ||
     name.includes('/') ||
     name.includes('\\') ||
-    name.includes('\0') ||
+    CONTROL_CHAR_RE.test(name) ||
+    name === '.' ||
+    name === '..' ||
     name.includes('..')
   ) {
     return null
@@ -215,29 +230,69 @@ export function extractDemoPlanFilename(rawUrl: string | null | undefined): stri
 }
 
 /**
- * 分享页底图 URL 代理改写：
- * - 仅对归属当前项目的私有图纸（`mcp-floor-<projectId>-*`）改写为带 share token 校验的只读代理路由；
- * - 若传入 `projectId` 且 `mcp-floor-*` 文件不属于该项目（跨项目引用污染），直接返回 `null` 阻断；
- * - 常规公开媒体与内置静态图保持原 URL 不变。
+ * 分享页底图 URL 安全校验与代理改写（默认拒绝）：
+ * - 拒绝控制字符、`javascript:` / `data:text/html` / 协议相对 `//` 及任何编码路径穿越；
+ * - 对 `/api/media/file/*` 必须通过单一文件名提取；其中归属当前项目的私有图纸（`mcp-floor-<projectId>-*`）
+ *   改写为带 share token 校验的只读代理路由，跨项目引用污染直接返回 `null` 阻断；
+ * - 仅放行通过校验的公开媒体、`/demo-plans/<file>`、`/blank-sheet.svg`、`data:image/*;base64,...` 及合法 http(s) URL。
  */
 export function toShareBackdropUrl(
   shareToken: string,
   rawUrl: string | null | undefined,
   projectId?: string | number | null,
 ): string | null {
-  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null
+  if (typeof rawUrl !== 'string') return null
   const trimmedUrl = rawUrl.trim()
-  const filename = extractMediaFilenameFromUrl(trimmedUrl)
-  if (filename && filename.toLowerCase().startsWith(MCP_FLOOR_PREFIX)) {
-    if (projectId != null && !isMcpFloorMediaOwnedByProject(filename, projectId)) {
+  if (!trimmedUrl || CONTROL_CHAR_RE.test(trimmedUrl)) return null
+  const rawBeforeQuery = trimmedUrl.split(/[?#]/, 1)[0] ?? ''
+  if (RAW_TRAVERSAL_RE.test(rawBeforeQuery)) return null
+
+  const cleanToken = typeof shareToken === 'string' ? shareToken.trim() : ''
+
+  // 1. 站内媒体路径（含绝对 URL 指向 /api/media/file/）：必须严格通过文件名提取，绝不放行穿越路径
+  let parsedHttp: URL | null = null
+  if (trimmedUrl.startsWith('http://') || trimmedUrl.startsWith('https://')) {
+    try {
+      parsedHttp = new URL(trimmedUrl)
+    } catch {
       return null
     }
-    if (!mcpFloorFilenameProject(filename)) {
-      return null
-    }
-    return `/api/share/${encodeURIComponent(shareToken.trim())}/twin-3d/backdrop?file=${encodeURIComponent(filename)}`
   }
-  return trimmedUrl
+  const effectivePathname = parsedHttp
+    ? parsedHttp.pathname
+    : (trimmedUrl.split(/[?#]/, 1)[0] ?? '')
+
+  if (effectivePathname.startsWith(MEDIA_FILE_PREFIX)) {
+    const filename = extractMediaFilenameFromUrl(trimmedUrl)
+    if (!filename) return null
+    if (filename.toLowerCase().startsWith(MCP_FLOOR_PREFIX)) {
+      if (!cleanToken || CONTROL_CHAR_RE.test(cleanToken)) return null
+      if (projectId != null && !isMcpFloorMediaOwnedByProject(filename, projectId)) {
+        return null
+      }
+      if (!mcpFloorFilenameProject(filename)) {
+        return null
+      }
+      return `/api/share/${encodeURIComponent(cleanToken)}/twin-3d/backdrop?file=${encodeURIComponent(filename)}`
+    }
+    return trimmedUrl
+  }
+
+  // 2. 内置示例平面图：必须通过解码后的单文件名校验
+  if (effectivePathname.startsWith(DEMO_PLAN_PREFIX)) {
+    return extractDemoPlanFilename(parsedHttp ? parsedHttp.pathname : trimmedUrl)
+      ? trimmedUrl
+      : null
+  }
+
+  // 3. 空白占位底图、安全 base64 图片或已解析的常规 http(s) 图片 URL
+  if (trimmedUrl === BLANK_SHEET_PATH) return trimmedUrl
+  if (SAFE_DATA_IMAGE_RE.test(trimmedUrl)) return trimmedUrl
+  if (parsedHttp && (parsedHttp.protocol === 'https:' || parsedHttp.protocol === 'http:')) {
+    return trimmedUrl
+  }
+
+  return null
 }
 
 export type ProjectBackdropAllowlist = {
@@ -294,7 +349,20 @@ export function collectProjectBackdropAllowlist(project: {
     }
   }
 
-  const scene = normalizeScene(project.pointMap as Partial<StoredScene> | null | undefined)
+  const rawPointMap = project.pointMap
+  const safePointMap: Partial<StoredScene> | null =
+    rawPointMap &&
+    typeof rawPointMap === 'object' &&
+    !Array.isArray(rawPointMap) &&
+    ((rawPointMap as { elements?: unknown }).elements === undefined ||
+      Array.isArray((rawPointMap as { elements?: unknown }).elements)) &&
+    ((rawPointMap as { files?: unknown }).files === undefined ||
+      ((rawPointMap as { files?: unknown }).files !== null &&
+        typeof (rawPointMap as { files?: unknown }).files === 'object' &&
+        !Array.isArray((rawPointMap as { files?: unknown }).files)))
+      ? (rawPointMap as Partial<StoredScene>)
+      : null
+  const scene = normalizeScene(safePointMap)
   const sheets = sceneSheets(scene.elements, scene.files)
   for (const s of sheets) {
     if (!s.url) continue
