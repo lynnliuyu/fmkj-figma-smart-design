@@ -119,14 +119,17 @@ export function checkPublicRoutesAndDocs({ root, walkFiles, rel, dirSizeBytes, a
     }
   }
 
-  const publicMb = dirSizeBytes(path.join(root, 'public')) / (1024 * 1024)
-  assert(publicMb <= 40, `public/ 资产总体积超 40 MiB 预算：${publicMb.toFixed(2)} MiB`)
-
   const twin3dPublicDir = path.join(root, 'public/twin-3d')
   const twin3dFiles = walkFiles(twin3dPublicDir)
+  const twin3dBytes = twin3dFiles.length > 0 ? dirSizeBytes(twin3dPublicDir) : 0
+  // public/twin-3d/ 为 gitignored 构建产物且下方单独有 8 MiB 预算，此处扣减避免本地预建后重复计入 40 MiB 上限
+  const publicMb =
+    Math.max(0, dirSizeBytes(path.join(root, 'public')) - twin3dBytes) / (1024 * 1024)
+  assert(publicMb <= 40, `public/ 资产总体积超 40 MiB 预算：${publicMb.toFixed(2)} MiB`)
+
   let twin3dStatus = 'twin3d=unbuilt(gitignored)'
   if (twin3dFiles.length > 0) {
-    const twin3dMb = dirSizeBytes(twin3dPublicDir) / (1024 * 1024)
+    const twin3dMb = twin3dBytes / (1024 * 1024)
     assert(twin3dMb <= 8, `public/twin-3d/ 体积超 8 MiB 预算：${twin3dMb.toFixed(2)} MiB`)
     twin3dStatus = `twin3d=${twin3dMb.toFixed(2)}MiB`
   }

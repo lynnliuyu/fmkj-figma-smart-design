@@ -6,6 +6,7 @@ import type { AcMode, SecurityArmMode, SmartHomeState, SmartSceneId } from '../s
 import { SmartPanelEcoBody } from './SmartPanelEcoBody';
 import {
   ARM_MODE_SUMMARY,
+  computeAverageHumidity,
   computeAverageIndoorTemp,
   getAirPurifiers,
   SMART_PANEL_TABS,
@@ -80,7 +81,7 @@ export interface SmartControlPanelProps {
   onVehiclePrecondition?: (vehicleId: string, mode: 'off' | 'cooling' | 'heating', targetTempC?: number) => void;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
-  /** 可选：受控或默认生态风格（米家 / Apple Home / HA 仪表盘） */
+  /** 可选：受控或默认生态风格（米家 / Apple Home / HA） */
   ecoStyle?: SmartPanelEcoStyle;
   defaultEcoStyle?: SmartPanelEcoStyle;
   onEcoStyleChange?: (style: SmartPanelEcoStyle) => void;
@@ -203,6 +204,10 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
   const litStripsCount = useMemo(() => smartState.lightStrips.filter((s) => s.on).length, [smartState.lightStrips]);
   const totalLightUnits = smartState.lights.length + smartState.lightStrips.length;
   const litTotalUnits = litLightsCount + litStripsCount;
+  const litRoomsCount = useMemo(
+    () => new Set(smartState.lights.filter((l) => l.on).map((l) => l.roomId)).size,
+    [smartState.lights]
+  );
   const allLightsOn = totalLightUnits > 0 && litTotalUnits === totalLightUnits;
   const allLightsOff = litTotalUnits === 0;
 
@@ -215,6 +220,7 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
   const allCurtainsOpen = smartState.curtains.length > 0 && smartState.curtains.every((c) => c.openPercent >= 95);
   const allCurtainsClosed = smartState.curtains.length > 0 && smartState.curtains.every((c) => c.openPercent <= 0);
   const avgIndoorTempC = useMemo(() => computeAverageIndoorTemp(smartState), [smartState]);
+  const avgHumidityPct = useMemo(() => computeAverageHumidity(smartState), [smartState]);
   const airPurifiers = useMemo(() => getAirPurifiers(smartState), [smartState]);
 
   const activeAlert = smartState.security.activeAlert;
@@ -233,10 +239,14 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
     activeTab,
     onChangeTab: setActiveTab,
     roomMetricById,
+    focusedRoomName,
+    readOnly,
+    pendingCount,
     litLightsCount,
     litStripsCount,
     totalLightUnits,
     litTotalUnits,
+    litRoomsCount,
     allLightsOn,
     allLightsOff,
     focusedLightId,
@@ -248,6 +258,7 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
     allCurtainsOpen,
     allCurtainsClosed,
     avgIndoorTempC,
+    avgHumidityPct,
     airPurifiers,
     wifiCoverageVisible,
     translucentMode,
@@ -306,31 +317,6 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
         </button>
       ) : (
         <>
-          {activeAlert && (
-            <div
-              className="sh-alert-banner"
-              role="alert"
-              onClick={() => onSelectRoom(activeAlert.roomId)}
-              title="点击定位告警所在房间"
-            >
-              <div className="sh-alert-main">
-                <Siren size={12} className="sh-alert-icon" />
-                <span className="sh-alert-text">{activeAlert.message}</span>
-              </div>
-              <button
-                type="button"
-                className="sh-alert-clear-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onClearAlert();
-                }}
-                onKeyDown={stopEvent}
-              >
-                解除
-              </button>
-            </div>
-          )}
-
           <div className="sh-eco-topbar">
             <div
               className="sh-eco-switcher"
@@ -366,51 +352,36 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
               aria-label="收起智控面板"
               title="收起智控面板"
             >
-              <X size={13} aria-hidden="true" />
+              <X size={12} aria-hidden="true" />
             </button>
           </div>
 
-          <div className="sh-deck-header">
-            <div className="sh-domain-tabs" role="tablist" aria-label="智控分组">
-              <span className={`sh-header-dot ${headerDotClass}`} aria-hidden="true" />
-              {SMART_PANEL_TABS.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  data-tab={tab.id}
-                  aria-selected={activeTab === tab.id}
-                  className={`sh-domain-tab ${activeTab === tab.id ? 'active' : ''}`}
-                  onClick={() => setActiveTab(tab.id)}
-                >
-                  <span>{tab.label}</span>
-                  {tab.id === 'devices' && activeAlert && (
-                    <span className="sh-tab-alert-dot" aria-label="安防告警中" />
-                  )}
-                </button>
-              ))}
-              {readOnly && <span className="sh-tag-text">只读</span>}
-              {!readOnly && pendingCount > 0 && <span className="sh-tag-text is-sync">同步</span>}
-            </div>
-
-            {focusedRoomName && (
-              <div className="sh-deck-header-actions">
-                <button
-                  type="button"
-                  className="sh-focus-reset-btn"
-                  onClick={() => onSelectRoom('all')}
-                  title="返回全屋视角"
-                >
-                  <span>{focusedRoomName}</span>
-                  <X size={10} />
-                </button>
+          {activeAlert && (
+            <div
+              className="sh-alert-banner"
+              role="alert"
+              onClick={() => onSelectRoom(activeAlert.roomId)}
+              title="点击定位告警所在房间"
+            >
+              <div className="sh-alert-main">
+                <Siren size={12} className="sh-alert-icon" />
+                <span className="sh-alert-text">{activeAlert.message}</span>
               </div>
-            )}
-          </div>
+              <button
+                type="button"
+                className="sh-alert-clear-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClearAlert();
+                }}
+                onKeyDown={stopEvent}
+              >
+                解除
+              </button>
+            </div>
+          )}
 
-          <div className="sh-tab-scroll">
-            <SmartPanelEcoBody ecoStyle={ecoStyle} vm={viewModel} />
-          </div>
+          <SmartPanelEcoBody ecoStyle={ecoStyle} vm={viewModel} />
         </>
       )}
     </aside>

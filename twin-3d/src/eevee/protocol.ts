@@ -69,6 +69,7 @@ const lightModeEnum = vEnum(['main_light', 'no_main_light']);
 const acModeEnum = vEnum(['central', 'wall_split']);
 const themeEnum = vEnum(['night', 'mist', 'sunny', 'sunset']);
 const weatherEnum = vEnum(['clear', 'cloudy', 'rain', 'snow']);
+const backdropStyleEnum = vEnum(['pure', 'city', 'garden']);
 const viewModeEnum = vEnum(['2d', '3d']);
 const heroStageEnum = vEnum(['plan_2d', 'normalize', 'points', '3d_day', '3d_night', '3d_heating', 'quote', 'closing']);
 const durationOpt = vOpt(vNum({ min: 0.4, max: 8 }));
@@ -187,6 +188,7 @@ export const eeveeInboundMessageSchema = createSchema<EeveeInboundMessage>(
     'eevee:toggle_wifi': msg('eevee:toggle_wifi', { visible: boolOpt }),
     'eevee:set_theme': msg('eevee:set_theme', { theme: themeEnum, solarHour: solarOpt, weather: vOpt(weatherEnum), translucentMode: boolOpt }),
     'eevee:set_weather': msg('eevee:set_weather', { weather: weatherEnum }),
+    'eevee:set_backdrop_style': msg('eevee:set_backdrop_style', { style: backdropStyleEnum }),
     'eevee:set_solar_hour': msg('eevee:set_solar_hour', { solarHour: vNum({ min: 0, max: 24 }) }),
     'eevee:set_mep_highlight': msg('eevee:set_mep_highlight', { enabled: vBool, showEdges: boolOpt, showAnnotations: boolOpt }),
     'eevee:set_floor_heating_xray': msg('eevee:set_floor_heating_xray', { visible: vBool, turnOnAllZones: boolOpt }),
@@ -219,6 +221,7 @@ export type EeveeInboundMessage = InboundBase & (
   | { kind: 'eevee:toggle_wifi'; visible?: boolean }
   | { kind: 'eevee:set_theme'; theme: StudioTheme; solarHour?: number; weather?: WeatherType; translucentMode?: boolean }
   | { kind: 'eevee:set_weather'; weather: WeatherType }
+  | { kind: 'eevee:set_backdrop_style'; style: 'pure' | 'city' | 'garden' }
   | { kind: 'eevee:set_solar_hour'; solarHour: number }
   | { kind: 'eevee:set_mep_highlight'; enabled: boolean; showEdges?: boolean; showAnnotations?: boolean }
   | { kind: 'eevee:set_floor_heating_xray'; visible: boolean; turnOnAllZones?: boolean }

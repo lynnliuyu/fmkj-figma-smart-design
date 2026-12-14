@@ -10,7 +10,6 @@ import type {
 } from '../smart/smartHomeTypes';
 
 export type RoomMetricEntry = CompiledFloorPlan['roomMetrics'][number];
-
 export type ControlDomainTab = 'overview' | 'lighting' | 'devices';
 
 export const SMART_PANEL_TABS: ReadonlyArray<{ id: ControlDomainTab; label: string }> = [
@@ -24,11 +23,11 @@ export const QUICK_SCENES: ReadonlyArray<{
   label: string;
   accent: 'green' | 'amber' | 'indigo' | 'blue' | 'slate';
 }> = [
-  { id: 'home', label: '归家', accent: 'green' },
+  { id: 'home', label: '回家', accent: 'green' },
+  { id: 'away', label: '离家', accent: 'slate' },
   { id: 'bright', label: '会客', accent: 'amber' },
   { id: 'cinema', label: '影院', accent: 'indigo' },
   { id: 'night', label: '起夜', accent: 'blue' },
-  { id: 'away', label: '离家', accent: 'slate' },
 ];
 
 export const SceneGlyph: React.FC<{ id: SmartSceneId; size?: number }> = ({ id, size = 12 }) => {
@@ -126,8 +125,63 @@ export function computeAverageIndoorTemp(smartState: SmartHomeState): number {
   return activeAc ? activeAc.targetTemp : 24;
 }
 
+export function computeAverageHumidity(smartState: SmartHomeState): number {
+  const vals = Object.values(smartState.rooms)
+    .map((r) => r.humidityPct)
+    .filter((h) => Number.isFinite(h));
+  if (vals.length > 0) {
+    return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+  }
+  return 48;
+}
+
 export function getAirPurifiers(smartState: SmartHomeState): SmartApplianceState[] {
   return smartState.appliances.filter((a) => a.kind === 'air_purifier');
+}
+
+export interface RoomLightingCluster {
+  roomId: string;
+  roomName: string;
+  lights: SmartHomeState['lights'];
+  litCount: number;
+  isLiving: boolean;
+}
+
+/** 提炼前 2 个核心空间（优先客厅与主卧）用于米家双列房间灯光大卡 */
+export function buildTopRoomLightClusters(
+  smartState: SmartHomeState,
+  roomMetricById: Map<string, RoomMetricEntry>
+): RoomLightingCluster[] {
+  const byRoom = new Map<string, SmartHomeState['lights']>();
+  for (const light of smartState.lights) {
+    const arr = byRoom.get(light.roomId) ?? [];
+    arr.push(light);
+    byRoom.set(light.roomId, arr);
+  }
+  const clusters: RoomLightingCluster[] = [];
+  for (const [roomId, lights] of byRoom.entries()) {
+    const roomName = roomMetricById.get(roomId)?.name ?? smartState.rooms[roomId]?.roomName ?? formatLightDisplayName(lights[0], roomMetricById);
+    const isLiving = /living|客厅|客餐厅/i.test(`${roomId} ${roomName}`);
+    clusters.push({
+      roomId,
+      roomName,
+      lights,
+      litCount: lights.filter((l) => l.on).length,
+      isLiving,
+    });
+  }
+  clusters.sort((a, b) => {
+    const score = (c: RoomLightingCluster) => {
+      const text = `${c.roomId} ${c.roomName}`;
+      if (c.isLiving) return 4;
+      if (/bath|卫|wc|toilet/i.test(text)) return 0;
+      if (/master|主卧/i.test(text)) return 3;
+      if (/bed|卧/i.test(text)) return 2;
+      return 1;
+    };
+    return score(b) - score(a);
+  });
+  return clusters.slice(0, 2);
 }
 
 export interface SmartPanelViewModel {
@@ -136,10 +190,14 @@ export interface SmartPanelViewModel {
   activeTab: ControlDomainTab;
   onChangeTab: (tab: ControlDomainTab) => void;
   roomMetricById: Map<string, RoomMetricEntry>;
+  focusedRoomName: string | null;
+  readOnly: boolean;
+  pendingCount: number;
   litLightsCount: number;
   litStripsCount: number;
   totalLightUnits: number;
   litTotalUnits: number;
+  litRoomsCount: number;
   allLightsOn: boolean;
   allLightsOff: boolean;
   focusedLightId: string | null;
@@ -151,6 +209,7 @@ export interface SmartPanelViewModel {
   allCurtainsOpen: boolean;
   allCurtainsClosed: boolean;
   avgIndoorTempC: number;
+  avgHumidityPct: number;
   airPurifiers: SmartApplianceState[];
   wifiCoverageVisible: boolean;
   translucentMode: boolean;
@@ -195,7 +254,9 @@ export const LightFinetuneStrip: React.FC<{
     onKeyDown={stopEvent}
   >
     <div className="sh-finetune-head">
-      <span className="sh-finetune-label">亮度 · {brightness}%</span>
+      <span className="sh-finetune-label">
+        {name} · {brightness}%
+      </span>
       <span className="sh-finetune-kelvin">{kelvin}K</span>
     </div>
     <input
