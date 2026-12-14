@@ -269,44 +269,20 @@ export function buildQuoteFloorGroups(
       codes: [],
     })
   }
-  if (leftoverLines.length > 0) {
+  if (leftoverLines.length > 0 && floors.length > 0) {
     const extraSubtotal = round2(leftoverLines.reduce((s, l) => s + l.subtotal, 0))
     const extraCount = leftoverLines.reduce((s, l) => s + l.quantity, 0)
-    if (floors.length === 0) {
-      const fallbackSheet = sheetList[0]!
-      floors.push({
-        sheetId: fallbackSheet.id,
-        floorName: floorNameFromSheet(fallbackSheet.name, 0),
-        sheetName: fallbackSheet.name,
-        sheetUrl: fallbackSheet.url,
-        planAreas: [],
-        planPoints: [],
-        rooms: [
-          {
-            id: `${fallbackSheet.id}-extra`,
-            name: '全屋增项与补充配置',
-            typeLabel: '未分区',
-            lines: leftoverLines,
-            pointCount: extraCount,
-            subtotal: extraSubtotal,
-          },
-        ],
-        pointCount: extraCount,
-        subtotal: extraSubtotal,
-      })
-    } else {
-      const targetFloor = floors[floors.length - 1]!
-      targetFloor.rooms.push({
-        id: `${targetFloor.sheetId}-extra`,
-        name: '全屋增项与补充配置',
-        typeLabel: '未分区',
-        lines: leftoverLines,
-        pointCount: extraCount,
-        subtotal: extraSubtotal,
-      })
-      targetFloor.pointCount += extraCount
-      targetFloor.subtotal = round2(targetFloor.subtotal + extraSubtotal)
-    }
+    const targetFloor = floors[floors.length - 1]!
+    targetFloor.rooms.push({
+      id: `${targetFloor.sheetId}-extra`,
+      name: '全屋增项与补充配置',
+      typeLabel: '未分区',
+      lines: leftoverLines,
+      pointCount: extraCount,
+      subtotal: extraSubtotal,
+    })
+    targetFloor.pointCount += extraCount
+    targetFloor.subtotal = round2(targetFloor.subtotal + extraSubtotal)
   }
   return floors
 }

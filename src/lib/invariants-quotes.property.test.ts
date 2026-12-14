@@ -216,7 +216,7 @@ describe('Quotes 性质测试：金额守恒、防 NaN/负值倒扣、待定价 
     }
   })
 
-  it('性质 5（≥250 组）：buildQuoteFloorGroups 各楼层/房间小计之和严格守恒于报价单产品总计（含无底图纯增项与畸形 pointMap 边界）', () => {
+  it('性质 5（≥250 组）：buildQuoteFloorGroups 有匹配点位楼层时小计与件数严格守恒；无匹配点位或损坏 pointMap 时安全返回 [] 保留标准表格编辑契约', () => {
     const rng = mulberry32(0x6492_0005)
     const deviceTypes = ['downlight', 'switch-2', 'curtain-track', 'ceiling-ap', 'gateway'] as const
 
@@ -248,6 +248,7 @@ describe('Quotes 性质测试：金额守恒、防 NaN/负值倒扣、待定价 
       }))
 
       // 随机生成带图纸与点位、无点位、甚至结构损坏的 pointMap
+      const pointCountOnSheet = hasSheet ? randInt(rng, 0, 8) : 0
       const pointMap = !hasSheet
         ? i % 3 === 0
           ? null
@@ -282,7 +283,7 @@ describe('Quotes 性质测试：金额守恒、防 NaN/负值倒扣、待定价 
                 height: 400,
                 customData: { kind: 'area', name: '主卧', areaType: 'bedroom' },
               },
-              ...Array.from({ length: randInt(rng, 0, 8) }, (_, pIdx) => {
+              ...Array.from({ length: pointCountOnSheet }, (_, pIdx) => {
                 const chosen = quoteItems[pIdx % quoteItems.length]!
                 const inLiving = pIdx % 2 === 0
                 return {
@@ -307,6 +308,13 @@ describe('Quotes 性质测试：金额守恒、防 NaN/负值倒扣、待定价 
 
       const floors = buildQuoteFloorGroups(pointMap, {}, catalog, quoteItems)
 
+      if (pointCountOnSheet === 0) {
+        // 调用方契约（quote-editor / print）：无匹配点位楼层时必须返回 []（不强造只读楼层视图，且畸形 pointMap 绝不崩溃）
+        expect(floors).toEqual([])
+        continue
+      }
+
+      expect(floors.length).toBeGreaterThan(0)
       const floorSumCents = floors.reduce((s, f) => s + Math.round(f.subtotal * 100), 0)
       const roomSumCents = floors.reduce(
         (s, f) => s + f.rooms.reduce((rs, r) => rs + Math.round(r.subtotal * 100), 0),
@@ -315,29 +323,52 @@ describe('Quotes 性质测试：金额守恒、防 NaN/负值倒扣、待定价 
       const expectedTotalCents = Math.round(quoteTotals(quoteItems).productTotal * 100)
 
       expect(floorSumCents).toBe(roomSumCents)
-      // 关键守恒：即使没有底图点位（纯手动报价单），有效增项也绝不静默蒸发！
+      // 有匹配点位楼层时，所有房间 + 全屋增项小计之和与件数之和严格守恒！
       expect(floorSumCents).toBe(expectedTotalCents)
 
-      // 数量守恒：总分配件数 === 所有有效报价行数量之和
       const totalQtyAllocated = floors.reduce((s, f) => s + f.pointCount, 0)
       const expectedQty = quoteItems.reduce((s, q) => s + q.quantity, 0)
       expect(totalQtyAllocated).toBe(expectedQty)
     }
 
-    // 畸形价格行（NaN / 负价）绝不能毒化楼层与房间小计
+    // 畸形价格行（NaN / 负价）在有匹配楼层时绝不能毒化楼层与房间小计
+    const simpleScene = {
+      elements: [
+        {
+          id: 'sh-t',
+          type: 'image',
+          x: 0,
+          y: 0,
+          width: 1200,
+          height: 800,
+          fileId: 'ft',
+          customData: { kind: 'sheet', sheetId: 'sh-t', name: '一层' },
+        },
+        {
+          id: 'pt-t',
+          type: 'image',
+          x: 200,
+          y: 200,
+          width: 32,
+          height: 32,
+          customData: { deviceType: 'downlight', pointCode: 'L1' },
+        },
+      ],
+      files: { ft: { id: 'ft', dataURL: '/demo-plans/gy-1f-light.png', mimeType: 'image/png' } },
+    }
     const toxicFloors = buildQuoteFloorGroups(
-      null,
+      simpleScene,
       {},
       [],
       [
         {
           key: 'ok',
           product: null,
-          deviceType: 'other',
+          deviceType: 'downlight',
           image: null,
-          name: '调试费',
+          name: '智能筒灯',
           sku: 'S1',
-          unit: '项',
+          unit: '个',
           price: 500,
           quantity: 1,
         },
@@ -367,5 +398,6 @@ describe('Quotes 性质测试：金额守恒、防 NaN/负值倒扣、待定价 
     )
     expect(toxicFloors).toHaveLength(1)
     expect(toxicFloors[0]!.subtotal).toBe(500)
+    expect(Number.isFinite(toxicFloors[0]!.subtotal)).toBe(true)
   })
 })
