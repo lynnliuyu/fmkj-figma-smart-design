@@ -138,26 +138,38 @@ it('对话工具栏不提供模型选择，使用模板发送也固定 Auto', as
   expect(JSON.parse(String(chat?.[1]?.body))).toMatchObject({ modelId: 'auto' })
 })
 
-describe('AiSidebarDock 空态（常用任务）', () => {
-  it('渲染「常用任务」分组行，点选后把模板填进输入框', async () => {
+describe('AiSidebarDock 极简欢迎页与浮层空态 (#617)', () => {
+  it('欢迎页去掉冗余徽章/副标题/常用任务大卡，仅留简短标题 + 输入框 + 单行快捷胶囊并可填入输入框', async () => {
     await mount(<AiSidebarDock {...baseProps} />)
 
-    expect(container.textContent).toContain('常用任务')
+    expect(container.textContent).not.toContain('繁梦空间 · AI 原生全屋智能设计台')
+    expect(container.textContent).not.toContain('常用任务')
+    expect(container.textContent).not.toContain('自动完成点位规划')
+    expect(container.querySelector('h1')?.textContent).toBe('丢一张户型图，开始设计')
 
     const first = DEFAULT_AI_TEMPLATES[0]
-    const row = Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes(first.name),
-    ) as HTMLButtonElement
-    expect(row).toBeTruthy()
+    const chips = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[data-slot="ai-starter-chip"]'),
+    )
+    expect(chips).toHaveLength(4)
+    expect(chips[0]?.textContent?.trim()).toBe(first.name)
+    expect(chips[0]?.textContent).not.toContain(first.description)
 
     const textarea = container.querySelector('textarea') as HTMLTextAreaElement
     expect(textarea.value).toBe('')
 
     await act(async () => {
-      row.click()
+      chips[0]!.click()
       await Promise.resolve()
     })
     expect(textarea.value.length).toBeGreaterThan(0)
+  })
+
+  it('悬浮 AI 副驾空态同步精简，去掉大段宣传说明框', async () => {
+    await mount(<AiSidebarDock {...baseProps} floating pageContext="/products" />)
+    expect(container.textContent).not.toContain('繁梦 AI 副驾')
+    expect(container.textContent).not.toContain('可实时联动当前页面的点位')
+    expect(container.textContent).toContain('有什么可以帮你？')
   })
 
   it('会话接口请求失败（无桥接 / 离线）也能渲染', async () => {
@@ -172,12 +184,12 @@ describe('AiSidebarDock 空态（常用任务）', () => {
     expect(container.querySelector('[data-slot="ai-panel-header"]')).toBeTruthy()
   })
 
-  it('独立空会话渲染 OpenUI 欢迎页（微点阵、54px 胶囊输入与 2×2 共 4 张快捷起手卡）', async () => {
+  it('独立空会话渲染极简欢迎页（微点阵、居中输入框与 4 枚单行快捷胶囊）', async () => {
     await mount(<AiSidebarDock {...baseProps} />)
     expect(container.querySelector('[data-slot="ai-welcome-screen"]')).toBeTruthy()
     expect(container.querySelector('.openui-welcome-dither')).toBeTruthy()
     expect(container.querySelector('[data-slot="ai-composer"]')).toBeTruthy()
-    expect(container.querySelectorAll('[data-slot="ai-starter-card"]').length).toBe(4)
+    expect(container.querySelectorAll('[data-slot="ai-starter-chip"]').length).toBe(4)
   })
 
   it('流式回复返回工具调用时渲染 OpenUI Sunk 圆角工具卡与 FollowUp 追问胶囊', async () => {
@@ -206,7 +218,7 @@ describe('AiSidebarDock 空态（常用任务）', () => {
     )
 
     await mount(<AiSidebarDock {...baseProps} />)
-    const starter = container.querySelector<HTMLButtonElement>('[data-slot="ai-starter-card"]')!
+    const starter = container.querySelector<HTMLButtonElement>('[data-slot="ai-starter-chip"]')!
     await act(async () => starter.click())
     const sendBtn = container.querySelector<HTMLButtonElement>('[aria-label="发送"]')!
     await act(async () => {

@@ -10,7 +10,6 @@ import {
   MessageSquareText,
   MoreHorizontal,
   Settings,
-  Sparkles,
   SquarePen,
   Trash2,
   Upload,
@@ -621,7 +620,7 @@ export function AiSidebarDock({
       pathname={suggestionsPath}
       onPrompt={(prompt) => void send(prompt)}
       onAction={submit}
-      compact={messages.length > 0}
+      compact={floating || messages.length > 0}
       sending={streaming || uploadingAny}
       onPick={() => setPageActionsOpen(false)}
     />
@@ -721,7 +720,7 @@ export function AiSidebarDock({
               {...props}
               type="button"
               aria-label={`AI 对话：${activeTitle}`}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-[10px] px-2 py-1.5 text-left transition-colors hover:bg-[var(--openui-highlight)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-[10px] px-2 py-1.5 text-left transition-colors hover:bg-[var(--openui-highlight)] focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
             >
               <MessageSquareText className="size-4 shrink-0 text-[var(--openui-accent-text)]" />
               <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-foreground">
@@ -818,46 +817,30 @@ export function AiSidebarDock({
             label="AI 欢迎页滚动刻度"
           >
             <div aria-hidden className="openui-welcome-dither" />
-            <div className="relative z-10 flex w-full max-w-[680px] flex-col items-center gap-5 text-center">
+            <div className="relative z-10 flex w-full max-w-[660px] flex-col items-center gap-5 text-center">
               {unconfiguredNotice}
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--openui-accent-soft)] px-3 py-1 text-xs font-medium text-[var(--openui-accent-text)]">
-                <Sparkles aria-hidden className="size-3.5" />
-                <span>繁梦空间 · AI 原生全屋智能设计台</span>
-              </span>
-              <h1 className="text-[26px] leading-[1.2] font-semibold tracking-[-0.03em] text-foreground sm:text-[30px]">
-                丢一张户型图，剩下的交给繁梦 AI。
+              <h1 className="text-[24px] leading-[1.25] font-semibold tracking-[-0.025em] text-foreground sm:text-[28px]">
+                {project ? `规划「${project.name}」` : '丢一张户型图，开始设计'}
               </h1>
-              <p className="-mt-2 max-w-[540px] text-sm text-muted-foreground">
-                {project ? `当前关联「${project.name}」 · ` : ''}
-                自动完成点位规划、对接真实产品库、生成 2D/3D 方案与精准报价
-              </p>
               <div className="w-full text-left">
                 {floorPlanImportBar}
                 {composerElement}
               </div>
-              <div className="flex w-full flex-col gap-2 text-left">
-                <p className="px-1 text-xs font-medium text-muted-foreground">常用任务</p>
-                <div
-                  data-slot="ai-starter-grid"
-                  className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2"
-                >
-                  {WELCOME_STARTERS.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      data-slot="ai-starter-card"
-                      onClick={() => pickTemplate(t.id)}
-                      className="flex min-w-0 flex-col gap-1 rounded-[18px] border border-border bg-[var(--openui-sunk)] px-4 py-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-border-strong hover:bg-[var(--openui-surface)] hover:shadow-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
-                    >
-                      <strong className="truncate text-[13px] font-semibold text-foreground">
-                        {t.name}
-                      </strong>
-                      <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                        {t.description}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+              <div
+                data-slot="ai-starter-grid"
+                className="flex w-full flex-wrap items-center justify-center gap-2"
+              >
+                {WELCOME_STARTERS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    data-slot="ai-starter-chip"
+                    onClick={() => pickTemplate(t.id)}
+                    className="inline-flex h-8 max-w-full items-center rounded-full border border-border bg-[var(--openui-sunk)] px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border-strong hover:bg-[var(--openui-surface)] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
+                  >
+                    <span className="truncate">{t.name}</span>
+                  </button>
+                ))}
               </div>
             </div>
           </TickScrollArea>
@@ -880,21 +863,10 @@ export function AiSidebarDock({
                     <Loader2 className="size-4 animate-spin text-muted-foreground" />
                   </div>
                 ) : messages.length === 0 ? (
-                  <div className="flex w-full flex-col gap-3.5 animate-enter">
-                    <div className="rounded-[18px] border border-border bg-[var(--openui-sunk)] p-4">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--openui-accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--openui-accent-text)]">
-                        <Sparkles aria-hidden className="size-3" />
-                        <span>繁梦 AI 副驾</span>
-                      </span>
-                      <p className="mt-2 text-sm font-medium text-foreground">
-                        {project
-                          ? `正在协助「${project.name}」`
-                          : '描述需求，或直接拖入户型图与清单'}
-                      </p>
-                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                        可实时联动当前页面的点位、产品库选型与报价单，支持直接拖拽文件识图。
-                      </p>
-                    </div>
+                  <div className="flex w-full flex-col gap-3 pt-1 animate-enter">
+                    <p className="px-1 text-sm font-medium text-foreground">
+                      {project ? `正在协助「${project.name}」` : '有什么可以帮你？'}
+                    </p>
                     {pageSuggestions}
                   </div>
                 ) : (

@@ -5,9 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import {
   Activity,
   Crown,
-  FolderKanban,
   Home,
-  LayoutTemplate,
   LogOut,
   MessageSquareText,
   PackageSearch,
@@ -15,6 +13,7 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  Search,
   Settings,
   Wrench,
   X,
@@ -66,16 +65,9 @@ export type SidebarNavEntry = {
   requires?: PluginId
 }
 
-/** 组 1 · 工作区核心：项目 + 产品库 + 模板中心 */
+/** 组 1 · 工作区核心：产品库（全部项目直出在侧栏底部项目列表，模板中心隐藏但保留原路由兼容） */
 const workNav: readonly SidebarNavEntry[] = [
-  { icon: FolderKanban, label: '项目', url: '/projects' },
   { icon: PackageSearch, label: '产品库', url: '/products' },
-  {
-    icon: LayoutTemplate,
-    label: '模板中心',
-    url: '/capabilities/templates',
-    requires: 'proposal',
-  },
 ] as const
 
 /** HA HomeAssistant 入口元数据（供能力检测与导航单测复用） */
@@ -165,7 +157,7 @@ function SidebarNavRow({
       data-selected={active ? 'true' : 'false'}
       className={cn(
         'flex h-[34px] items-center rounded-[10px] text-[13px] transition-colors',
-        'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
+        'focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden',
         collapsed ? 'mx-auto size-9 justify-center p-0' : 'w-full gap-2.5 px-2.5',
         active
           ? 'bg-[var(--openui-highlight-strong)] font-medium text-foreground'
@@ -240,6 +232,7 @@ export function AppSidebar({
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const [membershipOpen, setMembershipOpen] = useState(false)
   const [wechatOpen, setWechatOpen] = useState(false)
+  const [projectQuery, setProjectQuery] = useState('')
 
   const activeUrl = useMemo(() => {
     if (
@@ -254,7 +247,17 @@ export function AppSidebar({
   const visibleSettingsNav = settingsNav.filter(
     (item) => showOperatorReports || item.url !== '/settings/reports',
   )
-  const recentProjects = useMemo(() => projects.slice(0, 5), [projects])
+  const totalProjectsCount = projectTotalCount ?? projects.length
+  const showProjectSearch = projects.length > 6
+  const filteredProjects = useMemo(() => {
+    const keyword = projectQuery.trim().toLowerCase()
+    if (!keyword) return projects
+    return projects.filter(
+      (project) =>
+        project.name.toLowerCase().includes(keyword) ||
+        (project.customerName?.toLowerCase().includes(keyword) ?? false),
+    )
+  }, [projects, projectQuery])
 
   async function handleLogout() {
     if (isLoggingOut) return
@@ -292,16 +295,16 @@ export function AppSidebar({
             onClick={() => setSidebarCollapsed(false)}
             aria-label="展开侧栏"
             title="展开侧栏"
-            className="inline-flex size-9 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-[var(--openui-highlight)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+            className="inline-flex size-9 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-[var(--openui-highlight)] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
           >
             <PanelLeft className="size-4" />
           </button>
         ) : (
           <>
             <WorkspaceNavLink
-              href="/projects"
+              href="/ai"
               onClick={onNavigate}
-              className="flex min-w-0 items-center gap-2 rounded-lg py-0.5 pr-1 transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+              className="flex min-w-0 items-center gap-2 rounded-lg py-0.5 pr-1 transition-opacity hover:opacity-85 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
             >
               <BrandMark decorative className="size-7 rounded-[9px] shadow-xs" />
               <span className="truncate text-[14px] font-semibold tracking-[-0.02em] text-foreground">
@@ -319,7 +322,7 @@ export function AppSidebar({
                   onClick={onClose}
                   aria-label="关闭侧栏"
                   title="关闭侧栏"
-                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-[var(--openui-highlight)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-[var(--openui-highlight)] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
                 >
                   <X className="size-4" />
                 </button>
@@ -331,7 +334,7 @@ export function AppSidebar({
                 onClick={() => setSidebarCollapsed(true)}
                 aria-label="收起侧栏"
                 title="收起侧栏"
-                className="inline-flex size-7 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-[var(--openui-highlight)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                className="inline-flex size-7 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-[var(--openui-highlight)] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
               >
                 <PanelLeft className="size-4" />
               </button>
@@ -351,7 +354,7 @@ export function AppSidebar({
           className={cn(
             'flex items-center font-medium shadow-xs transition-[opacity,transform] hover:opacity-90 active:scale-[0.985]',
             'bg-[var(--openui-inverted-bg)] text-[var(--openui-text-inverted)]',
-            'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
+            'focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden',
             collapsed
               ? 'mx-auto size-9 justify-center rounded-full p-0'
               : 'h-9 w-full gap-2 rounded-[11px] px-3 text-[13px]',
@@ -362,76 +365,119 @@ export function AppSidebar({
         </WorkspaceNavLink>
       </div>
 
-      {/* 主导航分组 + 最近项目快捷切换 */}
-      <nav
-        aria-label="主导航"
-        className="mt-3.5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5"
-      >
-        {visibleSections.map((section, sectionIndex) => (
-          <div key={section.title} className="flex flex-col gap-0.5">
-            {collapsed ? null : (
-              <div className="px-2.5 pt-1 pb-1 text-xs font-medium text-[var(--openui-text-tertiary)]">
-                {section.title}
-              </div>
-            )}
-            {sectionIndex === 0 && aiCopilotEnabled ? (
-              <SidebarNavRow
-                icon={MessageSquareText}
-                label="AI 对话台"
-                url="/ai"
-                active={isActive('/ai')}
-                collapsed={collapsed}
-                onNavigate={onNavigate}
-              />
-            ) : null}
-            {section.items.map((item) => (
-              <SidebarNavRow
-                key={item.url}
-                {...item}
-                active={isActive(item.url) && pathname !== '/projects/new'}
-                collapsed={collapsed}
-                count={
-                  item.url === '/projects' ? (projectTotalCount ?? projects.length) : undefined
-                }
-                onNavigate={onNavigate}
-              />
-            ))}
-          </div>
-        ))}
-
-        {/* 最近项目快捷切换区（仅展开态展示） */}
-        {!collapsed && recentProjects.length > 0 ? (
-          <div data-slot="sidebar-recent-projects" className="flex flex-col gap-1 pt-1">
-            <div className="px-2.5 pb-0.5 text-xs font-medium text-[var(--openui-text-tertiary)]">
-              最近项目
+      {/* 主导航分组 + 全部活跃项目列表 */}
+      <nav aria-label="主导航" className="mt-3.5 flex min-h-0 flex-1 flex-col gap-3">
+        <div className="flex shrink-0 flex-col gap-3">
+          {visibleSections.map((section, sectionIndex) => (
+            <div key={section.title} className="flex flex-col gap-0.5">
+              {collapsed ? null : (
+                <div className="px-2.5 pt-1 pb-1 text-xs font-medium text-[var(--openui-text-tertiary)]">
+                  {section.title}
+                </div>
+              )}
+              {sectionIndex === 0 && aiCopilotEnabled ? (
+                <SidebarNavRow
+                  icon={MessageSquareText}
+                  label="AI 对话台"
+                  url="/ai"
+                  active={isActive('/ai')}
+                  collapsed={collapsed}
+                  onNavigate={onNavigate}
+                />
+              ) : null}
+              {section.items.map((item) => (
+                <SidebarNavRow
+                  key={item.url}
+                  {...item}
+                  active={isActive(item.url)}
+                  collapsed={collapsed}
+                  onNavigate={onNavigate}
+                />
+              ))}
             </div>
-            {recentProjects.map((project) => {
-              const href = `/projects/${project.id}`
-              const active = pathname === href || pathname.startsWith(`${href}/`)
-              return (
-                <WorkspaceNavLink
-                  key={project.id}
-                  href={href}
-                  onClick={onNavigate}
-                  aria-current={active ? 'page' : undefined}
-                  className={cn(
-                    'flex w-full flex-col gap-0.5 rounded-[11px] border px-2.5 py-2 text-left transition-colors',
-                    'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
-                    active
-                      ? 'border-border bg-[var(--openui-surface)] text-foreground shadow-2xs'
-                      : 'border-transparent text-muted-foreground hover:bg-[var(--openui-highlight)] hover:text-foreground',
-                  )}
-                >
-                  <span className="truncate text-[13px] leading-snug font-medium">
-                    {project.name}
-                  </span>
-                  <span className="truncate text-xs leading-tight tabular-nums text-[var(--openui-text-tertiary)]">
-                    {project.pointCount > 0 ? `${project.pointCount} 点位` : '待布点'}
-                    {project.customerName ? ` · ${project.customerName}` : ''}
-                  </span>
-                </WorkspaceNavLink>
-              )
-            })}
+          ))}
+        </div>
+
+        {/* 全部活跃项目列表（仅展开态展示，独立滚动，超过 6 个自动出现极简筛选框） */}
+        {!collapsed ? (
+          <div
+            data-slot="sidebar-projects"
+            className="flex min-h-0 flex-1 flex-col gap-1.5 border-t border-border/70 pt-2.5"
+          >
+            <div className="flex shrink-0 items-center justify-between px-2.5">
+              <span className="text-xs font-medium text-[var(--openui-text-tertiary)]">项目</span>
+              <span
+                data-slot="sidebar-projects-count"
+                className="rounded-full bg-[var(--openui-sunk-deep)] px-1.5 py-0.5 text-[11px] leading-none font-medium tabular-nums text-muted-foreground"
+              >
+                {totalProjectsCount}
+              </span>
+            </div>
+            {showProjectSearch ? (
+              <div className="relative shrink-0 px-0.5">
+                <Search
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                />
+                <input
+                  type="search"
+                  data-slot="sidebar-projects-search"
+                  aria-label="筛选项目"
+                  placeholder="筛选项目…"
+                  value={projectQuery}
+                  onChange={(e) => setProjectQuery(e.target.value)}
+                  className="h-7 w-full rounded-[9px] border border-border bg-[var(--openui-surface)] pr-6 pl-7 text-xs text-foreground placeholder:text-muted-foreground transition-colors focus:border-border-strong focus:outline-hidden"
+                />
+                {projectQuery ? (
+                  <button
+                    type="button"
+                    aria-label="清除项目筛选"
+                    onClick={() => setProjectQuery('')}
+                    className="absolute top-1/2 right-1.5 inline-flex size-4 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3" />
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            <div
+              data-slot="sidebar-projects-list"
+              className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pr-0.5 pb-1"
+            >
+              {filteredProjects.length > 0 ? (
+                filteredProjects.map((project) => {
+                  const href = `/projects/${project.id}`
+                  const active = pathname === href || pathname.startsWith(`${href}/`)
+                  return (
+                    <WorkspaceNavLink
+                      key={project.id}
+                      href={href}
+                      onClick={onNavigate}
+                      aria-current={active ? 'page' : undefined}
+                      className={cn(
+                        'flex w-full shrink-0 flex-col gap-0.5 rounded-[10px] border px-2.5 py-1.5 text-left transition-colors',
+                        'focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden',
+                        active
+                          ? 'border-border bg-[var(--openui-surface)] text-foreground shadow-2xs'
+                          : 'border-transparent text-muted-foreground hover:bg-[var(--openui-highlight)] hover:text-foreground',
+                      )}
+                    >
+                      <span className="truncate text-[13px] leading-snug font-medium">
+                        {project.name}
+                      </span>
+                      <span className="truncate text-[11px] leading-tight tabular-nums text-[var(--openui-text-tertiary)]">
+                        {project.pointCount > 0 ? `${project.pointCount} 点位` : '待布点'}
+                        {project.customerName ? ` · ${project.customerName}` : ''}
+                      </span>
+                    </WorkspaceNavLink>
+                  )
+                })
+              ) : (
+                <p className="px-2.5 py-2 text-xs text-muted-foreground">
+                  {projectQuery.trim() ? '无匹配项目' : '暂无活跃项目'}
+                </p>
+              )}
+            </div>
           </div>
         ) : null}
       </nav>
@@ -455,7 +501,7 @@ export function AppSidebar({
               title={collapsed ? user.name : undefined}
               className={cn(
                 'flex min-w-0 items-center gap-2 rounded-[10px] text-left transition-colors',
-                'hover:bg-[var(--openui-highlight)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
+                'hover:bg-[var(--openui-highlight)] focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden',
                 collapsed ? 'mx-auto size-9 justify-center p-0' : 'w-full px-1.5 py-1.5',
               )}
             >

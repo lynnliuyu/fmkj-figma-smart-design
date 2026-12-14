@@ -44,6 +44,15 @@ import type { SidebarPlugin } from './app-sidebar'
 
 const PLUGINS: SidebarPlugin[] = [
   {
+    id: 'ai-copilot',
+    name: 'AI',
+    description: '',
+    status: 'ready',
+    enabled: true,
+    where: '',
+    provides: [],
+  },
+  {
     id: 'ha-mcp',
     name: 'HA',
     description: '',
@@ -289,11 +298,12 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     }
   })
 
-  it('侧栏折叠态持久化到 localStorage，且展示最近项目快捷入口', async () => {
+  it('侧栏折叠态持久化到 localStorage，且在底部展示全部项目列表（品牌头跳 /ai）(#617)', async () => {
     await renderShell()
-    expect(container.querySelector('[data-slot="sidebar-recent-projects"]')?.textContent).toContain(
-      '113.4㎡ 改善三居 · 示范项目',
-    )
+    const projectsSection = container.querySelector('[data-slot="sidebar-projects"]')
+    expect(projectsSection?.textContent).toContain('113.4㎡ 改善三居 · 示范项目')
+    const brandLink = container.querySelector<HTMLAnchorElement>('[data-slot="sidebar-header"] a')
+    expect(brandLink?.getAttribute('href')).toBe('/ai')
 
     const toggle = container.querySelector<HTMLButtonElement>(
       '[data-slot="sidebar-collapse-toggle"]',
@@ -349,14 +359,18 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     expect(topNavLinks[1]?.getAttribute('href')).toBe('/projects/proj-demo-1/quotes')
     expect(topNavLinks[2]?.getAttribute('href')).toBe('/projects/proj-demo-1')
 
-    // 左侧主菜单保持原样（核心入口均存在，#509 更名与精简同步）
-    const sidebarText = container.querySelector('[data-slot="openui-sidebar"]')?.textContent ?? ''
+    // 左侧主菜单极简收敛（#617：移除独立「项目」页与「模板中心」入口，全部项目直出在侧栏底部）
+    const sidebar = container.querySelector('[data-slot="openui-sidebar"]')
+    const sidebarText = sidebar?.textContent ?? ''
     expect(sidebarText).toContain('新建项目')
-    expect(sidebarText).toContain('项目')
+    expect(sidebarText).toContain('AI 对话台')
     expect(sidebarText).toContain('产品库')
-    expect(sidebarText).toContain('模板中心')
     expect(sidebarText).toContain('HomeAssistant')
     expect(sidebarText).toContain('实用小工具')
+    expect(sidebarText).toContain('项目')
+    expect(sidebar?.querySelector('nav a[href="/projects"]')).toBeNull()
+    expect(sidebar?.querySelector('nav a[href="/capabilities/templates"]')).toBeNull()
+    expect(sidebarText).not.toContain('模板中心')
     expect(sidebarText).not.toContain('全部工具')
     expect(sidebarText).not.toContain('智能家居')
     expect(sidebarText).not.toContain('名片')
