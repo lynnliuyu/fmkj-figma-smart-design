@@ -34,6 +34,25 @@ function ready(frame: HTMLIFrameElement, planId = VILLA) {
   sendFromFrame(frame, { kind: 'twin:ready', planId, entityCount: 58 })
 }
 
+function loadingDone(frame: HTMLIFrameElement, percent = 100, done = true) {
+  sendFromFrame(frame, {
+    kind: 'twin:loading_progress',
+    percent,
+    stage: done ? '3D 空间准备就绪' : '正在载入建筑与软装 3D 资产…',
+    loadedCount: done ? 12 : 6,
+    totalCount: 12,
+    loadedBytes: done ? 120000 : 60000,
+    totalBytes: 120000,
+    done,
+  })
+}
+
+function settleOpening(frame: HTMLIFrameElement, planId = VILLA) {
+  ready(frame, planId)
+  loadingDone(frame, 100, true)
+  act(() => vi.advanceTimersByTime(4400))
+}
+
 describe('homepage villa example', () => {
   let container: HTMLDivElement
   let root: ReturnType<typeof createRoot>
@@ -283,7 +302,7 @@ describe('homepage villa example', () => {
 
   it('打开报价抽屉时右侧时间 / 场景竖列隐退且不可交互', () => {
     const { frame } = renderVilla()
-    ready(frame)
+    settleOpening(frame)
     const rail = container.querySelector<HTMLFieldSetElement>('[data-slot="gallery-rail"]')!
     expect(rail.closest('header')).toBeNull()
     expect(rail.inert).toBe(false)
@@ -302,23 +321,119 @@ describe('homepage villa example', () => {
     expect(html).not.toContain('proposal-drawer')
   })
 
-  it('双向切换始终直达 3D，旧视口的 ready 无效，保留用户选择的天光', () => {
+  it.each([RESIDENCE, VILLA] as const)(
+    '%s 统一以 view=2d 载入，进度条完成后短暂展示 2D 并自动丝滑 3.5s 升维至 3D (#614)',
+    (demo) => {
+      const { frame, postMessage } = renderVilla(demo)
+      expect(new URL(frame.src).searchParams.get('view')).toBe('2d')
+      expect(container.querySelector('main')?.dataset.introPhase).toBe('loading')
+      expect(container.querySelector('main')?.dataset.curtainState).toBe('visible')
+
+      ready(frame, demo)
+      loadingDone(frame, 48, false)
+      expect(container.querySelector('main')?.dataset.curtainState).toBe('visible')
+      expect(container.querySelector('[role="progressbar"]')).not.toBeNull()
+
+      // 载入完成 -> 幕布淡出（280ms）并短暂停留清晰 2D 底图（400ms）
+      loadingDone(frame, 100, true)
+      expect(container.querySelector('main')?.dataset.curtainState).toBe('fading')
+      expect(container.querySelector('main')?.dataset.introPhase).toBe('hold_2d')
+      expect(container.querySelector('main')?.dataset.viewMode).toBe('2d')
+
+      act(() => vi.advanceTimersByTime(300))
+      expect(container.querySelector('main')?.dataset.curtainState).toBe('hidden')
+      expect(container.querySelector('main')?.dataset.introPhase).toBe('hold_2d')
+
+      // 短暂停留结束后立即启动 3.5s 2D→3D 自动演进
+      act(() => vi.advanceTimersByTime(650))
+      expect(container.querySelector('main')?.dataset.introPhase).toBe('morphing')
+      expect(container.querySelector('main')?.dataset.viewMode).toBe('3d')
+      const midProgress = postMessage.mock.calls
+        .map(([msg]) => msg)
+        .filter((msg) => msg.kind === 'eevee:set_hero_progress')
+        .map((msg) => msg.progress)
+      expect(midProgress.at(-1)).toBeGreaterThan(0.17)
+      expect(midProgress.at(-1)).toBeLessThan(1)
+
+      // 3.5s 内平滑抵达 1.0 进入 3D 自由探索态
+      act(() => vi.advanceTimersByTime(3400))
+      expect(container.querySelector('main')?.dataset.introPhase).toBe('settled')
+      const allProgress = postMessage.mock.calls
+        .map(([msg]) => msg)
+        .filter((msg) => msg.kind === 'eevee:set_hero_progress')
+        .map((msg) => msg.progress)
+      expect(allProgress[0]).toBe(0)
+      expect(allProgress.at(-1)).toBe(1)
+      expect(allProgress).toEqual([...allProgress].sort((a, b) => a - b))
+    },
+  )
+
+  it('开场 2D 停留或升维中途用户滚轮/拖拽立即接管进入 3D；prefers-reduced-motion 直达 3D (#614)', () => {
+    const { frame, postMessage } = renderVilla(RESIDENCE)
+    ready(frame, RESIDENCE)
+    loadingDone(frame, 100, true)
+    act(() => vi.advanceTimersByTime(900))
+    expect(container.querySelector('main')?.dataset.introPhase).toBe('morphing')
+
+    // 模拟用户滚动滚轮立即接管
+    sendFromFrame(frame, { kind: 'twin:hero_wheel', deltaY: 120 })
+    expect(container.querySelector('main')?.dataset.introPhase).toBe('settled')
+    expect(container.querySelector('main')?.dataset.viewMode).toBe('3d')
+    const progressCalls = () =>
+      postMessage.mock.calls
+        .map(([msg]) => msg)
+        .filter((msg) => msg.kind === 'eevee:set_hero_progress')
+        .map((msg) => msg.progress)
+    expect(progressCalls().at(-1)).toBe(1)
+    const countAfterInterrupt = progressCalls().length
+    act(() => vi.advanceTimersByTime(5000))
+    expect(progressCalls()).toHaveLength(countAfterInterrupt)
+
+    // prefers-reduced-motion 下切换户型直达稳态 3D
+    vi.spyOn(window, 'matchMedia').mockReturnValue({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    } as unknown as MediaQueryList)
+    click(`[data-demo-select="${VILLA}"]`)
+    const villaFrame = container.querySelector('iframe')!
+    const villaPost = vi
+      .spyOn(villaFrame.contentWindow!, 'postMessage')
+      .mockImplementation(() => {})
+    ready(villaFrame, VILLA)
+    loadingDone(villaFrame, 100, true)
+    expect(container.querySelector('main')?.dataset.introPhase).toBe('settled')
+    expect(container.querySelector('main')?.dataset.viewMode).toBe('3d')
+    expect(villaPost).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'eevee:set_hero_progress', progress: 1 }),
+      window.location.origin,
+    )
+  })
+
+  it('双向切换均以 view=2d 重新走开场演进，旧视口的 ready 无效，保留用户选择的天光', () => {
     const { frame } = renderVilla()
-    ready(frame)
+    settleOpening(frame)
     select('时间', 'dawn')
     click(`[data-demo-select="${RESIDENCE}"]`)
     const residence = container.querySelector('iframe')!
     expect(residence).not.toBe(frame)
-    expect(new URL(residence.src).searchParams.get('view')).toBe('3d')
+    expect(new URL(residence.src).searchParams.get('view')).toBe('2d')
+    expect(container.querySelector('main')?.dataset.introPhase).toBe('loading')
     expect(new URL(window.location.href).searchParams.has('demo')).toBe(false)
     ready(frame)
     expect(container.querySelector('fieldset')!.disabled).toBe(true)
     const post = vi.spyOn(residence.contentWindow!, 'postMessage').mockImplementation(() => {})
     ready(residence, RESIDENCE)
+    loadingDone(residence, 100, true)
+    expect(container.querySelector('main')?.dataset.introPhase).toBe('hold_2d')
     expect(post).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'eevee:set_theme', solarHour: 6.4 }),
       window.location.origin,
     )
+    act(() => vi.advanceTimersByTime(4400))
+    expect(container.querySelector('main')?.dataset.introPhase).toBe('settled')
     click(`[data-demo-select="${VILLA}"]`)
     expect(new URL(window.location.href).searchParams.get('demo')).toBe(VILLA)
     expect(container.innerHTML).not.toMatch(noPrices)
@@ -329,14 +444,15 @@ describe('homepage villa example', () => {
     const params = new URL(frame.src).searchParams
     expect(params.get('plan')).toBe(VILLA)
     expect(params.get('embed')).toBe('hero')
-    expect(params.get('view')).toBe('3d')
+    expect(params.get('view')).toBe('2d')
     expect(params.get('intro')).toBe('0')
-    ready(frame)
+    settleOpening(frame)
     const sent = (payload: object) =>
       expect(postMessage).toHaveBeenCalledWith(
         expect.objectContaining(payload),
         window.location.origin,
       )
+    sent({ kind: 'eevee:set_hero_progress', progress: 0 })
     sent({ kind: 'eevee:set_hero_progress', progress: 1 })
     sent({ kind: 'eevee:set_mep_highlight', enabled: false, showAnnotations: false })
     for (const [time, hour] of Object.entries({
@@ -377,7 +493,8 @@ describe('homepage villa example', () => {
     '%s 从俯视升维，抵达 3D 后才轮播，旋转后重播可打断',
     (demo) => {
       const { frame, postMessage } = renderVilla(demo)
-      ready(frame, demo)
+      settleOpening(frame, demo)
+      postMessage.mockClear()
       const progress = () =>
         postMessage.mock.calls
           .map(([message]) => message)
@@ -389,12 +506,12 @@ describe('homepage villa example', () => {
           .filter((message) => message.kind === 'eevee:set_scene')
           .map((message) => message.sceneId)
       act(() => vi.advanceTimersByTime(6000))
-      expect(scenes()).toEqual(['home'])
+      expect(scenes()).toEqual([])
       click('[aria-label="自动播放"]')
       // 先经 720ms 丝滑回落到 2D 平面图，再停留 1000ms 清晰展示 4K 蓝图
       act(() => vi.advanceTimersByTime(1650))
       const returnRun = progress()
-      expect(returnRun[0]).toBe(1)
+      expect(returnRun[0]).toBeGreaterThan(0.99)
       expect(returnRun.at(-1)).toBe(0)
       expect(returnRun.length).toBeGreaterThan(5)
       expect(returnRun).toEqual([...returnRun].sort((left, right) => right - left))
@@ -402,15 +519,15 @@ describe('homepage villa example', () => {
       // 进入 6200ms 电影级升维：3200ms 附近经过门窗落位中段（~0.5），此时尚未切场景
       act(() => vi.advanceTimersByTime(3300))
       expect(progress().at(-1)).toBeCloseTo(0.5, 1)
-      expect(scenes()).toEqual(['home'])
+      expect(scenes()).toEqual([])
       // 升维完成并无缝进入场景连播
       act(() => vi.advanceTimersByTime(3200))
       const riseRun = progress().slice(riseStartIndex)
       expect(riseRun.at(-1)).toBe(1)
       expect(riseRun).toEqual([...riseRun].sort((left, right) => left - right))
-      expect(scenes()).toEqual(['home', 'bright'])
+      expect(scenes()).toEqual(['bright'])
       act(() => vi.advanceTimersByTime(4800))
-      expect(scenes()).toEqual(['home', 'bright', 'cinema'])
+      expect(scenes()).toEqual(['bright', 'cinema'])
       act(() => {
         for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
           frame.contentDocument!.dispatchEvent(
@@ -419,7 +536,7 @@ describe('homepage villa example', () => {
         }
       })
       act(() => vi.advanceTimersByTime(6000))
-      expect(scenes()).toHaveLength(3)
+      expect(scenes()).toHaveLength(2)
       click('[aria-label="自动播放"]')
       act(() => vi.advanceTimersByTime(360))
       expect(progress().at(-1)).toBeGreaterThan(0)
@@ -427,7 +544,7 @@ describe('homepage villa example', () => {
       sendFromFrame(frame, { kind: 'twin:device_toggled', actionText: '设备已开启' })
       expect(progress().at(-1)).toBe(1)
       act(() => vi.advanceTimersByTime(6000))
-      expect(scenes()).toHaveLength(3)
+      expect(scenes()).toHaveLength(2)
     },
   )
 
@@ -435,7 +552,8 @@ describe('homepage villa example', () => {
     '升维中途操作%s 后恢复完整 3D 并取消后续帧',
     (action) => {
       const { frame, postMessage } = renderVilla()
-      ready(frame)
+      settleOpening(frame)
+      postMessage.mockClear()
       click('[aria-label="自动播放"]')
       act(() => vi.advanceTimersByTime(2600))
       if (action === '时间') select(action, 'day')
@@ -462,16 +580,24 @@ describe('homepage villa example', () => {
   )
 
   it('减少动态效果时仅发送起止帧', () => {
+    vi.spyOn(window, 'matchMedia').mockReturnValue({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    } as unknown as MediaQueryList)
     const { frame, postMessage } = renderVilla()
     ready(frame)
-    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true } as MediaQueryList)
+    loadingDone(frame, 100, true)
+    postMessage.mockClear()
     click('[aria-label="自动播放"]')
     act(() => vi.advanceTimersByTime(1000))
     expect(
       postMessage.mock.calls
         .filter(([message]) => message.kind === 'eevee:set_hero_progress')
         .map(([message]) => message.progress),
-    ).toEqual([1, 0, 1])
+    ).toEqual([0, 1])
   })
 
   it('抽屉明确报价来源，双生态、留白与交付保持一致，关闭后不残留金额', () => {

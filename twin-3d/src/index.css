@@ -24,7 +24,7 @@ html, body, #root {
 }
 
 .app-shell.theme-night {
-  background: radial-gradient(ellipse at 48% 43%, #394656, #19212d 52%, #090b10);
+  background: radial-gradient(ellipse 68% 54% at 50% 48%, #10192a 0%, #090e18 46%, #05070d 100%);
   color: #f5f3ef;
   --glass-bg: rgba(18, 18, 21, 0.62);
   --glass-border: rgba(255, 255, 255, 0.13);
@@ -65,29 +65,31 @@ html, body, #root {
   --callout-border: rgba(255, 255, 255, 0.28);
 }
 
-/* 官网首页展厅模式（embed=hero）：与 Apple 网页画布底色 #F5F5F7 / #0A0A0C 完全零色差无缝融合 */
+/* 官网首页展厅模式（embed=hero）：黑曜石深空暗夜 + 美术馆级昼夜垂直天光渐变，零雾灰发平 */
 .app-shell.embed-hero.theme-sunny {
-  background: radial-gradient(ellipse 50% 50% at center, #d3cfc7, #e8e5df 74%, #f5f5f7);
+  background: linear-gradient(180deg, #cadcf0 0%, #e7edf3 34%, #f6f4ee 66%, #dedbd4 100%);
   color: #1d1d1f;
   --callout-bg: rgba(255, 255, 255, 0.84);
   --callout-border: rgba(29, 29, 31, 0.14);
 }
 
 .app-shell.embed-hero.theme-night {
-  background: radial-gradient(ellipse 50% 50% at center, #3b485b, #202936 70%, #0a0a0c);
+  background: radial-gradient(ellipse 66% 52% at 50% 48%, #0f1726 0%, #080c16 46%, #05070d 100%);
 }
 
 .app-shell.embed-hero.theme-night.weather-snow {
-  background: radial-gradient(circle at 52% 44%, #182232 0%, #0d121a 56%, #07090e 100%);
+  background: radial-gradient(ellipse 66% 52% at 50% 46%, #131e30 0%, #090e19 52%, #05070d 100%);
 }
 
 .app-shell.embed-hero.theme-mist {
-  background: radial-gradient(circle at 50% 42%, #3a4f69 0%, #243347 56%, #141e2b 100%);
-  color: #f5f5f7;
+  background: linear-gradient(180deg, #a8c3de 0%, #cfdbe6 38%, #ebe0d1 70%, #c6d0da 100%);
+  color: #1d1d1f;
+  --callout-bg: rgba(255, 255, 255, 0.82);
+  --callout-border: rgba(29, 29, 31, 0.16);
 }
 
 .app-shell.embed-hero.theme-sunset {
-  background: radial-gradient(ellipse at 42% 38%, #a87a61, #48373b 55%, #161720);
+  background: linear-gradient(180deg, #13192c 0%, #2c273c 32%, #8e523f 62%, #1d1721 100%);
   color: #f5f5f7;
 }
 
