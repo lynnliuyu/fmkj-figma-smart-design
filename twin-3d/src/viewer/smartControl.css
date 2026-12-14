@@ -1,40 +1,89 @@
 /* ==========================================================================
    Smart Home Digital Twin Control Panel (sh-*)
-   Right-Anchored Ultra-Minimal Frameless Edition (#589)
-   - Anchored on the right side (left half 100% unobstructed)
-   - Zero card boxes, zero solid plates, zero backdrop blur, zero box-shadows
-   - Pure floating typography + 1px hairlines + 1.5px active indicator underlines
-   - Full 4-theme adaptive contrast (night / sunset dark; sunny / mist light)
+   Issue #634: Three Authentic Ecosystem Styles
+   1) Mi Home (米家) — Rounded 2-col cards + #00C292/#FF922B + capsule toggles
+   2) Apple Home (苹果家庭) — Frosted glass blur(22px) + luminous white active tiles
+   3) Home Assistant (HA 仪表盘) — Mushroom Chips + Entity Tiles + embedded bar sliders
+   Full dark (night/sunset) & light (sunny/mist) surface support + responsive guardrails
    ========================================================================== */
 
 .sh-control-deck {
-  --sh-ink: rgba(248, 247, 244, 0.96);
-  --sh-secondary: rgba(232, 236, 240, 0.8);
-  --sh-muted: rgba(214, 221, 230, 0.6);
-  --sh-subtle: rgba(196, 206, 218, 0.42);
-  --sh-rule: rgba(255, 255, 255, 0.14);
+  --sh-ink: rgba(248, 250, 252, 0.96);
+  --sh-secondary: rgba(226, 232, 240, 0.82);
+  --sh-muted: rgba(186, 198, 214, 0.68);
+  --sh-subtle: rgba(148, 163, 184, 0.45);
+  --sh-rule: rgba(255, 255, 255, 0.12);
   --sh-rule-soft: rgba(255, 255, 255, 0.08);
-  --sh-track: rgba(255, 255, 255, 0.22);
-  --sh-accent: #f3d5a5;
-  --sh-cool: #8fdbf8;
-  --sh-heat: #fbc07d;
-  --sh-safe: #6ee7b7;
-  --sh-alert: #fda4af;
-  --sh-halo: rgba(8, 10, 15, 0.86);
-  --sh-text-shadow:
-    0 0 1px var(--sh-halo),
-    0 1px 2px var(--sh-halo),
-    0 0 12px var(--sh-halo);
+  --sh-track: rgba(255, 255, 255, 0.16);
+  --sh-accent: #00c292;
+  --sh-cool: #38bdf8;
+  --sh-heat: #fb923c;
+  --sh-safe: #34d399;
+  --sh-alert: #fb7185;
+  --sh-halo: rgba(8, 10, 15, 0.82);
+  --sh-deck-bg: rgba(22, 25, 31, 0.88);
+  --sh-deck-border: rgba(255, 255, 255, 0.1);
+  --sh-deck-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+  --sh-deck-radius: 22px;
+  --sh-deck-blur: blur(20px);
+  --sh-switcher-bg: rgba(255, 255, 255, 0.08);
+  --sh-switcher-active-bg: rgba(255, 255, 255, 0.18);
+  --sh-switcher-active-ink: #ffffff;
+  --sh-card-bg: rgba(38, 42, 50, 0.9);
+  --sh-card-border: rgba(255, 255, 255, 0.07);
 
   position: fixed;
   left: auto;
   right: 24px;
-  top: 112px;
-  width: 256px;
-  max-height: calc(100vh - 188px);
+  top: 88px;
+  width: 300px;
+  max-height: calc(100vh - 148px);
   z-index: 21;
   display: flex;
   flex-direction: column;
+  padding: 12px 12px 10px;
+  background: var(--sh-deck-bg);
+  border: 1px solid var(--sh-deck-border);
+  border-radius: var(--sh-deck-radius);
+  box-shadow: var(--sh-deck-shadow);
+  backdrop-filter: var(--sh-deck-blur);
+  -webkit-backdrop-filter: var(--sh-deck-blur);
+  color: var(--sh-ink);
+  text-shadow: none;
+  font-size: 12px;
+  line-height: 1.38;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  pointer-events: auto;
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease;
+}
+
+/* 嵌入首页 / 无框分享页：与宿主右侧纵列（智控 / 时间 / 5 场景）右缘齐平，落于纵列下方纯留白区 */
+.embed-hero .sh-control-deck,
+.hud-frameless .sh-control-deck {
+  right: clamp(1rem, 2.75vw, 2.75rem);
+  top: calc(clamp(5.75rem, 22vh, 14rem) + 132px);
+  width: clamp(284px, 21vw, 304px);
+  max-height: min(516px, calc(100vh - clamp(5.75rem, 22vh, 14rem) - 160px));
+}
+
+.sh-control-deck.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(10px);
+}
+
+.sh-control-deck.is-collapsed {
+  width: auto;
+  max-width: 256px;
+  max-height: none;
   padding: 0;
   background: transparent;
   border: none;
@@ -42,124 +91,52 @@
   box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  color: var(--sh-ink);
-  text-shadow: var(--sh-text-shadow);
-  font-size: 12px;
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-  user-select: none;
-  pointer-events: auto;
-  opacity: 1;
-  transform: translateX(0);
-  transition:
-    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 200ms ease;
+  text-shadow:
+    0 0 1px var(--sh-halo),
+    0 1px 2px var(--sh-halo),
+    0 0 10px var(--sh-halo);
 }
 
-/* 嵌入首页 / 无框分享页：与右侧三合一纵列（智控 / 时间 / 场景）右缘齐平，
- * 优雅落于纵列下方纯空白画布区（避让顶栏、纵列、3D 主体与底栏备案号），昼夜对比度极致清晰 */
-.embed-hero .sh-control-deck,
-.hud-frameless .sh-control-deck {
-  right: clamp(1rem, 2.75vw, 2.75rem);
-  top: calc(clamp(5.75rem, 22vh, 14rem) + 132px);
-  width: 256px;
-  max-height: min(440px, calc(100vh - clamp(5.75rem, 22vh, 14rem) - 188px));
-}
-
-.sh-control-deck.is-hidden {
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(8px);
-}
-
-.sh-control-deck.is-collapsed {
-  width: auto;
-  max-width: 256px;
-  max-height: none;
-}
-
-/* 4-Theme Adaptive Surface Contrast */
-.sh-control-deck[data-theme='sunset'],
-.theme-sunset .sh-control-deck:not([data-theme='sunny']):not([data-theme='mist']) {
-  --sh-ink: rgba(255, 250, 242, 0.96);
-  --sh-secondary: rgba(250, 238, 222, 0.82);
-  --sh-muted: rgba(242, 226, 206, 0.64);
-  --sh-subtle: rgba(235, 215, 192, 0.46);
-  --sh-rule: rgba(255, 242, 226, 0.17);
-  --sh-rule-soft: rgba(255, 242, 226, 0.09);
-  --sh-track: rgba(255, 242, 226, 0.22);
-  --sh-accent: #fae0b4;
-  --sh-halo: rgba(28, 17, 19, 0.84);
-}
-
-.sh-control-deck[data-theme='sunny'],
-.sh-control-deck[data-tone='light'],
-.theme-sunny .sh-control-deck:not([data-theme='night']):not([data-theme='sunset']) {
-  --sh-ink: rgba(18, 20, 24, 0.96);
-  --sh-secondary: rgba(18, 20, 24, 0.86);
-  --sh-muted: rgba(18, 20, 24, 0.68);
-  --sh-subtle: rgba(18, 20, 24, 0.48);
-  --sh-rule: rgba(18, 20, 24, 0.2);
-  --sh-rule-soft: rgba(18, 20, 24, 0.11);
-  --sh-track: rgba(18, 20, 24, 0.22);
-  --sh-accent: #8c4f12;
-  --sh-cool: #095b7e;
-  --sh-heat: #a64b06;
-  --sh-safe: #11623c;
-  --sh-alert: #c81e1e;
+/* Light Surface Base Tokens (sunny / mist) */
+.sh-control-deck.is-light-surface {
+  --sh-ink: rgba(15, 23, 42, 0.94);
+  --sh-secondary: rgba(30, 41, 59, 0.8);
+  --sh-muted: rgba(71, 85, 105, 0.72);
+  --sh-subtle: rgba(100, 116, 139, 0.52);
+  --sh-rule: rgba(15, 23, 42, 0.1);
+  --sh-rule-soft: rgba(15, 23, 42, 0.06);
+  --sh-track: rgba(15, 23, 42, 0.12);
+  --sh-cool: #0284c7;
+  --sh-heat: #ea580c;
+  --sh-safe: #059669;
+  --sh-alert: #dc2626;
   --sh-halo: rgba(255, 255, 255, 0.94);
-  --sh-text-shadow:
-    0 0 2px var(--sh-halo),
-    0 1px 3px var(--sh-halo),
-    0 0 14px var(--sh-halo);
+  --sh-switcher-bg: rgba(15, 23, 42, 0.06);
+  --sh-switcher-active-bg: #ffffff;
+  --sh-switcher-active-ink: #0f172a;
 }
 
-.sh-control-deck[data-theme='mist'],
-.theme-mist .sh-control-deck:not([data-theme='night']):not([data-theme='sunset']) {
-  --sh-ink: rgba(16, 22, 32, 0.96);
-  --sh-secondary: rgba(16, 22, 32, 0.86);
-  --sh-muted: rgba(16, 22, 32, 0.68);
-  --sh-subtle: rgba(16, 22, 32, 0.48);
-  --sh-rule: rgba(16, 22, 32, 0.2);
-  --sh-rule-soft: rgba(16, 22, 32, 0.11);
-  --sh-track: rgba(16, 22, 32, 0.22);
-  --sh-accent: #874c12;
-  --sh-cool: #0a587c;
-  --sh-heat: #a64b06;
-  --sh-safe: #11623c;
-  --sh-alert: #c81e1e;
-  --sh-halo: rgba(240, 244, 250, 0.94);
-  --sh-text-shadow:
-    0 0 2px var(--sh-halo),
-    0 1px 3px var(--sh-halo),
-    0 0 14px var(--sh-halo);
-}
-
-/* Frameless Button Reset */
-.sh-control-deck button {
+/* Button Reset (0-specificity via :where so single-class ecosystem pills & chips keep their backgrounds/borders) */
+:where(.sh-control-deck button) {
   appearance: none;
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 0;
   background: transparent;
   box-shadow: none;
   color: inherit;
   font: inherit;
-  text-shadow: inherit;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
-.sh-control-deck button:disabled {
-  opacity: 0.46;
+:where(.sh-control-deck button:disabled) {
+  opacity: 0.38;
   cursor: default;
 }
 
 .sh-control-deck svg {
   flex-shrink: 0;
-  filter: drop-shadow(0 0 3px var(--sh-halo));
 }
 
 .sh-control-deck :is(button, input, [role='button']):focus-visible {
@@ -167,23 +144,29 @@
   outline-offset: 2px;
 }
 
-/* Read-only mode: allow browsing tabs & closing, lock device writes */
+/* Read-only mode: keep style switch & tab browsing open, lock device writes */
+.sh-control-deck.is-readonly .sh-tab-pane [data-device-kind],
+.sh-control-deck.is-readonly .sh-tab-pane [data-scene-id],
 .sh-control-deck.is-readonly .sh-tab-pane .sh-quick-actions,
-.sh-control-deck.is-readonly .sh-tab-pane .sh-inline-seg,
-.sh-control-deck.is-readonly .sh-tab-pane .sh-row,
-.sh-control-deck.is-readonly .sh-tab-pane .sh-finetune,
 .sh-control-deck.is-readonly .sh-tab-pane input[type='range'] {
   pointer-events: none;
-  opacity: 0.78;
+  opacity: 0.76;
 }
 
 @keyframes shPulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.42; transform: scale(0.8); }
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.42;
+    transform: scale(0.8);
+  }
 }
 
 /* ==========================================================================
-   1. Alert Line (Frameless Crimson Hairline)
+   Shared Header: Alert Banner, Ecosystem Switcher Capsule & Domain Tabs
    ========================================================================== */
 
 .sh-alert-banner {
@@ -191,9 +174,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 0 7px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--sh-alert);
+  padding: 6px 9px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: rgba(220, 38, 38, 0.16);
+  border: 1px solid rgba(248, 113, 113, 0.38);
   cursor: pointer;
 }
 
@@ -224,14 +209,10 @@
   font-weight: 600;
   color: var(--sh-ink);
   white-space: nowrap;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-thickness: 1px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
 }
-
-/* ==========================================================================
-   2. Right-Edge Collapsed Entry (Standalone Only) & Unified 2-Tab Header
-   ========================================================================== */
 
 .sh-collapsed-trigger {
   display: inline-flex;
@@ -242,8 +223,8 @@
   font-weight: 500;
   letter-spacing: 0.04em;
   color: var(--sh-ink);
-  opacity: 0.9;
-  transition: opacity 160ms ease, color 160ms ease;
+  opacity: 0.92;
+  transition: opacity 160ms ease;
 }
 
 .sh-collapsed-trigger:hover {
@@ -253,12 +234,6 @@
 .sh-collapsed-caret {
   font-size: 11px;
   color: var(--sh-muted);
-  transition: transform 160ms ease, color 160ms ease;
-}
-
-.sh-collapsed-trigger:hover .sh-collapsed-caret {
-  color: var(--sh-ink);
-  transform: translateX(-2px);
 }
 
 .sh-collapsed-alert {
@@ -267,11 +242,85 @@
   font-weight: 600;
 }
 
+/* Top Ecosystem Switcher Capsule */
+.sh-eco-topbar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+
+.sh-eco-switcher {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2.5px;
+  border-radius: 999px;
+  background: var(--sh-switcher-bg);
+  border: 1px solid var(--sh-rule-soft);
+}
+
+.sh-eco-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--sh-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.sh-eco-option:hover {
+  color: var(--sh-ink);
+}
+
+.sh-eco-option.is-active {
+  background: var(--sh-switcher-active-bg);
+  color: var(--sh-switcher-active-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+}
+
+.sh-collapse-btn {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--sh-switcher-bg);
+  color: var(--sh-muted);
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.sh-collapse-btn:hover {
+  background: var(--sh-switcher-active-bg);
+  color: var(--sh-ink);
+}
+
+/* Domain Tab Row */
 .sh-deck-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+  padding-bottom: 6px;
+  margin-bottom: 2px;
   border-bottom: 1px solid var(--sh-rule);
 }
 
@@ -283,86 +332,65 @@
 }
 
 .sh-header-dot {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 
-.sh-header-dot.is-safe { background: var(--sh-safe); }
-.sh-header-dot.is-disarmed { background: var(--sh-subtle); }
+.sh-header-dot.is-safe {
+  background: var(--sh-safe);
+}
+
+.sh-header-dot.is-disarmed {
+  background: var(--sh-subtle);
+}
+
 .sh-header-dot.is-alert {
   background: var(--sh-alert);
   animation: shPulse 1.3s ease-in-out infinite;
 }
 
-.sh-tag-text {
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  color: var(--sh-muted);
-}
-
-.sh-tag-text.is-sync {
-  color: var(--sh-accent);
-  animation: shPulse 1.1s ease-in-out infinite;
-}
-
-.sh-domain-tab,
-.sh-seg-btn {
+.sh-domain-tab {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 2px 0 4px;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--sh-muted);
-  opacity: 0.8;
-  transition: color 160ms ease, opacity 160ms ease;
+  transition: color 150ms ease;
 }
 
-.sh-domain-tab {
-  padding: 2px 0 8px;
-  font-size: 12.5px;
-  letter-spacing: 0.06em;
-}
-
-.sh-domain-tab::after,
-.sh-seg-btn::after {
+.sh-domain-tab::after {
   content: '';
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
-  height: 1.5px;
+  bottom: -7px;
+  height: 2px;
   border-radius: 999px;
-  background: currentColor;
+  background: var(--sh-accent);
   opacity: 0;
   transform: scaleX(0.35);
   transition:
     opacity 180ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.sh-domain-tab::after {
-  bottom: -1px;
-}
-
-.sh-domain-tab:hover,
-.sh-seg-btn:hover {
+.sh-domain-tab:hover {
   color: var(--sh-ink);
-  opacity: 1;
 }
 
-.sh-domain-tab.active,
-.sh-seg-btn.active {
+.sh-domain-tab.active {
   color: var(--sh-ink);
   font-weight: 600;
-  opacity: 1;
 }
 
-.sh-domain-tab.active::after,
-.sh-seg-btn.active::after {
+.sh-domain-tab.active::after {
   opacity: 1;
-  transform: none;
+  transform: scaleX(1);
 }
 
 .sh-tab-alert-dot {
@@ -373,20 +401,32 @@
   animation: shPulse 1.3s ease-in-out infinite;
 }
 
+.sh-tag-text {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--sh-muted);
+}
+
+.sh-tag-text.is-sync {
+  color: var(--sh-accent);
+  animation: shPulse 1.1s ease-in-out infinite;
+}
+
 .sh-deck-header-actions {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  padding-bottom: 6px;
+  gap: 6px;
 }
 
 .sh-focus-reset-btn {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  max-width: 70px;
-  font-size: 11px;
+  max-width: 78px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--sh-switcher-bg);
+  font-size: 10.5px;
   color: var(--sh-cool);
   white-space: nowrap;
 }
@@ -396,43 +436,20 @@
   text-overflow: ellipsis;
 }
 
-.sh-collapse-btn {
-  display: inline-flex;
-  align-items: center;
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  color: var(--sh-muted);
-  white-space: nowrap;
-  transition: color 160ms ease;
-}
-
-.sh-collapse-btn:hover {
-  color: var(--sh-ink);
-}
-
-/* ==========================================================================
-   3. Scrollable Flat Hairline List (Zero Card Shells)
-   ========================================================================== */
-
+/* Scrollable Container */
 .sh-tab-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 8px 4px 16px 0;
-  margin-right: -4px;
+  padding: 8px 2px 6px 0;
+  margin-right: -2px;
   scrollbar-width: none;
   -ms-overflow-style: none;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent 100%);
 }
 
 .sh-tab-scroll::-webkit-scrollbar {
-  width: 2px;
-}
-
-.sh-tab-scroll::-webkit-scrollbar-track {
-  background: transparent;
+  width: 3px;
 }
 
 .sh-tab-scroll::-webkit-scrollbar-thumb {
@@ -447,12 +464,13 @@
 .sh-tab-pane {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 9px;
 }
 
 .sh-group {
   display: flex;
   flex-direction: column;
+  gap: 7px;
 }
 
 .sh-section-bar {
@@ -460,24 +478,21 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 2px 0 6px;
-  border-bottom: 1px solid var(--sh-rule);
+  padding: 1px 2px;
 }
 
 .sh-section-title {
   font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--sh-muted);
   white-space: nowrap;
 }
 
-.sh-quick-actions,
-.sh-inline-seg {
+.sh-quick-actions {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
+  gap: 6px;
 }
 
 .sh-action-sep {
@@ -487,183 +502,57 @@
 
 .sh-mini-action {
   font-size: 11px;
-  color: var(--sh-muted);
-  white-space: nowrap;
-  transition: color 150ms ease;
-}
-
-.sh-mini-action:hover { color: var(--sh-ink); }
-.sh-mini-action.is-active { color: var(--sh-accent); font-weight: 600; }
-.sh-mini-action.is-active-cool { color: var(--sh-cool); font-weight: 600; }
-
-.sh-seg-btn {
-  padding: 1px 0 3px;
-  font-size: 11px;
-  letter-spacing: 0.02em;
-}
-
-/* ==========================================================================
-   4. Flat Single-Line Device Rows (1px Hairline Dividers)
-   ========================================================================== */
-
-.sh-row {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 6.5px 0;
-  border-bottom: 1px solid var(--sh-rule-soft);
-  cursor: pointer;
-  outline: none;
-  transition: opacity 150ms ease;
-}
-
-.sh-row:last-child {
-  border-bottom: none;
-}
-
-.sh-row-main {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
-.sh-row-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  flex: 1;
-}
-
-.sh-row-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.sh-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--sh-subtle);
-  opacity: 0.45;
-  transition: background 180ms ease, opacity 180ms ease;
-}
-
-.sh-dot.is-warm { background: var(--sh-accent); opacity: 1; }
-.sh-dot.is-cool { background: var(--sh-cool); opacity: 1; }
-.sh-dot.is-heat { background: var(--sh-heat); opacity: 1; }
-.sh-dot.is-safe { background: var(--sh-safe); opacity: 1; }
-
-.sh-row-name {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--sh-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: color 150ms ease;
-}
-
-.sh-row.is-on .sh-row-name,
-.sh-row:hover .sh-row-name {
-  color: var(--sh-ink);
-}
-
-.sh-row.is-on .sh-row-name {
   font-weight: 500;
-}
-
-.sh-row-reading {
-  font-size: 11px;
   color: var(--sh-muted);
   white-space: nowrap;
-  transition: color 150ms ease;
+  transition: color 140ms ease;
 }
 
-.sh-row.is-on .sh-row-reading { color: var(--sh-secondary); }
-.sh-row-reading.is-accent { color: var(--sh-accent); }
-.sh-row-reading.is-cool { color: var(--sh-cool); }
-.sh-row-reading.is-heat { color: var(--sh-heat); }
-.sh-row-reading.is-safe { color: var(--sh-safe); }
-
-.sh-micro-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  color: var(--sh-muted);
-  opacity: 0.55;
-  transition: opacity 150ms ease, color 150ms ease;
-}
-
-.sh-row:hover .sh-micro-icon-btn,
-.sh-micro-icon-btn.is-active {
-  opacity: 1;
-}
-
-.sh-micro-icon-btn:hover { color: var(--sh-ink); }
-.sh-micro-icon-btn.is-active { color: var(--sh-accent); }
-
-/* Inline Stepper & Sub-controls */
-.sh-row-sub {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-left: 12px;
-}
-
-.sh-stepper {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.sh-step-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  color: var(--sh-muted);
-  transition: color 150ms ease;
-}
-
-.sh-step-btn:hover:enabled { color: var(--sh-ink); }
-
-.sh-temp-val {
-  font-size: 11.5px;
-  font-weight: 600;
+.sh-mini-action:hover {
   color: var(--sh-ink);
-  min-width: 24px;
-  text-align: center;
 }
 
-/* ==========================================================================
-   5. Hairline Dimming Slider & Kelvin Presets
-   ========================================================================== */
+.sh-mini-action.is-active {
+  color: var(--sh-accent);
+  font-weight: 600;
+}
 
+.sh-mini-action.is-active-cool {
+  color: var(--sh-cool);
+  font-weight: 600;
+}
+
+/* Shared Light Finetune Strip (Styled per-ecosystem via vars) */
 .sh-finetune {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 4px 0 8px 12px;
-  border-bottom: 1px solid var(--sh-rule-soft);
+  padding: 9px 10px;
+  border-radius: 14px;
+  background: var(--sh-card-bg);
+  border: 1px solid var(--sh-card-border);
+}
+
+.sh-finetune-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--sh-muted);
+}
+
+.sh-finetune-label {
+  font-weight: 600;
+  color: var(--sh-ink);
 }
 
 .sh-range {
   --sh-pct: 50%;
-  --sh-slider-fill: var(--sh-accent);
+  --sh-slider-fill: #ff9f0a;
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 2px;
+  height: 6px;
   border-radius: 999px;
   background: linear-gradient(
     90deg,
@@ -674,47 +563,1188 @@
   );
   outline: none;
   cursor: pointer;
-  margin: 4px 0;
 }
 
 .sh-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 9px;
-  height: 9px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background: var(--sh-ink);
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
   border: none;
   cursor: pointer;
-  transition: transform 140ms ease;
 }
 
-.sh-range::-webkit-slider-thumb:hover { transform: scale(1.25); }
-
 .sh-range::-moz-range-thumb {
-  width: 9px;
-  height: 9px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background: var(--sh-ink);
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
   border: none;
   cursor: pointer;
 }
 
 .sh-kelvin-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.sh-seg-btn {
+  height: 24px;
+  border-radius: 8px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--sh-muted);
+  background: var(--sh-switcher-bg);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.sh-seg-btn.active {
+  background: var(--sh-accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.sh-micro-icon-btn {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
+  justify-content: center;
+  border-radius: 999px;
+  color: var(--sh-muted);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.sh-micro-icon-btn:hover,
+.sh-micro-icon-btn.is-active {
+  background: var(--sh-switcher-bg);
+  color: var(--sh-accent);
 }
 
 /* ==========================================================================
-   6. Responsive Breakpoints (Mobile <= 768px Right-Aligned Zero Overflow)
+   ECOSYSTEM 1: 米家 (Mi Home) — Rounded 2-Col Cards + #00C292 + Plump Toggles
+   ========================================================================== */
+
+.sh-control-deck[data-eco-style='mihome'] {
+  --sh-accent: #00c292;
+  --sh-mi-green: #00c292;
+  --sh-mi-green-bright: #32c59b;
+  --sh-mi-amber: #ff922b;
+  --sh-mi-blue: #2e8bff;
+  --sh-mi-heat: #ff6b4a;
+  --sh-deck-bg: rgba(21, 24, 30, 0.88);
+  --sh-deck-border: rgba(255, 255, 255, 0.09);
+  --sh-deck-radius: 22px;
+  --sh-deck-blur: blur(20px);
+  --sh-switcher-active-bg: #00c292;
+  --sh-switcher-active-ink: #ffffff;
+  --sh-card-bg: rgba(36, 40, 48, 0.92);
+  --sh-card-on-bg: rgba(44, 50, 58, 0.96);
+  --sh-card-border: rgba(255, 255, 255, 0.06);
+  --sh-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+.sh-control-deck[data-eco-style='mihome'].is-light-surface {
+  --sh-deck-bg: rgba(243, 245, 248, 0.93);
+  --sh-deck-border: rgba(15, 23, 42, 0.08);
+  --sh-deck-shadow: 0 12px 32px rgba(15, 23, 42, 0.11);
+  --sh-switcher-bg: rgba(15, 23, 42, 0.06);
+  --sh-switcher-active-bg: #00c292;
+  --sh-switcher-active-ink: #ffffff;
+  --sh-card-bg: #ffffff;
+  --sh-card-on-bg: #ffffff;
+  --sh-card-border: rgba(15, 23, 42, 0.05);
+  --sh-card-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+}
+
+.sh-mi-scenes {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 1px;
+}
+
+.sh-mi-scenes::-webkit-scrollbar {
+  display: none;
+}
+
+.sh-mi-scene-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 27px;
+  padding: 0 9px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--sh-card-bg);
+  border: 1px solid var(--sh-card-border);
+  color: var(--sh-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  box-shadow: var(--sh-card-shadow);
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    border-color 150ms ease;
+}
+
+.sh-mi-scene-pill:hover {
+  border-color: rgba(0, 194, 146, 0.45);
+}
+
+.sh-mi-scene-pill.is-active {
+  background: var(--sh-mi-green);
+  border-color: var(--sh-mi-green);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.sh-mi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sh-mi-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sh-mi-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 8.5px 9.5px;
+  border-radius: 16px;
+  background: var(--sh-card-bg);
+  border: 1px solid var(--sh-card-border);
+  box-shadow: var(--sh-card-shadow);
+  cursor: pointer;
+  transition:
+    transform 140ms ease,
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.sh-mi-card:hover {
+  transform: translateY(-1px);
+}
+
+.sh-mi-card.is-on {
+  background: var(--sh-card-on-bg);
+}
+
+.sh-mi-card.is-on.is-green {
+  border-color: rgba(0, 194, 146, 0.34);
+}
+
+.sh-mi-card.is-on.is-warm {
+  border-color: rgba(255, 146, 43, 0.36);
+}
+
+.sh-mi-card.is-on.is-blue {
+  border-color: rgba(46, 139, 255, 0.34);
+}
+
+.sh-mi-card.is-on.is-heat {
+  border-color: rgba(255, 107, 74, 0.36);
+}
+
+.sh-mi-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sh-mi-card-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sh-mi-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--sh-switcher-bg);
+  color: var(--sh-muted);
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.sh-mi-badge.is-green {
+  background: rgba(0, 194, 146, 0.16);
+  color: var(--sh-mi-green);
+}
+
+.sh-mi-badge.is-amber {
+  background: rgba(255, 146, 43, 0.18);
+  color: var(--sh-mi-amber);
+}
+
+.sh-mi-badge.is-blue {
+  background: rgba(46, 139, 255, 0.16);
+  color: var(--sh-mi-blue);
+}
+
+.sh-mi-badge.is-heat {
+  background: rgba(255, 107, 74, 0.16);
+  color: var(--sh-mi-heat);
+}
+
+/* Signature Mi Home Plump Capsule Toggle Switch */
+.sh-mi-toggle {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: rgba(148, 163, 184, 0.32);
+  transition: background-color 180ms ease;
+}
+
+.sh-mi-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sh-mi-toggle.is-on .sh-mi-toggle-thumb {
+  transform: translateX(14px);
+}
+
+.sh-mi-toggle.is-on.is-tone-green {
+  background: var(--sh-mi-green);
+}
+
+.sh-mi-toggle.is-on.is-tone-amber {
+  background: var(--sh-mi-amber);
+}
+
+.sh-mi-toggle.is-on.is-tone-blue {
+  background: var(--sh-mi-blue);
+}
+
+.sh-mi-toggle.is-on.is-tone-heat {
+  background: var(--sh-mi-heat);
+}
+
+.sh-mi-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sh-mi-card-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sh-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sh-mi-card-sub {
+  font-size: 10.5px;
+  color: var(--sh-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sh-mi-climate-card,
+.sh-mi-wide-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 17px;
+  background: var(--sh-card-bg);
+  border: 1px solid var(--sh-card-border);
+  box-shadow: var(--sh-card-shadow);
+  cursor: pointer;
+}
+
+.sh-mi-wide-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sh-mi-climate-card.is-on {
+  border-color: rgba(46, 139, 255, 0.3);
+}
+
+.sh-mi-climate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sh-mi-climate-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sh-mi-climate-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--sh-rule-soft);
+}
+
+.sh-mi-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: 999px;
+  background: var(--sh-switcher-bg);
+}
+
+.sh-mi-step-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sh-card-on-bg);
+  color: var(--sh-ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+.sh-mi-temp-readout {
+  min-width: 30px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sh-ink);
+}
+
+.sh-mi-mode-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sh-mi-mode-pill {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--sh-muted);
+  background: var(--sh-switcher-bg);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.sh-mi-mode-pill.active {
+  background: var(--sh-mi-green);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   ECOSYSTEM 2: Apple Home (苹果家庭) — Frosted Glass + Luminous Active Tiles
+   ========================================================================== */
+
+.sh-control-deck[data-eco-style='applehome'] {
+  --sh-accent: #ff9f0a;
+  --sh-ah-amber: #ff9f0a;
+  --sh-ah-blue: #0a84ff;
+  --sh-ah-cyan: #32ade6;
+  --sh-ah-green: #30d158;
+  --sh-ah-red: #ff453a;
+  --sh-ah-indigo: #5e5ce6;
+  --sh-deck-bg: rgba(28, 30, 38, 0.58);
+  --sh-deck-border: rgba(255, 255, 255, 0.18);
+  --sh-deck-shadow: 0 22px 50px rgba(0, 0, 0, 0.44);
+  --sh-deck-radius: 24px;
+  --sh-deck-blur: blur(26px) saturate(180%);
+  --sh-switcher-bg: rgba(255, 255, 255, 0.12);
+  --sh-switcher-active-bg: rgba(255, 253, 249, 0.94);
+  --sh-switcher-active-ink: #1c1c1e;
+  --sh-ah-tile-off-bg: rgba(46, 49, 59, 0.62);
+  --sh-ah-tile-off-border: rgba(255, 255, 255, 0.11);
+  --sh-ah-tile-off-ink: rgba(255, 255, 255, 0.9);
+  --sh-ah-tile-off-sub: rgba(235, 235, 245, 0.58);
+  --sh-ah-tile-on-bg: rgba(255, 253, 249, 0.93);
+  --sh-ah-tile-on-border: rgba(255, 255, 255, 0.92);
+  --sh-ah-tile-on-ink: #1c1c1e;
+  --sh-ah-tile-on-sub: rgba(60, 60, 67, 0.68);
+  --sh-card-bg: rgba(46, 49, 59, 0.66);
+  --sh-card-border: rgba(255, 255, 255, 0.14);
+}
+
+.sh-control-deck[data-eco-style='applehome'].is-light-surface {
+  --sh-deck-bg: rgba(232, 238, 247, 0.66);
+  --sh-deck-border: rgba(255, 255, 255, 0.78);
+  --sh-deck-shadow: 0 18px 42px rgba(15, 23, 42, 0.14);
+  --sh-switcher-bg: rgba(15, 23, 42, 0.08);
+  --sh-switcher-active-bg: rgba(255, 255, 255, 0.96);
+  --sh-switcher-active-ink: #1c1c1e;
+  --sh-ah-tile-off-bg: rgba(255, 255, 255, 0.42);
+  --sh-ah-tile-off-border: rgba(255, 255, 255, 0.6);
+  --sh-ah-tile-off-ink: rgba(28, 28, 30, 0.78);
+  --sh-ah-tile-off-sub: rgba(60, 60, 67, 0.6);
+  --sh-ah-tile-on-bg: rgba(255, 255, 255, 0.95);
+  --sh-ah-tile-on-border: rgba(255, 255, 255, 0.98);
+  --sh-card-bg: rgba(255, 255, 255, 0.78);
+  --sh-card-border: rgba(255, 255, 255, 0.86);
+}
+
+.sh-ah-scenes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.sh-ah-scenes::-webkit-scrollbar {
+  display: none;
+}
+
+.sh-ah-scene-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px 0 5px;
+  flex-shrink: 0;
+  border-radius: 15px;
+  background: var(--sh-ah-tile-off-bg);
+  border: 1px solid var(--sh-ah-tile-off-border);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  color: var(--sh-ah-tile-off-ink);
+  font-size: 11px;
+  font-weight: 600;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.sh-ah-scene-chip.is-active {
+  background: var(--sh-ah-tile-on-bg);
+  border-color: var(--sh-ah-tile-on-border);
+  color: var(--sh-ah-tile-on-ink);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+}
+
+.sh-ah-scene-orb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+}
+
+.sh-ah-scene-orb.is-green {
+  background: var(--sh-ah-green);
+}
+
+.sh-ah-scene-orb.is-amber {
+  background: var(--sh-ah-amber);
+}
+
+.sh-ah-scene-orb.is-indigo {
+  background: var(--sh-ah-indigo);
+}
+
+.sh-ah-scene-orb.is-blue {
+  background: var(--sh-ah-blue);
+}
+
+.sh-ah-scene-orb.is-slate {
+  background: #636366;
+}
+
+.sh-ah-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sh-ah-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Signature Apple Home Frosted Glass Tile */
+.sh-ah-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8.5px 10px;
+  border-radius: 17px;
+  background: var(--sh-ah-tile-off-bg);
+  border: 1px solid var(--sh-ah-tile-off-border);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  color: var(--sh-ah-tile-off-ink);
+  cursor: pointer;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 140ms ease;
+}
+
+.sh-ah-tile:hover {
+  transform: translateY(-1px);
+}
+
+/* Illuminated Warm-White Glass Active State */
+.sh-ah-tile.is-active {
+  background: var(--sh-ah-tile-on-bg);
+  border-color: var(--sh-ah-tile-on-border);
+  color: var(--sh-ah-tile-on-ink);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+}
+
+.sh-ah-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sh-ah-orb {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(142, 142, 147, 0.24);
+  color: var(--sh-ah-tile-off-ink);
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.sh-ah-orb.is-amber {
+  background: var(--sh-ah-amber);
+  color: #ffffff;
+}
+
+.sh-ah-orb.is-blue {
+  background: var(--sh-ah-blue);
+  color: #ffffff;
+}
+
+.sh-ah-orb.is-cyan {
+  background: var(--sh-ah-cyan);
+  color: #ffffff;
+}
+
+.sh-ah-orb.is-green {
+  background: var(--sh-ah-green);
+  color: #ffffff;
+}
+
+.sh-ah-orb.is-red {
+  background: var(--sh-ah-red);
+  color: #ffffff;
+}
+
+.sh-ah-orb.is-indigo {
+  background: var(--sh-ah-indigo);
+  color: #ffffff;
+}
+
+.sh-ah-pill-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(28, 28, 30, 0.08);
+  color: #1c1c1e;
+}
+
+.sh-ah-tile-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5px;
+  min-width: 0;
+}
+
+.sh-ah-tile-name {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sh-ah-tile-status {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--sh-ah-tile-off-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sh-ah-tile.is-active .sh-ah-tile-status {
+  color: var(--sh-ah-tile-on-sub);
+}
+
+.sh-ah-tune-btn,
+.sh-ah-step-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(28, 28, 30, 0.08);
+  color: #1c1c1e;
+}
+
+.sh-ah-tune-btn.is-active {
+  background: var(--sh-ah-amber);
+  color: #ffffff;
+}
+
+.sh-ah-mini-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sh-ah-tile-wide {
+  gap: 8px;
+}
+
+.sh-ah-wide-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.sh-ah-wide-head .sh-ah-tile-text {
+  flex: 1;
+}
+
+.sh-ah-mode-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.sh-ah-mode-pill {
+  height: 24px;
+  border-radius: 10px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(28, 28, 30, 0.08);
+  color: rgba(28, 28, 30, 0.72);
+}
+
+.sh-ah-mode-pill.active {
+  background: var(--sh-ah-blue);
+  color: #ffffff;
+}
+
+.sh-ah-seg-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sh-ah-seg-pill {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--sh-muted);
+  background: var(--sh-switcher-bg);
+}
+
+.sh-ah-seg-pill.active {
+  background: var(--sh-ah-tile-on-bg);
+  color: var(--sh-ah-tile-on-ink);
+}
+
+/* ==========================================================================
+   ECOSYSTEM 3: Home Assistant (HA 仪表盘) — Mushroom Chips & Lovelace Tiles
+   ========================================================================== */
+
+.sh-control-deck[data-eco-style='ha'] {
+  --sh-accent: #03a9f4;
+  --sh-ha-blue: #03a9f4;
+  --sh-ha-amber: #ffb300;
+  --sh-ha-green: #4caf50;
+  --sh-ha-indigo: #5c6bc0;
+  --sh-ha-orange: #ff7043;
+  --sh-deck-bg: rgba(17, 20, 25, 0.91);
+  --sh-deck-border: rgba(255, 255, 255, 0.1);
+  --sh-deck-shadow: 0 16px 40px rgba(0, 0, 0, 0.48);
+  --sh-deck-radius: 18px;
+  --sh-deck-blur: blur(18px);
+  --sh-switcher-bg: rgba(255, 255, 255, 0.07);
+  --sh-switcher-active-bg: #03a9f4;
+  --sh-switcher-active-ink: #ffffff;
+  --sh-ha-tile-bg: rgba(28, 33, 42, 0.95);
+  --sh-ha-tile-border: rgba(255, 255, 255, 0.08);
+  --sh-ha-chip-bg: rgba(30, 36, 46, 0.95);
+  --sh-card-bg: rgba(28, 33, 42, 0.95);
+  --sh-card-border: rgba(255, 255, 255, 0.08);
+}
+
+.sh-control-deck[data-eco-style='ha'].is-light-surface {
+  --sh-deck-bg: rgba(244, 246, 250, 0.94);
+  --sh-deck-border: rgba(15, 23, 42, 0.1);
+  --sh-deck-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+  --sh-switcher-bg: rgba(15, 23, 42, 0.06);
+  --sh-switcher-active-bg: #03a9f4;
+  --sh-switcher-active-ink: #ffffff;
+  --sh-ha-tile-bg: #ffffff;
+  --sh-ha-tile-border: rgba(15, 23, 42, 0.09);
+  --sh-ha-chip-bg: #ffffff;
+  --sh-card-bg: #ffffff;
+  --sh-card-border: rgba(15, 23, 42, 0.09);
+}
+
+/* Top Mushroom High-Density Chips Status Bar */
+.sh-ha-chips {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.sh-ha-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3.5px;
+  height: 26px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--sh-ha-chip-bg);
+  border: 1px solid var(--sh-ha-tile-border);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--sh-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.sh-ha-chip:hover {
+  border-color: var(--sh-ha-blue);
+}
+
+.sh-ha-chip.is-amber svg {
+  color: var(--sh-ha-amber);
+}
+
+.sh-ha-chip.is-blue svg {
+  color: var(--sh-ha-blue);
+}
+
+.sh-ha-chip.is-green svg {
+  color: var(--sh-ha-green);
+}
+
+.sh-ha-chip.is-blue {
+  border-color: rgba(3, 169, 244, 0.32);
+}
+
+.sh-ha-chip.is-amber {
+  border-color: rgba(255, 179, 0, 0.32);
+}
+
+.sh-ha-chip.is-green {
+  border-color: rgba(76, 175, 80, 0.32);
+}
+
+.sh-ha-scenes {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sh-ha-scenes::-webkit-scrollbar {
+  display: none;
+}
+
+.sh-ha-scene-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 25px;
+  padding: 0 8px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: var(--sh-ha-chip-bg);
+  border: 1px solid var(--sh-ha-tile-border);
+  color: var(--sh-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.sh-ha-scene-chip.is-active {
+  background: rgba(92, 107, 192, 0.2);
+  border-color: var(--sh-ha-indigo);
+  color: var(--sh-ink);
+  font-weight: 600;
+}
+
+.sh-ha-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sh-ha-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+/* Signature HA Mushroom / Lovelace Entity Tile */
+.sh-ha-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 14px;
+  background: var(--sh-ha-tile-bg);
+  border: 1px solid var(--sh-ha-tile-border);
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.sh-ha-tile:hover {
+  border-color: rgba(3, 169, 244, 0.45);
+}
+
+.sh-ha-tile.is-on.is-amber {
+  border-color: rgba(255, 179, 0, 0.32);
+}
+
+.sh-ha-tile.is-on.is-blue {
+  border-color: rgba(3, 169, 244, 0.34);
+}
+
+.sh-ha-tile.is-on.is-green {
+  border-color: rgba(76, 175, 80, 0.34);
+}
+
+.sh-ha-tile.is-on.is-indigo {
+  border-color: rgba(92, 107, 192, 0.38);
+}
+
+.sh-ha-tile.is-on.is-orange {
+  border-color: rgba(255, 112, 67, 0.36);
+}
+
+.sh-ha-tile-compact {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 9px;
+}
+
+.sh-ha-tile-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.sh-ha-icon {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sh-switcher-bg);
+  color: var(--sh-muted);
+}
+
+.sh-ha-tile-compact .sh-ha-icon {
+  width: 30px;
+  height: 30px;
+}
+
+.sh-ha-icon.is-amber {
+  background: rgba(255, 179, 0, 0.18);
+  color: var(--sh-ha-amber);
+}
+
+.sh-ha-icon.is-blue {
+  background: rgba(3, 169, 244, 0.18);
+  color: var(--sh-ha-blue);
+}
+
+.sh-ha-icon.is-green {
+  background: rgba(76, 175, 80, 0.18);
+  color: var(--sh-ha-green);
+}
+
+.sh-ha-icon.is-indigo {
+  background: rgba(92, 107, 192, 0.2);
+  color: var(--sh-ha-indigo);
+}
+
+.sh-ha-icon.is-orange {
+  background: rgba(255, 112, 67, 0.18);
+  color: var(--sh-ha-orange);
+}
+
+.sh-ha-state-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sh-subtle);
+  border: 1.5px solid var(--sh-ha-tile-bg);
+}
+
+.sh-ha-state-dot.is-amber {
+  background: var(--sh-ha-amber);
+}
+
+.sh-ha-state-dot.is-blue {
+  background: var(--sh-ha-blue);
+}
+
+.sh-ha-state-dot.is-green {
+  background: var(--sh-ha-green);
+}
+
+.sh-ha-state-dot.is-indigo {
+  background: var(--sh-ha-indigo);
+}
+
+.sh-ha-state-dot.is-orange {
+  background: var(--sh-ha-orange);
+}
+
+.sh-ha-tile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sh-ha-tile-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sh-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sh-ha-tile-sub {
+  font-size: 10.5px;
+  color: var(--sh-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sh-ha-inline-actions,
+.sh-ha-kelvin-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.sh-ha-mini-pill {
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--sh-muted);
+  background: var(--sh-switcher-bg);
+}
+
+.sh-ha-mini-pill.is-active {
+  background: var(--sh-ha-blue);
+  color: #ffffff;
+}
+
+.sh-ha-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--sh-switcher-bg);
+}
+
+.sh-ha-step-btn {
+  width: 21px;
+  height: 21px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sh-ha-tile-bg);
+  color: var(--sh-ink);
+}
+
+.sh-ha-temp-val {
+  min-width: 24px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sh-ink);
+}
+
+.sh-ha-mode-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.sh-ha-mode-btn {
+  height: 23px;
+  border-radius: 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--sh-muted);
+  background: var(--sh-switcher-bg);
+}
+
+.sh-ha-mode-btn.active {
+  background: var(--sh-ha-blue);
+  color: #ffffff;
+}
+
+/* Signature Mushroom Embedded Pill Slider */
+.sh-ha-slider-wrap {
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.sh-ha-bar-slider {
+  --sh-pct: 50%;
+  --sh-ha-fill: #03a9f4;
+  --sh-ha-bg: rgba(3, 169, 244, 0.16);
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 20px;
+  border-radius: 9px;
+  background: linear-gradient(
+    90deg,
+    var(--sh-ha-fill) 0%,
+    var(--sh-ha-fill) var(--sh-pct),
+    var(--sh-ha-bg) var(--sh-pct),
+    var(--sh-ha-bg) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+.sh-ha-bar-slider.is-amber {
+  --sh-ha-fill: #ffb300;
+  --sh-ha-bg: rgba(255, 179, 0, 0.16);
+}
+
+.sh-ha-bar-slider.is-green {
+  --sh-ha-fill: #4caf50;
+  --sh-ha-bg: rgba(76, 175, 80, 0.16);
+}
+
+.sh-ha-bar-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 6px;
+  height: 14px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  border: none;
+  cursor: pointer;
+}
+
+.sh-ha-bar-slider::-moz-range-thumb {
+  width: 6px;
+  height: 14px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  border: none;
+  cursor: pointer;
+}
+
+/* ==========================================================================
+   Responsive Breakpoints (Desktop Compact & Mobile <= 768px)
    ========================================================================== */
 
 @media (max-width: 1216px) and (min-width: 769px) {
   .embed-hero .sh-control-deck,
   .hud-frameless .sh-control-deck {
     right: clamp(1rem, 2.75vw, 2.75rem);
-    width: 248px;
+    width: 276px;
   }
 }
 
@@ -723,17 +1753,19 @@
   .embed-hero .sh-control-deck,
   .hud-frameless .sh-control-deck {
     left: auto;
-    right: 16px;
+    right: 14px;
     top: 112px;
-    width: min(256px, calc(100vw - 32px));
-    max-height: calc(100dvh - 196px);
+    width: min(304px, calc(100vw - 28px));
+    max-height: calc(100dvh - 188px);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .sh-control-deck,
   .sh-domain-tab::after,
-  .sh-seg-btn::after,
+  .sh-mi-card,
+  .sh-ah-tile,
+  .sh-mi-toggle-thumb,
   .sh-header-dot.is-alert,
   .sh-alert-icon,
   .sh-tab-alert-dot {

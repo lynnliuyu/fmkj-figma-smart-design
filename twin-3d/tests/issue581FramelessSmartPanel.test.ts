@@ -65,22 +65,17 @@ function renderPanelHtml(
   );
 }
 
-describe('Issue #581 / #589: Right-Anchored Ultra-Minimal Frameless SmartControlPanel + Unified Host Rail', () => {
-  it('enforces right-anchored frameless CSS with zero dark box, zero backdrop blur, and 4-theme adaptive contrast', () => {
+describe('Issue #581 / #589 / #634: Right-Anchored 3-Ecosystem SmartControlPanel + Unified Host Rail', () => {
+  it('enforces right-anchored positioning, 4-theme adaptive contrast, and all 3 ecosystem style palettes (#634)', () => {
     const css = readFileSync(resolve(__dirname, '../src/viewer/smartControl.css'), 'utf8');
-    expect(css).toContain('background: transparent;');
-    expect(css).toContain('border: none;');
-    expect(css).toContain('box-shadow: none;');
-    expect(css).toContain('backdrop-filter: none;');
     expect(css).toContain('left: auto;');
     expect(css).toContain('right: 24px;');
-    expect(css).toContain('top: 112px;');
-    expect(css).toContain('width: 256px;');
-    expect(css).toContain('height: 1.5px;');
+    expect(css).toContain("data-eco-style='mihome'");
+    expect(css).toContain("data-eco-style='applehome'");
+    expect(css).toContain("data-eco-style='ha'");
+    expect(css).toContain('backdrop-filter: blur(22px)');
     expect(css).not.toContain('left: 24px;');
-    expect(css).not.toContain('backdrop-filter: blur(');
     expect(css).not.toContain('.sh-car-home');
-    expect(css).not.toContain('.sh-scene-strip');
     expect(css).not.toContain('.sh-energy-hero');
 
     // 4-theme light/dark classification: sunny & mist -> light surface; night & sunset -> dark surface
@@ -136,14 +131,14 @@ describe('Issue #581 / #589: Right-Anchored Ultra-Minimal Frameless SmartControl
     expect(shouldRenderSmartControlPanel({ embedMode: 'design', awaitHostProject: true, hideAllUi: false })).toBe(false);
   });
 
-  it('renders zero DOM when collapsed with hideOwnTrigger=true, and renders minimal 2 tabs (灯光/设备) with zero 人车家/场景/能耗 modules', () => {
+  it('renders zero DOM when collapsed with hideOwnTrigger=true, and renders 3 domain tabs (总览/灯光/设备) with zero 人车家/能耗 modules', () => {
     const engine110 = new FloorPlanStudioEngine({
       initialPlan: REFERENCE_RESIDENCE_PLAN,
       initialScene: 'home',
       initialTheme: 'night',
     });
 
-    expect(SMART_PANEL_TABS.map((t) => t.label)).toEqual(['灯光', '设备']);
+    expect(SMART_PANEL_TABS.map((t) => t.label)).toEqual(['总览', '灯光', '设备']);
 
     // embed=hero collapsed -> zero trigger button in iframe
     expect(renderPanelHtml(engine110, { collapsed: true, hideOwnTrigger: true })).toBe('');
@@ -152,28 +147,28 @@ describe('Issue #581 / #589: Right-Anchored Ultra-Minimal Frameless SmartControl
     expect(standaloneCollapsed).toContain('data-action="smart-panel-toggle"');
     expect(standaloneCollapsed).toContain('智控');
 
-    // expanded -> only 灯光 / 设备 tabs, 全开 / 全关, zero redundant scene grid / energy / design-mode / 人车家
-    const expanded110 = renderPanelHtml(engine110, { collapsed: false, hideOwnTrigger: true });
+    // expanded -> 总览 / 灯光 / 设备 tabs + 3 ecosystem switcher options, zero 人车家 / 能耗
+    const expanded110 = renderPanelHtml(engine110, { collapsed: false, hideOwnTrigger: true, initialTab: 'lighting' });
+    expect(expanded110).toContain('data-tab="overview"');
     expect(expanded110).toContain('data-tab="lighting"');
     expect(expanded110).toContain('data-tab="devices"');
+    expect(expanded110).toContain('data-eco-option="mihome"');
+    expect(expanded110).toContain('data-eco-option="applehome"');
+    expect(expanded110).toContain('data-eco-option="ha"');
     expect(expanded110).toContain('全开');
     expect(expanded110).toContain('全关');
     expect(expanded110).not.toMatch(/人\s*·?\s*车\s*·?\s*家|car-home-ecosystem|照明方案|空调方案|能耗|分时用电/);
-    expect(expanded110).not.toContain('sh-scene-strip');
 
-    // 180㎡ villa expanded -> zero 人车家 standalone module anywhere
+    // 180㎡ villa expanded devices tab -> garage-door & ev-charger present, zero 人车家 standalone module
     const engine180 = new FloorPlanStudioEngine({
       initialPlan: VILLA_GARAGE_180_PLAN,
       initialScene: 'home',
       initialTheme: 'night',
     });
-    const expanded180 = renderPanelHtml(engine180, { collapsed: false, hideOwnTrigger: true });
+    const expanded180 = renderPanelHtml(engine180, { collapsed: false, hideOwnTrigger: true, initialTab: 'devices' });
     expect(expanded180).not.toMatch(/人\s*·?\s*车\s*·?\s*家|car-home-ecosystem|在库待命|闭门安全预温/);
-
-    const panelSrc = readFileSync(resolve(__dirname, '../src/viewer/SmartControlPanel.tsx'), 'utf8');
-    expect(panelSrc).not.toMatch(/人\s*·?\s*车\s*·?\s*家|car-home-ecosystem/);
-    expect(panelSrc).toContain('data-device-kind="garage-door"');
-    expect(panelSrc).toContain('data-device-kind="ev-charger"');
+    expect(expanded180).toContain('data-device-kind="garage-door"');
+    expect(expanded180).toContain('data-device-kind="ev-charger"');
 
     engine110.dispose();
     engine180.dispose();
