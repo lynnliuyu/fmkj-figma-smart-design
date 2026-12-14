@@ -142,4 +142,20 @@ describe('SheetCropper 逆时针 / 顺时针 90° 旋转交互', () => {
     expect(angle()).not.toContain('270°')
     expect(size()).toContain('1200 × 800（左转 90°）')
   })
+
+  it('以 open aria-modal="true" 模态 dialog 且 z-50 层级挂载，确保避让右下角 z-40 AI 副驾气泡（#647）', async () => {
+    const file = new File(['dummy'], '一层平面图.png', { type: 'image/png' })
+
+    await act(async () => {
+      root.render(<SheetCropper file={file} onCancel={vi.fn()} onConfirm={vi.fn(async () => {})} />)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const dialog = container.querySelector('dialog[open][aria-modal="true"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog?.getAttribute('data-slot')).toBe('sheet-cropper')
+    expect(dialog?.getAttribute('aria-label')).toBe('裁切图纸')
+    expect(dialog?.className).toContain('z-50')
+  })
 })

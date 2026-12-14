@@ -30,22 +30,29 @@ export function PendingQuotePrices({
       </h3>
       <p className="opacity-75">{PENDING_QUOTE_PRICE_NOTE}</p>
       <ul className="space-y-1">
-        {lines.map((line, index) => (
-          <li key={line.key ?? index} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="min-w-0 flex-1 break-words">
-              {line.name || deletedQuoteProductName()}
-              {line.sku && line.name !== deletedQuoteProductName(line.sku) ? ` · ${line.sku}` : ''}
-            </span>
-            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
-              {PENDING_QUOTE_PRICE_BADGE}
-            </span>
-            <span className="tabular-nums">
-              {line.quantity}
-              {line.unit}
-            </span>
-            {line.controls}
-          </li>
-        ))}
+        {lines.map((line, index) => {
+          const trimmedName = line.name.trim()
+          const trimmedSku = line.sku?.trim() || ''
+          const displayName = trimmedName || deletedQuoteProductName()
+          return (
+            <li key={line.key ?? index} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="min-w-0 flex-1 break-words">
+                {displayName}
+                {trimmedSku && displayName !== deletedQuoteProductName(trimmedSku)
+                  ? ` · ${trimmedSku}`
+                  : ''}
+              </span>
+              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                {PENDING_QUOTE_PRICE_BADGE}
+              </span>
+              <span className="tabular-nums">
+                {line.quantity}
+                {line.unit}
+              </span>
+              {line.controls}
+            </li>
+          )
+        })}
       </ul>
     </section>
   )

@@ -315,7 +315,13 @@ export function SheetCropper({
   const rotationShort = formatCropRotationShort(turns)
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <dialog
+      open
+      aria-modal="true"
+      aria-label="裁切图纸"
+      data-slot="sheet-cropper"
+      className="relative inset-auto z-50 m-0 flex min-h-0 w-full max-h-none max-w-none flex-1 border-0 bg-background p-0 text-foreground"
+    >
       <div className="relative min-w-0 flex-1 bg-muted/50 p-6">
         <div ref={stage} className="relative size-full">
           {rotatedCanvas && crop && scale ? (
@@ -511,6 +517,6 @@ export function SheetCropper({
           />
         </div>
       </aside>
-    </div>
+    </dialog>
   )
 }
