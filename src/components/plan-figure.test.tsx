@@ -119,4 +119,46 @@ describe('PlanFigure（#564 点位图比例、产品图与折线灯带渲染）'
     const sheetImg = svg.querySelector('image[href="/demo-plans/gy-1f-light.png"]')
     expect(sheetImg?.getAttribute('preserveAspectRatio')).toBe('xMidYMid meet')
   })
+
+  it('默认不叠画生硬区域框（showAreas 默认 false），显式开启 showAreas 时以极淡细虚线呈现 (#616)', async () => {
+    const sampleAreas = [{ id: 'a-living', name: '客厅', x0: 0.1, y0: 0.1, x1: 0.6, y1: 0.7 }]
+
+    // 1. 默认态：即使传入 areas，也不在建筑底图上叠画生硬灰框
+    await mount(
+      <PlanFigure
+        sheetUrl="/demo-plans/gy-1f-light.png"
+        points={[]}
+        areas={sampleAreas}
+        className="w-full"
+      />,
+    )
+    const svgDefault = container.querySelector('svg[aria-label="点位方案图"]') as SVGSVGElement
+    expect(svgDefault.querySelectorAll('[data-plan-area]').length).toBe(0)
+    expect(svgDefault.querySelectorAll('polygon').length).toBe(0)
+
+    // 2. 显式开启 showAreas={true}：极淡细虚线 + 克制轻量标签
+    await mount(
+      <PlanFigure
+        sheetUrl="/demo-plans/gy-1f-light.png"
+        points={[]}
+        areas={sampleAreas}
+        showAreas
+        className="w-full"
+      />,
+    )
+    const svgShown = container.querySelector('svg[aria-label="点位方案图"]') as SVGSVGElement
+    const areaGroup = svgShown.querySelector('[data-plan-area="a-living"]')
+    expect(areaGroup).not.toBeNull()
+    const poly = areaGroup?.querySelector('polygon')
+    expect(poly).not.toBeNull()
+    expect(poly?.getAttribute('stroke-dasharray')).toBe('10 8')
+    expect(Number(poly?.getAttribute('stroke-opacity'))).toBeLessThanOrEqual(0.4)
+    expect(Number(poly?.getAttribute('stroke-width'))).toBeLessThanOrEqual(1.5)
+    expect(Number(poly?.getAttribute('fill-opacity'))).toBeLessThanOrEqual(0.02)
+
+    const label = areaGroup?.querySelector('text')
+    expect(label?.textContent).toBe('客厅')
+    expect(Number(label?.getAttribute('fill-opacity'))).toBeLessThanOrEqual(0.7)
+    expect(label?.getAttribute('font-weight')).toBe('500')
+  })
 })

@@ -102,6 +102,8 @@ type Props = {
   activeSheet: SheetObj | null
   addArea: (areaType: string) => void
   focusArea: (areaId: string) => void
+  areasVisible?: boolean
+  onShowAreas?: () => void
   platform: string | null
   selecting: boolean
   saving: boolean
@@ -141,6 +143,8 @@ export const PointMapInspector = memo(function PointMapInspector({
   activeSheet,
   addArea,
   focusArea,
+  areasVisible = true,
+  onShowAreas,
   platform,
   selecting,
   saving,
@@ -551,6 +555,8 @@ export const PointMapInspector = memo(function PointMapInspector({
                 onAdd={addArea}
                 onFocus={focusArea}
                 readOnly={readOnly || isOriginalReferenceView}
+                areasVisible={areasVisible}
+                onShowAreas={onShowAreas}
               />
             </div>
           ) : null}

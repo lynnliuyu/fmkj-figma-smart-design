@@ -5,6 +5,8 @@ import {
   Check,
   ChevronDown,
   Download,
+  Eye,
+  EyeOff,
   FileJson,
   FilePlus2,
   FileUp,
@@ -192,6 +194,9 @@ type Props = {
   armed: SymbolTemplate | null
   setArmed: Dispatch<SetStateAction<SymbolTemplate | null>>
   startCalibrate: () => void
+  startAreaTool: () => void
+  onToggleAreaLayer: () => void
+  isOriginalReferenceView?: boolean
   setTool: Dispatch<SetStateAction<BoardTool>>
   board: Pick<ReturnType<typeof useBoardHistory>, 'canUndo' | 'canRedo' | 'undo' | 'redo'>
   zoomBy: (factor: number) => void
@@ -246,6 +251,9 @@ export const PointMapToolbar = memo(function PointMapToolbar({
   armed,
   setArmed,
   startCalibrate,
+  startAreaTool,
+  onToggleAreaLayer,
+  isOriginalReferenceView = false,
   setTool,
   board,
   zoomBy,
@@ -558,6 +566,7 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                     onClick={() => {
                       setArmed(null)
                       if (t.id === 'calibrate') startCalibrate()
+                      else if (t.id === 'area') startAreaTool()
                       else setTool(t.id)
                     }}
                     className={cn(
@@ -623,6 +632,41 @@ export const PointMapToolbar = memo(function PointMapToolbar({
             />
           </div>
           <span aria-hidden className="mx-0.5 hidden h-5 w-px shrink-0 bg-border sm:inline-block" />
+          {/* 一键切换画布区域框显隐（仅影响视觉显示，完整保留房间归属与报价分组） */}
+          <Tooltip
+            placement="below"
+            focusTrigger="never"
+            content={
+              isOriginalReferenceView
+                ? '原图对照视图下暂不显示区域框，切回规范底图后恢复'
+                : view.layers.area
+                  ? '点击隐藏画布区域框（仅隐藏轮廓，完整保留房间归属与报价分组）'
+                  : '当前已隐藏区域框（房间归属与报价分组仍生效），点击显示'
+            }
+          >
+            <Button
+              data-slot="point-map-area-layer-toggle"
+              variant="ghost"
+              size="sm"
+              aria-pressed={view.layers.area}
+              aria-label={view.layers.area ? '隐藏区域框' : '显示区域框'}
+              isDisabled={isOriginalReferenceView}
+              onClick={(e) => {
+                e.currentTarget.blur()
+                onToggleAreaLayer()
+              }}
+              className={cn(
+                'h-8 shrink-0 gap-1.5 border px-2 text-xs font-medium whitespace-nowrap',
+                view.layers.area
+                  ? 'border-primary/25 bg-primary/8 text-primary hover:bg-primary/12'
+                  : 'border-dashed border-border bg-muted/40 text-muted-foreground hover:text-foreground',
+              )}
+              icon={
+                view.layers.area ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />
+              }
+              label={view.layers.area ? '区域框' : '区域框已隐藏'}
+            />
+          </Tooltip>
           {/* 显示设置与显示范围（移除不生效的「显示方案」，2x2 清晰网格） */}
           <BoardViewPopover
             view={view}

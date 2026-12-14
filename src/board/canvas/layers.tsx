@@ -75,7 +75,7 @@ const MODERN_PALETTE: Record<'living' | 'sleep' | 'wet' | 'outdoor' | 'other', A
 
 function areaStyleColors(areaType: string, style: SheetStyle = 'cad'): AreaPalette {
   if (style === 'cad')
-    return { fill: 'rgba(100,116,139,0.035)', stroke: '#64748b', labelColor: '#475569' }
+    return { fill: 'rgba(100, 116, 139, 0.015)', stroke: '#94a3b8', labelColor: '#64748b' }
   if (style === 'warm') return WARM_PALETTE[AREA_GROUP[areaType] ?? 'other']
   if (style === 'modern') {
     const g =
@@ -134,41 +134,83 @@ export const SheetView = memo(function SheetView({
   )
 })
 
-/** 区域：实线轮廓（多边形或矩形）+ 最上方顶点处的区域名；选中时描边加粗并带浅色底 */
+/**
+ * 区域轮廓与房名标签：
+ * - CAD 默认未选中态：极淡低干扰细虚线参考轮廓 + 克制轻量房名，不抢建筑墙线；
+ * - 悬停 / 选中 / 正在绘制区域时：清晰高亮，便于拖拽顶点与改名；
+ * - 暖木彩平 / 现代极简 / 工程蓝图保留各自的分区配色与正片叠底观感。
+ */
 export const AreaView = memo(function AreaView({
   a,
   selected,
+  hovered = false,
+  editing = false,
   sheetStyle = 'cad',
 }: {
   a: AreaObj
   selected: boolean
+  hovered?: boolean
+  editing?: boolean
   sheetStyle?: SheetStyle
 }) {
   const label = areaLabelAnchor(a)
   const palette = areaStyleColors(a.areaType, sheetStyle)
+  const isCad = sheetStyle === 'cad'
+  const active = selected || hovered
+  const state = selected ? 'selected' : hovered ? 'hovered' : editing ? 'editing' : 'idle'
+
+  const fill = active
+    ? 'var(--board-accent-soft)'
+    : editing && isCad
+      ? 'rgba(100, 116, 139, 0.04)'
+      : palette.fill
+  const fillOpacity = hovered && !selected ? 0.65 : undefined
+
+  const stroke = active ? 'var(--board-accent)' : editing && isCad ? '#64748b' : palette.stroke
+  const strokeOpacity = selected
+    ? 1
+    : hovered
+      ? 0.85
+      : editing && isCad
+        ? 0.62
+        : isCad
+          ? 0.34
+          : 0.65
+  const strokeWidth = selected ? 2 : hovered ? 1.7 : editing && isCad ? 1.25 : isCad ? 1 : 1.4
+  const strokeDasharray = active ? undefined : isCad ? (editing ? '5 3' : '4 4') : '5 3'
+
+  const labelFill = active ? 'var(--board-accent)' : palette.labelColor
+  const labelOpacity = selected ? 1 : hovered ? 0.96 : editing && isCad ? 0.85 : isCad ? 0.56 : 1
+  const labelWeight = active ? 600 : isCad ? 500 : 600
+  const labelHaloWidth = active ? 3 : isCad ? 2.2 : 3
+  const labelHaloOpacity = active ? 0.95 : isCad ? 0.78 : 1
+
   return (
-    <g>
+    <g data-area-id={a.id} data-area-state={state}>
       <polygon
         points={areaPoly(a)
           .map((q) => `${q.x},${q.y}`)
           .join(' ')}
-        fill={selected ? 'var(--board-accent-soft)' : palette.fill}
-        stroke={selected ? 'var(--board-accent)' : palette.stroke}
-        strokeOpacity={selected ? 1 : sheetStyle === 'cad' ? 0.85 : 0.65}
-        strokeWidth={selected ? 2 : 1.4}
-        strokeDasharray={sheetStyle !== 'cad' && !selected ? '5 3' : undefined}
+        fill={fill}
+        fillOpacity={fillOpacity}
+        stroke={stroke}
+        strokeOpacity={strokeOpacity}
+        strokeWidth={strokeWidth}
+        strokeDasharray={strokeDasharray}
         strokeLinejoin="round"
         vectorEffect="non-scaling-stroke"
-        style={sheetStyle !== 'cad' && !selected ? { mixBlendMode: 'multiply' } : undefined}
+        style={!isCad && !active ? { mixBlendMode: 'multiply' } : undefined}
       />
       <text
         x={label.x + 4}
         y={label.y + 3 + AREA_LABEL * 0.95}
         fontSize={AREA_LABEL}
-        fontWeight={600}
-        fill={selected ? 'var(--board-accent)' : palette.labelColor}
+        fontWeight={labelWeight}
+        fill={labelFill}
+        fillOpacity={labelOpacity}
         stroke="#ffffff"
-        strokeWidth={3}
+        strokeOpacity={labelHaloOpacity}
+        strokeWidth={labelHaloWidth}
         paintOrder="stroke"
         strokeLinejoin="round"
       >

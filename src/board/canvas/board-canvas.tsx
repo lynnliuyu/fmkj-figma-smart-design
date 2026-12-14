@@ -127,9 +127,10 @@ export function BoardCanvas(props: BoardCanvasProps) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<Size>({ w: 0, h: 0 })
   const [preview, setPreviewState] = useState<Preview | null>(null)
-  const [hover, setHover] = useState<{ cursor: string; pos: Vec | null }>({
+  const [hover, setHover] = useState<{ cursor: string; pos: Vec | null; areaId: string | null }>({
     cursor: 'default',
     pos: null,
+    areaId: null,
   })
   const [space, setSpace] = useState(false)
   // 正在点出的区域轮廓（画区域工具）
@@ -503,8 +504,16 @@ export function BoardCanvas(props: BoardCanvasProps) {
         readOnly: Boolean(c.readOnly),
         hit,
       })
+      const hoveredAreaId =
+        hit &&
+        (hit.kind === 'area' ||
+          ((hit.kind === 'vertex' || hit.kind === 'mid') &&
+            c.doc.objects.some((o) => o.kind === 'area' && o.id === hit.id)))
+          ? hit.id
+          : null
       const pos = c.armed || (c.tool === 'area' && !c.readOnly) ? p : null
-      if (cursor !== hover.cursor || pos || hover.pos) setHover({ cursor, pos })
+      if (cursor !== hover.cursor || pos || hover.pos || hoveredAreaId !== hover.areaId)
+        setHover({ cursor, pos, areaId: hoveredAreaId })
       return
     }
     if (g.t === 'pan') {
@@ -680,6 +689,16 @@ export function BoardCanvas(props: BoardCanvasProps) {
   const activeSheet = sheets.find((s) => s.sheetId === props.activeSheetId) ?? sheets[0] ?? null
   const cursor = gesture.current?.t === 'pan' ? 'grabbing' : space ? 'grab' : hover.cursor
   const sheetStyle = view.sheetStyle ?? 'cad'
+  const hoveredAreaId =
+    view.layers.area && !preview?.marquee && !preview?.calib ? hover.areaId : null
+  const areaEditingMode =
+    !readOnly && (props.tool === 'area' || Boolean(preview?.draft) || polyDraft.length > 0)
+  const overlaySelection = useMemo(() => {
+    if (view.layers.area || !selection.size) return selection
+    const areaIds = new Set(objs.filter((o) => o.kind === 'area').map((o) => o.id))
+    if (![...selection].some((id) => areaIds.has(id))) return selection
+    return new Set([...selection].filter((id) => !areaIds.has(id)))
+  }, [view.layers.area, selection, objs])
   const stripArmed = !readOnly && isLightStripSymbol(props.armed)
   const stripHoverSnap =
     stripArmed && stripDraft.length > 0 && hover.pos
@@ -737,7 +756,9 @@ export function BoardCanvas(props: BoardCanvasProps) {
       onPointerMove={onPointerMove}
       onPointerUp={(e) => finish(e)}
       onPointerCancel={(e) => finish(e, true)}
-      onPointerLeave={() => hover.pos && setHover((h) => ({ ...h, pos: null }))}
+      onPointerLeave={() =>
+        (hover.pos || hover.areaId) && setHover((h) => ({ ...h, pos: null, areaId: null }))
+      }
       onContextMenu={onContextMenu}
       onDoubleClick={onDoubleClick}
       onDragOver={(e) => {
@@ -783,6 +804,8 @@ export function BoardCanvas(props: BoardCanvasProps) {
                     key={o.id}
                     a={o}
                     selected={selection.has(o.id)}
+                    hovered={hoveredAreaId === o.id}
+                    editing={areaEditingMode}
                     sheetStyle={sheetStyle}
                   />
                 ) : null,
@@ -864,7 +887,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
           <SelectionOverlay
             doc={shown}
             geoms={geoms}
-            selection={selection}
+            selection={overlaySelection}
             zoom={z}
             readOnly={readOnly}
             coverageRotateId={coverageRotateId}

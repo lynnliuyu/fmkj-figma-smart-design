@@ -348,6 +348,7 @@ export function usePointMapShortcuts(input: {
   hidden: Set<string>
   viewportRef: React.RefObject<Viewport>
   startCalibrate: () => void
+  startAreaTool: () => void
   removeIds: (ids: Iterable<string>) => void
   duplicate: (ids: string[]) => void
   rotate: (ids: Iterable<string>, deg: number) => void
@@ -437,7 +438,7 @@ export function usePointMapShortcuts(input: {
         e.preventDefault()
         return s.board.redo()
       }
-      if (!mod && key === 'a') return s.setTool('area')
+      if (!mod && key === 'a') return s.startAreaTool()
       if (!mod && key === 'c') return s.startCalibrate()
       if (mod && key === 'a') {
         e.preventDefault()
