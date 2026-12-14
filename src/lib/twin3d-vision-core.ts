@@ -24,8 +24,9 @@ import {
   TWIN3D_GLB_FURNISHING_IDS,
   TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS,
 } from '@/lib/twin3d-assets'
+import { pointInTwin3dPolygon } from '@/lib/twin3d-furnishing-fallback'
 import { resolveTwin3dShellForSheet } from '@/lib/twin3d-store'
-import type { Twin3dFloorSummary, Twin3dRoomSpec } from '@/lib/twin3d-types'
+import type { Twin3dFloorSummary, Twin3dRoomSpec, Twin3dVec2Mm } from '@/lib/twin3d-types'
 
 export { normalizeFurnitureAssetId } from '@/lib/twin3d-assets'
 export { fitAndClampVisionFurniture } from '@/lib/twin3d-furniture-fit'
@@ -105,7 +106,7 @@ export function mapEeveeAreaTypeToTwinRoomType(
   if (/living.*dining|客餐|кухн\p{L}*[-\s–]+гостин/iu.test(hint)) return 'living_dining'
   if (/vestidor|衣帽间/iu.test(hint)) return 'closet'
   if (/lavander[ií]a|lavadero|洗衣房?/iu.test(hint)) return 'laundry'
-  if (/despensa|pantry|储藏间?|家政间?|杂物间?/iu.test(hint)) return 'utility'
+  if (/despensa|pantry|储藏间?|储物间?|家政间?|杂物间?|设备间/iu.test(hint)) return 'utility'
   if (/parqueo|garaje|cochera|车库/iu.test(hint)) return 'garage'
   if (/churrasquera|terraza|露台/iu.test(hint)) return 'terrace'
   if (/porche|galer[ií]a|门廊/iu.test(hint)) return 'porch'
@@ -127,7 +128,12 @@ export function mapEeveeAreaTypeToTwinRoomType(
   if (lower === 'study' || lower === 'theater' || lower === 'leisure') return 'study'
   if (lower === 'kids') return 'bedroom'
   if (inferred === 'entrance' || /entry|foyer/i.test(hint)) return 'entry'
-  if (inferred === 'corridor' || /corridor|hallway|aisle/i.test(hint)) return 'hallway'
+  if (
+    inferred === 'corridor' ||
+    inferred === 'stairs' ||
+    /corridor|hallway|aisle|stair|elevator|lift|楼梯|电梯/iu.test(hint)
+  )
+    return 'hallway'
   if (ALLOWED_ROOM_TYPES.has(inferred as Twin3dRoomSpec['type'])) {
     return inferred as Twin3dRoomSpec['type']
   }
@@ -417,17 +423,11 @@ export function buildTwin3dVisionPrompt(opts: {
     )
   }
 
-  if (opts.areas.length > 0) {
-    const areaSummary = opts.areas.slice(0, 24).map((a) => ({
-      id: a.id,
-      name: a.name,
-      areaType: a.areaType,
-      normBox: [a.rx0, a.ry0, a.rx1, a.ry1],
-    }))
-    lines.push(
-      `2D 点位图已标注房间区域（[rx0, ry0, rx1, ry1] 为整图左上角起算的 0~1 比例框），请在 rooms 中严格复用对应 id 与房间名并与墙体完全对齐：${JSON.stringify(areaSummary)}`,
-    )
-  }
+  // 2D 点位图区域框仅在解析后置阶段作为设备分区绑定参考，严禁作为墙体或房间几何输入喂给 3D 视觉模型
+  void opts.areas
+  lines.push(
+    '核心空间还原铁律：100% 以建筑平面图上的真实墙体、承重核心筒与文字标注为准，完整重建全屋每一块真实建筑空间与精确多边形轮廓（必须完整包含楼梯间、电梯/电梯井、储藏间/储物间、杂物设备间、门厅、玄关、过道及 L 型/异形转角房间；绝不遗漏任何无家具辅助空间导致 3D 黑洞，绝不将异形房间简化为粗糙矩形）。',
+  )
 
   lines.push(
     '硬性单位与字段规范（严格遵守，保持极简输出以缩短耗时）：',
@@ -436,7 +436,7 @@ export function buildTwin3dVisionPrompt(opts: {
     '3. 外墙与承重分隔墙完整闭合（exterior/interior/partition），按图上比例尺实测外墙厚度（通常 200–600mm）。庭院围墙、露台栏板与矮隔断用 type="half"（height=900~1200）。',
     '4. openings 必须用 wallId（指向 walls[].id）与 offsetAlongWall（洞口中心距墙 start 的 mm 距离），勿写 start/end 或 wall_id；type 只能取 entry_door|interior_door|sliding_door|garage_door|archway|standard_window|bay_window|floor_window。',
     '门洞分类强约束：住宅主入口用 entry_door（便于引擎绑定入户门锁）；客厅、餐厅、主卧朝向露台/阳台/庭院的大跨度落地玻璃推拉门（含双扇/多扇移门）必须强制标为 type="sliding_door"（通透双扇玻璃推拉门），严禁错认成实心平开门 interior_door / entry_door / hinged；车库车辆出入口必须标为 type="garage_door" 并按图实测净宽（单车位约 2600–3200mm，双车位约 4800–6000mm）；室内普通单扇房门用 interior_door，勿猜测图上没有的门洞。',
-    `5. rooms[].type 只能取 ${Array.from(ALLOWED_ROOM_TYPES).join('|')}；furniture[].assetId 只能取 ${SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS.join(', ')}，且必须使用 placement 对象（不要扁平写 position）。`,
+    `5. rooms[].type 只能取 ${Array.from(ALLOWED_ROOM_TYPES).join('|')}；rooms[].polygon 必须严格贴合内墙真实多边形拐点（L 型/异形房按真实轮廓输出），原图已有清晰中文房名须逐字保留；furniture[].assetId 只能取 ${SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS.join(', ')}，且必须使用 placement 对象（不要扁平写 position）。`,
     '房号与多语言图例配对，房名译为中文：Гараж / PARQUEO / GARAJE→garage，Веранда / TERRAZA / CHURRASQUERA→terrace，Крыльцо / PORCHE→porch，Котельная / DESPENSA→utility，Постирочная / LAVANDERÍA / LAVADERO→laundry，Гардероб / VESTIDOR→closet，Кухня-гостиная→living_dining，COCINA→kitchen，BAÑO→bathroom。仅 bathroom、kitchen、laundry 是湿区。',
     `6. 按图放家具并严格输出每件家具按图面比例实测估算的 size: { width, depth }（整数 mm）与靠实墙朝向：placement.position 为家具几何中心 [cx, cy]，rotationDeg 严格取 0/90/180/270（0=背靠北墙朝南+Y，90=背靠西墙朝东+X，180=背靠南墙朝北-Y，270=背靠东墙朝西-X），确保背靠实墙、避开门窗且四角完全落在所属房间内墙净空内不穿墙。按床体图面实宽与房间尺度严格区分 4 款床型（${TWIN3D_BED_ASSET_IDS.join(' / ')}）：图面床宽 ≤1200mm 或面积 <10㎡/短边 <2600mm 小次卧/书房兼卧必须用 bed_single（900–1200×1900–2050mm）；1400–1650mm 常规次卧/客房用 bed_double / bed_guest_minimal；宽裕主卧（≥10㎡ 且短边 ≥2800mm、床宽 1800–2000mm）用 bed_master_king。客厅优先使用 sofa_l_shape + rug_rect + tv_console（按图补茶几与休闲椅）；衣柜 wardrobe 实测墙段净宽（depth=500–600mm，绝不超墙段净宽穿出外墙）。双盆主卫优先使用 double_vanity（单盆用 bathroom_vanity）配 mirror_cabinet 与 bathtub；厨房中岛用 kitchen_island 配 bar_stool；玄关用 entry_cabinet 与 shoe_bench；洗衣房/家政间用 washer_dryer 与 pantry_shelving，储藏间（Despensa / 储藏间）用 pantry_shelving，锅炉设备间用 wall_boiler；独栋玄关外/门廊室外踏步用 entry_steps；楼梯用 staircase_straight / staircase_u_shape（按楼梯间实际净宽净深填 size）。双车位车库输出宽 ~5000mm（4800–6000mm）的车库门（openings 用 garage_door，或构件 garage_door_double）与纵轴垂直门洞的 2 台并排 car_sedan；泳池用 swimming_pool；户外餐区用 outdoor_dining_table + outdoor_armchair + patio_umbrella；庭院优先使用 patio_lounge_chair + pergola_slatted + courtyard_tree，并可按图配 arch_column、outdoor_garden_light、raised_garden_bed、stepping_stones。`,
     `7. 默认 lightingDesignMode="no_main_light"。全平台已收集 ${TWIN3D_GLB_ALL_IDS.length} 件精致 GLB 资产，图中家具必须优先选用这 ${TWIN3D_GLB_FURNISHING_IDS.length} 件独立收集精模 ID：${TWIN3D_GLB_FURNISHING_IDS.join(', ')}；储藏间置物架（pantry_shelving）、独栋室外入户台阶（entry_steps）、泳池与庭院独栋构件（swimming_pool / garage_door_double / patio_umbrella / arch_column / outdoor_garden_light / raised_garden_bed / stepping_stones）及随墙拉伸/建筑构件选用 ${TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS.join(', ')}。开关、室内照明点位、传感器、充电桩（ev_charger_wallbox）与窗帘电轨等机电设备由点位图单源提供，勿写入 furniture。`,
@@ -444,4 +444,355 @@ export function buildTwin3dVisionPrompt(opts: {
     `唯一允许的返回 JSON 结构示例（请保持同样精简的 camelCase 格式）：${COMPACT_SCHEMA_EXAMPLE}`,
   )
   return lines.join('\n')
+}
+
+type Vec2Num = readonly [number, number]
+
+const GENERIC_ROOM_NAME_RE =
+  /^(?:(?:room|area|space|zone|other|unknown|unnamed|untitled)[_\s#-]*\d*|(?:未命名(?:空间|房间|区域)?|未知(?:空间|房间|区域)?|其他(?:空间|区域)?|(?:房间|空间|区域)\s*\d*))$/iu
+
+export function isGenericTwin3dRoomName(name: string): boolean {
+  const trimmed = name.trim()
+  return !trimmed || GENERIC_ROOM_NAME_RE.test(trimmed)
+}
+
+export function resolveBoundTwin3dRoomName(visionName: string, areaName: string): string {
+  const vName = visionName.trim()
+  const aName = areaName.trim()
+  if (!vName) return aName || '未命名空间'
+  if (isGenericTwin3dRoomName(vName) && aName && !isGenericTwin3dRoomName(aName)) return aName
+  return vName
+}
+
+const normalizeRoomNameKey = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/[\s\-_/（）()【】[\]·.,，。]+/g, '')
+
+function roomNameSimilarity(areaName: string, visionName: string): number {
+  if (isGenericTwin3dRoomName(areaName) || isGenericTwin3dRoomName(visionName)) return 0
+  const a = normalizeRoomNameKey(areaName)
+  const b = normalizeRoomNameKey(visionName)
+  if (!a || !b) return 0
+  if (a === b) return 1
+  if (a.length >= 2 && b.length >= 2 && (a.includes(b) || b.includes(a))) return 0.7
+  const bSet = new Set(b)
+  let shared = 0
+  for (const ch of new Set(a)) if (bSet.has(ch)) shared++
+  return shared >= 2 ? 0.45 : 0
+}
+
+const cross2 = (a: Vec2Num, b: Vec2Num, p: Vec2Num): number =>
+  (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+
+function signedPolygonArea2(poly: readonly Vec2Num[]): number {
+  let sum = 0
+  for (let i = 0; i < poly.length; i++) {
+    const [x1, y1] = poly[i]
+    const [x2, y2] = poly[(i + 1) % poly.length]
+    sum += x1 * y2 - y1 * x2
+  }
+  return sum
+}
+
+function polygonCentroid(poly: readonly Vec2Num[]): Vec2Num {
+  let area2 = 0
+  let cx = 0
+  let cy = 0
+  for (let i = 0; i < poly.length; i++) {
+    const [x1, y1] = poly[i]
+    const [x2, y2] = poly[(i + 1) % poly.length]
+    const cross = x1 * y2 - x2 * y1
+    area2 += cross
+    cx += (x1 + x2) * cross
+    cy += (y1 + y2) * cross
+  }
+  if (Math.abs(area2) > 1e-6) return [cx / (3 * area2), cy / (3 * area2)]
+  const n = Math.max(1, poly.length)
+  return [poly.reduce((s, p) => s + p[0], 0) / n, poly.reduce((s, p) => s + p[1], 0) / n]
+}
+
+function polygonBbox(poly: readonly Vec2Num[]) {
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const [x, y] of poly) {
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  }
+  return { minX, maxX, minY, maxY }
+}
+
+function normalizeCcwPolygon(poly: readonly Vec2Num[]): Vec2Num[] {
+  const dedup: Vec2Num[] = []
+  for (const pt of poly) {
+    const prev = dedup[dedup.length - 1]
+    if (!prev || Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) > 1e-4) dedup.push(pt)
+  }
+  if (
+    dedup.length >= 2 &&
+    Math.hypot(
+      dedup[0][0] - dedup[dedup.length - 1][0],
+      dedup[0][1] - dedup[dedup.length - 1][1],
+    ) <= 1e-4
+  ) {
+    dedup.pop()
+  }
+  const clean: Vec2Num[] = []
+  for (let i = 0; i < dedup.length; i++) {
+    const prev = dedup[(i + dedup.length - 1) % dedup.length]
+    const curr = dedup[i]
+    const next = dedup[(i + 1) % dedup.length]
+    const dot =
+      (curr[0] - prev[0]) * (next[0] - curr[0]) + (curr[1] - prev[1]) * (next[1] - curr[1])
+    if (Math.abs(cross2(prev, curr, next)) <= 1e-4 && dot > 0) continue
+    clean.push(curr)
+  }
+  if (clean.length < 3) return []
+  return signedPolygonArea2(clean) < 0 ? [...clean].reverse() : clean
+}
+
+function clipConvexPolygon(subject: readonly Vec2Num[], clip: readonly Vec2Num[]): Vec2Num[] {
+  let output = [...subject]
+  for (let i = 0; i < clip.length && output.length > 0; i++) {
+    const a = clip[i]
+    const b = clip[(i + 1) % clip.length]
+    const input = output
+    output = []
+    for (let j = 0; j < input.length; j++) {
+      const s = input[(j + input.length - 1) % input.length]
+      const e = input[j]
+      const ds = cross2(a, b, s)
+      const de = cross2(a, b, e)
+      const sIn = ds >= -1e-6
+      const eIn = de >= -1e-6
+      const intersect = (): Vec2Num => {
+        const denom = ds - de
+        const t = Math.abs(denom) > 1e-9 ? ds / denom : 0.5
+        return [s[0] + t * (e[0] - s[0]), s[1] + t * (e[1] - s[1])]
+      }
+      if (eIn) {
+        if (!sIn) output.push(intersect())
+        output.push(e)
+      } else if (sIn) {
+        output.push(intersect())
+      }
+    }
+  }
+  return output
+}
+
+function triangulateSimplePolygon(
+  ccwPoly: readonly Vec2Num[],
+): [Vec2Num, Vec2Num, Vec2Num][] | null {
+  if (ccwPoly.length < 3) return null
+  if (ccwPoly.length === 3) return [[ccwPoly[0], ccwPoly[1], ccwPoly[2]]]
+  const verts = ccwPoly.map((_, i) => i)
+  const tris: [Vec2Num, Vec2Num, Vec2Num][] = []
+  let guard = verts.length * verts.length
+  while (verts.length > 3 && guard-- > 0) {
+    let clipped = false
+    for (let i = 0; i < verts.length; i++) {
+      const prevIdx = verts[(i + verts.length - 1) % verts.length]
+      const currIdx = verts[i]
+      const nextIdx = verts[(i + 1) % verts.length]
+      const a = ccwPoly[prevIdx]
+      const b = ccwPoly[currIdx]
+      const c = ccwPoly[nextIdx]
+      if (cross2(a, b, c) <= 1e-6) continue
+      let containsOther = false
+      for (const otherIdx of verts) {
+        if (otherIdx === prevIdx || otherIdx === currIdx || otherIdx === nextIdx) continue
+        const p = ccwPoly[otherIdx]
+        if (
+          (Math.abs(p[0] - a[0]) <= 1e-4 && Math.abs(p[1] - a[1]) <= 1e-4) ||
+          (Math.abs(p[0] - b[0]) <= 1e-4 && Math.abs(p[1] - b[1]) <= 1e-4) ||
+          (Math.abs(p[0] - c[0]) <= 1e-4 && Math.abs(p[1] - c[1]) <= 1e-4)
+        ) {
+          continue
+        }
+        if (cross2(a, b, p) >= -1e-6 && cross2(b, c, p) >= -1e-6 && cross2(c, a, p) >= -1e-6) {
+          containsOther = true
+          break
+        }
+      }
+      if (!containsOther) {
+        tris.push([a, b, c])
+        verts.splice(i, 1)
+        clipped = true
+        break
+      }
+    }
+    if (!clipped) return null
+  }
+  if (verts.length !== 3) return null
+  tris.push([ccwPoly[verts[0]], ccwPoly[verts[1]], ccwPoly[verts[2]]])
+  return tris
+}
+
+/** 计算两个任意简单多边形（含 L 型等凹多边形）的交集面积（mm²）。 */
+export function computeTwin3dPolygonIntersectionArea(
+  polyA: readonly Twin3dVec2Mm[],
+  polyB: readonly Twin3dVec2Mm[],
+): number {
+  const bA = polygonBbox(polyA)
+  const bB = polygonBbox(polyB)
+  const ix0 = Math.max(bA.minX, bB.minX)
+  const ix1 = Math.min(bA.maxX, bB.maxX)
+  const iy0 = Math.max(bA.minY, bB.minY)
+  const iy1 = Math.min(bA.maxY, bB.maxY)
+  if (ix1 <= ix0 || iy1 <= iy0) return 0
+
+  const normA = normalizeCcwPolygon(polyA)
+  const normB = normalizeCcwPolygon(polyB)
+  const areaA = Math.abs(signedPolygonArea2(normA)) / 2
+  const areaB = Math.abs(signedPolygonArea2(normB)) / 2
+  if (areaA <= 1 || areaB <= 1) return 0
+
+  const trisA = triangulateSimplePolygon(normA)
+  const trisB = triangulateSimplePolygon(normB)
+  if (trisA && trisB) {
+    let total = 0
+    for (const tA of trisA) {
+      const tbA = polygonBbox(tA)
+      for (const tB of trisB) {
+        const tbB = polygonBbox(tB)
+        if (
+          tbA.maxX <= tbB.minX ||
+          tbB.maxX <= tbA.minX ||
+          tbA.maxY <= tbB.minY ||
+          tbB.maxY <= tbA.minY
+        ) {
+          continue
+        }
+        const clipped = clipConvexPolygon(tA, tB)
+        if (clipped.length >= 3) total += Math.abs(signedPolygonArea2(clipped)) / 2
+      }
+    }
+    return Math.min(total, areaA, areaB)
+  }
+
+  const grid = 16
+  let hits = 0
+  for (let gx = 0; gx < grid; gx++) {
+    const px = ix0 + ((gx + 0.5) / grid) * (ix1 - ix0)
+    for (let gy = 0; gy < grid; gy++) {
+      const py = iy0 + ((gy + 0.5) / grid) * (iy1 - iy0)
+      if (pointInTwin3dPolygon(px, py, polyA) && pointInTwin3dPolygon(px, py, polyB)) hits++
+    }
+  }
+  return ((ix1 - ix0) * (iy1 - iy0) * hits) / (grid * grid)
+}
+
+/**
+ * 将 2D 点位图区域框纯后置、无损 1 对 1 绑定到视觉模型识别出的真实 3D 房间：
+ * - 按精确多边形交并比 / 覆盖率与质心命中匹配，结合房间名/房型语义辅助消歧；
+ * - 绝不覆写任何真实 3D 房间多边形，绝不为未命中的 2D 框生成幽灵房间。
+ */
+export function matchSheetAreasToVisionRooms(opts: {
+  areas: readonly InspectedSheetArea[]
+  visionRooms: readonly Twin3dRoomSpec[]
+  projectNormToMm: (rx: number, ry: number) => Twin3dVec2Mm
+}): Map<number, InspectedSheetArea> {
+  const { areas, visionRooms, projectNormToMm } = opts
+  const boundAreaByVisionIdx = new Map<number, InspectedSheetArea>()
+  if (areas.length === 0 || visionRooms.length === 0) return boundAreaByVisionIdx
+
+  const visionMeta = visionRooms.map((vr) => {
+    const areaMm2 = Math.abs(signedPolygonArea2(normalizeCcwPolygon(vr.polygon))) / 2
+    const center = polygonCentroid(vr.polygon)
+    const centerValid = pointInTwin3dPolygon(center[0], center[1], vr.polygon)
+    return { areaMm2, center, centerValid }
+  })
+
+  const candidates: Array<{ ai: number; vi: number; score: number }> = []
+  for (let ai = 0; ai < areas.length; ai++) {
+    const area = areas[ai]
+    const areaPoly: Twin3dVec2Mm[] =
+      area.polyNorm && area.polyNorm.length >= 3
+        ? area.polyNorm.map(([rx, ry]) => projectNormToMm(rx, ry))
+        : [
+            projectNormToMm(area.rx0, area.ry0),
+            projectNormToMm(area.rx1, area.ry0),
+            projectNormToMm(area.rx1, area.ry1),
+            projectNormToMm(area.rx0, area.ry1),
+          ]
+    const areaMm2 = Math.abs(signedPolygonArea2(normalizeCcwPolygon(areaPoly))) / 2
+    const areaCenter: Vec2Num =
+      area.polyNorm && area.polyNorm.length >= 3
+        ? polygonCentroid(areaPoly)
+        : projectNormToMm((area.rx0 + area.rx1) / 2, (area.ry0 + area.ry1) / 2)
+    const areaRoomType = mapEeveeAreaTypeToTwinRoomType(area.areaType, area.name)
+
+    for (let vi = 0; vi < visionRooms.length; vi++) {
+      const vr = visionRooms[vi]
+      const vm = visionMeta[vi]
+      const exactIdMatch = Boolean(area.id) && vr.id === area.id
+      const inter = computeTwin3dPolygonIntersectionArea(areaPoly, vr.polygon)
+      const union = areaMm2 + vm.areaMm2 - inter
+      const iou = union > 0 ? inter / union : 0
+      const areaCov = areaMm2 > 0 ? inter / areaMm2 : 0
+      const roomCov = vm.areaMm2 > 0 ? inter / vm.areaMm2 : 0
+      const centerInside = pointInTwin3dPolygon(areaCenter[0], areaCenter[1], vr.polygon)
+      const visionCenterInside =
+        vm.centerValid && pointInTwin3dPolygon(vm.center[0], vm.center[1], areaPoly)
+      const nameScore = roomNameSimilarity(area.name, vr.name)
+      const typeMatch = areaRoomType === vr.type
+
+      const hasSpatialTouch = iou > 0 || centerInside || visionCenterInside
+      if (exactIdMatch && (hasSpatialTouch || nameScore > 0 || typeMatch)) {
+        candidates.push({
+          ai,
+          vi,
+          score: 8 + iou * 3 + areaCov + nameScore + (typeMatch ? 0.25 : 0),
+        })
+        continue
+      }
+
+      const strongSpatial =
+        iou >= 0.32 ||
+        areaCov >= 0.6 ||
+        roomCov >= 0.6 ||
+        (centerInside && (areaCov >= 0.35 || roomCov >= 0.35))
+      const moderateSpatial =
+        (iou >= 0.12 ||
+          areaCov >= 0.25 ||
+          roomCov >= 0.35 ||
+          (centerInside && (areaCov >= 0.1 || roomCov >= 0.1))) &&
+        (centerInside || areaCov >= 0.45 || roomCov >= 0.5 || nameScore > 0 || typeMatch)
+      const pointOnlyHit = areaMm2 <= 1 && centerInside
+
+      if (strongSpatial || moderateSpatial || pointOnlyHit) {
+        const score =
+          iou * 3.0 +
+          areaCov * 1.2 +
+          roomCov * 0.6 +
+          (centerInside ? 0.35 : 0) +
+          (visionCenterInside ? 0.25 : 0) +
+          nameScore * 0.8 +
+          (typeMatch ? 0.25 : 0)
+        candidates.push({ ai, vi, score })
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score || a.ai - b.ai || a.vi - b.vi)
+
+  const usedAreaIndices = new Set<number>()
+  const reservedAreaIds = new Set<string>()
+  for (const c of candidates) {
+    if (usedAreaIndices.has(c.ai) || boundAreaByVisionIdx.has(c.vi)) continue
+    const area = areas[c.ai]
+    const cleanAreaId = area.id.trim().slice(0, 64)
+    if (!cleanAreaId || reservedAreaIds.has(cleanAreaId)) continue
+    usedAreaIndices.add(c.ai)
+    boundAreaByVisionIdx.set(c.vi, { ...area, id: cleanAreaId })
+    reservedAreaIds.add(cleanAreaId)
+  }
+
+  return boundAreaByVisionIdx
 }

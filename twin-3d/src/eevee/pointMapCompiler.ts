@@ -393,6 +393,53 @@ function pointInPolygon(x: number, y: number, poly: Vec2Mm[]): boolean {
   return inside;
 }
 
+function distanceSqPointToSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-9) {
+    return (px - ax) * (px - ax) + (py - ay) * (py - ay);
+  }
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  const cx = ax + t * dx;
+  const cy = ay + t * dy;
+  return (px - cx) * (px - cx) + (py - cy) * (py - cy);
+}
+
+function distanceSqToPolygonBoundary(px: number, py: number, poly: Vec2Mm[]): number {
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const [ax, ay] = poly[i];
+    const [bx, by] = poly[(i + 1) % poly.length];
+    const dSq = distanceSqPointToSegment(px, py, ax, ay, bx, by);
+    if (dSq < best) best = dSq;
+  }
+  return best;
+}
+
+function findNearestRoomByPolygon(probePoints: Vec2Mm[], rooms: RoomSpec[]): RoomSpec | null {
+  let bestRoom: RoomSpec | null = null;
+  let bestDistSq = Infinity;
+  for (const room of rooms) {
+    if (room.polygon.length < 3) continue;
+    for (const [px, py] of probePoints) {
+      const dSq = distanceSqToPolygonBoundary(px, py, room.polygon);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestRoom = room;
+      }
+    }
+  }
+  return bestRoom;
+}
+
 /**
  * 将 Eevee 真实项目（Sheet 底图 + Area 房间 + PointMap 真实设备点位）与纯空间 3D 壳（墙/门窗/软装白模）
  * 合并编译为 3D 引擎可渲染的标准 FloorPlanSpec。
@@ -487,7 +534,7 @@ export function compileEeveeProjectToFloorPlan(
           ? projector.projectRelativeXY(validStripPath[0][0], validStripPath[0][1])
           : projector.projectSceneXY(pt.cx ?? 0, pt.cy ?? 0);
 
-    // 房间归属：优先用 Eevee areaId，否则按多边形命中兜底（折线灯带同步探测全部折点与首段中点）
+    // 房间归属：优先直连已绑定的 Eevee areaId；未命中时按真实 3D 房间多边形包含与最近邻轮廓兜底（折线灯带同步探测全部折点与首段中点）
     let roomId = pt.areaId && roomById.has(pt.areaId) ? pt.areaId : '';
     if (!roomId) {
       const hit = rooms.find((r) => r.polygon.length >= 3 && pointInPolygon(xMm, yMm, r.polygon));
@@ -505,9 +552,16 @@ export function compileEeveeProjectToFloorPlan(
         const pathHit = rooms.find(
           (r) => r.polygon.length >= 3 && probePoints.some(([px, py]) => pointInPolygon(px, py, r.polygon))
         );
-        roomId = pathHit?.id ?? rooms[0]?.id ?? 'default_room';
+        roomId =
+          pathHit?.id ??
+          findNearestRoomByPolygon(probePoints, rooms)?.id ??
+          rooms[0]?.id ??
+          'default_room';
       } else {
-        roomId = rooms[0]?.id ?? 'default_room';
+        roomId =
+          findNearestRoomByPolygon([[xMm, yMm]], rooms)?.id ??
+          rooms[0]?.id ??
+          'default_room';
       }
     }
     const room = roomById.get(roomId);
