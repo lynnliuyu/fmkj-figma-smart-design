@@ -25,6 +25,44 @@ export type PlanPoint = {
 /** 区域：比例坐标的外接框，多边形区域带 poly 轮廓（用 planAreaOf 生成） */
 export type PlanArea = PlanAreaShape
 
+type PlanTypeMeta = {
+  color: string
+  symbolScale: number
+  marker: string
+  label: string
+}
+
+const planTypeMetaCache = new Map<string, PlanTypeMeta>()
+function getPlanTypeMeta(deviceType: string): PlanTypeMeta {
+  let meta = planTypeMetaCache.get(deviceType)
+  if (!meta) {
+    meta = {
+      color: categoryOfType(deviceType)?.color ?? '#525252',
+      symbolScale: deviceSymbolScale(deviceType),
+      marker: markerSrc(deviceType),
+      label: deviceTypeOf(deviceType)?.name ?? '设备',
+    }
+    planTypeMetaCache.set(deviceType, meta)
+  }
+  return meta
+}
+
+type PlacedNode = {
+  p: PlanPoint
+  cx: number
+  cy: number
+  color: string
+  marker: string
+  label: string
+  isStrip: boolean
+  isProd: boolean
+  itemS: number
+  strokeW: number
+  outerR: number
+  innerR: number
+  clipId: string | null
+}
+
 /** 区域轮廓（比例坐标）与区域名位置：最上方（同高取最左）的顶点 */
 export function planAreaOutline(a: PlanArea): [number, number][] {
   return (
@@ -36,10 +74,17 @@ export function planAreaOutline(a: PlanArea): [number, number][] {
     ]
   )
 }
-export const planAreaLabelAt = (a: PlanArea): [number, number] =>
-  planAreaOutline(a).reduce((best, q) =>
-    q[1] < best[1] - 1e-4 || (Math.abs(q[1] - best[1]) <= 1e-4 && q[0] < best[0]) ? q : best,
-  )
+export const planAreaLabelAt = (a: PlanArea): [number, number] => {
+  const outline = planAreaOutline(a)
+  let best = outline[0]!
+  for (let i = 1; i < outline.length; i++) {
+    const q = outline[i]!
+    if (q[1] < best[1] - 1e-4 || (Math.abs(q[1] - best[1]) <= 1e-4 && q[0] < best[0])) {
+      best = q
+    }
+  }
+  return best
+}
 
 /**
  * 方案图：标准图纸 + 点位（矢量，打印清晰）。
@@ -92,38 +137,55 @@ export function PlanFigure({
   const scaleFactor = sheetSymbolScaleFactor(mmPerUnit)
   const stripWidthScale = (W / sw) * effectiveStripWidthScale(mmPerUnit)
   const baseSize = mode === 'product' ? 84 : 64
+  const prodItemS = Math.round(baseSize * Math.max(0.65, scaleFactor) * 10) / 10
+  const prodStrokeW = Math.max(3, Math.round(prodItemS * 0.065 * 10) / 10)
+  const prodOuterR = prodItemS / 2
+  const prodInnerR = Math.max(10, prodOuterR - prodStrokeW - 3)
   const areaFontSize = Math.max(16, Math.round(22 * Math.pow(scaleFactor, 0.4)))
   const productClipPrefix = useId().replace(/:/g, '')
-  const placed = points.filter((p) => p.rx !== null && p.ry !== null)
-  const placedNodes = placed.map((p, index) => {
-    const cx = p.rx! * W
-    const cy = p.ry! * H
-    const color = categoryOfType(p.deviceType)?.color ?? '#525252'
+
+  // 单遍遍历点位，同步汇总渲染节点、产品裁剪 defs 与（仅 effects 开启时）范围波纹输入
+  const placedNodes: PlacedNode[] = []
+  const productClips: PlacedNode[] = []
+  const effectInputs: { id: string; deviceType: string; x: number; y: number; angle?: number }[] =
+    []
+  const isProductMode = mode === 'product'
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!
+    if (p.rx === null || p.ry === null) continue
+    const cx = p.rx * W
+    const cy = p.ry * H
+    const meta = getPlanTypeMeta(p.deviceType)
     const isStrip = p.deviceType === 'light-strip'
-    const isProd = !isStrip && mode === 'product' && Boolean(p.image)
-    const itemS = isProd
-      ? Math.round(baseSize * Math.max(0.65, scaleFactor) * 10) / 10
-      : baseSize * deviceSymbolScale(p.deviceType) * scaleFactor
-    const strokeW = Math.max(3, Math.round(itemS * 0.065 * 10) / 10)
-    const outerR = itemS / 2
-    const innerR = Math.max(10, outerR - strokeW - 3)
-    const clipId = isProd ? `${productClipPrefix}-${index}` : null
-    return { p, cx, cy, color, isStrip, isProd, itemS, strokeW, outerR, innerR, clipId }
-  })
-  const productClips = placedNodes.filter((n) => n.isProd && n.clipId)
+    const isProd = !isStrip && isProductMode && Boolean(p.image)
+    const itemS = isProd ? prodItemS : baseSize * meta.symbolScale * scaleFactor
+    const strokeW = isProd ? prodStrokeW : Math.max(3, Math.round(itemS * 0.065 * 10) / 10)
+    const outerR = isProd ? prodOuterR : itemS / 2
+    const innerR = isProd ? prodInnerR : Math.max(10, outerR - strokeW - 3)
+    const clipId = isProd ? `${productClipPrefix}-${placedNodes.length}` : null
+    const node: PlacedNode = {
+      p,
+      cx,
+      cy,
+      color: meta.color,
+      marker: meta.marker,
+      label: meta.label,
+      isStrip,
+      isProd,
+      itemS,
+      strokeW,
+      outerR,
+      innerR,
+      clipId,
+    }
+    placedNodes.push(node)
+    if (isProd && clipId) productClips.push(node)
+    if (effects && !isStrip) {
+      effectInputs.push({ id: p.id, deviceType: p.deviceType, x: cx, y: cy, angle: p.angle })
+    }
+  }
   const displayEffects = effects
-    ? buildPointDisplayEffects(
-        placed
-          .filter((p) => p.deviceType !== 'light-strip')
-          .map((p) => ({
-            id: p.id,
-            deviceType: p.deviceType,
-            x: p.rx! * W,
-            y: p.ry! * H,
-            angle: p.angle,
-          })),
-        (MARKER.size * W * scaleFactor) / sw,
-      )
+    ? buildPointDisplayEffects(effectInputs, (MARKER.size * W * scaleFactor) / sw)
     : []
   return (
     <div
@@ -159,13 +221,21 @@ export function PlanFigure({
         {effects ? <PointDisplayEffects effects={displayEffects} idPrefix="plan-figure" /> : null}
         {showAreas
           ? areas.map((a) => {
-              const [lx, ly] = planAreaLabelAt(a)
+              const outline = planAreaOutline(a)
+              let best = outline[0]!
+              let pointsAttr = `${best[0] * W},${best[1] * H}`
+              for (let i = 1; i < outline.length; i++) {
+                const q = outline[i]!
+                if (q[1] < best[1] - 1e-4 || (Math.abs(q[1] - best[1]) <= 1e-4 && q[0] < best[0])) {
+                  best = q
+                }
+                pointsAttr += ` ${q[0] * W},${q[1] * H}`
+              }
+              const [lx, ly] = best
               return (
                 <g key={a.id} data-plan-area={a.id}>
                   <polygon
-                    points={planAreaOutline(a)
-                      .map(([x, y]) => `${x * W},${y * H}`)
-                      .join(' ')}
+                    points={pointsAttr}
                     fill="#64748b"
                     fillOpacity={0.012}
                     stroke="#94a3b8"
@@ -194,74 +264,85 @@ export function PlanFigure({
             })
           : null}
         {placedNodes.map(
-          ({ p, cx, cy, color, isStrip, isProd, itemS, strokeW, outerR, innerR, clipId }) => {
-            const typeLabel = deviceTypeOf(p.deviceType)?.name ?? '设备'
-            return (
-              <g key={p.id}>
-                {isStrip ? (
-                  <LightStripSvgGroup
-                    pts={resolveNormStripPoints(
-                      { rx: p.rx!, ry: p.ry!, angle: p.angle, stripPath: p.stripPath },
-                      W,
-                      H,
-                    )}
-                    widthScale={stripWidthScale}
-                    lengthMm={p.stripPath ? (p.stripLengthMm ?? null) : null}
+          ({
+            p,
+            cx,
+            cy,
+            color,
+            marker,
+            label,
+            isStrip,
+            isProd,
+            itemS,
+            strokeW,
+            outerR,
+            innerR,
+            clipId,
+          }) => (
+            <g key={p.id}>
+              {isStrip ? (
+                <LightStripSvgGroup
+                  pts={resolveNormStripPoints(
+                    { rx: p.rx!, ry: p.ry!, angle: p.angle, stripPath: p.stripPath },
+                    W,
+                    H,
+                  )}
+                  widthScale={stripWidthScale}
+                  lengthMm={p.stripPath ? (p.stripLengthMm ?? null) : null}
+                />
+              ) : isProd ? (
+                <g data-plan-product-node="true">
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={outerR + strokeW * 0.55}
+                    fill="#ffffff"
+                    fillOpacity={0.92}
                   />
-                ) : isProd ? (
-                  <g data-plan-product-node="true">
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={outerR + strokeW * 0.55}
-                      fill="#ffffff"
-                      fillOpacity={0.92}
-                    />
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={outerR}
-                      fill="#ffffff"
-                      stroke={color}
-                      strokeWidth={strokeW}
-                    />
-                    <image
-                      href={p.image!}
-                      x={cx - innerR}
-                      y={cy - innerR}
-                      width={innerR * 2}
-                      height={innerR * 2}
-                      preserveAspectRatio="xMidYMid meet"
-                      clipPath={`url(#${clipId})`}
-                    />
-                  </g>
-                ) : (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={outerR}
+                    fill="#ffffff"
+                    stroke={color}
+                    strokeWidth={strokeW}
+                  />
                   <image
-                    href={markerSrc(p.deviceType)}
-                    x={cx - itemS / 2}
-                    y={cy - itemS / 2}
-                    width={itemS}
-                    height={itemS}
+                    href={p.image!}
+                    x={cx - innerR}
+                    y={cy - innerR}
+                    width={innerR * 2}
+                    height={innerR * 2}
+                    preserveAspectRatio="xMidYMid meet"
+                    clipPath={`url(#${clipId})`}
                   />
-                )}
-                {showCodes && typeLabel ? (
-                  <text
-                    x={cx}
-                    y={cy + itemS / 2 + 24}
-                    textAnchor="middle"
-                    fontSize={22}
-                    fontWeight={700}
-                    fill={color}
-                    stroke="#fff"
-                    strokeWidth={6}
-                    paintOrder="stroke"
-                  >
-                    {typeLabel}
-                  </text>
-                ) : null}
-              </g>
-            )
-          },
+                </g>
+              ) : (
+                <image
+                  href={marker}
+                  x={cx - itemS / 2}
+                  y={cy - itemS / 2}
+                  width={itemS}
+                  height={itemS}
+                />
+              )}
+              {showCodes && label ? (
+                <text
+                  x={cx}
+                  y={cy + itemS / 2 + 24}
+                  textAnchor="middle"
+                  fontSize={22}
+                  fontWeight={700}
+                  fill={color}
+                  stroke="#fff"
+                  strokeWidth={6}
+                  paintOrder="stroke"
+                >
+                  {label}
+                </text>
+              ) : null}
+            </g>
+          ),
         )}
       </svg>
     </div>

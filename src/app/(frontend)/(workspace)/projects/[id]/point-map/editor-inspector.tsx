@@ -13,13 +13,13 @@ import { formatStripLength, polylineLength, stripPathOf } from '@/board/core/lig
 import type { useBoardHistory } from '@/board/core/history'
 import { rotateSymbols, sheetAt } from '@/board/core/ops'
 import type { CheckIssue, CoveragePatch } from '@/board/core/pack'
-import type { BoardTool, SheetObj, SymbolObj, SymbolTemplate, BoardDoc } from '@/board/core/types'
+import type { BoardTool, SheetObj, SymbolTemplate, BoardDoc } from '@/board/core/types'
 import { pointCoverage } from '@/board/packs/smart-home/coverage'
 import { lightingVariant } from '@/board/packs/smart-home/look'
 import { setPointReal, setPointVariant } from '@/board/packs/smart-home/ops'
 import { analyzeAreas } from '@/lib/area-analysis'
 import { COVERAGE_ANGLE, COVERAGE_RADIUS } from '@/lib/device-coverage'
-import { DEVICE_GROUPS, DEVICE_TYPE_ORDER } from '@/lib/device-types'
+import { DEVICE_TYPE_ORDER } from '@/lib/device-types'
 import { summarizePoints, type ProjectDefaults } from '@/lib/point-map-items'
 import { pointScopeLabel, type PointScope } from '@/lib/point-scopes'
 import { cn } from '@/lib/utils'
@@ -40,6 +40,11 @@ import type { PointInfo } from '@/lib/point-scene'
 import type { RightPanelMode } from '@/components/workspace-chrome'
 import type { BoardSnapshot, PointMapPlugins, PanelTab } from './editor-model'
 import { deviceTpl } from './editor-model'
+import {
+  buildPointMapIndex,
+  filterNonLightingDeviceGroups,
+  indexActiveProductsByType,
+} from './editor-index'
 
 /**
  * 选中设备的旋转角度输入框。官方 TextInput 没有 `defaultValue`（必须受控），
@@ -154,14 +159,8 @@ export const PointMapInspector = memo(function PointMapInspector({
 }: Props) {
   const [query, setQuery] = useState('')
 
-  const activeByType = useMemo(() => {
-    const map = new Map<string, PointProduct[]>()
-    for (const p of products) {
-      if (p.status !== 'active' || !p.deviceType) continue
-      map.set(p.deviceType, [...(map.get(p.deviceType) ?? []), p])
-    }
-    return map
-  }, [products])
+  const activeProductIndex = useMemo(() => indexActiveProductsByType(products), [products])
+  const entityIndex = useMemo(() => buildPointMapIndex(doc, snap), [doc, snap])
 
   const summary = useMemo(
     () =>
@@ -172,42 +171,30 @@ export const PointMapInspector = memo(function PointMapInspector({
       ),
     [scopedPoints, productById, defaults],
   )
-  const typesInUse = DEVICE_TYPE_ORDER.filter((t) => summary.byType.has(t))
+  const typesInUse = useMemo(
+    () => DEVICE_TYPE_ORDER.filter((t) => summary.byType.has(t)),
+    [summary.byType],
+  )
   const analysis = useMemo(
     () => (plugins.roomInsights ? analyzeAreas(snap.areas, scopedPoints) : new Map()),
     [plugins.roomInsights, snap.areas, scopedPoints],
   )
-  const unassigned = scopedPoints.filter((p) => !p.areaId).length
+  const unassigned = useMemo(() => {
+    let count = 0
+    for (const p of scopedPoints) if (!p.areaId) count++
+    return count
+  }, [scopedPoints])
   const issues: CheckIssue[] = useMemo(() => pack.check(doc), [doc])
   // 灯具统一在「灯光设计」里放（按款式和尺寸），智能设备不再重复列出
-  const filteredGroups = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const groups = DEVICE_GROUPS.filter((g) => g.category.slug !== 'lighting')
-    if (!q) return groups
-    return groups
-      .map((g) => ({
-        ...g,
-        types: g.types.filter(
-          (t) =>
-            `${g.category.name}${t.name}`.toLowerCase().includes(q) ||
-            (activeByType.get(t.value) ?? []).some((p) =>
-              `${p.name} ${p.sku} ${p.brand}`.toLowerCase().includes(q),
-            ),
-        ),
-      }))
-      .filter((g) => g.types.length)
-  }, [query, activeByType])
+  const filteredGroups = useMemo(
+    () => filterNonLightingDeviceGroups(query, activeProductIndex),
+    [query, activeProductIndex],
+  )
 
-  const selectedIds = [...selection]
-  const selectedSymbol =
-    selectedIds.length === 1
-      ? doc.objects.find((o): o is SymbolObj => o.kind === 'symbol' && o.id === selectedIds[0])
-      : undefined
-  const selectedPoint = selectedSymbol
-    ? snap.points.find((p) => p.id === selectedSymbol.id)
-    : undefined
-  const selectedArea =
-    selectedIds.length === 1 ? snap.areas.find((a) => a.id === selectedIds[0]) : undefined
+  const singleSelectedId = selection.size === 1 ? selection.values().next().value : undefined
+  const selectedSymbol = singleSelectedId ? entityIndex.symbolById.get(singleSelectedId) : undefined
+  const selectedPoint = selectedSymbol ? entityIndex.pointById.get(selectedSymbol.id) : undefined
+  const selectedArea = singleSelectedId ? entityIndex.areaById.get(singleSelectedId) : undefined
   const variant = selectedSymbol ? lightingVariant(selectedSymbol.symbolId) : undefined
   const selectedStripPath = selectedSymbol ? stripPathOf(selectedSymbol) : null
   const selectedStripLength =
@@ -260,7 +247,11 @@ export const PointMapInspector = memo(function PointMapInspector({
             <SelectedPoint
               code={selectedPoint.code}
               deviceType={selectedPoint.deviceType}
-              areaName={snap.areas.find((a) => a.id === selectedPoint.areaId)?.name ?? null}
+              areaName={
+                selectedPoint.areaId
+                  ? (entityIndex.areaById.get(selectedPoint.areaId)?.name ?? null)
+                  : null
+              }
               readOnly={readOnly}
               onChangeType={(newType) => updatePointType(selectedPoint.id, newType)}
               onDuplicate={() => duplicate([selectedPoint.id])}
@@ -421,15 +412,15 @@ export const PointMapInspector = memo(function PointMapInspector({
             onDelete={() => removeIds([selectedArea.id])}
             onClose={closeSelectedArea}
           />
-        ) : selectedIds.length > 1 ? (
+        ) : selection.size > 1 ? (
           <div className="flex items-center justify-between gap-2 border-b border-border bg-subtle/80 p-3.5 text-xs font-medium">
-            <span className="text-primary">已选 {selectedIds.length} 个对象</span>
+            <span className="text-primary">已选 {selection.size} 个对象</span>
             {readOnly ? null : (
               <div className="flex gap-1">
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => rotate(selectedIds, 90)}
+                  onClick={() => rotate(selection, 90)}
                   icon={<RotateCw />}
                   label="旋转"
                 />
@@ -437,7 +428,7 @@ export const PointMapInspector = memo(function PointMapInspector({
                   variant="ghost"
                   size="sm"
                   className="hover:text-destructive"
-                  onClick={() => removeIds(selectedIds)}
+                  onClick={() => removeIds(selection)}
                   icon={<Trash2 />}
                   label="删除"
                 />

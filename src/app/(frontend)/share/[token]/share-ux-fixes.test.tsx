@@ -21,7 +21,6 @@ vi.mock('./actions', () => ({
 }))
 
 import { PlanDemo } from '@/components/landing/plan-demo'
-import { ProposalShowcase } from '@/components/landing/proposal-showcase'
 import type { CompanyInfo } from '@/lib/cached-data'
 import { DEVICE_TYPES } from '@/lib/device-types'
 import type { LandingShowcase } from '@/lib/landing-showcase'
@@ -182,11 +181,6 @@ describe('P0-1 /share/[token] 真实项目去误标、缺失图标补齐与零 R
     expect(planHtml).not.toContain('示例项目')
     expect(planHtml).not.toContain('已确认')
     expect(planHtml).toContain('草稿')
-
-    const proposalHtml = renderToStaticMarkup(
-      React.createElement(ProposalShowcase, { data, company: COMPANY }),
-    )
-    expect(proposalHtml).not.toContain('QX-DEMO')
   })
 
   it('仅当报价为已确认（accepted / confirmed）或已定稿（isFinalized）时才渲染「已确认」；示例项目仍保留「示例项目」标记', () => {

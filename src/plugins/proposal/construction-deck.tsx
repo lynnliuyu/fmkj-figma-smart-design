@@ -17,7 +17,15 @@ import { planAreaOf } from '@/lib/point-scene'
 
 import { byCode, chunk } from './deck/model'
 
-type Ctx = { d: ProposalData; markers: 'symbol' | 'product'; date: string }
+type ConstructionIndex = {
+  sheetById: Map<string, ProposalData['sheets'][number]>
+  pointsBySheet: Map<string, ProposalData['points']>
+  areasBySheet: Map<string, ProposalData['areas']>
+  areaNameById: Map<string, string>
+  sheetNameById: Map<string, string>
+}
+
+type Ctx = { d: ProposalData; markers: 'symbol' | 'product'; date: string; idx: ConstructionIndex }
 
 type ConstructionStandard = {
   trade: string
@@ -328,11 +336,20 @@ function Overview({ ctx, no }: { ctx: Ctx; no: number }) {
 }
 
 function PlanPage({ ctx, no, sheetId }: { ctx: Ctx; no: number; sheetId: string }) {
-  const { d, markers } = ctx
-  const sheet = d.sheets.find((s) => s.id === sheetId)!
-  const pts = d.points.filter((p) => p.sheetId === sheetId)
-  const areas = d.areas.filter((a) => a.sheetId === sheetId).map((a) => planAreaOf(a, sheet))
-  const types = DEVICE_TYPE_ORDER.filter((t) => pts.some((p) => p.deviceType === t))
+  const { d, markers, idx } = ctx
+  const sheet = idx.sheetById.get(sheetId)!
+  const pts = idx.pointsBySheet.get(sheetId) ?? []
+  const areas = (idx.areasBySheet.get(sheetId) ?? []).map((a) => planAreaOf(a, sheet))
+  const byType = new Map<string, ProposalData['points']>()
+  for (const p of pts) {
+    let list = byType.get(p.deviceType)
+    if (!list) {
+      list = []
+      byType.set(p.deviceType, list)
+    }
+    list.push(p)
+  }
+  const types = DEVICE_TYPE_ORDER.filter((t) => byType.has(t))
   return (
     <Page
       ctx={ctx}
@@ -360,7 +377,7 @@ function PlanPage({ ctx, no, sheetId }: { ctx: Ctx; no: number; sheetId: string 
             <span className="font-normal text-neutral-500">{pts.length} 个点位</span>
           </div>
           {types.map((t) => {
-            const list = pts.filter((p) => p.deviceType === t)
+            const list = byType.get(t)!
             const product = list[0]?.productId ? d.productById.get(list[0].productId) : null
             return (
               <div key={t} className="flex items-center gap-1.5 border-b border-neutral-100 pb-1">
@@ -579,9 +596,9 @@ function SchedulePage({
   rows: ProposalData['points']
   title: string
 }) {
-  const { d } = ctx
-  const area = new Map(d.areas.map((a) => [a.id, a.name]))
-  const sheet = new Map(d.sheets.map((s) => [s.id, s.name]))
+  const { d, idx } = ctx
+  const area = idx.areaNameById
+  const sheet = idx.sheetNameById
   return (
     <Page ctx={ctx} no={no} title={title}>
       <table className="w-full border-collapse text-[9.5px]">
@@ -627,13 +644,47 @@ export function constructionDeckPages(
   date: string,
   standards: ConstructionStandard[] = [],
 ) {
-  const ctx: Ctx = { d, markers, date }
+  const sheetById = new Map<string, ProposalData['sheets'][number]>()
+  const sheetNameById = new Map<string, string>()
+  for (const s of d.sheets) {
+    sheetById.set(s.id, s)
+    sheetNameById.set(s.id, s.name)
+  }
+  const areaNameById = new Map<string, string>()
+  const areasBySheet = new Map<string, ProposalData['areas']>()
+  for (const a of d.areas) {
+    areaNameById.set(a.id, a.name)
+    if (a.sheetId) {
+      let list = areasBySheet.get(a.sheetId)
+      if (!list) {
+        list = []
+        areasBySheet.set(a.sheetId, list)
+      }
+      list.push(a)
+    }
+  }
+  const pointsBySheet = new Map<string, ProposalData['points']>()
+  for (const p of d.points) {
+    if (!p.sheetId) continue
+    let list = pointsBySheet.get(p.sheetId)
+    if (!list) {
+      list = []
+      pointsBySheet.set(p.sheetId, list)
+    }
+    list.push(p)
+  }
+  const ctx: Ctx = {
+    d,
+    markers,
+    date,
+    idx: { sheetById, pointsBySheet, areasBySheet, areaNameById, sheetNameById },
+  }
   const scope = d.scope
   const pages: ((no: number) => React.ReactNode)[] = []
   pages.push(() => <Cover ctx={ctx} />)
   if (scope === 'all') pages.push((no) => <Overview ctx={ctx} no={no} />)
   for (const s of d.sheets)
-    if (scope === 'all' || d.points.some((p) => p.sheetId === s.id))
+    if (scope === 'all' || (pointsBySheet.get(s.id)?.length ?? 0) > 0)
       pages.push((no) => <PlanPage ctx={ctx} no={no} sheetId={s.id} />)
   const roomGroups = roomInsights && scope === 'all' ? chunk(d.rooms, 3) : []
   for (const [i, group] of roomGroups.entries())

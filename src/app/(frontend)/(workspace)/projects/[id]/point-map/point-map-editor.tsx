@@ -41,6 +41,7 @@ import { createQuoteFromProject } from '../quotes/actions'
 import { PointMapCanvasPane } from './editor-canvas-pane'
 import { PointMapDialogs } from './editor-dialogs'
 import { PointMapInspector } from './editor-inspector'
+import { buildPointMapIndex } from './editor-index'
 import {
   deviceTpl,
   type PanelTab,
@@ -165,6 +166,7 @@ function PointMapEditorInner({
   )
 
   const snap = useMemo(() => analyzeDoc(doc, files), [doc, files])
+  const snapIndex = useMemo(() => buildPointMapIndex(doc, snap), [doc, snap])
   const sheetObjs = useMemo(() => sheetsOf(doc), [doc])
   const hidden = useMemo(() => {
     const set = new Set<string>()
@@ -597,23 +599,23 @@ function PointMapEditorInner({
       if (armed) return setArmed(null)
       const base = { x: local.x, y: local.y, wrapW: wrap.w, wrapH: wrap.h }
       if (hit?.kind === 'symbol') {
-        const p = snap.points.find((x) => x.id === hit.id)
+        const p = snapIndex.pointById.get(hit.id)
         if (!p) return
         setCtxMenu({
           kind: 'point',
           pointId: p.id,
           code: p.code,
           deviceType: p.deviceType,
-          areaName: snap.areas.find((a) => a.id === p.areaId)?.name ?? null,
+          areaName: p.areaId ? (snapIndex.areaById.get(p.areaId)?.name ?? null) : null,
           ...base,
         })
       } else if (hit?.kind === 'area') {
-        const a = snap.areas.find((x) => x.id === hit.id)
+        const a = snapIndex.areaById.get(hit.id)
         if (a)
           setCtxMenu({ kind: 'area', areaId: a.id, name: a.name, areaType: a.areaType, ...base })
       } else setCtxMenu({ kind: 'canvas', sceneX: scene.x, sceneY: scene.y, ...base })
     },
-    [canvasReadOnly, armed, snap],
+    [canvasReadOnly, armed, snapIndex],
   )
 
   const onDrop = useCallback(

@@ -45,24 +45,52 @@ export type NetworkCameraModel = {
 }
 
 export function buildNetworkCamera(m: DeckModel): NetworkCameraModel | null {
-  const points = m.d.points
-    .filter(
-      (p) =>
-        NETWORK_TYPES.has(p.deviceType) ||
-        SENSOR_TYPES.has(p.deviceType) ||
-        p.deviceType === 'camera',
-    )
-    .map(m.deckPoint)
-  const networkPoints = points.filter((p) => NETWORK_TYPES.has(p.deviceType))
-  const cameraPoints = points.filter((p) => p.deviceType === 'camera')
-  const sensorPoints = points.filter((p) => SENSOR_TYPES.has(p.deviceType))
-  if (!points.length) return null
-
   const sheetById = new Map(m.sheets.map((s) => [s.sheet.id, s]))
   const sheetOrder = new Map(m.sheets.map((s, i) => [s.sheet.id, i]))
   const areaById = new Map(m.d.areas.map((a) => [a.id, a]))
+
+  const networkPoints: DeckPoint[] = []
+  const cameraPoints: DeckPoint[] = []
+  const sensorPoints: DeckPoint[] = []
+  const apPoints: DeckPoint[] = []
+  const corePoints: DeckPoint[] = []
+  const unmappedPoints: DeckPoint[] = []
+  const bySheet = new Map<string, DeckPoint[]>()
+  const refs = new Set<string>()
   const groups = new Map<string, NetworkCameraRoom>()
-  for (const p of points) {
+
+  let totalMatched = 0
+  for (const raw of m.d.points) {
+    const isNetwork = NETWORK_TYPES.has(raw.deviceType)
+    const isSensor = !isNetwork && SENSOR_TYPES.has(raw.deviceType)
+    const isCamera = !isNetwork && !isSensor && raw.deviceType === 'camera'
+    if (!isNetwork && !isSensor && !isCamera) continue
+
+    totalMatched++
+    const p = m.deckPoint(raw)
+    if (p.ref) refs.add(p.ref)
+
+    if (isNetwork) {
+      networkPoints.push(p)
+      if (AP_TYPES.has(p.deviceType)) apPoints.push(p)
+      else corePoints.push(p)
+    } else if (isSensor) {
+      sensorPoints.push(p)
+    } else {
+      cameraPoints.push(p)
+    }
+
+    if (p.sheetId && sheetById.has(p.sheetId)) {
+      let sp = bySheet.get(p.sheetId)
+      if (!sp) {
+        sp = []
+        bySheet.set(p.sheetId, sp)
+      }
+      sp.push(p)
+    } else {
+      unmappedPoints.push(p)
+    }
+
     // 以图纸与区域编号分组，同名房间跨楼层时仍是两个独立区域。
     const key = JSON.stringify([p.sheetId, p.areaId])
     let group = groups.get(key)
@@ -84,10 +112,12 @@ export function buildNetworkCamera(m: DeckModel): NetworkCameraModel | null {
       groups.set(key, group)
     }
     group.points.push(p)
-    if (NETWORK_TYPES.has(p.deviceType)) group.networkPoints.push(p)
-    else if (SENSOR_TYPES.has(p.deviceType)) group.sensorPoints.push(p)
+    if (isNetwork) group.networkPoints.push(p)
+    else if (isSensor) group.sensorPoints.push(p)
     else group.cameraPoints.push(p)
   }
+
+  if (!totalMatched) return null
 
   const rooms = [...groups.values()].sort((a, b) => {
     const orderA = a.sheetId
@@ -98,20 +128,22 @@ export function buildNetworkCamera(m: DeckModel): NetworkCameraModel | null {
       : Number.MAX_SAFE_INTEGER
     return orderA - orderB
   })
-  const refs = new Set(points.map((p) => p.ref).filter((ref): ref is string => Boolean(ref)))
+  const sheets: NetworkCameraSheet[] = []
+  for (const s of m.sheets) {
+    const related = bySheet.get(s.sheet.id)
+    if (related?.length) {
+      sheets.push({ sheet: s.sheet, floorName: s.floorName, points: related, areas: s.areas ?? [] })
+    }
+  }
+
   return {
     networkPoints,
     cameraPoints,
     sensorPoints,
-    apPoints: networkPoints.filter((p) => AP_TYPES.has(p.deviceType)),
-    corePoints: networkPoints.filter((p) => !AP_TYPES.has(p.deviceType)),
+    apPoints,
+    corePoints,
     rooms,
-    sheets: m.sheets.flatMap((s) => {
-      const related = points.filter((p) => p.sheetId === s.sheet.id)
-      return related.length
-        ? [{ sheet: s.sheet, floorName: s.floorName, points: related, areas: s.areas ?? [] }]
-        : []
-    }),
+    sheets,
     // 型号只取能够确认关联到本页点位的报价条目，不把整份报价的网络/检测/摄像头都当成本页选型。
     items: m.items.filter(
       (item) =>
@@ -120,6 +152,6 @@ export function buildNetworkCamera(m: DeckModel): NetworkCameraModel | null {
           SENSOR_TYPES.has(item.deviceType) ||
           item.deviceType === 'camera'),
     ),
-    unmappedPoints: points.filter((p) => !p.sheetId || !sheetById.has(p.sheetId)),
+    unmappedPoints,
   }
 }

@@ -1,2 +1,0 @@
-.group-label { font-size: 24rpx; font-weight: 600; letter-spacing: 2rpx; color: var(--pencil); padding: 32rpx 8rpx 16rpx; }
-.group-label:first-child { padding-top: 8rpx; }
