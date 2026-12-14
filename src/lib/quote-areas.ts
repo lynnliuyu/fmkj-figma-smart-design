@@ -69,19 +69,37 @@ export function floorNameFromSheet(name: string, index: number): string {
   return m ? m[1].toUpperCase() : name || `第 ${index + 1} 层`
 }
 
+const round2 = (n: number) => (Number.isFinite(n) && n > 0 ? Math.round(n * 100 + 1e-9) / 100 : 0)
+
+const safePrice = (n: number) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0)
+
 export function buildQuoteFloorGroups(
   pointMap: Partial<StoredScene> | null | undefined,
   defaultProducts: unknown,
   catalog: (ResolvableProduct & { tags?: string[] | null })[],
   quoteItems: QuoteLineRef[],
 ): QuoteFloorGroup[] {
-  const { sheets, areas, points } = analyzeScene(pointMap)
+  const safePointMap =
+    pointMap &&
+    typeof pointMap === 'object' &&
+    !Array.isArray(pointMap) &&
+    (pointMap.elements === undefined || Array.isArray(pointMap.elements)) &&
+    (pointMap.files === undefined ||
+      (pointMap.files !== null &&
+        typeof pointMap.files === 'object' &&
+        !Array.isArray(pointMap.files)))
+      ? pointMap
+      : null
+  const { sheets, areas, points } = analyzeScene(safePointMap)
   if (!points.length && !quoteItems.length) return []
   const byId = new Map(catalog.map((p) => [p.id, p]))
   const defaults = parseDefaults(defaultProducts)
 
   // 按产品 ID 和设备类型索引报价单中的有效行，并跟踪已分配给图纸点位的数量，确保楼层房间小计之和与整单产品小计严格相等
-  const activeItems = quoteItems.filter((item) => item.quantity > 0)
+  const activeItems = quoteItems.filter(
+    (item) =>
+      typeof item.quantity === 'number' && Number.isFinite(item.quantity) && item.quantity > 0,
+  )
   if (!activeItems.length) return []
   const remainingQty = new Map<QuoteLineRef, number>(
     activeItems.map((item) => [item, item.quantity]),
@@ -186,7 +204,7 @@ export function buildQuoteFloorGroups(
           sku: matched.sku,
           unit: matched.unit,
           image: matched.image,
-          price: matched.price,
+          price: safePrice(matched.price),
           quantity: 0,
           subtotal: 0,
           codes: [],
@@ -194,7 +212,7 @@ export function buildQuoteFloorGroups(
         room.buckets.set(bKey, line)
       }
       line.quantity++
-      line.subtotal = Math.round(line.price * line.quantity * 100) / 100
+      line.subtotal = round2(line.price * line.quantity)
       if (pt.code) line.codes.push(pt.code)
     }
 
@@ -206,7 +224,7 @@ export function buildQuoteFloorGroups(
         )
         for (const l of lines) l.codes.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
         const pointCount = lines.reduce((s, l) => s + l.quantity, 0)
-        const subtotal = Math.round(lines.reduce((s, l) => s + l.subtotal, 0) * 100) / 100
+        const subtotal = round2(lines.reduce((s, l) => s + l.subtotal, 0))
         return { id: r.id, name: r.name, typeLabel: r.typeLabel, lines, pointCount, subtotal }
       })
       .filter((r) => r.lines.length > 0)
@@ -224,7 +242,7 @@ export function buildQuoteFloorGroups(
       planPoints,
       rooms,
       pointCount: rooms.reduce((s, r) => s + r.pointCount, 0),
-      subtotal: Math.round(rooms.reduce((s, r) => s + r.subtotal, 0) * 100) / 100,
+      subtotal: round2(rooms.reduce((s, r) => s + r.subtotal, 0)),
     })
   }
 
@@ -234,6 +252,7 @@ export function buildQuoteFloorGroups(
     const rem = remainingQty.get(item) ?? 0
     if (rem <= 0) continue
     const dt = item.deviceType || 'other'
+    const unitPrice = safePrice(item.price)
     leftoverLines.push({
       lineKey: item.key ?? null,
       deviceType: dt,
@@ -244,16 +263,16 @@ export function buildQuoteFloorGroups(
       sku: item.sku,
       unit: item.unit,
       image: item.image,
-      price: item.price,
+      price: unitPrice,
       quantity: rem,
-      subtotal: Math.round(item.price * rem * 100) / 100,
+      subtotal: round2(unitPrice * rem),
       codes: [],
     })
   }
   if (leftoverLines.length > 0 && floors.length > 0) {
-    const extraSubtotal = Math.round(leftoverLines.reduce((s, l) => s + l.subtotal, 0) * 100) / 100
+    const extraSubtotal = round2(leftoverLines.reduce((s, l) => s + l.subtotal, 0))
     const extraCount = leftoverLines.reduce((s, l) => s + l.quantity, 0)
-    const targetFloor = floors[floors.length - 1]
+    const targetFloor = floors[floors.length - 1]!
     targetFloor.rooms.push({
       id: `${targetFloor.sheetId}-extra`,
       name: '全屋增项与补充配置',
@@ -263,7 +282,7 @@ export function buildQuoteFloorGroups(
       subtotal: extraSubtotal,
     })
     targetFloor.pointCount += extraCount
-    targetFloor.subtotal = Math.round((targetFloor.subtotal + extraSubtotal) * 100) / 100
+    targetFloor.subtotal = round2(targetFloor.subtotal + extraSubtotal)
   }
   return floors
 }

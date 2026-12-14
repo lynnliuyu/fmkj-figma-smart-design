@@ -3,8 +3,12 @@ import { cookies, headers } from 'next/headers'
 
 import { constantTimeEqual } from '@/lib/project-access'
 
-/** 记住「这份分享链接已通过密码校验」的 cookie 名（每份链接一个，互不影响）。 */
-export const unlockCookieName = (token: string) => `fmkj-share-ok-${token.slice(0, 24)}`
+/** 记住「这份分享链接已通过密码校验」的 cookie 名（每份链接一个，剔除非安全 Cookie 名字符，互不影响）。 */
+export const unlockCookieName = (token: string) =>
+  `fmkj-share-ok-${String(token ?? '')
+    .trim()
+    .replace(/[^A-Za-z0-9_-]/g, '')
+    .slice(0, 24)}`
 
 function ownerSecret(): string {
   return process.env.PAYLOAD_SECRET || 'dev-local-secret-key-please-change'
@@ -12,11 +16,14 @@ function ownerSecret(): string {
 
 /**
  * 给 cookie 值签名，防止有人手工伪造一个 `fmkj-share-ok-xxx=1` 就绕过密码。
- * 用项目自身的 PAYLOAD_SECRET 做密钥；绑定当前 passwordHash——改密码后旧 cookie 自动失效。
+ * 用项目自身的 PAYLOAD_SECRET 做密钥；对 token 做 trim 与长度前缀编码，彻底消除冒号分隔符碰撞；
+ * 绑定当前 passwordHash——改密码后旧 cookie 自动失效。
  */
 export function signShareUnlock(token: string, passwordHash: string | null | undefined): string {
+  const cleanToken = String(token ?? '').trim()
+  const hash = passwordHash ?? ''
   return createHmac('sha256', ownerSecret())
-    .update(`${token}:${passwordHash ?? ''}`)
+    .update(`${cleanToken.length}:${cleanToken}:${hash}`)
     .digest('hex')
 }
 
@@ -53,7 +60,8 @@ export async function setShareUnlockedCookie(
   token: string,
   passwordHash: string | null | undefined,
 ): Promise<void> {
-  const trimmed = token.trim()
+  const trimmed = typeof token === 'string' ? token.trim() : ''
+  if (!trimmed) return
   const jar = await cookies()
   const secure = await shouldUseSecureUnlockCookie()
   jar.set(unlockCookieName(trimmed), signShareUnlock(trimmed, passwordHash), {

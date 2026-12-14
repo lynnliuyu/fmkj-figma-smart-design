@@ -118,8 +118,12 @@ export function mergeAutoSelectedDefaults(
 export function parseDefaults(value: unknown): ProjectDefaults {
   const out: ProjectDefaults = {}
   if (!value || typeof value !== 'object' || Array.isArray(value)) return out
-  for (const [k, v] of Object.entries(value))
-    if (isDeviceType(k) && typeof v === 'string' && v) out[k] = v
+  for (const [k, v] of Object.entries(value)) {
+    if (isDeviceType(k) && typeof v === 'string') {
+      const clean = v.trim()
+      if (clean) out[k] = clean
+    }
+  }
   return out
 }
 
@@ -165,13 +169,13 @@ export function fillDefaultProducts(
   return out
 }
 
-/** 是否是点位元素（新点位带 deviceType，旧点位带 productId） */
+/** 是否是点位元素（新点位带 deviceType，旧点位带非空白 productId） */
 export const isPointData = (cd: PointCustomData | undefined | null) =>
   Boolean(
     cd &&
     (isDeviceType(cd.deviceType) ||
       isWifiApAlias(cd.deviceType) ||
-      (typeof cd.productId === 'string' && cd.productId)),
+      (typeof cd.productId === 'string' && cd.productId.trim().length > 0)),
   )
 
 export function pointDeviceType(cd: PointCustomData, byId: Map<string, ResolvableProduct>): string {
@@ -230,8 +234,9 @@ export function resolvePoint(
       }
       if (!fbHigh && curHigh) continue
     }
-    const fbHasPrice = (fallback.price ?? 0) > 0
-    const curHasPrice = (p.price ?? 0) > 0
+    const fbHasPrice =
+      typeof fallback.price === 'number' && Number.isFinite(fallback.price) && fallback.price > 0
+    const curHasPrice = typeof p.price === 'number' && Number.isFinite(p.price) && p.price > 0
     if (!fbHasPrice && curHasPrice) {
       fallback = p
       continue

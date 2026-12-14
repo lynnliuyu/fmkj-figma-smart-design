@@ -326,13 +326,18 @@ export function analyzeArea(
     warnings.push(`${lights} 个灯具只有 ${keys} 个开关键位，建议增加键位或改用场景面板分组控制`)
   if (!mine.length) warnings.push('这个区域还没有放置设备')
 
+  const orderedDeviceTypes = [
+    ...DEVICE_TYPE_ORDER.filter((t) => counts.has(t)),
+    ...[...counts.keys()].filter((t) => !DEVICE_TYPE_ORDER.includes(t)).sort(),
+  ]
+
   return {
     areaId: area.id,
     areaIds: [...ids],
     name: area.name,
     areaType: area.areaType,
     typeLabel: areaTypeLabel(area.areaType),
-    devices: DEVICE_TYPE_ORDER.filter((t) => counts.has(t)).map((t) => ({
+    devices: orderedDeviceTypes.map((t) => ({
       deviceType: t,
       count: counts.get(t)!,
     })),
@@ -422,7 +427,10 @@ export function analyzeProject(
   const warnings: string[] = []
   if (!gateways && (sensors || count(anyOf('curtain-track', 'smart-lock'))))
     warnings.push('没有配置智能网关：传感器、窗帘等无线设备需要网关接入')
-  const unassigned = areas.length ? points.filter((p) => !p.areaId).length : 0
+  const knownAreaIds = new Set(areas.map((a) => a.id))
+  const unassigned = areas.length
+    ? points.filter((p) => !p.areaId || !knownAreaIds.has(p.areaId)).length
+    : 0
   if (unassigned) warnings.push(`${unassigned} 个点位不在任何区域内，区域分析没有统计它们`)
   if (aps) {
     if (aps >= 2 && !acRouters)

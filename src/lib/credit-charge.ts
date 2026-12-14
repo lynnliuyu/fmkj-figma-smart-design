@@ -20,6 +20,9 @@ async function writeCredit(
   data: CreditChargeData,
   req?: Partial<PayloadRequest>,
 ) {
+  if (!Number.isSafeInteger(data.delta) || data.delta === 0) {
+    throw new APIError('积分变动必须是非零安全整数', 400)
+  }
   const entry = await payload.create({
     collection: 'ai-credit-ledger',
     data: { ...data, reason: data.reason.slice(0, 120) },
@@ -35,6 +38,9 @@ export async function withPrepaidAi<T>(
   data: CreditChargeData,
   run: () => Promise<T>,
 ) {
+  if (!Number.isSafeInteger(data.delta) || data.delta >= 0) {
+    throw new APIError('预扣积分必须是负安全整数', 400)
+  }
   const balance = await writeCredit(payload, data)
   try {
     return { result: await run(), balance }
@@ -63,8 +69,12 @@ export async function reserveAiUsage(payload: Payload, user: string, reason: str
   }
 
   let settled: Promise<{ charged: number; balance: number | null }> | undefined
-  return (cost: number, details?: Pick<CreditChargeData, 'model' | 'message'>) =>
-    (settled ??= withPostgresTransaction(payload, async (req) => {
+  return (cost: number, details?: Pick<CreditChargeData, 'model' | 'message'>) => {
+    if (!Number.isSafeInteger(cost) || cost < 0) {
+      activeUsage.delete(user)
+      return Promise.reject(new APIError('结算积分必须是非负安全整数', 400))
+    }
+    return (settled ??= withPostgresTransaction(payload, async (req) => {
       const [row] = await lockRow(
         payload,
         req.transactionID,
@@ -83,6 +93,7 @@ export async function reserveAiUsage(payload: Payload, user: string, reason: str
         : current
       return { charged, balance }
     }).finally(() => activeUsage.delete(user)))
+  }
 }
 
 export type SettleAiUsage = Awaited<ReturnType<typeof reserveAiUsage>>

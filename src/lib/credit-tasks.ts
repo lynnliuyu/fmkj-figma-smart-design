@@ -91,11 +91,15 @@ export const CREDIT_TASKS: CreditTaskSpec[] = [
   },
 ]
 
-/** 判断邮箱是否为真实用户邮箱（排除微信一键注册生成的占位邮箱 @wx.fmkj.local） */
+/** 判断邮箱是否为真实用户邮箱（须符合基本邮箱格式并排除占位邮箱 @wx.fmkj.local / @example.com） */
 export function isRealUserEmail(email: string | null | undefined): boolean {
   if (!email) return false
   const clean = email.trim().toLowerCase()
-  return Boolean(clean) && !clean.endsWith('@wx.fmkj.local') && !clean.endsWith('@example.com')
+  return (
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean) &&
+    !clean.endsWith('@wx.fmkj.local') &&
+    !clean.endsWith('@example.com')
+  )
 }
 
 /**
@@ -108,9 +112,13 @@ export async function grantTaskCreditIfEligible(
   taskId: CreditTaskId,
   opts: { openid?: string | null } = {},
 ): Promise<{ granted: boolean; credits: number; reason: string }> {
+  const cleanUserId = String(userId ?? '').trim()
+  if (!cleanUserId) {
+    return { granted: false, credits: 0, reason: '缺少用户标识' }
+  }
   // 同一账号同一任务（微信绑定奖励按微信号）串行核验，避免并发请求在「查重 → 入账」之间重复发放
-  const lockKey = taskId === 'bind_wechat' ? 'bind_wechat' : `${taskId}:${userId}`
-  return withGrantLock(lockKey, () => grantTaskCreditUnlocked(userId, taskId, opts))
+  const lockKey = taskId === 'bind_wechat' ? 'bind_wechat' : `${taskId}:${cleanUserId}`
+  return withGrantLock(lockKey, () => grantTaskCreditUnlocked(cleanUserId, taskId, opts))
 }
 
 const grantLocks = new Map<string, Promise<unknown>>()
