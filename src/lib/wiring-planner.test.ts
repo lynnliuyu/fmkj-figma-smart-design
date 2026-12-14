@@ -5,9 +5,13 @@ import {
   buildSceneFromEeveeProject,
   buildSceneFromUploadedImage,
   classifyEeveeDeviceToWiringSystem,
+  computeBackdropCanvasSize,
+  computeImageFitRect,
   computeWiringLayout,
   createDefaultWiringScene,
+  mapNormalizedPointToBackdrop,
   offsetPolyline,
+  rotateWallSide,
   SAMPLE_FLOORPLAN_SPEC,
   simplifyPolyline,
 } from './wiring-planner'
@@ -227,6 +231,182 @@ describe('wiring-planner · Eevee 项目自动映射与本地上传底图', () =
     })
     expect(scene.floorplanKind).toBe('upload')
     expect(scene.title).toBe('my-flat')
-    expect(scene.mmPerPx).toBeCloseTo((12 * 1000) / scene.width, 1)
+    expect(scene.mmPerPx).toBeCloseTo((12 * 1000) / scene.imageRect.width, 1)
+  })
+
+  it('严格 1:1 底图坐标映射：宽图 16:9 与竖图 3:4 导入 (0.5, 0.5) / (0.1, 0.9) 精确落于底图像素、误差 < 0.5px', () => {
+    const cases = [
+      { label: '16:9 宽图', width: 1920, height: 1080 },
+      { label: '3:4 竖图', width: 900, height: 1200 },
+      { label: '350m2 超高竖图', width: 1440, height: 2160 },
+    ]
+
+    for (const c of cases) {
+      const size = computeBackdropCanvasSize(c.width, c.height)
+      const rect = computeImageFitRect(size.width, size.height, c.width, c.height)
+      // 画布与底图宽高比一致，无强制钳制产生的大幅留白
+      expect(Math.abs(rect.width / rect.height - c.width / c.height), c.label).toBeLessThan(0.002)
+      expect(Math.abs(size.width - rect.width), `${c.label} x margin`).toBeLessThan(1)
+      expect(Math.abs(size.height - rect.height), `${c.label} y margin`).toBeLessThan(1)
+
+      const scene = buildSceneFromEeveeProject({
+        projectId: `p-${c.label}`,
+        projectName: c.label,
+        sheetId: 's-1',
+        sheetName: '一层',
+        url: '/demo-plans/gy-1f-light.png',
+        width: c.width,
+        height: c.height,
+        mmPerUnit: 10,
+        areas: [],
+        points: [
+          {
+            id: 'center',
+            deviceType: 'downlight',
+            code: 'L1',
+            rx: 0.5,
+            ry: 0.5,
+            roomName: '客厅',
+            areaId: null,
+          },
+          {
+            id: 'corner',
+            deviceType: 'switch-2',
+            code: 'K1',
+            rx: 0.1,
+            ry: 0.9,
+            roomName: '客厅',
+            areaId: null,
+          },
+          {
+            id: 'edge',
+            deviceType: 'socket',
+            code: 'S1',
+            rx: 0.015,
+            ry: 0.985,
+            roomName: '客厅',
+            areaId: null,
+          },
+        ],
+      })
+
+      const expectedCenter = mapNormalizedPointToBackdrop(0.5, 0.5, scene.imageRect)
+      const expectedCorner = mapNormalizedPointToBackdrop(0.1, 0.9, scene.imageRect)
+      const expectedEdge = mapNormalizedPointToBackdrop(0.015, 0.985, scene.imageRect)
+
+      const nCenter = scene.nodes.find((n) => n.id === 'proj-center')!
+      const nCorner = scene.nodes.find((n) => n.id === 'proj-corner')!
+      const nEdge = scene.nodes.find((n) => n.id === 'proj-edge')!
+
+      // 断言反算回底图像素的误差严格 < 0.5px
+      expect(
+        Math.hypot(nCenter.x - expectedCenter[0], nCenter.y - expectedCenter[1]),
+        `${c.label} center`,
+      ).toBeLessThan(0.5)
+      expect(
+        Math.hypot(nCorner.x - expectedCorner[0], nCorner.y - expectedCorner[1]),
+        `${c.label} corner`,
+      ).toBeLessThan(0.5)
+      expect(
+        Math.hypot(nEdge.x - expectedEdge[0], nEdge.y - expectedEdge[1]),
+        `${c.label} edge`,
+      ).toBeLessThan(0.5)
+
+      // 归一化反推严格吻合原 rx / ry（误差 < 0.5px / dim）
+      const backRx = (nCorner.x - scene.imageRect.x) / scene.imageRect.width
+      const backRy = (nCorner.y - scene.imageRect.y) / scene.imageRect.height
+      expect(Math.abs(backRx - 0.1) * scene.imageRect.width, `${c.label} rx px`).toBeLessThan(0.5)
+      expect(Math.abs(backRy - 0.9) * scene.imageRect.height, `${c.label} ry px`).toBeLessThan(0.5)
+
+      // 顶面筒灯居中零偏移，墙面开关自动推断贴墙方向
+      expect(nCenter.side).toBe('center')
+      expect(nCorner.side).not.toBe('center')
+    }
+  })
+
+  it('跨房强电分桶按房间独立计数，且 rotateWallSide 按顺时针 4 向循环', () => {
+    const scene = buildSceneFromEeveeProject({
+      projectId: 'p-rooms',
+      projectName: '跨房测试',
+      sheetId: 's-1',
+      sheetName: '一层',
+      url: '/demo-plans/gy-1f-light.png',
+      width: 1200,
+      height: 800,
+      mmPerUnit: 10,
+      areas: [],
+      points: [
+        {
+          id: '1',
+          deviceType: 'downlight',
+          code: 'L1',
+          rx: 0.2,
+          ry: 0.2,
+          roomName: '客厅',
+          areaId: null,
+        },
+        {
+          id: '2',
+          deviceType: 'downlight',
+          code: 'L2',
+          rx: 0.5,
+          ry: 0.2,
+          roomName: '主卧',
+          areaId: null,
+        },
+        {
+          id: '3',
+          deviceType: 'downlight',
+          code: 'L3',
+          rx: 0.8,
+          ry: 0.2,
+          roomName: '餐厅',
+          areaId: null,
+        },
+        {
+          id: '4',
+          deviceType: 'downlight',
+          code: 'L4',
+          rx: 0.25,
+          ry: 0.25,
+          roomName: '客厅',
+          areaId: null,
+        },
+        {
+          id: '5',
+          deviceType: 'downlight',
+          code: 'L5',
+          rx: 0.3,
+          ry: 0.25,
+          roomName: '客厅',
+          areaId: null,
+        },
+        {
+          id: '6',
+          deviceType: 'downlight',
+          code: 'L6',
+          rx: 0.35,
+          ry: 0.25,
+          roomName: '客厅',
+          areaId: null,
+        },
+      ],
+    })
+
+    const living = scene.nodes.filter((n) => n.room === '客厅')
+    expect(living.map((n) => n.circuitGroup)).toEqual([
+      '客厅-strong-0',
+      '客厅-strong-0',
+      '客厅-strong-0',
+      '客厅-strong-1',
+    ])
+    expect(scene.nodes.find((n) => n.room === '主卧')?.circuitGroup).toBe('主卧-strong-0')
+    expect(scene.nodes.find((n) => n.room === '餐厅')?.circuitGroup).toBe('餐厅-strong-0')
+
+    expect(rotateWallSide('top')).toBe('right')
+    expect(rotateWallSide('right')).toBe('bottom')
+    expect(rotateWallSide('bottom')).toBe('left')
+    expect(rotateWallSide('left')).toBe('top')
+    expect(rotateWallSide('center')).toBe('top')
   })
 })
