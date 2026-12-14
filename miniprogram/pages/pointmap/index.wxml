@@ -1,215 +1,76 @@
-<view class="pm {{isLandscape ? 'pm-landscape' : ''}} {{fullscreen ? 'pm-fullscreen' : ''}}">
-  <view class="pm-main">
-    <view wx:if="{{!fullscreen}}" class="pm-toolbar">
-      <scroll-view scroll-x class="pm-sheet-tabs" enable-flex>
-        <view
-          wx:for="{{sheets}}"
-          wx:key="id"
-          class="pm-chip {{sheetIndex === index ? 'active' : ''}}"
-          data-index="{{index}}"
-          bindtap="onSheetTab"
-        >
-          {{item.name}} <text class="pm-chip-count">{{item.pointCount}}</text>
-        </view>
-      </scroll-view>
-      <picker range="{{scopes}}" range-key="label" value="{{scopeIndex}}" bindchange="onScope">
-        <view class="pm-chip">
-          {{scopes[scopeIndex].label || '全部'}}
-          <image class="pm-icon-xs" src="/assets/icons/chevron-down.svg" />
-        </view>
-      </picker>
+<view class="page pm-readonly">
+  <view class="desktop-guide" hover-class="list-item-hover" bindtap="scanWebLogin">
+    <view class="desktop-guide-icon">
+      <image class="icon-sm" src="/assets/icons/monitor.svg" />
     </view>
-
-    <view wx:if="{{mode !== 'view'}}" class="pm-mode-banner">
-      <block wx:if="{{mode === 'place'}}">
-        <image class="pm-mode-icon" src="{{placeType.icon}}" />
-        <text class="pm-mode-text">点击图纸放置「{{placeType.name}}」（双指可随时缩放图纸）</text>
-      </block>
-      <text wx:else class="pm-mode-text">点击图纸上的新位置完成移动</text>
-      <button class="pm-mode-btn" bindtap="exitMode">{{mode === 'place' ? '完成' : '取消'}}</button>
+    <view class="grow">
+      <view class="desktop-guide-title">点位编辑请前往 Eevee 桌面端</view>
+      <view class="desktop-guide-desc">小程序提供高清 2D 图纸与房间清单只读查阅</view>
     </view>
-
-    <view class="pm-canvas-wrap">
-      <view
-        wx:if="{{sheets.length}}"
-        id="canvas-viewport"
-        class="pm-canvas"
-        style="height: {{viewH}}px"
-        catchtouchstart="onTouchStart"
-        catchtouchmove="onTouchMove"
-        catchtouchend="onTouchEnd"
-        catchtouchcancel="onTouchEnd"
-      >
-        <view
-          id="plan-sheet"
-          class="plan-sheet"
-          style="width: {{sheetW}}px; height: {{sheetH}}px; transform: translate3d({{panX}}px, {{panY}}px, 0) scale({{scale}})"
-          bindtap="onCanvasTap"
-        >
-          <image wx:if="{{sheetUrl}}" class="plan-sheet-img" src="{{sheetUrl}}" mode="aspectFit" data-url="{{sheetUrl}}" bindload="onImageLoad" binderror="onImageError" />
-          <block wx:if="{{imageReady}}">
-          <view
-            wx:for="{{areasOnSheet}}"
-            wx:key="id"
-            class="plan-area"
-            style="left: {{item.left}}%; top: {{item.top}}%; width: {{item.width}}%; height: {{item.height}}%"
-          >
-            <text class="plan-area-name">{{item.name}}</text>
-          </view>
-          <view
-            wx:for="{{pointsOnSheet}}"
-            wx:key="id"
-            class="plan-marker {{item.id === selectedId ? 'sel' : ''}} {{item.pending ? 'pending' : ''}}"
-            style="left: {{item.left}}%; top: {{item.top}}%"
-            data-id="{{item.id}}"
-            catchtap="onMarkerTap"
-          >
-            <image
-              class="plan-marker-icon"
-              src="{{item.icon}}"
-              style="width: {{markerSize}}px; height: {{markerSize}}px; left: -{{markerSize / 2}}px; top: -{{markerSize / 2}}px"
-            />
-            <text wx:if="{{showLabels}}" class="plan-marker-label" style="top: {{markerSize / 2 + 1}}px; color: {{item.color}}">
-              {{item.name}}
-            </text>
-          </view>
-          </block>
-        </view>
-
-        <!-- 全屏时左上角悬浮图纸切换 -->
-        <view wx:if="{{fullscreen && sheets.length > 1}}" class="pm-float-top">
-          <scroll-view scroll-x class="pm-float-sheets" enable-flex>
-            <view
-              wx:for="{{sheets}}"
-              wx:key="id"
-              class="pm-chip pm-chip-sm {{sheetIndex === index ? 'active' : ''}}"
-              data-index="{{index}}"
-              catchtap="onSheetTab"
-            >
-              {{item.name}}
-            </view>
-          </scroll-view>
-        </view>
-
-        <!-- 右下角悬浮缩放、全屏与快捷放置工具条 -->
-        <view wx:if="{{imageError}}" class="pm-image-error">图纸图片加载失败</view>
-        <view wx:if="{{imageReady}}" class="pm-zoom-bar">
-          <view wx:if="{{!readOnly && fullscreen}}" class="pm-zoom-btn pm-zoom-primary" catchtap="openTypeSheet">
-            <image class="pm-icon-xs" src="/assets/icons/plus-white.svg" />
-            <text class="pm-zoom-text">放置</text>
-          </view>
-          <view class="pm-zoom-btn" catchtap="zoomOut"><image class="pm-icon-xs" src="/assets/icons/zoom-out.svg" /></view>
-          <view class="pm-zoom-btn" catchtap="zoomFit"><text class="pm-zoom-text">{{scaleText}}</text></view>
-          <view class="pm-zoom-btn" catchtap="zoomIn"><image class="pm-icon-xs" src="/assets/icons/zoom-in.svg" /></view>
-          <view class="pm-zoom-btn {{showLabels ? 'on' : ''}}" catchtap="toggleLabels">
-            <text class="pm-zoom-text">名称</text>
-          </view>
-          <view class="pm-zoom-btn {{fullscreen ? 'on' : ''}}" catchtap="toggleFullscreen">
-            <image class="pm-icon-xs" aria-label="{{fullscreen ? '退出全屏' : '全屏'}}" src="/assets/icons/{{fullscreen ? 'maximize-white' : 'maximize'}}.svg" />
-          </view>
-        </view>
-      </view>
-
-      <view wx:elif="{{!loading}}" class="pm-empty">
-        <image class="pm-icon-lg" src="/assets/icons/image-plus-muted.svg" />
-        <text class="pm-empty-title">还没有户型图</text>
-        <text class="pm-empty-sub">上传后自动收紧外围空白，支持双指缩放与全屏点选布点</text>
-        <button wx:if="{{!readOnly}}" class="pm-btn pm-btn-primary" bindtap="onUpload">上传户型图</button>
-      </view>
-    </view>
+    <view class="guide-pill">扫码登录</view>
   </view>
 
-  <!-- 侧栏 / 底部面板（全屏时隐藏，释放全部画布空间） -->
-  <view wx:if="{{!fullscreen}}" class="pm-side">
-    <view class="pm-side-head">
-      <view wx:if="{{summary}}" class="pm-summary-num">
-        <text class="pm-num-strong">{{summary.points}}</text>
-        <text class="pm-muted"> 个点位</text>
-      </view>
-      <view wx:if="{{!readOnly && summary.points}}" class="pm-quote-link" bindtap="generateQuote">
-        <image class="pm-icon-xs" src="/assets/icons/receipt.svg" />
-        <text>生成报价</text>
-      </view>
-    </view>
+  <view wx:if="{{loading}}" class="card mt-20">
+    <view class="skeleton" style="height: 460rpx" />
+  </view>
 
-    <view class="pm-seg">
-      <view class="pm-seg-item {{tab === 'legend' ? 'active' : ''}}" data-tab="legend" bindtap="onTab">图例 {{legend.length}}</view>
-      <view class="pm-seg-item {{tab === 'rooms' ? 'active' : ''}}" data-tab="rooms" bindtap="onTab">房间 {{rooms.length}}</view>
-    </view>
-
-    <scroll-view scroll-y class="pm-side-list">
-      <block wx:if="{{tab === 'legend'}}">
-        <view
-          wx:for="{{legend}}"
-          wx:key="value"
-          class="pm-list-item"
-          hover-class="list-item-hover"
-          data-index="{{index}}"
-          bindtap="onLegendTap"
-        >
-          <image class="pm-legend-icon" src="{{item.icon}}" />
-          <text class="pm-list-name">{{item.name}}</text>
-          <text class="pm-list-count">× {{item.count}}</text>
-        </view>
-        <view wx:if="{{!legend.length}}" class="pm-empty-hint">
-          还没有点位{{readOnly ? '' : '，点「放置设备」开始布置'}}
-        </view>
-      </block>
-      <block wx:else>
-        <view wx:for="{{rooms}}" wx:key="id" class="pm-list-item pm-room-item">
-          <view class="pm-room-row">
-            <text class="pm-list-name">{{item.name}}</text>
-            <text class="pm-muted">{{item.points}} 点</text>
-          </view>
-          <text class="pm-room-sub">{{item.linesText || '暂无设备'}}</text>
-        </view>
-        <view wx:if="{{!rooms.length}}" class="pm-empty-hint">还没有划分房间区域</view>
-      </block>
+  <block wx:else>
+    <scroll-view wx:if="{{sheets.length > 1}}" scroll-x class="sheet-tabs mt-20" enable-flex>
+      <view
+        wx:for="{{sheets}}"
+        wx:key="id"
+        class="sheet-tab {{sheetIndex === index ? 'active' : ''}}"
+        data-index="{{index}}"
+        bindtap="onSheetTab"
+      >
+        {{item.name}} <text class="sheet-count">{{item.pointCount}}</text>
+      </view>
     </scroll-view>
 
-    <view wx:if="{{!readOnly}}" class="pm-actions">
-      <button class="pm-btn pm-btn-outline" bindtap="onUpload">
-        <image class="pm-icon-xs" src="/assets/icons/image-plus.svg" />户型图
-      </button>
-      <button class="pm-btn pm-btn-primary" disabled="{{!imageReady}}" bindtap="openTypeSheet">
-        <image class="pm-icon-xs" src="/assets/icons/plus-white.svg" />放置设备
-      </button>
-    </view>
-    <button wx:if="{{!readOnly && smartSelect && summary.points}}" class="pm-btn pm-btn-outline" bindtap="onSmartSelect">按预算智能选型</button>
-  </view>
-
-  <!-- 放置 / 更换设备弹层：独立类名，彻底避免与图纸 .sheet 样式冲突，并适配横竖屏 -->
-  <block wx:if="{{typeSheet}}">
-    <view class="type-mask" catchtap="closeTypeSheet" />
-    <view class="type-modal">
-      <view class="type-modal-head">
-        <text class="type-modal-title">{{typeSheetFor === 'place' ? '选择要放置的设备' : '更换设备类型'}}</text>
-        <view class="type-modal-close" bindtap="closeTypeSheet">
-          <image class="pm-icon-sm" src="/assets/icons/x.svg" />
+    <view class="card mt-20">
+      <view wx:if="{{sheetUrl}}" class="plan-box" hover-class="btn-hover" bindtap="previewImage">
+        <image class="plan-img" src="{{sheetUrl}}" mode="aspectFit" />
+        <view class="plan-hint">
+          <image class="icon-xs" src="/assets/icons/zoom-in-white.svg" />
+          <text>点击全屏高清放大</text>
         </view>
       </view>
-      <scroll-view scroll-y class="type-modal-body">
-        <view wx:for="{{groups}}" wx:key="slug" wx:for-item="g" class="type-group">
-          <view class="type-group-label">
-            <view class="type-dot" style="background: {{g.color}}" />
-            <text>{{g.name}}</text>
-          </view>
-          <view class="type-grid">
-            <view
-              wx:for="{{g.types}}"
-              wx:key="value"
-              wx:for-item="t"
-              class="type-cell"
-              hover-class="list-item-hover"
-              data-type="{{t}}"
-              bindtap="onPickType"
-            >
-              <image class="type-icon" src="{{t.icon}}" mode="aspectFit" />
-              <text class="type-name">{{t.name}}</text>
-            </view>
-          </view>
+      <view wx:else class="empty">
+        <view class="empty-ring"><image class="icon-lg" src="/assets/icons/image-plus-muted.svg" /></view>
+        <text class="title">暂未上传平面图纸</text>
+        <text class="small">请前往 Eevee 桌面端上传户型图并布置点位</text>
+      </view>
+
+      <view class="row between mt-20">
+        <text class="small muted">只读图纸</text>
+        <text class="small num">{{summary.points}} 点位 · {{summary.rooms}} 房间 · {{summary.sheets}} 图纸</text>
+      </view>
+    </view>
+
+    <view class="seg mt-20">
+      <view class="seg-item {{tab === 'legend' ? 'active' : ''}}" data-tab="legend" bindtap="onTab">设备图例 {{legend.length}}</view>
+      <view class="seg-item {{tab === 'rooms' ? 'active' : ''}}" data-tab="rooms" bindtap="onTab">房间清单 {{rooms.length}}</view>
+    </view>
+
+    <view class="card card-flush mt-16">
+      <block wx:if="{{tab === 'legend'}}">
+        <view wx:for="{{legend}}" wx:key="value" class="list-item">
+          <image class="legend-icon" src="{{item.icon}}" mode="aspectFit" />
+          <text class="grow truncate">{{item.name}}</text>
+          <text class="num small muted">× {{item.count}}</text>
         </view>
-      </scroll-view>
+        <view wx:if="{{!legend.length}}" class="empty"><text class="small">暂无设备点位</text></view>
+      </block>
+      <block wx:else>
+        <view wx:for="{{rooms}}" wx:key="id" class="list-item room-row">
+          <view class="row between">
+            <text class="title truncate">{{item.name}}</text>
+            <text class="small muted shrink-0">{{item.points}} 点</text>
+          </view>
+          <text class="small muted mt-8">{{item.linesText || '暂无设备'}}</text>
+        </view>
+        <view wx:if="{{!rooms.length}}" class="empty"><text class="small">暂无已划分房间</text></view>
+      </block>
     </view>
   </block>
 </view>

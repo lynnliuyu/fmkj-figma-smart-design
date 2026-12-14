@@ -1,8 +1,7 @@
-const { api, upload, toast, absUrl } = require('../../utils/request')
-const { dateTime, yuan, quoteBadge, contractBadge } = require('../../utils/format')
+const { api, toast, absUrl } = require('../../utils/request')
+const { dateTime, yuan, quoteBadge } = require('../../utils/format')
 const { openDocument } = require('../../utils/route')
-const { pickImage } = require('../../utils/pick')
-const { getMeta } = require('../../utils/meta')
+const { scanAndConfirmWebLogin } = require('../../utils/web-login')
 const decorate = require('../../utils/decorate')
 const { guardVendorPage } = require('../../utils/auth')
 
@@ -15,19 +14,17 @@ Page({
     claiming: false,
     owner: null,
     summary: null,
+    preview: { hasTwin3d: false, twin3dFloorCount: 0, sheets: [] },
+    previewSheets: [],
+    sheetIndex: 0,
+    activeSheetUrl: '',
+    share: { enabled: false, token: null, path: null, hasPassword: false, expiresAt: null, expired: false, canManage: false, fullUrl: '' },
+    sharing: false,
     quotes: [],
-    contract: null,
-    documents: [],
-    archived: false,
-    sections: {},
-    stepLabels: ['信息', '点位', '报价', '合同', '归档'],
-    // 交付方案模板：当前模板卡片 + 底部抽屉
     proposal: null,
-    tplSheet: false,
-    tplLoading: false,
-    templates: [],
-    tplCurrent: '',
-    tplEditable: false,
+    proposalDoc: null,
+    plansDoc: null,
+    metaSummary: '',
   },
   version: -1,
 
@@ -47,14 +44,34 @@ Page({
     this.load().finally(() => wx.stopPullDownRefresh())
   },
 
+  onShareAppMessage() {
+    const p = this.data.p
+    const share = this.data.share
+    const titleBase = (p && p.displayName) || '全屋智能方案'
+    if (share && share.enabled && share.path && !share.expired) {
+      const card = {
+        title: titleBase + ' · 方案与 3D 预览',
+        path:
+          '/pages/webview/index?title=' +
+          encodeURIComponent(titleBase + ' · 方案预览') +
+          '&path=' +
+          encodeURIComponent(share.path),
+      }
+      if (this.data.activeSheetUrl) card.imageUrl = this.data.activeSheetUrl
+      return card
+    }
+    return { title: titleBase + ' · 繁梦空间', path: '/pages/need/index' }
+  },
+
   async load() {
     try {
       const d = await api.get('/projects/' + this.data.id, this.poolView ? { view: 'unassigned' } : undefined)
       if (d.unassigned) {
         const entry = d.unassigned
-        wx.setNavigationBarTitle({ title: '未分配项目' })
+        wx.setNavigationBarTitle({ title: '待领取需求' })
         this.setData({
-          loading: false, p: null,
+          loading: false,
+          p: null,
           unassigned: {
             ...entry,
             budgetText: entry.budget == null ? '待估算' : yuan(entry.budget),
@@ -66,18 +83,52 @@ Page({
       }
       const p = decorate.project(d.project)
       wx.setNavigationBarTitle({ title: p.displayName })
-      const c = d.contract
+      const preview = d.preview || { hasTwin3d: false, twin3dFloorCount: 0, sheets: [] }
+      const previewSheets = (preview.sheets || []).map((s) =>
+        Object.assign({}, s, { imageUrl: s.url ? absUrl(s.url) : '' }),
+      )
+      const safeIndex = Math.min(this.data.sheetIndex || 0, Math.max(0, previewSheets.length - 1))
+      const activeSheetUrl = previewSheets[safeIndex] ? previewSheets[safeIndex].imageUrl : ''
+      const rawShare = d.share || {}
+      const share = {
+        enabled: Boolean(rawShare.enabled),
+        token: rawShare.token || null,
+        path: rawShare.path || null,
+        hasPassword: Boolean(rawShare.hasPassword),
+        expiresAt: rawShare.expiresAt || null,
+        expired: Boolean(rawShare.expired),
+        canManage: Boolean(rawShare.canManage),
+        fullUrl: rawShare.path ? absUrl(rawShare.path) : '',
+      }
+      const docs = d.documents || []
+      const quotes = (d.quotes || []).map((q) => {
+        const totalDisplay = q.totalDisplay || (q.allPending ? '待定价' : yuan(q.total))
+        const isPending = Boolean(q.allPending) || totalDisplay === '待定价'
+        return Object.assign({}, q, {
+          totalDisplay,
+          isPending,
+          pendingHint: !isPending && q.pendingItems > 0 ? '含 ' + q.pendingItems + ' 项待定价' : '',
+          badge: quoteBadge(q.status),
+          printPath: '/print/quotes/' + q.id,
+        })
+      })
+      const metaParts = [p.place, p.platform, p.customerName].filter(Boolean)
       this.setData({
         loading: false,
         unassigned: null,
         p,
-        owner: d.owner,
-        archived: d.project.status === 'archived',
-        summary: Object.assign({}, d.summary, { totalText: yuan(d.summary.total) }),
-        quotes: d.quotes.map((q) => Object.assign({}, q, { totalText: yuan(q.total), badge: quoteBadge(q.status) })),
-        contract: c ? Object.assign({}, c, { amountText: yuan(c.amount), badge: contractBadge(c.status), received: c.payments.filter((x) => x.received).length }) : null,
-        documents: d.documents,
-        proposal: d.proposal ? Object.assign({}, d.proposal, { thumbUrl: absUrl(d.proposal.thumb) }) : null,
+        owner: d.owner || null,
+        summary: d.summary || { points: 0, rooms: 0, sheets: 0 },
+        preview,
+        previewSheets,
+        sheetIndex: safeIndex,
+        activeSheetUrl,
+        share,
+        quotes,
+        proposal: d.proposal || null,
+        proposalDoc: docs.find((x) => x.key === 'proposal') || null,
+        plansDoc: docs.find((x) => x.key === 'plans') || null,
+        metaSummary: metaParts.join(' · ') || '基础信息可在桌面端补充',
       })
     } catch (e) {
       this.setData({ loading: false, ...(e.status === 404 ? { unassigned: null, p: null } : {}) })
@@ -106,29 +157,105 @@ Page({
     }
   },
 
-  toggleSection(e) {
-    const key = e.currentTarget.dataset.key
-    this.setData({ ['sections.' + key]: !this.data.sections[key] })
+  selectSheet(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const sheet = this.data.previewSheets[index]
+    if (!sheet) return
+    this.setData({ sheetIndex: index, activeSheetUrl: sheet.imageUrl || '' })
+  },
+
+  previewSheetImage() {
+    const urls = this.data.previewSheets.map((s) => s.imageUrl).filter(Boolean)
+    if (!urls.length) return toast('当前图纸暂无底图')
+    wx.previewImage({ current: this.data.activeSheetUrl || urls[0], urls })
+  },
+
+  openPointMapReadOnly() {
+    wx.navigateTo({ url: '/pages/pointmap/index?id=' + this.data.id })
+  },
+
+  openQuotePreview(e) {
+    const path = e.currentTarget.dataset.path
+    const title = e.currentTarget.dataset.title || '报价单预览'
+    if (path) openDocument(path, title)
+  },
+
+  openDoc(e) {
+    const path = e.currentTarget.dataset.path
+    const title = e.currentTarget.dataset.title || '方案预览'
+    if (path) openDocument(path, title)
+  },
+
+  async ensureShareLink() {
+    if (this.data.sharing) return null
+    this.setData({ sharing: true })
+    try {
+      const res = await api.post('/projects/' + this.data.id + '/share', {})
+      const raw = (res && res.share) || {}
+      const share = {
+        enabled: Boolean(raw.enabled),
+        token: raw.token || null,
+        path: raw.path || null,
+        hasPassword: Boolean(raw.hasPassword),
+        expiresAt: raw.expiresAt || null,
+        expired: Boolean(raw.expired),
+        canManage: Boolean(raw.canManage),
+        fullUrl: raw.path ? absUrl(raw.path) : '',
+      }
+      this.setData({ share })
+      return share
+    } catch {
+      return null
+    } finally {
+      this.setData({ sharing: false })
+    }
+  },
+
+  async enableAndCopyShare() {
+    const current = this.data.share
+    if (current && current.enabled && current.fullUrl && !current.expired) {
+      wx.setClipboardData({
+        data: current.fullUrl,
+        success: () => toast('已复制业主免登录链接'),
+      })
+      return
+    }
+    if (!current.canManage) return toast('仅项目负责人可开启分享链接')
+    const created = await this.ensureShareLink()
+    if (created && created.fullUrl) {
+      wx.setClipboardData({
+        data: created.fullUrl,
+        success: () => toast('已开启并复制业主分享链接'),
+      })
+    }
+  },
+
+  async open3dPreview() {
+    if (!this.data.preview.hasTwin3d) return
+    const current = this.data.share
+    if (current && current.enabled && current.path && !current.expired) {
+      openDocument(current.path, (this.data.p ? this.data.p.displayName : '项目') + ' · 3D 预览')
+      return
+    }
+    if (!current.canManage) return toast('请由项目负责人开启分享后浏览 3D')
+    const created = await this.ensureShareLink()
+    if (created && created.path) {
+      openDocument(created.path, (this.data.p ? this.data.p.displayName : '项目') + ' · 3D 预览')
+    }
+  },
+
+  previewOwnerShare() {
+    const share = this.data.share
+    if (!share || !share.enabled || !share.path || share.expired) return
+    openDocument(share.path, (this.data.p ? this.data.p.displayName : '方案') + ' · 业主预览')
   },
 
   call() {
-    wx.makePhoneCall({ phoneNumber: this.data.p.customerPhone })
+    if (this.data.p && this.data.p.customerPhone) {
+      wx.makePhoneCall({ phoneNumber: this.data.p.customerPhone })
+    }
   },
-  edit() {
-    wx.navigateTo({ url: '/pages/project-edit/index?id=' + this.data.id })
-  },
-  openPointMap() {
-    wx.navigateTo({ url: '/pages/pointmap/index?id=' + this.data.id })
-  },
-  openQuote(e) {
-    wx.navigateTo({ url: '/pages/quote/index?id=' + e.currentTarget.dataset.id })
-  },
-  openContract() {
-    wx.navigateTo({ url: '/pages/contract/index?projectId=' + this.data.id })
-  },
-  openDoc(e) {
-    openDocument(e.currentTarget.dataset.path, e.currentTarget.dataset.title)
-  },
+
   openAiWithProject() {
     if (!this.data.p) return
     getApp().globalData.pending = {
@@ -138,113 +265,7 @@ Page({
     wx.switchTab({ url: '/pages/ai/index' })
   },
 
-  /** 打开模板抽屉：按缩略图、适合客户与会员等级挑选交付方案模板 */
-  async openTemplates() {
-    this.setData({ tplSheet: true, tplLoading: true })
-    try {
-      const d = await api.get('/projects/' + this.data.id + '/template')
-      this.setData({
-        tplLoading: false,
-        tplEditable: d.editable,
-        tplCurrent: d.current ? d.current.slug : '',
-        templates: d.options.map((t) => Object.assign({}, t, { thumbUrl: absUrl(t.thumb) })),
-      })
-    } catch (e) {
-      this.setData({ tplLoading: false, tplSheet: false })
-    }
-  },
-  closeTemplates() {
-    this.setData({ tplSheet: false })
-  },
-  async pickTemplate(e) {
-    const slug = e.currentTarget.dataset.slug
-    const t = this.data.templates.find((x) => x.slug === slug)
-    if (!t || slug === this.data.tplCurrent) return this.closeTemplates()
-    if (t.locked) return toast('「' + t.label + '」是 ' + t.tierBadge + ' 模板，升级会员后可用')
-    if (!this.data.tplEditable) return toast(this.data.archived ? '项目已归档，恢复后才能切换模板' : '你对该项目仅有查看权限')
-    wx.showLoading({ title: '正在切换', mask: true })
-    try {
-      await api.put('/projects/' + this.data.id + '/template', { template: slug })
-      wx.hideLoading()
-      toast('已切换为「' + t.label + '」')
-      this.setData({ tplSheet: false, tplCurrent: slug })
-      getApp().touchData()
-      this.load()
-    } catch (err) {
-      wx.hideLoading()
-    }
-  },
-  /** 在抽屉里预览某个模板套用本项目数据的效果（不切换） */
-  previewTemplate(e) {
-    const slug = e.currentTarget.dataset.slug
-    const t = this.data.templates.find((x) => x.slug === slug)
-    openDocument('/print/projects/' + this.data.id + '/proposal?template=' + encodeURIComponent(slug), (t ? t.label : '方案') + ' · 预览')
-  },
-  previewProposal() {
-    const p = this.data.proposal
-    if (!p) return
-    openDocument('/print/projects/' + this.data.id + '/proposal?template=' + encodeURIComponent(p.slug), p.label + ' · 方案预览')
-  },
-
-  nextStep() {
-    const section = this.data.p.progress.next.section
-    if (section === 'points') this.openPointMap()
-    else if (section === 'quotes') this.generateQuote()
-    else if (section === 'contract') this.openContract()
-    else if (section === 'archive') this.toggleArchive()
-  },
-
-  /** 上传户型图：自动收紧外围空白，无默认点位。 */
-  async uploadSheet() {
-    const img = await pickImage()
-    if (!img) return
-    const name = await new Promise((resolve) =>
-      wx.showModal({ title: '图纸名称', editable: true, placeholderText: '例如：一层平面图', success: (r) => resolve(r.confirm ? (r.content || '').trim() : null) }),
-    )
-    if (name === null) return
-    wx.showLoading({ title: '正在处理图纸', mask: true })
-    try {
-      const r = await upload('/projects/' + this.data.id + '/sheets?mode=none', img.path, { name })
-      wx.hideLoading()
-      toast('已添加图纸「' + r.sheetName + '」')
-      getApp().touchData()
-      this.openPointMap()
-    } catch (e) {
-      wx.hideLoading()
-    }
-  },
-
-  async generateQuote() {
-    const m = await getMeta()
-    wx.showActionSheet({
-      itemList: m.pointScopes.map((s) => s.fullLabel),
-      success: async (r) => {
-        wx.showLoading({ title: '正在生成', mask: true })
-        try {
-          const d = await api.post('/projects/' + this.data.id + '/quotes', { scope: m.pointScopes[r.tapIndex].value })
-          wx.hideLoading()
-          getApp().touchData()
-          wx.navigateTo({ url: '/pages/quote/index?id=' + d.quoteId })
-          if (d.pending) toast(d.pending + ' 个点位待选型，未计入报价')
-        } catch (e) {
-          wx.hideLoading()
-        }
-      },
-    })
-  },
-
-  toggleArchive() {
-    const archived = this.data.archived
-    wx.showModal({
-      title: archived ? '恢复项目' : '归档项目',
-      content: archived ? '恢复后项目回到「进行中」，可以继续修改。' : '归档后点位、报价、合同都转为只读，之后可以随时恢复。',
-      success: async (r) => {
-        if (!r.confirm) return
-        await api.put('/projects/' + this.data.id, { status: archived ? 'active' : 'archived' })
-        getApp().touchData()
-        toast(archived ? '已恢复' : '已归档')
-        this.load()
-      },
-    })
+  scanWebLogin() {
+    scanAndConfirmWebLogin()
   },
 })

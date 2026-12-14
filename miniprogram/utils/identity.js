@@ -23,10 +23,8 @@ const TABS = {
     { pagePath: 'pages/mine/index', text: '我的', icon: 'mine' },
   ],
   [VENDOR]: [
-    { pagePath: 'pages/home/index', text: '工作台', icon: 'home' },
-    { pagePath: 'pages/projects/index', text: '项目', icon: 'projects' },
     { pagePath: 'pages/ai/index', text: 'AI 助手', icon: 'ai' },
-    { pagePath: 'pages/products/index', text: '产品库', icon: 'products' },
+    { pagePath: 'pages/projects/index', text: '项目', icon: 'projects' },
     { pagePath: 'pages/mine/index', text: '我的', icon: 'mine' },
   ],
 }

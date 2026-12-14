@@ -7,9 +7,9 @@ function mapHref(href) {
   if ((m = href.match(/^\/projects\/([^/?#]+)\/contract/))) return '/pages/contract/index?projectId=' + m[1]
   if ((m = href.match(/^\/projects\/([^/?#]+)\/(quotes|archive)/))) return '/pages/project/index?id=' + m[1]
   if ((m = href.match(/^\/projects\/([^/?#]+)$/)) && m[1] !== 'new') return '/pages/project/index?id=' + m[1]
-  if (href.indexOf('/products') === 0) return 'tab:/pages/products/index'
+  if (href.indexOf('/products') === 0) return '/pages/products/index'
   if (href.indexOf('/projects') === 0) return 'tab:/pages/projects/index'
-  if (href.indexOf('/print/') === 0) return 'web:' + href
+  if (href.indexOf('/print/') === 0 || href.indexOf('/share/') === 0) return 'web:' + href
   return null
 }
 

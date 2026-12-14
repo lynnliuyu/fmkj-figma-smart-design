@@ -7,9 +7,21 @@ const { getMeta } = require('../../utils/meta')
 const config = require('../../config')
 
 Page({
-  data: { me: {}, guest: true, identityLabel: '', initial: '', companyName: '', pluginCount: 0, host: '', version: config.VERSION, editing: false, redeeming: false, redeemCode: '', form: { name: '', phone: '' }, saving: false },
+  data: {
+    me: {},
+    guest: true,
+    identityLabel: '',
+    initial: '',
+    companyName: '',
+    version: config.VERSION,
+    editing: false,
+    redeeming: false,
+    redeemCode: '',
+    form: { name: '', phone: '' },
+    saving: false,
+  },
 
-  /** 编辑资料 / 兑换抽屉打开时隐藏悬浮 Dock */
+  /** 编辑资料 / 积分兑换抽屉打开时隐藏悬浮 Dock */
   updateTabBar() {
     setTabBarHidden(this, this.data.editing || this.data.redeeming)
   },
@@ -39,7 +51,6 @@ Page({
     this.setData({ guest, identityLabel: guest ? '业主版' : '集成商版' })
     if (guest) return
     if (!requireLogin()) return
-    this.setData({ host: config.BASE_URL.replace(/^https?:\/\//, '') })
     this.load().catch(() => null)
     consumePendingWebLogin()
   },
@@ -51,7 +62,7 @@ Page({
     getMeta()
       .then((m) => {
         this.meta = m
-        this.setData({ companyName: m.company.name, pluginCount: m.plugins.length })
+        this.setData({ companyName: (m.company && m.company.name) || '' })
       })
       .catch(() => null)
   },
@@ -78,7 +89,7 @@ Page({
   async submitRedeem() {
     const code = (this.data.redeemCode || '').trim()
     if (this.data.saving) return
-    if (!code) return toast('请输入兑换码')
+    if (!code) return toast('请输入积分兑换码')
     this.setData({ saving: true })
     try {
       const res = await api.post('/me/redeem', { code })
@@ -128,7 +139,7 @@ Page({
     wx.showModal({
       title: '解除微信绑定',
       content: '解除后需要重新用账号密码绑定，其他用微信登录的设备会退出登录。',
-      confirmColor: '#a51d24',
+      confirmColor: '#b91c1c',
       success: async (r) => {
         if (!r.confirm) return
         await api.del('/me/wechat')
@@ -146,7 +157,10 @@ Page({
     if (!c) return
     wx.showModal({
       title: c.name,
-      content: [c.slogan, c.phone && '电话：' + c.phone, c.email && '邮箱：' + c.email, c.address && '地址：' + c.address].filter(Boolean).join('\n') || '在网页版「设置」里填写公司抬头和联系方式',
+      content:
+        [c.slogan, c.phone && '电话：' + c.phone, c.email && '邮箱：' + c.email, c.address && '地址：' + c.address]
+          .filter(Boolean)
+          .join('\n') || '在 Eevee 桌面端「设置」里维护公司抬头与联系方式',
       showCancel: false,
     })
   },
@@ -156,10 +170,6 @@ Page({
       return
     }
     toast('请在微信公众平台查看《用户隐私保护指引》')
-  },
-  plugins() {
-    const list = (this.meta && this.meta.plugins) || []
-    wx.showModal({ title: '已启用插件', content: list.map((p) => p.name).join('\n') || '没有启用的插件', showCancel: false })
   },
   logout() {
     wx.showModal({ title: '退出登录', content: '确定退出当前账号？', success: (r) => r.confirm && logout() })

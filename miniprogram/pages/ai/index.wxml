@@ -1,10 +1,10 @@
 <view class="ai">
   <view class="topbar">
     <view class="chip project-chip {{project ? 'project-chip-active' : ''}}" hover-class="btn-hover" bindtap="pickProject">
-      <image class="icon-sm" src="/assets/icons/folder.svg" />
-      <text class="truncate">{{project ? project.name : '未关联项目'}}</text>
-      <view wx:if="{{project}}" class="hit-box" catchtap="clearProject"><image class="icon-sm" src="/assets/icons/x-muted.svg" /></view>
-      <image wx:else class="icon-sm" src="/assets/icons/chevron-down-muted.svg" />
+      <image class="icon-xs" src="/assets/icons/folder-muted.svg" />
+      <text class="truncate">{{project ? project.name : '关联项目'}}</text>
+      <view wx:if="{{project}}" class="hit-box" catchtap="clearProject"><image class="icon-xs" src="/assets/icons/x-muted.svg" /></view>
+      <image wx:else class="icon-xs" src="/assets/icons/chevron-down-muted.svg" />
     </view>
     <view class="row gap-8">
       <view class="credits-pill">
@@ -18,29 +18,27 @@
 
   <view wx:if="{{!aiReady}}" class="notice notice-warning warn">
     <image class="icon-sm" src="/assets/icons/alert.svg" />
-    <text>服务器还没有配置 AI 密钥（DEEPSEEK_API_KEY），请联系管理员。</text>
+    <text>AI 服务暂未就绪，请联系管理员检查服务端配置。</text>
   </view>
 
   <view wx:if="{{!messages.length}}" class="welcome">
-    <view class="welcome-head">
-      <view class="welcome-icon">
-        <image class="icon" src="/assets/icons/sparkles-white.svg" />
-      </view>
-      <view class="display welcome-title mt-24">{{project ? '关于「' + project.name + '」，想做点什么？' : '全屋智能 AI 设计助手'}}</view>
-      <view class="small muted mt-8">项目修改会同步到电脑端。</view>
+    <view class="welcome-mark">
+      <image class="icon" src="/assets/icons/sparkles-brand.svg" />
     </view>
-
-    <view class="task-grid mt-24">
-      <view wx:for="{{quickTasks}}" wx:key="title" class="task-row list-item" hover-class="list-item-hover" data-prompt="{{item.prompt}}" bindtap="useQuickTask">
-        <view class="grow">
-          <view class="title">{{item.title}}</view>
-          <view class="small muted mt-4">{{item.desc}}</view>
-        </view>
-        <image class="icon-sm shrink-0" src="/assets/icons/arrow-up-right-muted.svg" />
+    <view class="welcome-title">{{project ? '聊聊「' + project.name + '」' : '丢一张户型图，或直接提问'}}</view>
+    <view class="quick-chips">
+      <view
+        wx:for="{{quickChips}}"
+        wx:key="label"
+        class="quick-chip"
+        hover-class="btn-hover"
+        data-prompt="{{item.prompt}}"
+        bindtap="useQuickChip"
+      >
+        <text>{{item.label}}</text>
       </view>
     </view>
-
-
+    <view class="welcome-foot">画图布点与 3D 建模请前往 Eevee 桌面端</view>
   </view>
 
   <view class="msgs">
@@ -71,7 +69,7 @@
           <view wx:if="{{!item.reasoningCollapsed}}" class="reasoning-body">{{item.reasoning}}</view>
         </view>
         <rich-text wx:if="{{item.html}}" class="answer {{item.error ? 'error' : ''}}" nodes="{{item.html}}" user-select />
-        <view wx:if="{{item.pending && !item.html && !item.reasoning}}" class="small muted thinking">{{item.status || (item.tools.length ? '正在继续处理…' : '思考中…')}}</view>
+        <view wx:if="{{item.pending && !item.html && !item.reasoning}}" class="small muted thinking">{{item.status || (item.tools.length ? '正在处理…' : '思考中…')}}</view>
         <view wx:elif="{{item.pending && item.status}}" class="small muted thinking">{{item.status}}</view>
         <view wx:if="{{!item.pending && item.text}}" class="row gap-16 msg-actions">
           <text class="small muted copy-btn" data-index="{{index}}" bindtap="copy">复制</text>
@@ -94,18 +92,13 @@
       </view>
     </view>
 
-    <view class="composer-bar">
-      <view wx:if="{{templates.length}}" class="tool-chip" hover-class="btn-hover" bindtap="openTemplateSheet">
-        <image class="icon-xs" src="/assets/icons/wand.svg" />
-        <text>技能模板</text>
-      </view>
-      <view class="tool-chip" hover-class="btn-hover" bindtap="addImage">
-        <image class="icon-xs" src="/assets/icons/image-plus.svg" />
-        <text>传图纸</text>
-      </view>
-    </view>
-
     <view class="composer-box">
+      <view class="composer-tool" hover-class="btn-hover" bindtap="addImage" aria-label="上传户型图或照片">
+        <image class="icon-sm" src="/assets/icons/image-plus.svg" />
+      </view>
+      <view wx:if="{{templates.length}}" class="composer-tool" hover-class="btn-hover" bindtap="openTemplateSheet" aria-label="快捷模板">
+        <image class="icon-sm" src="/assets/icons/wand.svg" />
+      </view>
       <textarea
         class="composer-input"
         value="{{input}}"
@@ -114,12 +107,12 @@
         adjust-position="{{false}}"
         bindkeyboardheightchange="onKeyboardHeight"
         show-confirm-bar="{{false}}"
-        placeholder="{{attachments.length ? '补充说明，或直接发送让 AI 处理图纸' : '输入指令，例如：新建项目并生成报价'}}"
+        placeholder="{{attachments.length ? '补充说明，或直接发送让 AI 看图分析' : '输入问题，或发一张户型图…'}}"
         placeholder-class="placeholder"
         bindinput="onInput"
       />
       <view class="send {{streaming || input || attachments.length ? '' : 'disabled'}}" hover-class="btn-hover" bindtap="onSendTap">
-        <image class="icon" src="{{streaming ? '/assets/icons/stop-white.svg' : '/assets/icons/arrow-up-white.svg'}}" />
+        <image class="icon-sm" src="{{streaming ? '/assets/icons/stop-white.svg' : '/assets/icons/arrow-up-white.svg'}}" />
       </view>
     </view>
   </view>
@@ -131,15 +124,15 @@
       <view class="sheet-head">
         <view>
           <text class="h2">关联项目上下文</text>
-          <view class="small muted mt-4">关联后 AI 可直接读取或修改该项目的点位、报价与合同</view>
+          <view class="small muted mt-4">关联后 AI 可结合该项目信息为你解答</view>
         </view>
         <view class="sheet-close" hover-class="btn-hover" bindtap="closeProjectSheet"><image class="icon-sm" src="/assets/icons/x.svg" /></view>
       </view>
       <scroll-view scroll-y class="sheet-body history">
         <view class="list-item" hover-class="list-item-hover" data-id="" bindtap="selectProject">
           <view class="grow">
-            <view class="{{!project ? 'num' : ''}}">不关联项目（自由问答 / 新建项目）</view>
-            <view class="small muted mt-4">适合咨询产品选型或直接让 AI 创建新项目</view>
+            <view class="{{!project ? 'num' : ''}}">不关联项目（自由问答）</view>
+            <view class="small muted mt-4">咨询产品选型、方案思路或拍户型图提问</view>
           </view>
           <image wx:if="{{!project}}" class="icon-sm shrink-0" src="/assets/icons/check.svg" />
         </view>
@@ -157,14 +150,14 @@
     </view>
   </block>
 
-  <!-- 技能模板抽屉 -->
+  <!-- 快捷模板抽屉 -->
   <block wx:if="{{showTemplateSheet}}">
     <view class="mask" bindtap="closeTemplateSheet" />
     <view class="sheet">
       <view class="sheet-head">
         <view>
-          <text class="h2">AI 技能模板</text>
-          <view class="small muted mt-4">点选填入指令并自动匹配推荐模型</view>
+          <text class="h2">快捷提问模板</text>
+          <view class="small muted mt-4">点选填入常用提问词</view>
         </view>
         <view class="sheet-close" hover-class="btn-hover" bindtap="closeTemplateSheet"><image class="icon-sm" src="/assets/icons/x.svg" /></view>
       </view>
@@ -172,7 +165,7 @@
         <view wx:for="{{templates}}" wx:key="id" class="model-card" hover-class="list-item-hover" data-id="{{item.id}}" bindtap="selectTemplate">
           <view class="grow">
             <view class="row gap-8">
-              <text class="badge">{{item.category || '技能'}}</text>
+              <text class="badge">{{item.category || '提问'}}</text>
               <text class="model-name">{{item.name}}</text>
             </view>
             <view wx:if="{{item.description}}" class="small muted mt-8">{{item.description}}</view>
@@ -183,6 +176,7 @@
     </view>
   </block>
 
+  <!-- 最近对话抽屉 -->
   <block wx:if="{{showHistory}}">
     <view class="mask" bindtap="closeHistory" />
     <view class="sheet">
@@ -196,7 +190,7 @@
           <view class="title">对话加载失败</view><view class="small muted mt-8">{{historyError}}</view>
           <button class="btn btn-outline mt-16" bindtap="retryHistory">重试</button>
         </view>
-        <view wx:elif="{{!conversations.length}}" class="empty small">还没有对话</view>
+        <view wx:elif="{{!conversations.length}}" class="empty small">还没有历史对话</view>
         <view wx:for="{{historyLoading || historyError ? [] : conversations}}" wx:key="id" class="list-item" hover-class="list-item-hover" data-id="{{item.id}}" bindtap="openConversation" bindlongpress="deleteConversation">
           <view class="grow">
             <view class="truncate {{item.id === conversationId ? 'num' : ''}}">{{item.title}}</view>

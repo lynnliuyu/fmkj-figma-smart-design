@@ -92,7 +92,7 @@ describe('小程序双身份', () => {
     expect(() => identity.setIdentity('admin')).toThrow('INVALID_IDENTITY')
   })
 
-  it('两套底部导航，业主四项、集成商五项', () => {
+  it('两套底部导航，业主四项、集成商极简三项', () => {
     const { load } = harness()
     const identity = load('utils/identity.js')
     expect(identity.tabsFor('owner').map((t: { text: string }) => t.text)).toEqual([
@@ -102,10 +102,8 @@ describe('小程序双身份', () => {
       '我的',
     ])
     expect(identity.tabsFor('vendor').map((t: { text: string }) => t.text)).toEqual([
-      '工作台',
-      '项目',
       'AI 助手',
-      '产品库',
+      '项目',
       '我的',
     ])
     // 未选身份时按集成商渲染，避免业主菜单闪现在员工手机上。
@@ -300,9 +298,9 @@ describe('界面绑定与业主侧可达性', () => {
     bar.setCovered(true)
     storage.set(IDENTITY_KEY, 'vendor')
     bar.sync('pages/mine/index')
-    expect(bar.data.selected).toBe(4)
+    expect(bar.data.selected).toBe(2)
     expect(bar.data.covered).toBe(false)
-    expect(bar.data.list.length).toBe(5)
+    expect(bar.data.list.length).toBe(3)
   })
 })
 
