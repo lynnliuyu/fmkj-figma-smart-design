@@ -86,7 +86,11 @@ it('解析 15 房图例、保留 5890mm 门洞并按空间和已有家具补齐�
     shell.furniture?.filter(({ roomId }) => roomId === `room_${room}`) ?? []
   expect(furnishings(4).some(({ assetId }) => assetId === 'bathtub')).toBe(false)
   expect(furnishings(5).map(({ assetId }) => assetId)).toEqual(['washer_dryer'])
-  expect(furnishings(6).map(({ assetId }) => assetId)).toEqual(['bathroom_vanity', 'bathtub'])
+  expect(furnishings(6).map(({ assetId }) => assetId)).toEqual([
+    'bathroom_vanity',
+    'bathtub',
+    'mirror_cabinet',
+  ])
   expect(furnishings(7).map(({ assetId }) => assetId)).toEqual(['wall_boiler'])
   expect(furnishings(8).map(({ assetId }) => assetId)).toEqual(['bed_double', 'nightstand'])
   expect(furnishings(9).map(({ assetId }) => assetId)).toEqual(['bed_master_king', 'nightstand'])

@@ -45,3 +45,13 @@ export const DEFAULT_STUDIO_VISUAL_CONFIG: StudioVisualConfig = {
     // 注：washer_dryer / ac_wall_indoor / air_purifier 及 Issue #439 新增 35 件精模在 glbAdapter.ts 的 GLB_ASSET_OVERRIDES 中合并注册
   ]),
 };
+
+/**
+ * 大平层/豪宅高频程序化建筑极简白模清单（Issue #648）：
+ * 无需外部 .glb 覆盖，直接由 `twin-3d/src/assets/luxuryPenthouseAssets.ts` 合批生成低 DrawCall 高精度白模。
+ */
+export const LUXURY_PENTHOUSE_PROCEDURAL_ASSET_IDS = [
+  'elevator_door',
+  'closet_island',
+  'activity_table',
+] as const;

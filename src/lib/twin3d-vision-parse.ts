@@ -2,10 +2,14 @@ import type { ScaleSource } from '@/board/core/scale'
 import { SHEET } from '@/lib/sheet-spec'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import {
+  ACTIVITY_TABLE_LABEL_RE,
+  ISLAND_DINING_LABEL_RE,
+  STUDY_DESK_LABEL_RE,
   normalizeFurnitureAssetId,
   resolveTwin3dFurnitureAssetId,
   resolveTwin3dOpeningType,
   resolveTwin3dWallType,
+  type SupportedTwin3dFurnitureAssetId,
 } from '@/lib/twin3d-assets'
 import { clampParsedFurnitureSize, fitAndClampVisionFurniture } from '@/lib/twin3d-furniture-fit'
 import { furnishEmptyTwin3dRooms, pointInTwin3dPolygon } from '@/lib/twin3d-furnishing-fallback'
@@ -134,6 +138,72 @@ const LIVING_OR_BEDROOM_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>([
   'bedroom',
 ])
 const TERRACE_OR_BALCONY_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>(['terrace', 'balcony'])
+const ACTIVITY_ROOM_NAME_RE =
+  /(?:多功能|活动室|家庭室|家庭厅|家庭活动|亲子|手工|画室|桌游|休闲室|娱乐|茶室|multi[_\s-]*purpose|activity|family[_\s-]*room|hobby|studio|play[_\s-]*room)/iu
+const STUDY_ROOM_NAME_RE = /(?:书房|办公|工作间|工作室|study|office|workroom)/iu
+const CLOSET_ROOM_NAME_RE = /(?:衣帽间|储衣间|更衣室|closet|wardrobe|vestidor|гардероб)/iu
+const COFFEE_TABLE_EXPLICIT_LABEL_RE = /(?:茶几|coffee[_\s-]*table)/iu
+const LONG_ACTIVITY_TABLE_MIN_MM = 1600
+
+function refineVisionFurnitureAssetByRoomAndSize(opts: {
+  assetId: SupportedTwin3dFurnitureAssetId
+  label?: string
+  room: Twin3dRoomSpec | null
+  rawSize?: { width?: number; depth?: number; height?: number }
+}): SupportedTwin3dFurnitureAssetId {
+  const { assetId, label, room, rawSize } = opts
+  const rawLengthMm = Math.max(rawSize?.width ?? 0, rawSize?.depth ?? 0)
+
+  // 1) 餐岛一体 / 餐厅带岛台房间内的餐桌或岛台准确路由至 island_dining_combo
+  if (
+    (assetId === 'dining_table' || assetId === 'kitchen_island') &&
+    room &&
+    ISLAND_DINING_LABEL_RE.test(room.name) &&
+    (rawLengthMm === 0 || rawLengthMm >= LONG_ACTIVITY_TABLE_MIN_MM)
+  ) {
+    return 'island_dining_combo'
+  }
+
+  // 2) 衣帽间中岛误识为厨房中岛时自动纠正为 closet_island
+  if (
+    assetId === 'kitchen_island' &&
+    room &&
+    (room.type === 'closet' || CLOSET_ROOM_NAME_RE.test(room.name))
+  ) {
+    return 'closet_island'
+  }
+
+  // 3) 多功能房 / 家庭活动室 / 书房 / 大尺寸长桌（length >= 1.6m）杜绝错配成矮茶几 coffee_table_rect
+  if (assetId === 'coffee_table_rect') {
+    const isMultiPurposeRoom = Boolean(room && ACTIVITY_ROOM_NAME_RE.test(room.name))
+    const isStudyRoom = Boolean(
+      room && (room.type === 'study' || STUDY_ROOM_NAME_RE.test(room.name)),
+    )
+    const isLivingRoom = Boolean(room && (room.type === 'living' || room.type === 'living_dining'))
+    const explicitCoffeeLabel = Boolean(label && COFFEE_TABLE_EXPLICIT_LABEL_RE.test(label))
+
+    if (isMultiPurposeRoom) {
+      return label && STUDY_DESK_LABEL_RE.test(label) ? 'desk_study' : 'activity_table'
+    }
+    if (isStudyRoom) {
+      if (
+        rawLengthMm >= LONG_ACTIVITY_TABLE_MIN_MM ||
+        (label && ACTIVITY_TABLE_LABEL_RE.test(label))
+      ) {
+        return 'activity_table'
+      }
+      return 'desk_study'
+    }
+    if (rawLengthMm >= LONG_ACTIVITY_TABLE_MIN_MM && !isLivingRoom) {
+      return label && STUDY_DESK_LABEL_RE.test(label) ? 'desk_study' : 'activity_table'
+    }
+    if (rawLengthMm >= 1900 && isLivingRoom && !explicitCoffeeLabel && label && /桌/u.test(label)) {
+      return 'activity_table'
+    }
+  }
+
+  return assetId
+}
 const OUTDOOR_CLUTTER_EXEMPT_ASSETS = new Set<string>([
   'courtyard_tree',
   'pergola_slatted',
@@ -787,6 +857,7 @@ export function parseAndAlignTwin3dVisionResult(
 
   const roomBounds = pointsBounds(rooms.flatMap((r) => r.polygon))
 
+  const roomsById = new Map(rooms.map((r) => [r.id, r]))
   const rawFurniture = Array.isArray(raw.furniture) ? raw.furniture : []
   const stagedFurniture: Array<{ item: Twin3dFurnitureSpec; dependsOn?: string }> = []
   const acceptedItemIds = new Set<string>()
@@ -794,14 +865,14 @@ export function parseAndAlignTwin3dVisionResult(
     const entry = rawFurniture[i]
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
     const f = entry as Record<string, unknown>
-    const assetId = resolveTwin3dFurnitureAssetId({
+    const initialAssetId = resolveTwin3dFurnitureAssetId({
       assetId: f.assetId,
       asset_id: f.asset_id,
       category: f.category,
       label: f.label,
       name: f.name,
     })
-    if (!assetId) continue
+    if (!initialAssetId) continue
     const placement = sanitizePlacement(
       f,
       unitScale,
@@ -818,6 +889,16 @@ export function parseAndAlignTwin3dVisionResult(
     const label =
       typeof rawLabel === 'string' && rawLabel.trim() ? rawLabel.trim().slice(0, 48) : undefined
     const roomId = resolveRoomRef(f.roomId ?? f.room_id, roomIdRemap, roomIds)
+    const targetRoom =
+      (roomId ? roomsById.get(roomId) : undefined) ??
+      (placement.mode === 'world' ? findRoomAt(placement.position[0], placement.position[1]) : null)
+    const rawParsedSize = parseFurnitureSize(f.size, unitScale)
+    const assetId = refineVisionFurnitureAssetByRoomAndSize({
+      assetId: initialAssetId,
+      label,
+      room: targetRoom,
+      rawSize: rawParsedSize,
+    })
     // 外缘杂块过滤：无合法所属房间且远离建筑房间包络的浮空杂块（如图例区误识别块）直接丢弃
     if (placement.mode === 'world' && !roomId) {
       const [px, py] = placement.position
@@ -839,7 +920,7 @@ export function parseAndAlignTwin3dVisionResult(
         }
       }
     }
-    const size = clampParsedFurnitureSize(assetId, parseFurnitureSize(f.size, unitScale))
+    const size = clampParsedFurnitureSize(assetId, rawParsedSize)
     stagedFurniture.push({
       item: {
         id,

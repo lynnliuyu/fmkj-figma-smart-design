@@ -13,9 +13,18 @@ const SMALL_BEDROOM_AREA_MM2 = 10_000_000
 const NARROW_BEDROOM_SPAN_MM = 2600
 const MASTER_KING_MIN_SPAN_MM = 2800
 const SMALL_OR_KIDS_ROOM_RE = /(?:儿童|小孩|保姆|单人|kids?|child|single|nursery)/i
-const STUDY_WITH_BED_RE = /(?:卧|床|客房|多功|榻榻米|guest|bed|tatami)/i
+const STUDY_WITH_BED_RE = /(?:卧|床|客房|榻榻米|guest|bed|tatami)/i
+const ACTIVITY_ROOM_RE =
+  /(?:多功能|活动室|家庭室|家庭活动|亲子|手工|画室|桌游|multi[_\s-]*purpose|activity|family[_\s-]*room)/iu
+const ISLAND_DINING_ROOM_RE =
+  /(?:餐岛|带岛台|岛台餐桌|西厨岛台|island[_\s-]*dining|dining[_\s-]*island)/iu
 const PANTRY_UTILITY_RE = /(?:储藏|家政|杂物|pantry|despensa|storage)/i
 const BOILER_UTILITY_RE = /(?:锅炉|设备|热泵|boiler|котельн)/i
+const WALK_IN_CLOSET_ISLAND_MIN_AREA_MM2 = 9_000_000
+const WALK_IN_CLOSET_ISLAND_MIN_SPAN_MM = 2800
+const MIRROR_CABINET_ELEVATION_MM = 1320
+const MIRROR_CABINET_DEPTH_MM = 160
+const MIRROR_CABINET_HEIGHT_MM = 750
 
 const BED_FURNISHINGS: Record<Twin3dBedAssetId, Furnishing> = {
   bed_master_king: ['bed_master_king', 1800, 2100],
@@ -234,10 +243,162 @@ function resolveFallbackFurnishingsForRoom(
     const bedId = selectBedroomBedAsset(room, regularBedroomIndex)
     return [BED_FURNISHINGS[bedId], NIGHTSTAND_FURNISHING]
   }
-  if (room.type === 'study' && STUDY_WITH_BED_RE.test(room.name)) {
-    return [BED_FURNISHINGS.bed_single, ['desk_study', 1200, 600]]
+  if (
+    (room.type === 'dining' || room.type === 'living_dining' || room.type === 'kitchen') &&
+    ISLAND_DINING_ROOM_RE.test(room.name)
+  ) {
+    return [
+      ['island_dining_combo', 2600, 900],
+      ['dining_chair', 480, 500],
+    ]
+  }
+  if (room.type === 'study') {
+    if (STUDY_WITH_BED_RE.test(room.name)) {
+      return [BED_FURNISHINGS.bed_single, ['desk_study', 1200, 600]]
+    }
+    if (ACTIVITY_ROOM_RE.test(room.name)) {
+      return [
+        ['activity_table', 2100, 920],
+        ['dining_chair', 480, 500],
+      ]
+    }
+  }
+  if (
+    room.type === 'closet' &&
+    polygonArea(room.polygon) >= WALK_IN_CLOSET_ISLAND_MIN_AREA_MM2 &&
+    polygonMinSpan(room.polygon) >= WALK_IN_CLOSET_ISLAND_MIN_SPAN_MM
+  ) {
+    return [['closet_island', 1500, 760]]
   }
   return FURNISHINGS[room.type] ?? []
+}
+
+function buildMirrorCabinetAboveVanity(
+  room: Twin3dRoomSpec,
+  vanity: Twin3dFurnitureSpec,
+  walls: Twin3dShell['walls'],
+  usedIds: Set<string>,
+): Twin3dFurnitureSpec | null {
+  const defaultVanity = getDefaultFurnitureFootprint(vanity.assetId)
+  const vanityW = vanity.size?.width ?? defaultVanity.width
+  const vanityD = vanity.size?.depth ?? defaultVanity.depth
+  const mirrorW = Math.round(Math.max(500, Math.min(1800, vanityW)))
+  const baseId = `fallback_${room.id}_mirror_cabinet`
+  let id = baseId
+  for (let suffix = 2; usedIds.has(id); suffix += 1) id = `${baseId}_${suffix}`
+
+  if (vanity.placement.mode === 'wall_attach') {
+    usedIds.add(id)
+    return {
+      id,
+      assetId: 'mirror_cabinet',
+      roomId: room.id,
+      placement: {
+        ...vanity.placement,
+        roomId: vanity.placement.roomId ?? room.id,
+        elevation: MIRROR_CABINET_ELEVATION_MM,
+      },
+      size: {
+        width: mirrorW,
+        depth: MIRROR_CABINET_DEPTH_MM,
+        height: MIRROR_CABINET_HEIGHT_MM,
+      },
+    }
+  }
+
+  if (vanity.placement.mode !== 'world') return null
+
+  const rotDeg = vanity.placement.rotationDeg ?? 0
+  const rotRad = (rotDeg * Math.PI) / 180
+  const fwdX = Math.sin(rotRad)
+  const fwdY = Math.cos(rotRad)
+  const backX = vanity.placement.position[0] - fwdX * (vanityD * 0.5)
+  const backY = vanity.placement.position[1] - fwdY * (vanityD * 0.5)
+
+  // 优先吸附台盆背后的真实浴室墙段（wall_attach 0mm 精准贴墙，避免空中悬浮）
+  let bestWall: {
+    wallId: string
+    side: 'left' | 'right'
+    offsetAlongWall: number
+    gap: number
+  } | null = null
+  for (const wall of walls) {
+    const dx = wall.end[0] - wall.start[0]
+    const dy = wall.end[1] - wall.start[1]
+    const len = Math.hypot(dx, dy)
+    if (len < 300) continue
+    const tx = dx / len
+    const ty = dy / len
+    // 墙体走向需与台盆背板近似平行（法线与台盆朝向一致）
+    if (Math.abs(tx * fwdX + ty * fwdY) > 0.25) continue
+    const relX = backX - wall.start[0]
+    const relY = backY - wall.start[1]
+    const sAlong = relX * tx + relY * ty
+    if (sAlong < -120 || sAlong > len + 120) continue
+    const signedPerp = relX * -ty + relY * tx
+    const side: 'left' | 'right' = signedPerp >= 0 ? 'right' : 'left'
+    const nx = side === 'right' ? -ty : ty
+    const ny = side === 'right' ? tx : -tx
+    // 确认镜柜法线朝向与台盆一致（朝室内正对使用者）
+    if (nx * fwdX + ny * fwdY < 0.7) continue
+    const halfThick = (wall.thickness ?? 240) * 0.5
+    const surfaceGap = Math.abs(Math.abs(signedPerp) - halfThick)
+    if (surfaceGap > 320) continue
+    const clampedAlong =
+      len >= mirrorW ? Math.max(mirrorW * 0.5, Math.min(len - mirrorW * 0.5, sAlong)) : len * 0.5
+    if (!bestWall || surfaceGap < bestWall.gap) {
+      bestWall = {
+        wallId: wall.id,
+        side,
+        offsetAlongWall: Math.round(clampedAlong),
+        gap: surfaceGap,
+      }
+    }
+  }
+
+  usedIds.add(id)
+  if (bestWall) {
+    return {
+      id,
+      assetId: 'mirror_cabinet',
+      roomId: room.id,
+      placement: {
+        mode: 'wall_attach',
+        wallId: bestWall.wallId,
+        side: bestWall.side,
+        roomId: room.id,
+        anchor: 'start',
+        offsetAlongWall: bestWall.offsetAlongWall,
+        elevation: MIRROR_CABINET_ELEVATION_MM,
+      },
+      size: {
+        width: mirrorW,
+        depth: MIRROR_CABINET_DEPTH_MM,
+        height: MIRROR_CABINET_HEIGHT_MM,
+      },
+    }
+  }
+
+  // 退化兜底（无对应墙段记录时）：在台盆背板正上方居中对齐，保证贴齐台盆后背与同朝向
+  return {
+    id,
+    assetId: 'mirror_cabinet',
+    roomId: room.id,
+    placement: {
+      mode: 'world',
+      position: [
+        Math.round(backX + fwdX * (MIRROR_CABINET_DEPTH_MM * 0.5)),
+        Math.round(backY + fwdY * (MIRROR_CABINET_DEPTH_MM * 0.5)),
+      ],
+      ...(rotDeg ? { rotationDeg: rotDeg } : {}),
+      elevation: MIRROR_CABINET_ELEVATION_MM,
+    },
+    size: {
+      width: mirrorW,
+      depth: MIRROR_CABINET_DEPTH_MM,
+      height: MIRROR_CABINET_HEIGHT_MM,
+    },
+  }
 }
 
 export function furnishEmptyTwin3dRooms(
@@ -539,8 +700,28 @@ export function furnishEmptyTwin3dRooms(
         if (fallbackFp) {
           save(room, fallbackId, fallbackFp)
         }
+      } else if (assetId === 'island_dining_combo') {
+        const fallbackFp = findObbWallBackedPlacement('dining_table', 1600, 900)
+        if (fallbackFp) save(room, 'dining_table', fallbackFp)
+      } else if (assetId === 'activity_table') {
+        const fallbackFp = findObbWallBackedPlacement('desk_study', 1400, 680)
+        if (fallbackFp) save(room, 'desk_study', fallbackFp)
       }
     }
   }
+
+  // 卫生间（含紧凑型南次卫/外卫/客卫）已有台盆且缺少镜柜时，自动在其正上方贴墙对齐补配 mirror_cabinet
+  for (const room of rooms) {
+    if (room.type !== 'bathroom' || room.polygon.length < 3) continue
+    const roomItems = result.filter((item) => isFurnitureInTwin3dRoom(item, room))
+    if (roomItems.some((item) => item.assetId === 'mirror_cabinet')) continue
+    const vanity = roomItems.find(
+      (item) => item.assetId === 'bathroom_vanity' || item.assetId === 'double_vanity',
+    )
+    if (!vanity) continue
+    const mirror = buildMirrorCabinetAboveVanity(room, vanity, walls, usedIds)
+    if (mirror) result.push(mirror)
+  }
+
   return result
 }

@@ -77,7 +77,7 @@ export const TWIN3D_BED_ASSET_IDS = [
 
 export type Twin3dBedAssetId = (typeof TWIN3D_BED_ASSET_IDS)[number]
 
-/** 仅在无固定 GLB 精模匹配时才使用的 22 件随墙拉伸/建筑/庭院泳池构件与精模资产（含 Issue #592 庭院独栋资产）。 */
+/** 仅在无固定 GLB 精模匹配时才使用的 25 件随墙拉伸/建筑/庭院泳池/大平层构件与精模资产（含 Issue #592 庭院独栋与 Issue #648 大平层资产）。 */
 export const TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS = [
   'staircase_straight',
   'staircase_u_shape',
@@ -101,10 +101,13 @@ export const TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS = [
   'outdoor_garden_light',
   'raised_garden_bed',
   'stepping_stones',
+  'elevator_door',
+  'closet_island',
+  'activity_table',
 ] as const
 
 /**
- * `public/twin-3d` 实际支持的非 MEP 纯白模家具与硬装/庭院资产 ID 白名单（52 件收集 GLB + 22 件程序化建筑/橱柜/庭院构件 = 74 件）。
+ * `public/twin-3d` 实际支持的非 MEP 纯白模家具与硬装/庭院资产 ID 白名单（52 件收集 GLB + 25 件程序化建筑/橱柜/庭院/大平层构件 = 77 件）。
  * 普通强弱电设备点位由 `pointMap` 单源投影。白模可包含图纸可见的独立家电实体与庭院景观构件。
  */
 export const SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS = [
@@ -319,6 +322,75 @@ const FURNITURE_ASSET_ID_ALIASES: Record<string, SupportedTwin3dFurnitureAssetId
   rect_dining_table: 'dining_table',
   kitchen_table: 'dining_table',
   round_dining_table: 'dining_table_round',
+  dining_island: 'island_dining_combo',
+  dining_island_combo: 'island_dining_combo',
+  island_dining: 'island_dining_combo',
+  island_dining_table: 'island_dining_combo',
+  dining_table_with_island: 'island_dining_combo',
+  dining_with_island: 'island_dining_combo',
+  island_with_dining: 'island_dining_combo',
+  kitchen_island_dining: 'island_dining_combo',
+  餐岛一体: 'island_dining_combo',
+  餐岛一体桌: 'island_dining_combo',
+  餐岛一体化: 'island_dining_combo',
+  岛台餐桌: 'island_dining_combo',
+  岛台餐桌一体: 'island_dining_combo',
+  岛台餐桌一体化: 'island_dining_combo',
+  餐厅带岛台: 'island_dining_combo',
+  餐厅岛台: 'island_dining_combo',
+  岛台带餐桌: 'island_dining_combo',
+  中岛餐桌: 'island_dining_combo',
+  水吧岛台餐桌: 'island_dining_combo',
+  餐岛: 'island_dining_combo',
+  // 大平层高频建筑构件：私梯门 / 衣帽间玻璃首饰中岛 / 多功能房圆弧长桌（Issue #648）
+  elevator: 'elevator_door',
+  private_elevator: 'elevator_door',
+  private_lift: 'elevator_door',
+  lift_door: 'elevator_door',
+  elevator_portal: 'elevator_door',
+  elevator_entrance: 'elevator_door',
+  电梯门: 'elevator_door',
+  私梯入户: 'elevator_door',
+  私梯门: 'elevator_door',
+  入户电梯: 'elevator_door',
+  入户电梯门: 'elevator_door',
+  电梯厅门: 'elevator_door',
+  双开电梯门: 'elevator_door',
+  wardrobe_island: 'closet_island',
+  dressing_island: 'closet_island',
+  jewelry_island: 'closet_island',
+  jewelry_cabinet: 'closet_island',
+  closet_center_island: 'closet_island',
+  walk_in_closet_island: 'closet_island',
+  衣帽间中岛: 'closet_island',
+  衣帽间中岛柜: 'closet_island',
+  衣帽间岛台: 'closet_island',
+  首饰中岛: 'closet_island',
+  首饰中岛柜: 'closet_island',
+  首饰岛台: 'closet_island',
+  玻璃中岛柜: 'closet_island',
+  衣帽岛台: 'closet_island',
+  首饰柜: 'closet_island',
+  multi_purpose_table: 'activity_table',
+  multipurpose_table: 'activity_table',
+  family_table: 'activity_table',
+  studio_table: 'activity_table',
+  work_table: 'activity_table',
+  workbench: 'activity_table',
+  craft_table: 'activity_table',
+  long_table: 'activity_table',
+  conference_table: 'activity_table',
+  meeting_table: 'activity_table',
+  game_table: 'activity_table',
+  多功能桌: 'activity_table',
+  多功能房长桌: 'activity_table',
+  活动桌: 'activity_table',
+  活动室长桌: 'activity_table',
+  家庭活动桌: 'activity_table',
+  圆弧长桌: 'activity_table',
+  大长桌: 'activity_table',
+  手工桌: 'activity_table',
+  工作长桌: 'activity_table',
   island: 'kitchen_island',
   breakfast_island: 'kitchen_island',
   barstool: 'bar_stool',
@@ -515,11 +587,26 @@ const FURNITURE_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, SupportedTwin3dFu
   [/(?:\bsofa\b|\bcouch\b|沙发|диван)/i, 'sofa_3seat'],
   [/(?:armchair|lounge[_\s-]*chair|单人沙发|休闲椅)/i, 'armchair'],
   [/(?:tea[_\s-]*table|gongfu.*tea|茶台|茶桌|功夫茶)/i, 'tea_table'],
+  [
+    /(?:elevator[_\s-]*door|private[_\s-]*(?:elevator|lift)|lift[_\s-]*door|电梯门|私梯(?:入户|门)?|入户电梯)/iu,
+    'elevator_door',
+  ],
+  [
+    /(?:closet[_\s-]*island|wardrobe[_\s-]*island|dressing[_\s-]*island|jewelry[_\s-]*(?:island|cabinet|counter)|衣帽间?(?:玻璃)?(?:中岛|岛台)|首饰(?:中岛|岛台|柜))/iu,
+    'closet_island',
+  ],
+  [
+    /(?:activity[_\s-]*table|multi[_\s-]*purpose[_\s-]*table|family[_\s-]*table|craft[_\s-]*table|studio[_\s-]*table|work[_\s-]*(?:table|bench)|long[_\s-]*table|多功能(?:房)?(?:大|长)?桌|活动(?:室)?(?:大|长)?桌|家庭活动桌|圆弧长桌|手工桌|大长桌|工作长桌|多用长桌)/iu,
+    'activity_table',
+  ],
   [/(?:coffee[_\s-]*table[_\s-]*round|圆茶几)/i, 'coffee_table_round_set'],
   [/(?:coffee[_\s-]*table|茶几)/i, 'coffee_table_rect'],
   [/(?:side[_\s-]*table|end[_\s-]*table|边几|角几)/i, 'side_table_round'],
   [/(?:bar[_\s-]*stool|high[_\s-]*stool|counter[_\s-]*stool|吧台椅|高脚凳|吧凳)/i, 'bar_stool'],
-  [/(?:island[_\s-]*dining|岛台餐桌)/i, 'island_dining_combo'],
+  [
+    /(?:island[_\s-]*dining|dining[_\s-]*island|dining[_\s-]*(?:table[_\s-]*)?with[_\s-]*island|island[_\s-]*with[_\s-]*dining|餐岛一体|餐岛|岛台餐桌|餐厅带岛台|岛台带餐桌|中岛餐桌|餐厅中岛|水吧岛台餐桌)/iu,
+    'island_dining_combo',
+  ],
   [
     /(?:kitchen[_\s-]*island|bar[_\s-]*counter|breakfast[_\s-]*bar|中岛台?|岛台|吧台)/i,
     'kitchen_island',
@@ -580,7 +667,45 @@ const FURNITURE_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, SupportedTwin3dFu
 ]
 
 const FURNITURE_MEP_SAFE_NOUN_RE =
-  /(?:cabinet|console|vanity|table|chair|bed|sofa|pool|umbrella|column|planter|stone|garden[_\s-]*light|landscape[_\s-]*light|pathway[_\s-]*light|bollard[_\s-]*light|lawn[_\s-]*light|courtyard[_\s-]*light|floor[_\s-]*lamp|柜|桌|床|沙发|泳池|伞|柱|花坛|汀步|庭院灯|景观灯|草坪灯|落地灯)/i
+  /(?:cabinet|console|vanity|table|chair|bed|sofa|pool|umbrella|column|planter|stone|elevator|lift|island|garden[_\s-]*light|landscape[_\s-]*light|pathway[_\s-]*light|bollard[_\s-]*light|lawn[_\s-]*light|courtyard[_\s-]*light|floor[_\s-]*lamp|柜|桌|床|沙发|泳池|伞|柱|花坛|汀步|电梯|私梯|餐岛|中岛|岛台|首饰|庭院灯|景观灯|草坪灯|落地灯)/i
+
+export const ISLAND_DINING_LABEL_RE =
+  /(?:island[_\s-]*dining|dining[_\s-]*island|dining[_\s-]*(?:table[_\s-]*)?with[_\s-]*island|island[_\s-]*with[_\s-]*dining|餐岛一体|餐岛|岛台餐桌|餐厅带岛台|岛台带餐桌|中岛餐桌|餐厅中岛|水吧岛台餐桌)/iu
+
+export const CLOSET_ISLAND_LABEL_RE =
+  /(?:closet[_\s-]*island|wardrobe[_\s-]*island|dressing[_\s-]*island|jewelry[_\s-]*(?:island|cabinet|counter)|衣帽间?(?:玻璃)?(?:中岛|岛台)|首饰(?:中岛|岛台|柜))/iu
+
+export const ACTIVITY_TABLE_LABEL_RE =
+  /(?:activity[_\s-]*table|multi[_\s-]*purpose[_\s-]*table|family[_\s-]*table|craft[_\s-]*table|studio[_\s-]*table|work[_\s-]*(?:table|bench)|long[_\s-]*table|多功能(?:房)?(?:大|长)?桌|活动(?:室)?(?:大|长)?桌|家庭活动桌|圆弧长桌|手工桌|大?长桌|工作长桌|工作台|画桌|桌游桌|会议长?桌)/iu
+
+export const STUDY_DESK_LABEL_RE =
+  /(?:study[_\s-]*desk|writing[_\s-]*table|\bdesk\b|书桌|写字台|电脑桌|办公桌)/iu
+
+function refineResolvedFurnitureAssetId(
+  resolved: SupportedTwin3dFurnitureAssetId,
+  labelStr: string,
+): SupportedTwin3dFurnitureAssetId {
+  if (!labelStr) return resolved
+  if (
+    (resolved === 'dining_table' ||
+      resolved === 'dining_table_round' ||
+      resolved === 'kitchen_island') &&
+    ISLAND_DINING_LABEL_RE.test(labelStr)
+  ) {
+    return 'island_dining_combo'
+  }
+  if (
+    (resolved === 'kitchen_island' || resolved === 'sideboard' || resolved === 'entry_cabinet') &&
+    CLOSET_ISLAND_LABEL_RE.test(labelStr)
+  ) {
+    return 'closet_island'
+  }
+  if (resolved === 'coffee_table_rect') {
+    if (STUDY_DESK_LABEL_RE.test(labelStr)) return 'desk_study'
+    if (ACTIVITY_TABLE_LABEL_RE.test(labelStr)) return 'activity_table'
+  }
+  return resolved
+}
 
 function normalizeRawAssetKey(raw: string): string {
   return raw
@@ -591,10 +716,11 @@ function normalizeRawAssetKey(raw: string): string {
 
 /**
  * 确定性家具 `assetId` 别名归一化与语义降级入口（永绝 AI 叫错名导致主卧大床/露台餐桌椅静默丢失）：
- * 1. 先精确匹配全量 74 款白名单 ID（含 Issue #592 同步新增的 9 款庭院/独栋资产）；
- * 2. 再查确定性别名表（支持连字符/大小写变体，如 `double_sink` / `dual_vanity` → `double_vanity`、`outdoor_table` → `outdoor_dining_table`）；
+ * 1. 先精确匹配全量 77 款白名单 ID（含 Issue #592 庭院独栋与 Issue #648 大平层资产）；
+ * 2. 再查确定性别名表（支持连字符/大小写变体，如 `double_sink` / `dual_vanity` → `double_vanity`、`餐岛一体` → `island_dining_combo`）；
  * 3. 若 `rawId` 属禁止混入白模的 MEP 点位设备（如 `ev_charger_wallbox`、`smart_switch`）直接返回 `null`；
- * 4. 最后按 `rawId` 与 `label` 做受控语义关键词降级匹配（未知无意义 ID 如 `flying_car_3000` 仍安全返回 `null`）。
+ * 4. 结合中文/英文标签二次纠偏（如餐岛一体升级 `island_dining_combo`、多功能房长桌不误落 `coffee_table_rect`）；
+ * 5. 最后按 `rawId` 与 `label` 做受控语义关键词降级匹配（未知无意义 ID 如 `flying_car_3000` 仍安全返回 `null`）。
  */
 export function normalizeFurnitureAssetId(
   rawId?: unknown,
@@ -605,20 +731,20 @@ export function normalizeFurnitureAssetId(
 
   if (idStr) {
     if (SUPPORTED_TWIN3D_FURNITURE_ASSET_SET.has(idStr)) {
-      return idStr as SupportedTwin3dFurnitureAssetId
+      return refineResolvedFurnitureAssetId(idStr as SupportedTwin3dFurnitureAssetId, labelStr)
     }
     const normKey = normalizeRawAssetKey(idStr)
     if (SUPPORTED_TWIN3D_FURNITURE_ASSET_SET.has(normKey)) {
-      return normKey as SupportedTwin3dFurnitureAssetId
+      return refineResolvedFurnitureAssetId(normKey as SupportedTwin3dFurnitureAssetId, labelStr)
     }
     const aliased = FURNITURE_ASSET_ID_ALIASES[normKey]
-    if (aliased) return aliased
+    if (aliased) return refineResolvedFurnitureAssetId(aliased, labelStr)
 
     if (MEP_EXCLUDE_RE.test(idStr) && !FURNITURE_MEP_SAFE_NOUN_RE.test(idStr)) {
       return null
     }
     for (const [pattern, targetId] of FURNITURE_KEYWORD_RULES) {
-      if (pattern.test(idStr)) return targetId
+      if (pattern.test(idStr)) return refineResolvedFurnitureAssetId(targetId, labelStr)
     }
   }
 
@@ -628,13 +754,13 @@ export function normalizeFurnitureAssetId(
   }
   const normLabel = normalizeRawAssetKey(labelStr)
   if (SUPPORTED_TWIN3D_FURNITURE_ASSET_SET.has(normLabel)) {
-    return normLabel as SupportedTwin3dFurnitureAssetId
+    return refineResolvedFurnitureAssetId(normLabel as SupportedTwin3dFurnitureAssetId, labelStr)
   }
   const labelAlias = FURNITURE_ASSET_ID_ALIASES[normLabel]
-  if (labelAlias) return labelAlias
+  if (labelAlias) return refineResolvedFurnitureAssetId(labelAlias, labelStr)
 
   for (const [pattern, targetId] of FURNITURE_KEYWORD_RULES) {
-    if (pattern.test(labelStr)) return targetId
+    if (pattern.test(labelStr)) return refineResolvedFurnitureAssetId(targetId, labelStr)
   }
   return null
 }
@@ -665,7 +791,7 @@ export function resolveTwin3dFurnitureAssetId(raw: {
   }
 
   if (category) {
-    const byCat = normalizeFurnitureAssetId(category)
+    const byCat = normalizeFurnitureAssetId(category, combinedLabel)
     if (byCat) return byCat
   }
 

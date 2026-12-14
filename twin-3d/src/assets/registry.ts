@@ -1,6 +1,7 @@
 import { BEDROOM_STUDY_ASSETS } from './bedroomStudy';
 import { KITCHEN_BATH_ASSETS } from './kitchenBath';
 import { LIVING_DINING_ASSETS } from './livingDining';
+import { LUXURY_PENTHOUSE_ASSETS } from './luxuryPenthouseAssets';
 import { MEP_ASSETS } from './mep';
 import { OUTDOOR_ARCH_ASSETS } from './outdoorArch';
 import { attachPoweredFxMetadata } from './poweredEffects';
@@ -11,6 +12,7 @@ export const ALL_ASSETS: AssetDefinition[] = [
   ...BEDROOM_STUDY_ASSETS,
   ...KITCHEN_BATH_ASSETS,
   ...OUTDOOR_ARCH_ASSETS,
+  ...LUXURY_PENTHOUSE_ASSETS,
   ...MEP_ASSETS,
 ];
 
