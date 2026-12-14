@@ -802,10 +802,12 @@ export const App: React.FC = () => {
     awaitHostProject: isAwaitingHostPlan,
     hideAllUi: urlConfig.hideAllUi,
   });
+  const effectivePanelViewDimension: ViewDimensionMode =
+    heroScrubEnabled ? (heroInBlueprintOrMorph ? '2d' : '3d') : effectiveViewDimension;
   const hideSmartPanelForTransition = shouldFadeHideSmartControlPanel({
     embedMode: effectiveEmbedMode,
     hudMode: effectiveHudMode,
-    viewDimension: effectiveViewDimension,
+    viewDimension: effectivePanelViewDimension,
     isMorphing,
     heroInBlueprintOrMorph,
   });
@@ -895,6 +897,29 @@ export const App: React.FC = () => {
             compiled={compiled} smartState={smartState} theme={theme}
             hidden={hideSmartPanelForTransition} hideOwnTrigger={hideOwnSmartTrigger}
             activeRoomId={activeRoomId} onSelectRoom={handleSelectRoom}
+            onApplyScene={(sceneId) => {
+              dispatchIfAllowed({ type: 'scene', sceneId });
+            }}
+            wifiCoverageVisible={wifiCoverageVisible}
+            onToggleWifiCoverage={() => {
+              const next = !wifiCoverageVisible;
+              userToggledWifiRef.current = true;
+              engine.setWifiCoverageVisible(next);
+              notifyPanelAction('network', 'wifi_coverage', 'Wi-Fi 7 覆盖', next ? 'Wi-Fi 7 信号覆盖已开启' : 'Wi-Fi 7 信号覆盖已隐藏', next);
+            }}
+            translucentMode={translucentMode}
+            onToggleTranslucent={() => {
+              const next = !translucentMode;
+              engine.setTranslucentMode(next);
+              notifyPanelAction('switch_panel', 'wall_translucent', '建筑墙体', next ? '已切换透明玻璃墙' : '已切换实体建筑墙', next);
+            }}
+            onToggleAppliance={(id) => {
+              const cur = smartState.appliances.find((a) => a.id === id);
+              if (!cur) return;
+              const nextOn = !cur.on;
+              dispatchIfAllowed({ type: 'appliance', id, on: nextOn });
+              notifyPanelAction('purifier', id, cur.name, nextOn ? '已开启净化运转' : '已切至低噪待机', nextOn);
+            }}
             onToggleLightStrip={(id) => {
               const cur = smartState.lightStrips.find((s) => s.id === id);
               handleToggleLightStrip(id);
