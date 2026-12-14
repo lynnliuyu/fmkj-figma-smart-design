@@ -121,11 +121,11 @@ describe('P1-5 & P1-6 工作台侧栏真实计数、刷新、空项目报价与�
     sessionStorage.clear()
   })
 
-  it('loadAiProjectsSummary 返回真实 totalDocs（20），AppSidebar 项目徽标展示 20 而非被 limit:12 截断为 12', async () => {
+  it('loadAiProjectsSummary 放宽上限返回全部活跃项目，AppSidebar 侧栏项目区展示完整列表、总数 20 与超 6 项筛选框 (#617)', async () => {
     const twelveProjects = Array.from({ length: 12 }, (_, i) => ({
       id: `p-${i + 1}`,
       name: `项目 ${i + 1}`,
-      customerName: '陈先生',
+      customerName: i === 8 ? '林先生' : '陈先生',
       platform: '米家',
       pointCount: 10 + i,
     }))
@@ -164,10 +164,27 @@ describe('P1-5 & P1-6 工作台侧栏真实计数、刷新、空项目报价与�
       )
     })
 
-    const projectsNav = host.querySelector('nav a[href="/projects"]')
-    expect(projectsNav?.textContent).toContain('项目')
-    expect(projectsNav?.textContent).toContain('20')
-    expect(projectsNav?.textContent).not.toContain('12')
+    // 独立 /projects 与 /capabilities/templates 入口已移除，全部 12 个活跃项目完整展示（不再截断 5 条）
+    expect(host.querySelector('nav a[href="/projects"]')).toBeNull()
+    expect(host.querySelector('nav a[href="/capabilities/templates"]')).toBeNull()
+    expect(host.querySelector('[data-slot="sidebar-projects-count"]')?.textContent?.trim()).toBe(
+      '20',
+    )
+    expect(host.querySelectorAll('[data-slot="sidebar-projects-list"] a')).toHaveLength(12)
+
+    // 项目超过 6 个时自动展示极简 1 行搜索过滤，输入关键词按名称或客户名即时筛选
+    const searchInput = host.querySelector<HTMLInputElement>(
+      '[data-slot="sidebar-projects-search"]',
+    )
+    expect(searchInput).not.toBeNull()
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setter?.call(searchInput, '林先生')
+      searchInput!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const filteredLinks = host.querySelectorAll('[data-slot="sidebar-projects-list"] a')
+    expect(filteredLinks).toHaveLength(1)
+    expect(filteredLinks[0]?.textContent).toContain('项目 9')
   })
 
   it('WorkspaceNavLink 悬停或聚焦时主动预取目标路由，缩短跨页切换骨架等待', () => {

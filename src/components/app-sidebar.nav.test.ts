@@ -19,10 +19,17 @@ describe('侧边栏导航配置', () => {
     expect('beta' in ha!).toBe(false)
   })
 
-  it('KNX 与名片不再作为独立侧栏入口，工具组收敛为 HomeAssistant 与实用小工具', () => {
+  it('KNX、名片、独立项目页与模板中心不再作为侧栏主导航入口，工作区与工具组极简收敛 (#617)', () => {
     const urls = sidebarSections.flatMap((s) => s.items.map((i) => i.url))
     expect(urls).not.toContain('/knx')
     expect(urls).not.toContain('/capabilities/business-card')
+    expect(urls).not.toContain('/projects')
+    expect(urls).not.toContain('/capabilities/templates')
+
+    const workSection = sidebarSections.find((s) => s.title === '工作区')
+    expect(workSection?.items.map((i) => ({ label: i.label, url: i.url }))).toEqual([
+      { label: '产品库', url: '/products' },
+    ])
 
     const toolsSection = sidebarSections.find((s) => s.title === '工具')
     expect(toolsSection?.items.map((i) => ({ label: i.label, url: i.url }))).toEqual([
@@ -40,7 +47,7 @@ describe('侧边栏导航配置', () => {
       .flatMap((s) => s.items)
       .map((i) => i.requires)
       .filter((id): id is NonNullable<typeof id> => Boolean(id))
-    // HomeAssistant（ha-mcp）、模板中心（proposal）；名片已归口至「实用小工具」
-    expect(new Set(requires)).toEqual(new Set(['ha-mcp', 'proposal']))
+    // HomeAssistant（ha-mcp）；模板中心从侧栏隐藏（原路由保留兼容）
+    expect(new Set(requires)).toEqual(new Set(['ha-mcp']))
   })
 })

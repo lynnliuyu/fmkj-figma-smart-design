@@ -60,7 +60,12 @@ const GATED = [
     name: '名片',
     path: '/capabilities/business-card',
   },
-  { name: 'AI 能力', path: '/ai' },
+  {
+    name: 'AI 能力',
+    path: '/ai',
+    minText: 60,
+    selectors: ['[data-slot="ai-welcome-screen"]', '[data-slot="ai-composer"] textarea'],
+  },
   { name: 'AI 生图', path: '/ai/image' },
   {
     name: '设置',

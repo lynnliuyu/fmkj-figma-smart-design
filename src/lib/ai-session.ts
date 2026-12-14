@@ -12,7 +12,7 @@ export async function loadAiProjectsSummary(user: User) {
         collection: 'projects',
         where: ACTIVE_PROJECT_WHERE,
         sort: '-updatedAt',
-        limit: 12,
+        limit: 200,
         pagination: false,
         depth: 0,
         user,
