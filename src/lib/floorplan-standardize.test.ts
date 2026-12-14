@@ -1113,4 +1113,19 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
     expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('主卫')
     expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('主卧')
   })
+
+  it('Issue #615：规范复刻提示词严禁改写原图已有清晰中文房名（电梯/电梯井、杂物设备间、主卧/儿童房防误印卫生间）', async () => {
+    const { STANDARDIZE_FLOORPLAN_PROMPT } = await import('@/lib/floorplan-standardize')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('逐字忠实保留')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('严禁将「电梯 / 电梯井」改写为「储藏间」')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain(
+      '严禁将「杂物设备间 / 设备间」改写为「客房 / 备用房」',
+    )
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain(
+      '严禁在主卧或儿童房床位区域错误添加「卫生间」字样',
+    )
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain(
+      '楼梯间、电梯井、储藏间、杂物设备间等辅助空间须完整保留原墙体隔断与准确中文标签',
+    )
+  })
 })

@@ -26,7 +26,10 @@ import {
 } from '@/lib/twin3d-payload'
 import {
   clamp01,
+  isGenericTwin3dRoomName,
   mapEeveeAreaTypeToTwinRoomType,
+  matchSheetAreasToVisionRooms,
+  resolveBoundTwin3dRoomName,
   Twin3dGenerateError,
   WET_ROOM_TYPES,
   type InspectedSheetArea,
@@ -321,6 +324,11 @@ function parseFurnitureSize(rawSizeInput: unknown, unitScale: number) {
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+/**
+ * 解析建筑真实外轮廓在 2D 图纸中的归一化包络（0~1）。
+ * 正常情况下 100% 以视觉模型贴合建筑真实外轮廓输出的 `outerBoundsNorm` 为准；
+ * 仅当视觉模型未输出合法 `outerBoundsNorm` 时，才降级参考 2D `areas` 外接框或默认图纸留白。
+ */
 function resolveOuterBoundsNorm(
   raw: unknown,
   areas: InspectedSheetArea[],
@@ -348,6 +356,7 @@ function resolveOuterBoundsNorm(
       if (east - west >= 0.06 && south - north >= 0.06) return { west, east, north, south }
     }
   }
+  // 降级兜底：视觉模型缺失或输出越界 outerBoundsNorm 时，才参考 2D areas 外接框
   if (areas.length > 0) {
     let minX = 1,
       maxX = 0,
@@ -606,7 +615,7 @@ export function parseAndAlignTwin3dVisionResult(
   const openingIds = new Set(openings.map((o) => o.id))
 
   const rawRooms = Array.isArray(raw.rooms) ? raw.rooms : []
-  const visionRooms: Twin3dRoomSpec[] = []
+  const visionRooms: Array<Twin3dRoomSpec & { hasExplicitType: boolean }> = []
   for (let i = 0; i < rawRooms.length; i++) {
     const item = rawRooms[i]
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue
@@ -614,16 +623,14 @@ export function parseAndAlignTwin3dVisionResult(
     const name = typeof rm.name === 'string' && rm.name.trim() ? rm.name.trim().slice(0, 40) : ''
     const rawId =
       typeof rm.id === 'string' && rm.id.trim() ? rm.id.trim().slice(0, 64) : `room_${i + 1}`
-    const type = mapEeveeAreaTypeToTwinRoomType(
-      typeof rm.type === 'string' ? rm.type.trim() : '',
-      name,
-    )
+    const rawType = typeof rm.type === 'string' ? rm.type.trim() : ''
+    const type = mapEeveeAreaTypeToTwinRoomType(rawType, name)
     const poly = (Array.isArray(rm.polygon) ? rm.polygon : [])
       .map((pt) => parsePoint2Mm(pt, unitScale))
       .filter((pt): pt is Twin3dVec2Mm => pt !== null)
       .map(([px, py]) => [px + shiftX, py + shiftY] as Twin3dVec2Mm)
-    if (!name || poly.length < 3) continue
-    if (LEGEND_OR_CLUTTER_ROOM_RE.test(name)) continue
+    if (poly.length < 3) continue
+    if (name && LEGEND_OR_CLUTTER_ROOM_RE.test(name)) continue
     const ceilingHeight = optInt(
       scaleDim(finiteNum(rm.ceilingHeight ?? rm.ceiling_height), unitScale),
       1800,
@@ -635,6 +642,7 @@ export function parseAndAlignTwin3dVisionResult(
       id: rawId,
       name,
       type,
+      hasExplicitType: Boolean(rawType),
       polygon: poly,
       ...(WET_ROOM_TYPES.has(type)
         ? { isWetArea: isWetArea !== false }
@@ -647,67 +655,71 @@ export function parseAndAlignTwin3dVisionResult(
   }
 
   const rooms: Twin3dRoomSpec[] = []
-  const matchedVisionIndices = new Set<number>()
   const usedRoomIds = new Set<string>()
   const roomIdRemap = new Map<string, string>()
 
-  for (const area of ctx.areas) {
-    const expectedCenter = projectNormToMm((area.rx0 + area.rx1) / 2, (area.ry0 + area.ry1) / 2)
-    const canonicalPoly: Twin3dVec2Mm[] =
-      area.polyNorm && area.polyNorm.length >= 3
-        ? area.polyNorm.map(([rx, ry]) => projectNormToMm(rx, ry))
-        : [
-            projectNormToMm(area.rx0, area.ry0),
-            projectNormToMm(area.rx1, area.ry0),
-            projectNormToMm(area.rx1, area.ry1),
-            projectNormToMm(area.rx0, area.ry1),
-          ]
+  const buildAreaPolygonMm = (area: InspectedSheetArea): Twin3dVec2Mm[] =>
+    area.polyNorm && area.polyNorm.length >= 3
+      ? area.polyNorm.map(([rx, ry]) => projectNormToMm(rx, ry))
+      : [
+          projectNormToMm(area.rx0, area.ry0),
+          projectNormToMm(area.rx1, area.ry0),
+          projectNormToMm(area.rx1, area.ry1),
+          projectNormToMm(area.rx0, area.ry1),
+        ]
 
-    let idx = visionRooms.findIndex((vr, vi) => !matchedVisionIndices.has(vi) && vr.id === area.id)
-    if (idx < 0) {
-      idx = visionRooms.findIndex(
-        (vr, vi) =>
-          !matchedVisionIndices.has(vi) &&
-          (vr.name === area.name ||
-            pointInTwin3dPolygon(expectedCenter[0], expectedCenter[1], vr.polygon)),
-      )
+  if (visionRooms.length > 0) {
+    // 2D 区域框仅作纯后置无损设备分区绑定参考：
+    // - 绝不用 2D 矩形框覆写视觉模型识别出的真实房间 polygon；
+    // - 完整保留全部真实 3D 房间（含 2D 未画框的楼梯间/电梯井/储藏间/杂物设备间）；
+    // - 未命中任何真实 3D 房间的 2D 框绝不生成幽灵矩形地板。
+    const boundAreaByVisionIdx = matchSheetAreasToVisionRooms({
+      areas: ctx.areas,
+      visionRooms,
+      projectNormToMm,
+    })
+    for (const area of boundAreaByVisionIdx.values()) usedRoomIds.add(area.id)
+
+    for (let vi = 0; vi < visionRooms.length; vi++) {
+      const { hasExplicitType, ...vr } = visionRooms[vi]
+      const boundArea = boundAreaByVisionIdx.get(vi)
+      if (boundArea) {
+        const resolvedName = resolveBoundTwin3dRoomName(vr.name, boundArea.name)
+        const resolvedType =
+          hasExplicitType || !isGenericTwin3dRoomName(vr.name)
+            ? vr.type
+            : mapEeveeAreaTypeToTwinRoomType(boundArea.areaType, resolvedName)
+        if (!roomIdRemap.has(vr.id)) roomIdRemap.set(vr.id, boundArea.id)
+        rooms.push({
+          ...vr,
+          id: boundArea.id,
+          name: resolvedName,
+          type: resolvedType,
+          ...(WET_ROOM_TYPES.has(resolvedType) && vr.isWetArea === undefined
+            ? { isWetArea: true }
+            : {}),
+          polygon: vr.polygon,
+        })
+      } else {
+        const id = allocUniqueId(vr.id, 'room', vi, usedRoomIds, 64)
+        if (!roomIdRemap.has(vr.id)) roomIdRemap.set(vr.id, id)
+        rooms.push({ ...vr, id, name: vr.name || '未命名空间' })
+      }
     }
-
-    const mappedType = mapEeveeAreaTypeToTwinRoomType(area.areaType, area.name)
-    usedRoomIds.add(area.id)
-    if (idx >= 0) {
-      matchedVisionIndices.add(idx)
-      const matched = visionRooms[idx]
-      const containsExpected = pointInTwin3dPolygon(
-        expectedCenter[0],
-        expectedCenter[1],
-        matched.polygon,
-      )
-      roomIdRemap.set(matched.id, area.id)
+  } else if (ctx.areas.length > 0) {
+    // 极端退化兜底：仅当视觉模型未返回任何合法房间时，才退回使用 2D areas 构造基础房间
+    for (let i = 0; i < ctx.areas.length; i++) {
+      const area = ctx.areas[i]
+      const mappedType = mapEeveeAreaTypeToTwinRoomType(area.areaType, area.name)
+      const id = allocUniqueId(area.id, 'area', i, usedRoomIds, 64)
       rooms.push({
-        ...matched,
-        id: area.id,
-        name: area.name || matched.name,
-        type: matched.type || mappedType,
-        polygon: containsExpected ? matched.polygon : canonicalPoly,
-      })
-    } else {
-      rooms.push({
-        id: area.id,
-        name: area.name,
+        id,
+        name: area.name || '未命名空间',
         type: mappedType,
-        polygon: canonicalPoly,
+        polygon: buildAreaPolygonMm(area),
         ...(WET_ROOM_TYPES.has(mappedType) ? { isWetArea: true } : {}),
       })
     }
-  }
-
-  for (let i = 0; i < visionRooms.length; i++) {
-    if (matchedVisionIndices.has(i)) continue
-    const vr = visionRooms[i]
-    const id = allocUniqueId(vr.id, 'room', i, usedRoomIds, 64)
-    roomIdRemap.set(vr.id, id)
-    rooms.push({ ...vr, id })
   }
 
   if (rooms.length === 0) {

@@ -271,6 +271,10 @@ describe('twin3d-credits & twin3d-vision', () => {
     expect(prompt).toContain('客厅')
     expect(prompt).toContain('主卧')
     expect(prompt).toContain('sofa_3seat')
+    // Issue #615：3D 识图提示词绝不再注入 2D 粗画区域框 normBox 或强迫对齐 2D 框指令
+    expect(prompt).not.toContain('normBox')
+    expect(prompt).not.toContain('2D 点位图已标注房间区域')
+    expect(prompt).not.toContain(inspected.areas[0]!.id)
 
     const visionOutput = JSON.stringify({
       outerBoundsNorm: { west: 0.08, east: 0.84, north: 0.12, south: 0.63 },
@@ -1226,7 +1230,6 @@ describe('twin3d-credits & twin3d-vision', () => {
           { id: 'area-2f-bath', name: '主卫', areaType: 'bathroom', x: 25, y: 55, w: 20, h: 22 },
         ]),
         expected: { walls: 25, openings: 15, rooms: 10, furniture: 19 },
-        expectedAreaFallback: 'fallback_area-2f-bath_bathtub',
       },
     ]
 
@@ -1243,13 +1246,16 @@ describe('twin3d-credits & twin3d-vision', () => {
         expect(shell.walls).toHaveLength(c.expected.walls)
         expect(shell.openings).toHaveLength(c.expected.openings)
         expect(shell.rooms).toHaveLength(c.expected.rooms)
-        const areaFallback = areaSet.length ? c.expectedAreaFallback : undefined
-        if (areaFallback) {
-          expect(shell.furniture).toContainEqual(
-            expect.objectContaining({ id: areaFallback, assetId: 'bathtub' }),
-          )
+        // Issue #615：粗画偏移 2D 框绝不覆写 3D 真实房间轮廓，因此有/无 2D areas 产出完全一致的房间几何与家具数量
+        if (c.fixture.id === 'plan3-gy2f') {
+          expect(shell.rooms?.find((r) => r.id === 'area-2f-bath')?.polygon).toEqual([
+            [6390, 6460],
+            [8090, 6460],
+            [8090, 8360],
+            [6390, 8360],
+          ])
         }
-        const furnitureCount = c.expected.furniture + Number(Boolean(areaFallback))
+        const furnitureCount = c.expected.furniture
         expect(shell.furniture ?? []).toHaveLength(furnitureCount)
 
         const scene = makeRealFloorplanScene()
@@ -1877,5 +1883,439 @@ describe('twin3d-credits & twin3d-vision', () => {
     expect(
       shell.furniture?.some((f) => f.roomId === 'r_pantry' && f.assetId === 'pantry_shelving'),
     ).toBe(true)
+  })
+
+  it('Issue #615：3D 识图提示词彻底移除 2D 矩形框 normBox，要求 100% 忠实还原全部真实墙体与无家具辅助空间', () => {
+    const roughAreas: InspectedSheetArea[] = [
+      {
+        id: 'area-2d-rough-utility-615',
+        name: '粗画偏小杂物框',
+        areaType: 'utility',
+        rx0: 0.12,
+        ry0: 0.52,
+        rx1: 0.24,
+        ry1: 0.68,
+      },
+      {
+        id: 'area-2d-stray-615',
+        name: '随手多画幽灵框',
+        areaType: 'other',
+        rx0: 0.01,
+        ry0: 0.01,
+        rx1: 0.08,
+        ry1: 0.08,
+      },
+    ]
+    const prompt = buildTwin3dVisionPrompt({
+      sheet: {
+        id: 'sh-350',
+        name: '夜测A-350平大平层',
+        imageUrl: '/api/media/file/350-std.png',
+        fileId: 'f-350',
+        mediaId: 'm-350',
+        width: 2400,
+        height: 1600,
+        x: 0,
+        y: 0,
+        mmPerUnit: 12,
+        scaleSource: 'manual',
+        sourceWidth: 2400,
+        sourceHeight: 1600,
+        contentBox: null,
+      },
+      areas: roughAreas,
+      sourceWidth: 2400,
+      sourceHeight: 1600,
+    })
+
+    // 彻底解耦：绝不向 3D 视觉模型喂入 2D 粗画框坐标、ID 或强迫对齐指令
+    expect(prompt).not.toContain('normBox')
+    expect(prompt).not.toContain('area-2d-rough-utility-615')
+    expect(prompt).not.toContain('粗画偏小杂物框')
+    expect(prompt).not.toContain('area-2d-stray-615')
+    expect(prompt).not.toContain('严格复用对应 id')
+    expect(prompt).not.toContain('2D 点位图已标注房间区域')
+    // 明确指令 100% 以建筑真实墙体与文字标注为准，绝不漏掉无家具辅助空间导致 3D 黑洞
+    expect(prompt).toContain('100% 以建筑平面图上的真实墙体')
+    expect(prompt).toContain('楼梯间')
+    expect(prompt).toContain('电梯/电梯井')
+    expect(prompt).toContain('储藏间/储物间')
+    expect(prompt).toContain('杂物设备间')
+    expect(prompt).toContain('黑洞')
+  })
+
+  it('Issue #615（夜测A-350平大平层场景）：L 型杂物设备间不被 2D 粗矩形框覆写，2D 漏框电梯井/储藏间 0 丢房，幽灵框 0 叠层，点位与报价归属 100% 正常', () => {
+    // 真实建筑 16000 × 10000 mm（outerBoundsNorm = 0.1~0.9），左侧自上而下为：
+    //   楼梯间 [200..3000, 200..2600]
+    //   电梯井（主电梯，2D 漏框）[3200..5200, 200..2600]
+    //   电梯（小电梯/储藏间，2D 漏框）[200..2200, 2800..4400]
+    //   杂物设备间（真实 6 顶点凹 L 型）[200..4400, 4600..6600] ∪ [200..2200, 6600..9600]
+    //     → L 型凹角恰位于 [2200..4400, 6600..9600]，紧邻小储物间/设备井！
+    //   客厅 [5400..15800, 200..5200]
+    //   主卧 [5400..11200, 5400..9600]
+    //   房间7（视觉房名过泛，用于验证可安全参考 2D 准确房名「书房」）[11400..15800, 5400..9600]
+    const lShapeUtilityPoly: [number, number][] = [
+      [200, 4600],
+      [4400, 4600],
+      [4400, 6600],
+      [2200, 6600],
+      [2200, 9600],
+      [200, 9600],
+    ]
+    const smallElevPoly: [number, number][] = [
+      [200, 2800],
+      [2200, 2800],
+      [2200, 4400],
+      [200, 4400],
+    ]
+    const mainElevPoly: [number, number][] = [
+      [3200, 200],
+      [5200, 200],
+      [5200, 2600],
+      [3200, 2600],
+    ]
+
+    const visionJson350 = JSON.stringify({
+      outerBoundsNorm: { west: 0.1, east: 0.9, north: 0.1, south: 0.9 },
+      lightingDesignMode: 'no_main_light',
+      acDesignMode: 'central',
+      walls: [
+        { id: 'W_N', start: [0, 0], end: [16000, 0], type: 'exterior', thickness: 240 },
+        { id: 'W_E', start: [16000, 0], end: [16000, 10000], type: 'exterior', thickness: 240 },
+        { id: 'W_S', start: [16000, 10000], end: [0, 10000], type: 'exterior', thickness: 240 },
+        { id: 'W_W', start: [0, 10000], end: [0, 0], type: 'exterior', thickness: 240 },
+        { id: 'W_CORE_E', start: [5300, 0], end: [5300, 10000], type: 'interior', thickness: 200 },
+        { id: 'W_STAIR_S', start: [0, 2700], end: [5300, 2700], type: 'interior', thickness: 200 },
+        { id: 'W_STAIR_E', start: [3100, 0], end: [3100, 2700], type: 'interior', thickness: 200 },
+        { id: 'W_ELEV_S', start: [0, 4500], end: [4500, 4500], type: 'interior', thickness: 200 },
+        {
+          id: 'W_ELEV_E',
+          start: [2300, 2700],
+          end: [2300, 4500],
+          type: 'interior',
+          thickness: 200,
+        },
+        {
+          id: 'W_LIV_S',
+          start: [5300, 5300],
+          end: [16000, 5300],
+          type: 'interior',
+          thickness: 200,
+        },
+        {
+          id: 'W_BED_E',
+          start: [11300, 5300],
+          end: [11300, 10000],
+          type: 'interior',
+          thickness: 200,
+        },
+      ],
+      openings: [
+        { id: 'OP_ENTRY', wallId: 'W_S', type: 'entry_door', offsetAlongWall: 8000, width: 1000 },
+        {
+          id: 'OP_UTIL',
+          wallId: 'W_CORE_E',
+          type: 'interior_door',
+          offsetAlongWall: 5600,
+          width: 850,
+        },
+        {
+          id: 'OP_ELEV',
+          wallId: 'W_ELEV_E',
+          type: 'interior_door',
+          offsetAlongWall: 900,
+          width: 850,
+        },
+      ],
+      rooms: [
+        {
+          id: 'R_stair',
+          name: '楼梯间',
+          type: 'hallway',
+          polygon: [
+            [200, 200],
+            [3000, 200],
+            [3000, 2600],
+            [200, 2600],
+          ],
+        },
+        { id: 'R_main_elev', name: '电梯井', type: '', polygon: mainElevPoly },
+        { id: 'R_small_elev', name: '小电梯/储藏间', type: '', polygon: smallElevPoly },
+        { id: 'R_utility_l', name: '杂物设备间', type: 'utility', polygon: lShapeUtilityPoly },
+        {
+          id: 'R_living',
+          name: '客厅',
+          type: 'living',
+          polygon: [
+            [5400, 200],
+            [15800, 200],
+            [15800, 5200],
+            [5400, 5200],
+          ],
+        },
+        {
+          id: 'R_master',
+          name: '主卧',
+          type: 'master_bedroom',
+          polygon: [
+            [5400, 5400],
+            [11200, 5400],
+            [11200, 9600],
+            [5400, 9600],
+          ],
+        },
+        {
+          id: 'R_generic_study',
+          name: '房间7',
+          type: '',
+          polygon: [
+            [11400, 5400],
+            [15800, 5400],
+            [15800, 9600],
+            [11400, 9600],
+          ],
+        },
+      ],
+      furniture: [
+        {
+          id: 'F_UTIL_BOILER',
+          assetId: 'wall_boiler',
+          label: '设备机柜',
+          roomId: 'R_utility_l',
+          placement: { mode: 'world', position: [900, 7800], rotationDeg: 90 },
+        },
+        {
+          id: 'F_LIVING_SOFA',
+          assetId: 'sofa_l_shape',
+          label: '客厅大沙发',
+          roomId: 'R_living',
+          placement: { mode: 'world', position: [10500, 2600], rotationDeg: 0 },
+        },
+      ],
+    })
+
+    // 将 mm 坐标映射回 0~1 图纸归一化坐标（与 outerBoundsNorm 0.1~0.9 一致）
+    const toNormX = (mm: number) => Number((0.1 + (mm / 16000) * 0.8).toFixed(4))
+    const toNormY = (mm: number) => Number((0.1 + (mm / 10000) * 0.8).toFixed(4))
+
+    // 2D 点位图区域框：
+    // - 漏画了「电梯井」与「小电梯/储藏间」
+    // - 「杂物设备间」被粗画成偏小偏偏移的矩形框（其中心 (2600, 7000) 甚至落在 L 型凹口外部！）
+    // - 「客厅」被用户拆成南北两个 2D 框（仅主框绑定客厅，副框不生成幽灵叠层地板）
+    // - 额外包含一个画歪在建筑外留白处的幽灵框 area-2d-stray
+    const sheetAreas: InspectedSheetArea[] = [
+      {
+        id: 'area-2d-stair',
+        name: '楼梯间',
+        areaType: 'stairs',
+        rx0: toNormX(200),
+        ry0: toNormY(200),
+        rx1: toNormX(3000),
+        ry1: toNormY(2600),
+      },
+      {
+        id: 'area-2d-utility',
+        name: '杂物间',
+        areaType: 'utility',
+        // 中心位于 (2600, 7000) —— 落在 L 型凹角 [2200..4400, 6600..9600] 之外，旧逻辑会直接用矩形覆写 L 型！
+        rx0: toNormX(800),
+        ry0: toNormY(4800),
+        rx1: toNormX(4400),
+        ry1: toNormY(9200),
+      },
+      {
+        id: 'area-2d-living',
+        name: '客厅',
+        areaType: 'living',
+        rx0: toNormX(5600),
+        ry0: toNormY(400),
+        rx1: toNormX(15400),
+        ry1: toNormY(4200),
+      },
+      {
+        id: 'area-2d-living-south-split',
+        name: '客厅休闲区',
+        areaType: 'living',
+        rx0: toNormX(6200),
+        ry0: toNormY(4200),
+        rx1: toNormX(12000),
+        ry1: toNormY(5100),
+      },
+      {
+        id: 'area-2d-master',
+        name: '主卧',
+        areaType: 'bedroom',
+        rx0: toNormX(5600),
+        ry0: toNormY(5600),
+        rx1: toNormX(11000),
+        ry1: toNormY(9400),
+      },
+      {
+        id: 'area-2d-study',
+        name: '书房',
+        areaType: 'study',
+        rx0: toNormX(11600),
+        ry0: toNormY(5600),
+        rx1: toNormX(15600),
+        ry1: toNormY(9400),
+      },
+      {
+        id: 'area-2d-stray',
+        name: '图外随手框',
+        areaType: 'other',
+        rx0: 0.01,
+        ry0: 0.01,
+        rx1: 0.08,
+        ry1: 0.08,
+      },
+    ]
+
+    const shell = parseAndAlignTwin3dVisionResult(visionJson350, {
+      imageUrl: '/api/media/file/350-std.png',
+      sourceWidth: 2400,
+      sourceHeight: 1600,
+      areas: sheetAreas,
+      scaleSource: 'manual',
+    })
+
+    // ① 房间总数严格等于视觉识别出的 7 个真实建筑空间（0 丢房、0 幽灵框）
+    expect(shell.rooms).toHaveLength(7)
+    expect(shell.rooms?.some((r) => r.id === 'area-2d-stray')).toBe(false)
+    expect(shell.rooms?.some((r) => r.id === 'area-2d-living-south-split')).toBe(false)
+
+    // ② L 型「杂物设备间」保持完整 6 顶点真实多边形，绝不被 2D 粗矩形框覆写；同时绑定 area-2d-utility 供设备归属，保留准确房名
+    const utilityRoom = shell.rooms?.find((r) => r.id === 'area-2d-utility')
+    expect(utilityRoom).toBeDefined()
+    expect(utilityRoom?.name).toBe('杂物设备间')
+    expect(utilityRoom?.type).toBe('utility')
+    expect(utilityRoom?.polygon).toEqual(lShapeUtilityPoly)
+    // 家具 roomId 同步重映射到绑定后的 area.id
+    expect(shell.furniture?.find((f) => f.id === 'F_UTIL_BOILER')?.roomId).toBe('area-2d-utility')
+
+    // ③ 2D 漏框的「电梯井」与「小电梯/储藏间」完整保留，0 黑洞且正确分类（不误落成 living）
+    const mainElev = shell.rooms?.find((r) => r.id === 'R_main_elev')
+    const smallElev = shell.rooms?.find((r) => r.id === 'R_small_elev')
+    expect(mainElev).toMatchObject({ name: '电梯井', type: 'hallway', polygon: mainElevPoly })
+    expect(smallElev).toMatchObject({
+      name: '小电梯/储藏间',
+      type: 'utility',
+      polygon: smallElevPoly,
+    })
+
+    // ④ 视觉房名过泛（「房间7」）时安全采用匹配 2D 区域准确名「书房」及房型
+    const studyRoom = shell.rooms?.find((r) => r.id === 'area-2d-study')
+    expect(studyRoom).toMatchObject({ name: '书房', type: 'study' })
+
+    // ⑤ outerBoundsNorm 100% 尊重视觉模型贴合真实建筑外轮廓的输出（不被 2D areas 局部框劫持）
+    expect(shell.backdrop2d?.wallBoundsPx).toEqual({
+      west: 240,
+      east: 2160,
+      north: 160,
+      south: 1440,
+    })
+
+    // ⑥ 端到端 3D 编译验证：已绑定点位直连、2D 拆分未绑定 areaId 点位与 2D 漏框无 areaId 点位均精准落入真实 3D 房间
+    const compiled = compileEeveeProjectToFloorPlan({
+      projectId: 'proj-350',
+      projectName: '夜测A-350平大平层',
+      sheet: {
+        id: 'sh-350',
+        name: '一层平面图',
+        imageUrl: '/api/media/file/350-std.png',
+        width: 2400,
+        height: 1600,
+        x: 0,
+        y: 0,
+        sourceWidth: 2400,
+        sourceHeight: 1600,
+      },
+      points: [
+        {
+          id: 'pt-util-1',
+          code: 'S01',
+          deviceType: 'switch-2',
+          areaId: 'area-2d-utility',
+          rx: toNormX(1200),
+          ry: toNormY(8200),
+          unitPrice: 249,
+        },
+        {
+          id: 'pt-elev-unboxed',
+          code: 'L01',
+          deviceType: 'downlight',
+          areaId: null,
+          rx: toNormX(1200),
+          ry: toNormY(3600),
+          unitPrice: 129,
+        },
+        {
+          id: 'pt-living-split',
+          code: 'L02',
+          deviceType: 'downlight',
+          areaId: 'area-2d-living-south-split',
+          rx: toNormX(8500),
+          ry: toNormY(4600),
+          unitPrice: 129,
+        },
+      ],
+      shell,
+    })
+    expect(compiled.pointMetaByPointId['pt-util-1']).toMatchObject({
+      roomId: 'area-2d-utility',
+      roomName: '杂物设备间',
+      unitPrice: 249,
+    })
+    expect(compiled.pointMetaByPointId['pt-elev-unboxed']).toMatchObject({
+      roomId: 'R_small_elev',
+      roomName: '小电梯/储藏间',
+      unitPrice: 129,
+    })
+    expect(compiled.pointMetaByPointId['pt-living-split']).toMatchObject({
+      roomId: 'area-2d-living',
+      roomName: '客厅',
+      unitPrice: 129,
+    })
+  })
+
+  it('Issue #615（退化兜底）：仅当视觉模型未输出任何房间时才回退使用 2D areas；缺失 outerBoundsNorm 时才降级参考 areas', () => {
+    const fallbackAreas: InspectedSheetArea[] = [
+      {
+        id: 'area-fallback-living',
+        name: '客厅',
+        areaType: 'living',
+        rx0: 0.15,
+        ry0: 0.2,
+        rx1: 0.85,
+        ry1: 0.8,
+      },
+    ]
+    const emptyRoomsVision = JSON.stringify({
+      walls: [
+        { id: 'W1', start: [0, 0], end: [8000, 0], type: 'exterior' },
+        { id: 'W2', start: [8000, 0], end: [8000, 6000], type: 'exterior' },
+        { id: 'W3', start: [8000, 6000], end: [0, 6000], type: 'exterior' },
+        { id: 'W4', start: [0, 6000], end: [0, 0], type: 'exterior' },
+      ],
+      openings: [],
+      rooms: [],
+    })
+    const shell = parseAndAlignTwin3dVisionResult(emptyRoomsVision, {
+      imageUrl: '/fallback.png',
+      sourceWidth: 1000,
+      sourceHeight: 1000,
+      areas: fallbackAreas,
+    })
+    expect(shell.rooms).toHaveLength(1)
+    expect(shell.rooms?.[0]).toMatchObject({
+      id: 'area-fallback-living',
+      name: '客厅',
+      type: 'living',
+    })
+    expect(shell.backdrop2d?.wallBoundsPx).toEqual({
+      west: 150,
+      east: 850,
+      north: 200,
+      south: 800,
+    })
   })
 })
