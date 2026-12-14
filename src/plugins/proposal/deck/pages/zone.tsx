@@ -87,20 +87,26 @@ function boundary(zone: DeckZone): { title: string; body: string } {
 function SceneBlock({ ctx, scene, index }: { ctx: DeckCtx; scene: SceneItem; index: number }) {
   const name = scene.name.replace(/模式$/, '')
   return (
-    <div className="flex flex-col gap-[10px] border-b border-doc-rule py-[15px]">
-      <p className="doc-display flex items-center gap-[10px] text-[22px] leading-normal">
+    <div className="flex flex-col gap-[8px] border-b border-doc-rule/75 py-[16px]">
+      <p className="doc-display flex items-center gap-[10px] text-[20px] leading-snug tracking-[-0.015em]">
         <span
           aria-hidden
-          className={cn('size-[8px] shrink-0 bg-doc-accent', ctx.theme.rounded && 'rounded-full')}
+          className={cn(
+            'size-[6px] shrink-0 rounded-full bg-doc-accent',
+            !ctx.theme.rounded && 'rounded-[1px]',
+          )}
         />
-        {name} / 场景{CN[index] ?? index + 1}
+        <span>{name}</span>
+        <span className="doc-body ml-auto text-[12px] font-normal text-doc-muted">
+          场景{CN[index] ?? index + 1}
+        </span>
       </p>
-      <p className="doc-body text-[15px] leading-[1.55] text-doc-muted">
-        <span className="mr-[14px]">条件</span>手动选择「{name}」，或在场景面板 / App
-        中一键触发，由业主确认后启用。
+      <p className="doc-body text-[13.5px] leading-[1.6] text-doc-muted">
+        <span className="mr-[10px] text-[12px] tracking-[0.04em] opacity-75">触发</span>
+        手动选择「{name}」，或在场景面板 / App 中一键触发，由业主确认后启用。
       </p>
-      <p className="doc-body text-[17px] leading-[1.55]">
-        <span className="mr-[12px]">→</span>
+      <p className="doc-body text-[15.5px] leading-[1.55]">
+        <span className="mr-[10px] text-doc-accent">→</span>
         {scene.action}
       </p>
     </div>
@@ -151,27 +157,45 @@ function ConfigBlock({ ctx, r }: { ctx: DeckCtx; r: Room }) {
 /** 房间设备与小计（进门 / 专注章节） */
 function RoomBlock({ ctx, r }: { ctx: DeckCtx; r: Room }) {
   const lines = r.lines.slice(0, 4)
+  const allUnpriced = r.subtotal === 0 && r.lines.length > 0 && r.lines.some((l) => !l.product)
   return (
     <div className="flex min-w-0 flex-col">
-      <p className="doc-strong line-clamp-2 text-[20px] leading-[1.35] wrap-anywhere">
-        {r.displayName} · {r.total}点
-      </p>
-      <div className="doc-body mt-[8px] flex flex-col gap-[4px] text-[15px] leading-[1.5] text-doc-muted">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="doc-strong line-clamp-2 text-[18px] leading-[1.35] tracking-[-0.01em] wrap-anywhere">
+          {r.displayName}
+        </p>
+        <p className="doc-latin shrink-0 text-[12.5px] text-doc-muted tabular-nums">{r.total}点</p>
+      </div>
+      <div className="doc-body mt-[8px] flex flex-col gap-[4px] text-[14px] leading-[1.5] text-doc-muted">
         {lines.map((l) => (
-          <p key={`${l.deviceType}-${l.product?.id ?? 'p'}`} className="wrap-anywhere">
-            {lineText(l)}　{l.product ? yuanShort(l.subtotal) : '待选型'}
+          <p
+            key={`${l.deviceType}-${l.product?.id ?? 'p'}`}
+            className="flex items-baseline justify-between gap-2 wrap-anywhere"
+          >
+            <span className="min-w-0 truncate">{lineText(l)}</span>
+            <span className="doc-latin shrink-0 text-[13px] tabular-nums">
+              {l.product ? yuanShort(l.subtotal) : '待选型'}
+            </span>
           </p>
         ))}
         {r.lines.length > lines.length ? (
-          <p>另含 {r.lines.length - lines.length} 类设备，见报价明细</p>
+          <p className="text-[12.5px] text-doc-muted/85">
+            另含 {r.lines.length - lines.length} 类设备，见报价明细
+          </p>
         ) : null}
       </div>
-      <div className="mt-[8px] flex items-end justify-between gap-[12px] border-t border-doc-rule pt-[10px]">
-        <p className="doc-body min-w-0 text-[15px] leading-normal wrap-anywhere">
+      <div className="mt-[10px] flex items-baseline justify-between gap-[12px] border-t border-doc-rule/75 pt-[10px]">
+        <p className="doc-body min-w-0 text-[13.5px] leading-normal text-doc-muted wrap-anywhere">
           {r.displayName}设备小计
         </p>
-        <p className={cn(amountFont(ctx), 'shrink-0 text-[28px] leading-none text-doc-accent')}>
-          {yuanShort(r.subtotal)}
+        <p
+          className={cn(
+            amountFont(ctx),
+            'shrink-0 leading-none tabular-nums',
+            allUnpriced ? 'text-[18px] text-doc-muted' : 'text-[25px] text-doc-ink',
+          )}
+        >
+          {allUnpriced ? '待定价' : yuanShort(r.subtotal)}
         </p>
       </div>
     </div>

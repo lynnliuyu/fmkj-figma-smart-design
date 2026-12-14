@@ -31,69 +31,86 @@ function Summary({ ctx, compact = false }: { ctx: DeckCtx; compact?: boolean }) 
   const rooms = m.d.rooms.filter((r) => r.subtotal > 0).sort((a, b) => b.subtotal - a.subtotal)
   const shown = rooms.slice(0, 7)
   const restSum = rooms.slice(7).reduce((s, r) => s + r.subtotal, 0)
+  const pendingItemCount = m.items.filter((i) => i.pending).length
+  const allPendingZero =
+    m.items.length > 0 &&
+    pendingItemCount === m.items.length &&
+    m.fees.length === 0 &&
+    m.finalAmount === 0
   return (
     <div
       className={cn(
         'flex w-[300px] shrink-0 flex-col overflow-hidden',
-        compact ? 'gap-[7px]' : 'gap-[14px]',
+        compact ? 'gap-[8px]' : 'gap-[14px]',
       )}
     >
       <div
         className={cn(
-          'flex flex-col gap-[8px] rounded-(--deck-radius-sm) border border-(--deck-panel-border) bg-linear-to-br from-doc-soft to-doc-soft-to px-[24px]',
-          compact ? 'py-[12px]' : 'py-[22px]',
+          'flex flex-col gap-[6px] rounded-[8px] border border-doc-rule/75 border-t-2 border-t-doc-ink/85 bg-(--deck-card) px-[22px]',
+          compact ? 'py-[14px]' : 'py-[20px]',
         )}
       >
-        <p className="doc-body text-[13px] text-doc-muted">
-          方案总价 / 设备{m.fees.length ? ' + 服务' : ''}
+        <p className="doc-body text-[12px] tracking-[0.04em] text-doc-muted">
+          方案总价 · 设备{m.fees.length ? ' + 服务' : ''}
         </p>
         <p
           className={cn(
             amountFont(ctx),
-            'truncate leading-tight',
-            compact ? 'text-[34px]' : 'text-[38px]',
+            'truncate leading-tight tracking-[-0.025em] tabular-nums',
+            compact ? 'text-[32px]' : 'text-[36px]',
             ctx.theme.accentAmount && 'text-doc-accent',
           )}
-        >{`¥${money(m.finalAmount)}`}</p>
-        <p className="doc-body truncate text-[11px] text-doc-muted">
+        >
+          {allPendingZero ? '待定价' : `¥${money(m.finalAmount)}`}
+        </p>
+        {pendingItemCount > 0 && !allPendingZero ? (
+          <p className="doc-body text-[11.5px] font-medium text-doc-accent tabular-nums">
+            含 {pendingItemCount} 项待定价（未计入总价）
+          </p>
+        ) : null}
+        <p className="doc-body truncate text-[11px] text-doc-muted/90">
           {m.d.quote ? `依据报价单「${m.d.quote.title}」` : '按当前选型售价核算，未含服务费用'}
         </p>
       </div>
-      {[
-        ['设备小计', m.deviceTotal],
-        ...(m.fees.length ? [['服务小计', m.serviceTotal] as [string, number]] : []),
-        ...(m.discount ? [['优惠', -m.discount] as [string, number]] : []),
-      ].map(([k, v]) => (
-        <div key={k as string} className="flex items-baseline justify-between">
-          <span className="doc-body text-[15px]">{k}</span>
-          <span className={cn(amountFont(ctx), 'text-[20px] text-doc-accent')}>
-            {(v as number) < 0 ? `-¥${money(-(v as number))}` : `¥${money(v as number)}`}
-          </span>
-        </div>
-      ))}
-      <div className="h-px w-full bg-doc-rule" />
-      <p className="doc-strong text-[16px] leading-normal">
-        {m.d.quote ? '当前点位测算 / 仅设备' : '按空间核对 / 仅设备'}
+      <div className="flex flex-col gap-[8px] pt-[2px]">
+        {[
+          ['设备小计', m.deviceTotal],
+          ...(m.fees.length ? [['服务小计', m.serviceTotal] as [string, number]] : []),
+          ...(m.discount ? [['优惠', -m.discount] as [string, number]] : []),
+        ].map(([k, v]) => (
+          <div key={k as string} className="flex items-baseline justify-between">
+            <span className="doc-body text-[14px] text-doc-muted">{k}</span>
+            <span className={cn(amountFont(ctx), 'text-[18px] text-doc-ink tabular-nums')}>
+              {(v as number) < 0 ? `-¥${money(-(v as number))}` : `¥${money(v as number)}`}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="h-px w-full bg-doc-rule/75" />
+      <p className="doc-strong text-[14.5px] leading-normal tracking-[-0.01em]">
+        {m.d.quote ? '当前点位测算 · 仅设备' : '按空间核对 · 仅设备'}
       </p>
       {m.d.quote ? (
-        <p className="doc-body text-[12px] leading-relaxed text-doc-muted">
+        <p className="doc-body text-[11.5px] leading-relaxed text-doc-muted/90">
           用于核对空间配置，正式报价以本页条目及方案总价为准。
         </p>
       ) : null}
-      <div className={cn('flex flex-col', compact ? 'gap-[4px]' : 'gap-[7px]')}>
+      <div className={cn('flex flex-col', compact ? 'gap-[4px]' : 'gap-[6px]')}>
         {shown.map((r) => (
           <div
             key={r.areaId}
-            className="doc-body flex justify-between gap-3 text-[14px] leading-normal"
+            className="doc-body flex items-baseline justify-between gap-3 text-[13px] leading-normal"
           >
             <span className="truncate text-doc-muted">{r.displayName}</span>
-            <span className="doc-latin shrink-0">{yuanShort(r.subtotal)}</span>
+            <span className="doc-latin shrink-0 tabular-nums">{yuanShort(r.subtotal)}</span>
           </div>
         ))}
         {restSum > 0 ? (
-          <div className="doc-body flex justify-between text-[14px] text-doc-muted">
+          <div className="doc-body flex items-baseline justify-between text-[13px] text-doc-muted">
             <span>其余 {rooms.length - shown.length} 个空间</span>
-            <span className="doc-latin">{yuanShort(Math.round(restSum * 100) / 100)}</span>
+            <span className="doc-latin tabular-nums">
+              {yuanShort(Math.round(restSum * 100) / 100)}
+            </span>
           </div>
         ) : null}
       </div>
@@ -135,47 +152,59 @@ export function InvestmentPage({
             <DeckTable
               ctx={ctx}
               columns={[
-                { label: '条目', className: 'w-[72px]' },
-                { label: '空间 / 点位', className: 'w-[150px]' },
-                { label: '项目', className: 'w-[156px]' },
-                { label: '型号 / 服务范围', className: 'w-[262px]' },
-                { label: '数量', className: 'w-[70px]' },
-                { label: '单价', className: 'w-[145px]' },
-                { label: '金额', className: 'w-[145px]' },
+                { label: '条目', className: 'w-[68px]' },
+                { label: '空间 / 点位', className: 'w-[148px]' },
+                { label: '项目', className: 'w-[150px]' },
+                { label: '型号 / 服务范围', className: 'w-[274px]' },
+                { label: '数量', className: 'w-[76px] text-right' },
+                { label: '单价', className: 'w-[142px] text-right' },
+                { label: '金额', className: 'w-[142px] text-right' },
               ]}
               tinted={rows.map((r) => r.kind === 'fee')}
               rows={rows.map((r) => {
+                const hasNamedProduct =
+                  r.kind === 'item' &&
+                  Boolean(r.item.sku || (r.item.name && !r.item.name.endsWith('（待选型）')))
                 const cells =
                   r.kind === 'item'
                     ? [
-                        [r.item.ref, 'doc-latin text-doc-accent'],
+                        [r.item.ref, 'doc-latin text-[12.5px] text-doc-accent tabular-nums'],
                         [
                           r.item.rooms.length === 1
                             ? r.item.rooms[0]
                             : r.item.rooms.length
                               ? `${r.item.rooms[0]}等${r.item.rooms.length}处`
                               : '—',
-                          'doc-body',
+                          'doc-body text-doc-muted',
                         ],
                         [r.item.typeName, 'doc-body'],
                         [
-                          r.item.pending
-                            ? '待选型'
-                            : [r.item.brand, r.item.sku || r.item.name].filter(Boolean).join(' · '),
-                          'doc-body',
+                          hasNamedProduct
+                            ? [r.item.brand, r.item.sku || r.item.name].filter(Boolean).join(' · ')
+                            : '待选型',
+                          cn('doc-body', !hasNamedProduct && 'text-doc-muted'),
                         ],
-                        [`${r.item.count}${r.item.unit}`, 'doc-body'],
-                        [r.item.pending ? '—' : money(r.item.price), 'doc-latin'],
-                        [r.item.pending ? '待选型' : money(r.item.subtotal), 'doc-latin'],
+                        [`${r.item.count}${r.item.unit}`, 'doc-latin text-doc-muted tabular-nums'],
+                        [
+                          r.item.pending ? '—' : money(r.item.price),
+                          'doc-latin text-doc-muted tabular-nums',
+                        ],
+                        [
+                          r.item.pending ? '待定价' : money(r.item.subtotal),
+                          cn(
+                            'doc-latin tabular-nums',
+                            r.item.pending ? 'font-medium text-doc-accent' : 'text-doc-ink',
+                          ),
+                        ],
                       ]
                     : [
-                        [r.fee.ref, 'doc-latin text-doc-accent'],
-                        ['服务', 'doc-body'],
+                        [r.fee.ref, 'doc-latin text-[12.5px] text-doc-accent tabular-nums'],
+                        ['服务', 'doc-body text-doc-muted'],
                         [r.fee.name, 'doc-body'],
                         [`覆盖本方案${m.d.points.length}个点位`, 'doc-body text-doc-muted'],
-                        ['1项', 'doc-body'],
-                        [money(r.fee.amount), 'doc-latin'],
-                        [money(r.fee.amount), 'doc-latin'],
+                        ['1项', 'doc-latin text-doc-muted tabular-nums'],
+                        [money(r.fee.amount), 'doc-latin text-doc-muted tabular-nums'],
+                        [money(r.fee.amount), 'doc-latin text-doc-ink tabular-nums'],
                       ]
                 return cells.map(([text, cls], i) => (
                   <span key={i} className={cls}>
@@ -188,9 +217,11 @@ export function InvestmentPage({
             <SectionTitle title="还没有选型设备" note="在点位图布置设备后自动生成" />
           )}
           {isLast ? (
-            <p className="doc-body text-[12px] leading-[1.7] text-doc-muted">
+            <p className="doc-body text-[11.5px] leading-[1.65] text-doc-muted/90">
               Q 条目对应平面点位编号，S 条目为整套服务，无额外设备点位。
-              {pending ? `${pending}个点位待选型，未计入合计。` : ''}
+              {pending
+                ? `含 ${pending} 项/点位待定价或待选型，未计入合计；¥0.00 项为签约赠品或免费配置。`
+                : ''}
               价格为参考报价，正式品牌型号、税费及范围以签约清单为准。
             </p>
           ) : null}
@@ -198,16 +229,20 @@ export function InvestmentPage({
         <Summary ctx={ctx} compact={isLast} />
       </div>
       {isLast ? (
-        <div className="absolute inset-x-[56px] top-[756px] flex h-[120px] gap-[40px] overflow-hidden rounded-(--deck-radius-sm) border border-(--deck-panel-border) bg-(--deck-muted-panel) px-[20px] py-[18px]">
+        <div className="absolute inset-x-[56px] top-[756px] flex h-[120px] gap-[40px] overflow-hidden rounded-[8px] border border-doc-rule/75 bg-(--deck-muted-panel)/70 px-[24px] py-[18px]">
           <div className="min-w-0 flex-1">
-            <p className="doc-strong text-[16px] leading-normal">不含项目 / 业主另配</p>
-            <p className="doc-body mt-[8px] line-clamp-2 text-[14px] leading-[1.65] text-doc-muted">
+            <p className="doc-strong text-[15px] leading-normal tracking-[-0.01em]">
+              不含项目 / 业主另配
+            </p>
+            <p className="doc-body mt-[8px] line-clamp-2 text-[13px] leading-[1.65] text-doc-muted">
               {m.exclusionText}
             </p>
           </div>
-          <div className="w-[300px] shrink-0">
-            <p className="doc-strong text-[16px] leading-normal">有效至 {m.valid}</p>
-            <p className="doc-body mt-[8px] text-[13px] leading-[1.65] text-doc-muted">
+          <div className="w-[300px] shrink-0 border-l border-doc-rule/70 pl-[28px]">
+            <p className="doc-strong text-[15px] leading-normal tracking-[-0.01em] tabular-nums">
+              有效至 {m.valid}
+            </p>
+            <p className="doc-body mt-[8px] text-[12.5px] leading-[1.65] text-doc-muted">
               出具之日起15日。
               <br />
               {servicePage

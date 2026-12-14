@@ -21,18 +21,18 @@ function ControlGroup({
   description: string
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-[8px] rounded-(--deck-radius-sm) border border-doc-rule bg-(--deck-panel) px-[20px] py-[14px]">
+    <div className="flex min-w-0 flex-col gap-[8px] rounded-[8px] border border-doc-rule/75 bg-(--deck-card) px-[20px] py-[16px]">
       <div className="flex items-center justify-between gap-[12px]">
-        <PointMarker type={points[0].deviceType} className="size-[36px]" />
-        <p className="doc-latin text-[32px] leading-none text-doc-accent">
+        <PointMarker type={points[0].deviceType} className="size-[30px]" />
+        <p className="doc-latin text-[28px] leading-none text-doc-ink tabular-nums">
           {points.length}
-          <span className="doc-body ml-[6px] text-[12px] text-doc-muted">点</span>
+          <span className="doc-body ml-[4px] text-[12px] text-doc-muted">点</span>
         </p>
       </div>
-      <p className="doc-display text-[20px] leading-normal">{title}</p>
-      <p className="doc-body text-[13px] leading-[1.5] text-doc-muted">{description}</p>
+      <p className="doc-display text-[18px] leading-snug tracking-[-0.01em]">{title}</p>
+      <p className="doc-body text-[12.5px] leading-[1.55] text-doc-muted">{description}</p>
       <p
-        className="doc-latin truncate border-t border-doc-rule pt-[8px] text-[12px] text-doc-accent"
+        className="doc-latin truncate border-t border-doc-rule/70 pt-[8px] text-[11.5px] text-doc-accent/90 tabular-nums"
         title={points.map((p) => p.code).join('、')}
       >
         {codeRange(points.map((p) => p.code)) || '点位待编号'}
@@ -80,7 +80,7 @@ export function SystemPage({ ctx, no, total }: { ctx: DeckCtx; no: number; total
           {item.unit}
         </span>,
         <span key="s" className="doc-body" title={item.name}>
-          {item.pending ? '待选型' : item.name || item.sku}
+          {item.sku || (item.name && !item.name.endsWith('（待选型）') ? item.name : '待选型')}
         </span>,
         <span key="l" className="doc-body" title={item.rooms.join('、')}>
           {item.rooms.slice(0, 2).join('、') || '见点位图'}
@@ -121,15 +121,17 @@ export function SystemPage({ ctx, no, total }: { ctx: DeckCtx; no: number; total
         subtitle="开关回路、灯具分组与本地控制 / 配置对应本项目实际点位"
         tag="SWITCHES & LIGHTING"
       />
-      <div className="flex min-h-0 w-full flex-1 flex-col gap-[20px] overflow-hidden">
-        <div className="grid shrink-0 grid-cols-4 rounded-(--deck-radius-sm) border border-doc-rule bg-(--deck-diagram)">
+      <div className="flex min-h-0 w-full flex-1 flex-col gap-[22px] overflow-hidden">
+        <div className="grid shrink-0 grid-cols-4 divide-x divide-doc-rule/70 border-y border-doc-rule/80 py-[12px]">
           {stats.map(([label, count], i) => (
             <div
               key={label}
-              className={`flex items-baseline justify-between gap-[12px] px-[24px] py-[16px] ${i ? 'border-l border-doc-rule' : ''}`}
+              className={`flex items-baseline justify-between gap-[12px] ${i === 0 ? 'pr-[24px]' : 'px-[24px]'}`}
             >
-              <p className="doc-body text-[15px] text-doc-muted">{label}</p>
-              <p className="doc-latin text-[34px] leading-none text-doc-accent">{count}</p>
+              <p className="doc-body text-[13.5px] text-doc-muted">{label}</p>
+              <p className="doc-latin text-[30px] leading-none text-doc-ink tabular-nums">
+                {count}
+              </p>
             </div>
           ))}
         </div>
@@ -173,12 +175,25 @@ export function SystemPage({ ctx, no, total }: { ctx: DeckCtx; no: number; total
                 {unlinked} 个点位未关联报价条目；完整位置见住宅平面。
               </p>
             ) : null}
-            <p className="doc-display text-[18px] leading-normal">安装与交付，确认三件事</p>
-            <ol className="doc-body flex flex-col gap-[9px] text-[13px] leading-[1.6] text-doc-muted">
-              <li>① 开关底盒、零火线与灯具回路对照现场核验。</li>
-              <li>② 开关不默认支持调光调色；灯具能力按实际选型确认。</li>
-              <li>③ 常用按键、灯光分组与本地场景逐项联调后交付。</li>
-            </ol>
+            <div className="mt-[4px] border-t border-doc-rule/70 pt-[14px]">
+              <p className="doc-display text-[17px] leading-normal tracking-[-0.01em]">
+                安装与交付，确认三件事
+              </p>
+              <ol className="doc-body mt-[10px] flex flex-col gap-[8px] text-[13px] leading-[1.6] text-doc-muted">
+                {[
+                  '开关底盒、零火线与灯具回路对照现场核验。',
+                  '开关不默认支持调光调色；灯具能力按实际选型确认。',
+                  '常用按键、灯光分组与本地场景逐项联调后交付。',
+                ].map((line, i) => (
+                  <li key={line} className="flex gap-[10px]">
+                    <span className="doc-latin w-[20px] shrink-0 text-[11.5px] text-doc-accent tabular-nums">
+                      0{i + 1}
+                    </span>
+                    <span>{line}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
           </div>
         </div>
       </div>

@@ -153,7 +153,13 @@ export default async function ProposalPage({
   )
 
   return (
-    <div className="min-h-screen bg-neutral-200/70 print:min-h-0 print:bg-white">
+    <div
+      className={
+        embed
+          ? 'min-h-screen bg-neutral-100/75 print:min-h-0 print:bg-white'
+          : 'min-h-screen bg-neutral-100/90 print:min-h-0 print:bg-white'
+      }
+    >
       <A4LandscapeStyle />
       {gallery ? (
         <PrintToolbar

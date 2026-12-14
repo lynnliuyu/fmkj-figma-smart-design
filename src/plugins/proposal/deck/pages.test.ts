@@ -29,12 +29,14 @@ vi.mock('next/image', () => ({
 import { resolveDisplayProfile } from '@/lib/display-profile'
 import type { ProjectDocsData } from '@/lib/project-docs'
 import type { ManagedScene } from '@/lib/scenes'
+import { constructionDeckPages } from '../construction-deck'
 import { deckPages, INVEST_PAGE_FULL_ROWS, INVEST_PAGE_LAST_ROWS } from './index'
 import { buildDeck, codeRange, installNote, roomScenes, yuanShort } from './model'
 import { buildNetworkCamera } from './network-camera'
 import { CoverPage } from './pages/cover'
 import { paginateRows, type InvestRow } from './pages/investment'
-import { paginateRooms } from './pages/rooms'
+import { PlanPage } from './pages/plan'
+import { paginateRooms, RoomsPage } from './pages/rooms'
 import { deckScenes } from './pages/scenes'
 import { ServicePage } from './pages/service'
 import { hasSwitchLightingPoints, SystemPage } from './pages/system'
@@ -653,6 +655,106 @@ describe('金额格式：客户单据上不能出现脏数字', () => {
     expect(yuanShort(1759)).toBe('¥1,759')
     expect(yuanShort(5327.5)).toBe('¥5,327.5')
     expect(yuanShort(0)).toBe('¥0')
+  })
+})
+
+describe('Issue #627 Apple 极简方案书画册与施工交底回归护栏', () => {
+  it('平面图默认不叠生硬区域框线（PlanView showAreas=false）', () => {
+    const ctx = ctxOf(docs())
+    const html = renderToStaticMarkup(
+      createElement(PlanPage, { ctx, no: 2, total: 8, s: ctx.m.sheets[0]!, first: true }),
+    )
+    expect(html).not.toContain('<polygon')
+    expect(html).not.toContain('bg-linear-to-r from-doc-soft')
+  })
+
+  it('投资明细严格区分待定价（保留真实 SKU/产品名）与 0 元赠品（0.00）', () => {
+    const d = docs({
+      quote: {
+        id: 'q-mix',
+        title: '混合报价',
+        status: 'accepted',
+        total: 538,
+        discount: 0,
+        fees: [],
+        items: [
+          {
+            id: 'i1',
+            product: null,
+            deviceType: 'switch-2',
+            name: '智能双开 H1',
+            sku: 'WS-EUK02',
+            unit: '只',
+            price: 269,
+            quantity: 2,
+            pricePending: false,
+          },
+          {
+            id: 'i2',
+            product: null,
+            deviceType: 'light-strip',
+            name: '定制线性暗藏灯带',
+            sku: 'CUSTOM-LS-24V',
+            unit: '米',
+            price: 0,
+            quantity: 12,
+            pricePending: true,
+          },
+          {
+            id: 'i3',
+            product: null,
+            deviceType: 'switch-1',
+            name: '面板刻字定制',
+            sku: 'GIFT-ENGRAVE',
+            unit: '套',
+            price: 0,
+            quantity: 1,
+            pricePending: false,
+          },
+        ],
+      },
+    })
+    const html = deckPages(d, DECK_THEMES.qixu, {
+      markers: 'symbol',
+      insights: true,
+      sections: ['investment'],
+    })
+      .map((p) => renderToStaticMarkup(p))
+      .join('')
+    expect(html).toContain('CUSTOM-LS-24V')
+    expect(html).toContain('待定价')
+    expect(html).toContain('含 1 项待定价')
+    expect(html).toContain('GIFT-ENGRAVE')
+    expect(html).toContain('0.00')
+    expect(html).not.toContain('bg-linear-to-br from-doc-soft')
+  })
+
+  it('其余空间中全未选型且小计为 0 时显示「待定价」而非误导性 ¥0', () => {
+    const ctx = ctxOf(docs())
+    const html = renderToStaticMarkup(
+      createElement(RoomsPage, {
+        ctx,
+        no: 6,
+        total: 8,
+        page: { rooms: ctx.m.d.rooms, compact: true },
+        rooms: ctx.m.d.rooms.length,
+        part: '',
+      }),
+    )
+    expect(html).toContain('待定价')
+  })
+
+  it('施工交底封面与平面页移除五彩条与生硬区域框，同时完整保留所有技术章节', () => {
+    const d = docs({
+      analysis: { highlights: ['支持本地场景'], warnings: [], score: 80 },
+      categories: [{ slug: 'switch', name: '开关', color: '#2563eb', count: 2 }],
+    })
+    const pages = constructionDeckPages(d, 'symbol', true, '2026年12月14日')
+    expect(pages.length).toBeGreaterThanOrEqual(4)
+    const coverHtml = renderToStaticMarkup(createElement('div', null, pages[0]!(1)))
+    expect(coverHtml).toContain('CONSTRUCTION BRIEF')
+    const planHtml = renderToStaticMarkup(createElement('div', null, pages[2]!(3)))
+    expect(planHtml).not.toContain('data-plan-area')
   })
 })
 

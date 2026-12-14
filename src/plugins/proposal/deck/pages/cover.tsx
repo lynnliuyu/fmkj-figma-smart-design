@@ -146,27 +146,30 @@ export function CoverPage(props: CoverProps) {
       />
       <div className="absolute inset-x-0 top-[90px] h-[520px] overflow-hidden">
         <CoverPhoto ctx={ctx} />
-        <span className="doc-body absolute bottom-[26px] left-[56px] bg-white px-[12px] py-[5px] text-[11px] text-[#252523]">
+        <span className="doc-body absolute bottom-[22px] left-[56px] rounded-full bg-black/48 px-[12px] py-[4px] text-[10.5px] tracking-[0.02em] !text-white/92 backdrop-blur-[4px]">
           {t.photoNote}
         </span>
       </div>
-      <div className="absolute top-[648px] left-[56px] w-[830px]">
-        <h1 className="doc-display text-[56px] leading-[1.25] whitespace-nowrap">{t.headline}</h1>
-        <p className="doc-body mt-[14px] text-[24px] leading-normal">{SUBTITLE}</p>
-        <div className="mt-[16px] flex items-center gap-[20px]">
-          <span
-            aria-hidden
-            className="h-[3px] w-[100px] bg-linear-to-r from-doc-soft to-doc-soft-to"
-          />
-          <p className="doc-body text-[14px] whitespace-pre text-doc-muted">
-            {f.tags.join('　 /　 ')}
+      <div className="absolute top-[646px] left-[56px] w-[830px]">
+        <h1 className="doc-display text-[54px] leading-[1.2] tracking-[-0.025em] whitespace-nowrap">
+          {t.headline}
+        </h1>
+        <p className="doc-body mt-[14px] text-[22px] leading-normal text-doc-muted">{SUBTITLE}</p>
+        <div className="mt-[18px] flex items-center gap-[18px]">
+          <span aria-hidden className="h-px w-[64px] bg-doc-accent/70" />
+          <p className="doc-body text-[13.5px] tracking-[0.02em] whitespace-pre text-doc-muted/90 tabular-nums">
+            {f.tags.join('　·　')}
           </p>
         </div>
       </div>
-      <div className="absolute top-[650px] left-[930px] flex w-[454px] flex-col gap-[6px] border-l border-doc-rule pl-[28px]">
-        <p className="doc-strong truncate text-[24px] leading-normal">{ctx.m.place}</p>
-        <p className="doc-body truncate text-[17px] leading-normal text-doc-muted">{f.who}</p>
-        <p className="doc-body truncate text-[13px] leading-normal text-doc-accent">{f.accent}</p>
+      <div className="absolute top-[648px] left-[930px] flex w-[454px] flex-col gap-[8px] border-l border-doc-rule/80 pl-[28px]">
+        <p className="doc-strong truncate text-[23px] leading-snug tracking-[-0.015em]">
+          {ctx.m.place}
+        </p>
+        <p className="doc-body truncate text-[16px] leading-normal text-doc-muted">{f.who}</p>
+        <p className="doc-body truncate text-[13px] leading-normal text-doc-accent/90">
+          {f.accent}
+        </p>
       </div>
       <CoverFooter
         {...props}
@@ -216,9 +219,9 @@ function ImmersiveCover(props: CoverProps) {
         ctx={ctx}
         who={f.who}
         topClass="top-[748px]"
-        borderClass="border-doc-accent/40"
-        labelClass="text-doc-accent"
-        investClass="doc-numeral mt-[8px] truncate text-[24px] text-doc-accent"
+        borderClass="border-doc-accent/35"
+        labelClass="text-doc-accent/90"
+        investClass="doc-numeral mt-[8px] truncate text-[24px] text-doc-accent tabular-nums"
         valueClass="doc-body mt-[10px] truncate text-[16px]"
       />
       <CoverFooter {...props} className="inset-x-[56px]" left={`${f.doc}　 ·　 ${f.accent}`} />
@@ -249,34 +252,33 @@ function SplitCover(props: CoverProps) {
         <p className="doc-latin text-[12px] tracking-[0.3em] text-doc-accent">
           {t.coverTagline} · {f.year}
         </p>
-        <h1 className="doc-display mt-[22px] text-[54px] leading-[1.25]">{t.headline}</h1>
-        <p className="doc-body mt-[18px] text-[22px] leading-normal">{SUBTITLE}</p>
-        <div className="mt-[22px] flex flex-wrap gap-[10px]">
-          {f.tags.map((tag) => (
-            <span
-              key={tag}
-              className="doc-body rounded-full border border-doc-accent/50 px-[14px] py-[5px] text-[13px] text-doc-accent"
-            >
-              {tag}
-            </span>
-          ))}
-        </div>
+        <h1 className="doc-display mt-[22px] text-[52px] leading-[1.22] tracking-[-0.02em]">
+          {t.headline}
+        </h1>
+        <p className="doc-body mt-[16px] text-[21px] leading-normal text-doc-muted">{SUBTITLE}</p>
+        <p className="doc-body mt-[18px] text-[13.5px] tracking-[0.02em] text-doc-muted tabular-nums">
+          {f.tags.join('　·　')}
+        </p>
       </div>
-      <div className="absolute top-[560px] left-[56px] w-[640px] rounded-(--deck-radius) bg-(--deck-panel) px-[28px] py-[24px]">
-        <p className="doc-display truncate text-[24px] leading-normal">{ctx.m.place}</p>
-        <p className="doc-body mt-[6px] truncate text-[16px] text-doc-muted">{f.who}</p>
-        <div className="mt-[18px] grid grid-cols-3 gap-[16px] border-t border-doc-rule pt-[16px]">
-          {stats.map(([k, v]) => (
-            <div key={k}>
-              <p className="doc-numeral text-[26px] leading-tight text-doc-accent">{v}</p>
-              <p className="doc-body mt-[2px] text-[12px] text-doc-muted">{k}</p>
+      <div className="absolute top-[556px] left-[56px] w-[640px] rounded-[12px] border border-doc-rule/75 bg-(--deck-panel)/60 px-[28px] py-[24px]">
+        <p className="doc-display truncate text-[23px] leading-normal tracking-[-0.015em]">
+          {ctx.m.place}
+        </p>
+        <p className="doc-body mt-[6px] truncate text-[15.5px] text-doc-muted">{f.who}</p>
+        <div className="mt-[18px] grid grid-cols-3 divide-x divide-doc-rule/70 border-t border-doc-rule/75 pt-[16px]">
+          {stats.map(([k, v], i) => (
+            <div key={k} className={cn(i > 0 && 'pl-[16px]')}>
+              <p className="doc-numeral text-[25px] leading-tight text-doc-accent tabular-nums">
+                {v}
+              </p>
+              <p className="doc-body mt-[3px] text-[12px] text-doc-muted">{k}</p>
             </div>
           ))}
         </div>
       </div>
-      <div className="absolute top-[36px] right-[56px] h-[888px] w-[636px] overflow-hidden rounded-[28px]">
+      <div className="absolute top-[36px] right-[56px] h-[888px] w-[636px] overflow-hidden rounded-[22px] ring-1 ring-black/6">
         <CoverPhoto ctx={ctx} />
-        <span className="doc-body absolute bottom-[22px] left-[22px] rounded-full bg-(--deck-chip) px-[12px] py-[5px] text-[11px] text-(--deck-chip-ink)">
+        <span className="doc-body absolute bottom-[22px] left-[22px] rounded-full bg-black/48 px-[12px] py-[4px] text-[10.5px] !text-white/92 backdrop-blur-[4px]">
           {t.photoNote}
         </span>
       </div>
@@ -326,10 +328,10 @@ function TypeCover(props: CoverProps) {
         ctx={ctx}
         who={f.who}
         topClass="top-[730px]"
-        borderClass="border-doc-ink"
+        borderClass="border-doc-ink/80"
         labelClass="text-doc-muted"
-        investClass="doc-numeral mt-[8px] truncate text-[30px]"
-        valueClass="doc-body mt-[10px] truncate text-[17px]"
+        investClass="doc-numeral mt-[8px] truncate text-[28px] tabular-nums"
+        valueClass="doc-body mt-[10px] truncate text-[16.5px]"
       />
       <CoverFooter {...props} className="inset-x-[56px]" />
     </Slide>

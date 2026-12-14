@@ -73,68 +73,79 @@ export function RoomsPage({
               : 'grid-cols-4',
         )}
       >
-        {rooms.map((r) => (
-          <div
-            key={r.areaId}
-            className={cn(
-              'flex min-w-0 flex-col overflow-hidden rounded-(--deck-radius-sm) border border-doc-rule bg-(--deck-diagram) px-[18px] py-[14px]',
-              compact ? 'min-h-[250px]' : 'min-h-[310px]',
-            )}
-          >
-            <div className="flex items-baseline justify-between gap-2">
-              <p className="doc-display min-w-0 line-clamp-2 text-[20px] leading-[1.35] wrap-anywhere">
-                {r.displayName}
-              </p>
-              <p className="doc-latin shrink-0 text-[14px] text-doc-accent">{r.total}点</p>
-            </div>
-            <p className="doc-body mt-[4px] line-clamp-2 text-[14px] leading-[1.4] text-doc-muted wrap-anywhere">
-              {r.typeLabel} · {[...new Set(r.lines.map((l) => l.typeName))].slice(0, 3).join('、')}
-            </p>
+        {rooms.map((r) => {
+          const allUnpriced =
+            r.subtotal === 0 && r.lines.length > 0 && r.lines.some((l) => !l.product)
+          return (
             <div
+              key={r.areaId}
               className={cn(
-                'flex min-h-0 flex-1 flex-col border-t border-doc-rule',
-                compact ? 'mt-[10px] gap-[4px] pt-[8px]' : 'mt-[12px] gap-[6px] pt-[10px]',
+                'flex min-w-0 flex-col overflow-hidden rounded-[8px] border border-doc-rule/75 bg-(--deck-card) px-[20px] py-[16px]',
+                compact ? 'min-h-[250px]' : 'min-h-[310px]',
               )}
             >
-              {r.lines.slice(0, maxLines).map((l) => (
-                <div
-                  key={`${l.deviceType}-${l.product?.id ?? 'p'}`}
-                  className="doc-body flex justify-between gap-2 text-[15px] leading-[1.5]"
-                >
-                  <span className="min-w-0 wrap-anywhere">
-                    {l.typeName} ×{l.count}
-                    {l.product?.unit || '个'}
-                  </span>
-                  <span className="doc-latin shrink-0 text-doc-muted">
-                    {l.product ? yuanShort(l.subtotal) : '待选型'}
-                  </span>
-                </div>
-              ))}
-              {r.lines.length > maxLines ? (
-                <p className="doc-body text-[13px] text-doc-muted">
-                  另含 {r.lines.length - maxLines} 类设备，见报价明细
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="doc-display min-w-0 line-clamp-2 text-[19px] leading-[1.35] tracking-[-0.015em] wrap-anywhere">
+                  {r.displayName}
                 </p>
-              ) : null}
-            </div>
-            <div
-              className={cn(
-                'flex items-end justify-between border-t border-doc-rule',
-                compact ? 'mt-[8px] pt-[8px]' : 'mt-[10px] pt-[10px]',
-              )}
-            >
-              <p className="doc-body text-[14px] text-doc-muted">设备小计</p>
-              <p
+                <p className="doc-latin shrink-0 text-[13px] text-doc-muted tabular-nums">
+                  {r.total}点
+                </p>
+              </div>
+              <p className="doc-body mt-[3px] line-clamp-2 text-[12.5px] leading-[1.45] text-doc-muted wrap-anywhere">
+                {r.typeLabel} ·{' '}
+                {[...new Set(r.lines.map((l) => l.typeName))].slice(0, 3).join('、')}
+              </p>
+              <div
                 className={cn(
-                  amountFont(ctx),
-                  'leading-none text-doc-accent',
-                  compact ? 'text-[23px]' : 'text-[26px]',
+                  'flex min-h-0 flex-1 flex-col border-t border-doc-rule/70',
+                  compact ? 'mt-[10px] gap-[5px] pt-[10px]' : 'mt-[12px] gap-[7px] pt-[12px]',
                 )}
               >
-                {yuanShort(r.subtotal)}
-              </p>
+                {r.lines.slice(0, maxLines).map((l) => (
+                  <div
+                    key={`${l.deviceType}-${l.product?.id ?? 'p'}`}
+                    className="doc-body flex items-baseline justify-between gap-2 text-[14px] leading-[1.5]"
+                  >
+                    <span className="min-w-0 wrap-anywhere">
+                      {l.typeName}
+                      <span className="doc-latin ml-[4px] text-[12.5px] text-doc-muted tabular-nums">
+                        ×{l.count}
+                        {l.product?.unit || '个'}
+                      </span>
+                    </span>
+                    <span className="doc-latin shrink-0 text-[13px] text-doc-muted tabular-nums">
+                      {l.product ? yuanShort(l.subtotal) : '待选型'}
+                    </span>
+                  </div>
+                ))}
+                {r.lines.length > maxLines ? (
+                  <p className="doc-body text-[12px] text-doc-muted/85">
+                    另含 {r.lines.length - maxLines} 类设备，见报价明细
+                  </p>
+                ) : null}
+              </div>
+              <div
+                className={cn(
+                  'flex items-baseline justify-between border-t border-doc-rule/70',
+                  compact ? 'mt-[10px] pt-[10px]' : 'mt-[12px] pt-[10px]',
+                )}
+              >
+                <p className="doc-body text-[12.5px] text-doc-muted">设备小计</p>
+                <p
+                  className={cn(
+                    amountFont(ctx),
+                    'leading-none tabular-nums',
+                    allUnpriced ? 'text-[17px] text-doc-muted' : 'text-doc-ink',
+                    !allUnpriced && (compact ? 'text-[22px]' : 'text-[24px]'),
+                  )}
+                >
+                  {allUnpriced ? '待定价' : yuanShort(r.subtotal)}
+                </p>
+              </div>
             </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
     </Slide>
   )

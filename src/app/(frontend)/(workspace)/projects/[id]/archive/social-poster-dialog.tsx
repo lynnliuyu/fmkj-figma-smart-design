@@ -57,7 +57,13 @@ const POSTER_THEMES: ReadonlyArray<{ value: SocialPosterTheme; label: string }> 
   { value: 'noir', label: '墨金臻选' },
 ]
 
-export function SocialPosterDialog({ data }: { data: SocialPosterData }) {
+export function SocialPosterDialog({
+  data,
+  label = '案例海报',
+}: {
+  data: SocialPosterData
+  label?: string
+}) {
   const [open, setOpen] = useState(false)
   const [theme, setTheme] = useState<SocialPosterTheme>('qixu')
   const [hideExactPrice, setHideExactPrice] = useState(true)
@@ -170,7 +176,7 @@ export function SocialPosterDialog({ data }: { data: SocialPosterData }) {
         variant="secondary"
         size="sm"
         icon={<Share2 />}
-        label="生成小红书 / 朋友圈图组"
+        label={label}
         onClick={() => setOpen(true)}
       />
       <Dialog

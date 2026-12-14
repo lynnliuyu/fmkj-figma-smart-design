@@ -5,6 +5,7 @@
  */
 import Image from 'next/image'
 
+import { PointMarker } from '@/components/point-marker'
 import { BUILTIN_SCENES } from '@/lib/builtin-scenes'
 import type { Room } from '@/lib/project-docs'
 import { sceneVisualForScene } from '@/lib/scene-visuals'
@@ -151,15 +152,15 @@ export function ScenesPage({
           return (
             <div
               key={scene.id}
-              className="flex min-h-0 flex-col overflow-hidden rounded-(--deck-radius) border border-doc-rule bg-(--deck-diagram)"
+              className="flex min-h-0 flex-col overflow-hidden rounded-[10px] border border-doc-rule/75 bg-(--deck-card)"
             >
-              <div className="relative h-[300px] shrink-0 overflow-hidden bg-doc-stripe">
+              <div className="relative h-[340px] shrink-0 overflow-hidden bg-doc-stripe">
                 {photo ? (
                   <SceneProductFigure
                     visual={photo.visual}
                     callouts={photo.match.callouts}
                     width={648}
-                    height={300}
+                    height={340}
                     maxCallouts={3}
                     lazy={ctx.lazy}
                     note=""
@@ -181,43 +182,45 @@ export function ScenesPage({
                   />
                 )}
                 {scene.tagline ? (
-                  <span className="doc-latin absolute top-[16px] left-[16px] rounded-[calc(var(--deck-radius-sm)/2)] bg-(--deck-chip) px-[10px] py-[4px] text-[11px] tracking-[0.2em] text-(--deck-chip-ink)">
+                  <span className="doc-latin absolute top-[16px] left-[16px] rounded-full bg-black/48 px-[11px] py-[4px] text-[10.5px] tracking-[0.2em] !text-white/92 backdrop-blur-[4px]">
                     {scene.tagline}
                   </span>
                 ) : null}
               </div>
-              <div className="flex shrink-0 flex-col gap-[8px] px-[20px] py-[14px]">
+              <div className="flex min-h-0 flex-1 flex-col gap-[12px] px-[26px] py-[20px]">
                 <div className="flex items-baseline justify-between gap-3">
-                  <p className="doc-display truncate text-[22px] leading-tight">{scene.name}</p>
-                  <p className="doc-body shrink-0 truncate text-[12px] text-doc-accent">
+                  <p className="doc-display truncate text-[22px] leading-tight tracking-[-0.015em]">
+                    {scene.name}
+                  </p>
+                  <p className="doc-body shrink-0 truncate text-[12px] text-doc-muted">
                     {rooms.length
                       ? rooms.slice(0, 3).join('、') + (rooms.length > 3 ? ' 等' : '')
                       : '全屋'}
                   </p>
                 </div>
-                <p className="doc-body text-[13px] leading-[1.5] text-doc-muted">
+                <p className="doc-body text-[13.5px] leading-[1.55] text-doc-muted">
                   {scene.headline || scene.summary}
                 </p>
                 {scene.steps.length ? (
-                  <ol className="flex flex-col gap-[4px] border-t border-doc-rule pt-[8px]">
+                  <ol className="flex flex-col gap-[6px] border-t border-doc-rule/70 pt-[12px]">
                     {scene.steps.slice(0, 3).map((s, i) => (
-                      <li key={i} className="doc-body flex gap-[10px] text-[12px] leading-[1.4]">
-                        <span className="doc-numeral w-[18px] shrink-0 text-doc-accent">
-                          {i + 1}
+                      <li key={i} className="doc-body flex gap-[12px] text-[13px] leading-[1.5]">
+                        <span className="doc-latin w-[20px] shrink-0 text-[11.5px] text-doc-accent tabular-nums">
+                          {String(i + 1).padStart(2, '0')}
                         </span>
                         <span className="min-w-0">{s}</span>
                       </li>
                     ))}
                   </ol>
                 ) : null}
-                <div className="grid grid-cols-2 gap-[5px] border-t border-doc-rule pt-[8px]">
+                <div className="grid grid-cols-2 gap-[8px] border-t border-doc-rule/70 pt-[12px]">
                   {items.slice(0, 5).map((item) => {
                     const image = productPhoto(ctx, item)
                     return (
                       <span
                         key={item.ref}
                         title={[item.name, item.sku].filter(Boolean).join(' · ')}
-                        className="doc-body flex min-w-0 items-center gap-[6px] rounded-[calc(var(--deck-radius-sm)/2)] bg-doc-stripe px-[6px] py-[3px] text-[11px]"
+                        className="doc-body flex min-w-0 items-center gap-[8px] rounded-[6px] border border-doc-rule/65 bg-doc-paper/60 px-[8px] py-[5px] text-[11.5px]"
                       >
                         {image ? (
                           <Image
@@ -226,12 +229,10 @@ export function ScenesPage({
                             width={64}
                             height={64}
                             {...imgLoading(ctx)}
-                            className="size-[24px] shrink-0 rounded-sm bg-white object-contain"
+                            className="size-[22px] shrink-0 rounded-xs bg-white object-contain"
                           />
                         ) : (
-                          <span className="flex size-[24px] shrink-0 items-center justify-center rounded-sm bg-doc-paper text-[8px] text-doc-muted">
-                            {item.pending ? '待选型' : '无图'}
-                          </span>
+                          <PointMarker type={item.deviceType} className="size-[20px] shrink-0" />
                         )}
                         <span className="min-w-0 truncate">
                           {item.pending ? item.typeName : item.name}
@@ -240,14 +241,14 @@ export function ScenesPage({
                     )
                   })}
                   {items.length > 5 ? (
-                    <span className="doc-body self-center text-[11px] text-doc-muted">
+                    <span className="doc-body self-center text-[11.5px] text-doc-muted tabular-nums">
                       另 {items.length - 5} 项见报价
                     </span>
                   ) : null}
                 </div>
                 {photo ? (
                   <p
-                    className="doc-body truncate text-[11px] leading-[1.4] text-doc-muted"
+                    className="doc-body mt-auto truncate border-t border-doc-rule/55 pt-[10px] text-[11px] leading-[1.4] text-doc-muted/85"
                     title={photo.room.displayName}
                   >
                     {photo.match.callouts.length
@@ -258,7 +259,7 @@ export function ScenesPage({
                       : '；产品以本次选型为准'}
                   </p>
                 ) : (
-                  <p className="doc-body text-[11px] leading-[1.4] text-doc-muted">
+                  <p className="doc-body mt-auto border-t border-doc-rule/55 pt-[10px] text-[11px] leading-[1.4] text-doc-muted/85">
                     {night
                       ? '夜间场景氛围意向，实际产品见本页清单与报价。'
                       : '场景图片保留原样，实际产品见本页清单与报价。'}
