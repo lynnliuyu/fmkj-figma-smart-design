@@ -21,7 +21,7 @@ import { areaTypeLabel } from '@/lib/area-types'
 import type { ProjectDefaults } from '@/lib/point-map-items'
 import { DRAG_TYPE, PointMapContextMenu, type CanvasContextMenuTarget } from './editor-panels'
 import { smartHomePack as pack } from '@/board/packs/smart-home'
-import type { Dispatch, SetStateAction } from 'react'
+import { useState, type Dispatch, type SetStateAction } from 'react'
 import type { ShowToastFn } from '@astryxdesign/core/Toast'
 import type { SheetBackdropMeta, SheetBackdropMode } from '@/lib/floorplan-backdrop'
 import type { BoardSnapshot, Draft } from './editor-model'
@@ -148,6 +148,20 @@ export function PointMapCanvasPane({
   aiCopilot,
   onTriggerUpload,
 }: Props) {
+  const [originalBannerDismissed, setOriginalBannerDismissed] = useState(false)
+  const [prevOriginalBannerCtx, setPrevOriginalBannerCtx] = useState<{
+    active: boolean
+    sheetId: string | null
+  }>({ active: isOriginalReferenceView, sheetId: activeSheetId })
+
+  if (
+    prevOriginalBannerCtx.active !== isOriginalReferenceView ||
+    prevOriginalBannerCtx.sheetId !== activeSheetId
+  ) {
+    setPrevOriginalBannerCtx({ active: isOriginalReferenceView, sheetId: activeSheetId })
+    if (originalBannerDismissed) setOriginalBannerDismissed(false)
+  }
+
   return (
     <>
       {/* 中央主视野：户型图画布 */}
@@ -189,23 +203,38 @@ export function PointMapCanvasPane({
             defaults={defaults}
           />
           {isOriginalReferenceView ? (
-            <div
-              data-slot="point-map-original-backdrop-banner"
-              className="liquid-glass absolute top-3 left-1/2 z-10 flex w-max max-w-[min(44rem,calc(100%-1.5rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-primary/25 px-3.5 py-2 text-xs shadow-lg"
-            >
-              <Info className="size-3.5 shrink-0 text-primary" />
-              <span className="text-foreground">
-                当前为原始底图对照视图（点位已按规范图隐藏），点击「切回规范底图」继续编辑
-              </span>
-              {!readOnly && switchSheetBackdrop ? (
-                <Button
-                  data-slot="point-map-switch-back-standardized"
-                  size="sm"
-                  onClick={() => switchSheetBackdrop('standardized')}
-                  label="切回规范底图"
-                />
-              ) : null}
-            </div>
+            originalBannerDismissed ? null : (
+              <div
+                data-slot="point-map-original-backdrop-banner"
+                className="liquid-glass absolute top-3 left-1/2 z-10 flex w-max max-w-[min(44rem,calc(100%-1.5rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-primary/25 px-3.5 py-2 text-xs shadow-lg"
+              >
+                <Info className="size-3.5 shrink-0 text-primary" />
+                <span className="text-foreground">
+                  当前为原始底图对照视图（点位已按规范图隐藏），点击「切回规范底图」继续编辑
+                </span>
+                <div className="flex shrink-0 items-center gap-1">
+                  {!readOnly && switchSheetBackdrop ? (
+                    <Button
+                      data-slot="point-map-switch-back-standardized"
+                      size="sm"
+                      onClick={() => switchSheetBackdrop('standardized')}
+                      label="切回规范底图"
+                    />
+                  ) : null}
+                  <IconButton
+                    data-slot="point-map-original-backdrop-banner-close"
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground hover:text-foreground"
+                    aria-label="关闭提示"
+                    tooltip="关闭提示"
+                    label="关闭提示"
+                    icon={<X />}
+                    onClick={() => setOriginalBannerDismissed(true)}
+                  />
+                </div>
+              </div>
+            )
           ) : armed || tool === 'area' || tool === 'calibrate' ? (
             <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-primary/30 bg-background/95 px-3 py-1.5 text-xs shadow-sm">
               {armed
@@ -252,6 +281,17 @@ export function PointMapCanvasPane({
                   variant="ghost"
                   onClick={() => setStandardizeBannerSheet(null)}
                   label="暂不"
+                />
+                <IconButton
+                  data-slot="point-map-standardize-banner-close"
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted-foreground hover:text-foreground"
+                  aria-label="关闭提示"
+                  tooltip="关闭提示"
+                  label="关闭提示"
+                  icon={<X />}
+                  onClick={() => setStandardizeBannerSheet(null)}
                 />
               </div>
             </div>
