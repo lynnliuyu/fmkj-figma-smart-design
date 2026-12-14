@@ -302,6 +302,20 @@ export function DeckTable({
   tinted?: boolean[]
 }) {
   const t = ctx.theme.table
+  const headerClasses = columns.map((c) =>
+    cn('shrink-0 truncate px-[10px] first:pl-0', c.className),
+  )
+  const cellClasses = columns.map((c) =>
+    cn('min-w-0 shrink-0 truncate px-[10px] first:pl-0', c.className),
+  )
+  const baseRowClass = cn(
+    'flex w-full shrink-0 items-center overflow-hidden border-b border-doc-rule/75 leading-[1.45]',
+    rowClassName,
+  )
+  const lastRowClass = cn(baseRowClass, 'border-doc-rule/90')
+  const tintedRowClass = cn(baseRowClass, 'bg-(--deck-service-row)/55')
+  const tintedLastRowClass = cn(tintedRowClass, 'border-doc-rule/90')
+  const lastIdx = rows.length - 1
   return (
     <div className="flex w-full shrink-0 flex-col overflow-hidden">
       <div
@@ -312,32 +326,32 @@ export function DeckTable({
             : 'border-doc-ink/20 text-doc-muted',
         )}
       >
-        {columns.map((c) => (
-          <p key={c.label} className={cn('shrink-0 truncate px-[10px] first:pl-0', c.className)}>
+        {columns.map((c, j) => (
+          <p key={c.label} className={headerClasses[j]}>
             {c.label}
           </p>
         ))}
       </div>
-      {rows.map((cells, i) => (
-        <div
-          key={i}
-          className={cn(
-            'flex w-full shrink-0 items-center overflow-hidden border-b border-doc-rule/75 leading-[1.45]',
-            rowClassName,
-            tinted?.[i] && 'bg-(--deck-service-row)/55',
-            i === rows.length - 1 && 'border-doc-rule/90',
-          )}
-        >
-          {cells.map((cell, j) => (
-            <div
-              key={j}
-              className={cn('min-w-0 shrink-0 truncate px-[10px] first:pl-0', columns[j].className)}
-            >
-              {cell}
-            </div>
-          ))}
-        </div>
-      ))}
+      {rows.map((cells, i) => {
+        const isTinted = Boolean(tinted?.[i])
+        const isLast = i === lastIdx
+        const rowCls = isTinted
+          ? isLast
+            ? tintedLastRowClass
+            : tintedRowClass
+          : isLast
+            ? lastRowClass
+            : baseRowClass
+        return (
+          <div key={i} className={rowCls}>
+            {cells.map((cell, j) => (
+              <div key={j} className={cellClasses[j]}>
+                {cell}
+              </div>
+            ))}
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -431,24 +445,51 @@ function clampCrop(c: Crop): Crop {
   return { x: Math.min(Math.max(0, c.x), SW - w), y: Math.min(Math.max(0, c.y), SH - h), w, h }
 }
 
+const markerHrefCache = new Map<string, string>()
+function cachedMarkerHref(deviceType: string): string {
+  let src = markerHrefCache.get(deviceType)
+  if (src === undefined) {
+    src = markerSrc(deviceType)
+    markerHrefCache.set(deviceType, src)
+  }
+  return src
+}
+
 /** 整层平面的显示范围：图纸四周留白较多时，放大到房间与点位所在的范围 */
 export function contentCrop(sheet: SheetInfo, areas: AreaInfo[], points: DeckPoint[]): Crop | null {
-  const xs: number[] = []
-  const ys: number[] = []
+  let count = 0
+  let x0 = Infinity
+  let x1 = -Infinity
+  let y0 = Infinity
+  let y1 = -Infinity
+  const invW = SW / sheet.width
+  const invH = SH / sheet.height
   for (const a of areas) {
-    xs.push(((a.x - sheet.x) / sheet.width) * SW, ((a.x + a.width - sheet.x) / sheet.width) * SW)
-    ys.push(((a.y - sheet.y) / sheet.height) * SH, ((a.y + a.height - sheet.y) / sheet.height) * SH)
+    const ax0 = (a.x - sheet.x) * invW
+    const ax1 = (a.x + a.width - sheet.x) * invW
+    const ay0 = (a.y - sheet.y) * invH
+    const ay1 = (a.y + a.height - sheet.y) * invH
+    if (ax0 < x0) x0 = ax0
+    if (ax1 < x0) x0 = ax1
+    if (ax0 > x1) x1 = ax0
+    if (ax1 > x1) x1 = ax1
+    if (ay0 < y0) y0 = ay0
+    if (ay1 < y0) y0 = ay1
+    if (ay0 > y1) y1 = ay0
+    if (ay1 > y1) y1 = ay1
+    count += 2
   }
   for (const p of points) {
     if (p.rx == null || p.ry == null) continue
-    xs.push(p.rx * SW)
-    ys.push(p.ry * SH)
+    const px = p.rx * SW
+    const py = p.ry * SH
+    if (px < x0) x0 = px
+    if (px > x1) x1 = px
+    if (py < y0) y0 = py
+    if (py > y1) y1 = py
+    count++
   }
-  if (xs.length < 2) return null
-  const x0 = Math.min(...xs)
-  const x1 = Math.max(...xs)
-  const y0 = Math.min(...ys)
-  const y1 = Math.max(...ys)
+  if (count < 2) return null
   // 已经占满大半张图纸时不裁切
   if ((x1 - x0) * (y1 - y0) > SW * SH * 0.62) return null
   const m = 48
@@ -503,21 +544,28 @@ export function PlanView({
   const u = (px: number) => px / k
   const dense = points.length > 48
   const effectsEnabled = displayEffects ?? coverage
-  const effects = buildPointDisplayEffects(
-    points.flatMap((p) =>
-      p.rx == null || p.ry == null
-        ? []
-        : [{ id: p.id, deviceType: p.deviceType, x: p.rx * SW, y: p.ry * SH, angle: p.angle }],
-    ),
-    MARKER.size,
-  ).map((effect) =>
-    coverage
-      ? {
+  let effects: PointDisplayEffect[] = []
+  if (effectsEnabled) {
+    const effectInput: { id: string; deviceType: string; x: number; y: number; angle?: number }[] =
+      []
+    for (const p of points) {
+      if (p.rx == null || p.ry == null) continue
+      effectInput.push({
+        id: p.id,
+        deviceType: p.deviceType,
+        x: p.rx * SW,
+        y: p.ry * SH,
+        angle: p.angle,
+      })
+    }
+    const rawEffects = buildPointDisplayEffects(effectInput, MARKER.size)
+    effects = coverage
+      ? rawEffects.map((effect) => ({
           ...effect,
           size: effect.size * (COVERAGE_SCALE[effect.kind] ?? 1),
-        }
-      : effect,
-  )
+        }))
+      : rawEffects
+  }
   return (
     <div className="relative shrink-0 overflow-hidden" style={{ width, height }}>
       {sheet.url ? (
@@ -586,7 +634,7 @@ export function PlanView({
           return (
             <g key={p.id}>
               <image
-                href={markerSrc(p.deviceType)}
+                href={cachedMarkerHref(p.deviceType)}
                 x={cx - s / 2}
                 y={cy - s / 2}
                 width={s}

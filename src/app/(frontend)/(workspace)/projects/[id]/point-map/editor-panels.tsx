@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Copy,
@@ -34,6 +34,7 @@ import {
 } from '@/lib/device-types'
 import type { AreaInfo, SheetInfo } from '@/lib/point-scene'
 import { cn } from '@/lib/utils'
+import { groupAreasBySheet } from './editor-index'
 
 export type PointProduct = {
   id: string
@@ -247,14 +248,7 @@ export function AreasPanel({
   onShowAreas?: () => void
 }) {
   const [type, setType] = useState('living')
-  const groups = [
-    ...sheets.map((s) => ({
-      key: s.id,
-      name: s.name,
-      items: areas.filter((a) => a.sheetId === s.id),
-    })),
-    { key: 'none', name: '图纸外', items: areas.filter((a) => !a.sheetId) },
-  ].filter((g) => g.items.length)
+  const groups = useMemo(() => groupAreasBySheet(sheets, areas), [sheets, areas])
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {!areasVisible ? (

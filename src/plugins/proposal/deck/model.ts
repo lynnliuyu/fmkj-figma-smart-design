@@ -15,16 +15,22 @@ import {
 import type { AreaInfo, SheetInfo } from '@/lib/point-scene'
 import { isPendingQuotePrice, quoteTotals } from '@/lib/quotes'
 
+const MONEY_FORMATTER = new Intl.NumberFormat('zh-CN', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+const YUAN_SHORT_FORMATTER = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
+const CODE_COLLATOR = new Intl.Collator('en', { numeric: true })
+const DEVICE_TYPE_ORDER_INDEX = new Map(DEVICE_TYPE_ORDER.map((t, i) => [t, i]))
+
 export const pad = (n: number) => String(n).padStart(2, '0')
-export const money = (n: number) =>
-  n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+export const money = (n: number) => MONEY_FORMATTER.format(n)
 /** ¥1,759 / ¥5,327.50：整数不带小数 */
-export const yuanShort = (n: number) =>
-  `¥${n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
+export const yuanShort = (n: number) => `¥${YUAN_SHORT_FORMATTER.format(n)}`
 export const chunk = <T>(list: T[], n: number) =>
   Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n))
-export const byCode = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true })
-const typeOrder = (t: string) => DEVICE_TYPE_ORDER.indexOf(t)
+export const byCode = (a: string, b: string) => CODE_COLLATOR.compare(a, b)
+const typeOrder = (t: string) => DEVICE_TYPE_ORDER_INDEX.get(t) ?? -1
 const CN = ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九', '十']
 /** 户型数字：1 → 一，2 → 两 */
 export const cnCount = (n: number) => (n <= 10 ? CN[n] : String(n))
@@ -189,9 +195,16 @@ const INSTALL_NOTES: [string[], string][] = [
 ]
 
 export function installNote(types: string[]) {
-  const notes = INSTALL_NOTES.filter(([t]) => t.some((x) => types.includes(x))).map(([, n]) => n)
+  const typeSet = new Set(types)
+  const notes: string[] = []
+  for (const [group, note] of INSTALL_NOTES) {
+    if (group.some((x) => typeSet.has(x))) {
+      notes.push(note)
+      if (notes.length === 3) break
+    }
+  }
   return notes.length
-    ? `安装复核：${notes.slice(0, 3).join('；')}。`
+    ? `安装复核：${notes.join('；')}。`
     : '安装复核：设备位置与供电条件以现场复核为准。'
 }
 
@@ -213,8 +226,52 @@ export function buildDeck(d: ProjectDocsData) {
   const areaById = new Map(d.areas.map((a) => [a.id, a]))
   const roomName = (p: DocPoint) =>
     p.areaId ? (areaById.get(p.areaId)?.name ?? '公共区域') : '公共区域'
-  const has = (...types: string[]) => d.points.some((p) => types.includes(p.deviceType))
-  const pointsOf = (...types: string[]) => d.points.filter((p) => types.includes(p.deviceType))
+
+  // 单遍索引点位：把后续报价匹配、图纸分桶、设备类型存在性检查统一从 O(Q·P)/O(S·P) 降为 O(P)
+  const presentTypes = new Set<string>()
+  const pointsBySheet = new Map<string, DocPoint[]>()
+  const pointsByTypeAndProduct = new Map<string, { list: DocPoint[]; cursor: number }>()
+  const pointsByProductId = new Map<string, DocPoint[]>()
+  const unassignedByType = new Map<string, DocPoint[]>()
+  let waterRoom: DocPoint | undefined
+  for (const p of d.points) {
+    presentTypes.add(p.deviceType)
+    if (!waterRoom && p.deviceType === 'water-sensor') waterRoom = p
+    if (p.sheetId) {
+      let sp = pointsBySheet.get(p.sheetId)
+      if (!sp) {
+        sp = []
+        pointsBySheet.set(p.sheetId, sp)
+      }
+      sp.push(p)
+    }
+    if (d.quote) {
+      if (p.productId) {
+        const key = `${p.deviceType}\0${p.productId}`
+        let entry = pointsByTypeAndProduct.get(key)
+        if (!entry) {
+          entry = { list: [], cursor: 0 }
+          pointsByTypeAndProduct.set(key, entry)
+        }
+        entry.list.push(p)
+      }
+    } else if (p.productId) {
+      let list = pointsByProductId.get(p.productId)
+      if (!list) {
+        list = []
+        pointsByProductId.set(p.productId, list)
+      }
+      list.push(p)
+    } else {
+      let list = unassignedByType.get(p.deviceType)
+      if (!list) {
+        list = []
+        unassignedByType.set(p.deviceType, list)
+      }
+      list.push(p)
+    }
+  }
+  const has = (...types: string[]) => types.some((t) => presentTypes.has(t))
 
   // 已选报价按逐行快照交付，数量、型号和临时单价不随点位或产品库变化。
   // 点位只关联可确认的编号和空间，不补齐报价里没有的设备或数量。
@@ -223,9 +280,10 @@ export function buildDeck(d: ProjectDocsData) {
   const refOfPending = new Map<string, string>()
   const refOfPoint = new Map<string, string>()
   if (d.quote) {
-    const roomOfPoint = new Map(
-      d.rooms.flatMap((r) => r.points.map((p) => [p.id, r.displayName] as const)),
-    )
+    const roomOfPoint = new Map<string, string>()
+    for (const r of d.rooms) {
+      for (const p of r.points) roomOfPoint.set(p.id, r.displayName)
+    }
     for (const [index, item] of (d.quote.items ?? []).entries()) {
       const ref = `Q${pad(items.length + 1)}`
       const pid = relId(item.product)
@@ -233,14 +291,25 @@ export function buildDeck(d: ProjectDocsData) {
       const deviceType = item.deviceType ?? product?.deviceType ?? 'other'
       const pointProductId = pid ?? `quote-item-${item.id ?? index}`
       // 同一产品可有多行不同单价，每个点位最多关联一行，数量不够时不虚构点位。
-      const pts = d.points
-        .filter(
-          (p) =>
-            !refOfPoint.has(p.id) && p.deviceType === deviceType && p.productId === pointProductId,
-        )
-        .slice(0, Math.max(0, Math.floor(item.quantity)))
-      for (const p of pts) refOfPoint.set(p.id, ref)
+      const qty = Math.max(0, Math.floor(item.quantity))
+      const pool = pid ? pointsByTypeAndProduct.get(`${deviceType}\0${pointProductId}`) : undefined
+      const pts: DocPoint[] = []
+      if (pool && qty > 0) {
+        while (pts.length < qty && pool.cursor < pool.list.length) {
+          const candidate = pool.list[pool.cursor++]!
+          if (!refOfPoint.has(candidate.id)) {
+            refOfPoint.set(candidate.id, ref)
+            pts.push(candidate)
+          }
+        }
+      }
       const pending = isPendingQuotePrice(item, product)
+      const roomSet = new Set<string>()
+      const codes: string[] = []
+      for (const p of pts) {
+        codes.push(p.code)
+        roomSet.add(roomOfPoint.get(p.id) ?? roomName(p))
+      }
       items.push({
         ref,
         deviceType,
@@ -253,8 +322,8 @@ export function buildDeck(d: ProjectDocsData) {
         price: pending ? 0 : item.price,
         subtotal: pending ? 0 : Math.round(item.price * item.quantity * 100) / 100,
         pending,
-        codes: pts.map((p) => p.code),
-        rooms: [...new Set(pts.map((p) => roomOfPoint.get(p.id) ?? roomName(p)))],
+        codes,
+        rooms: [...roomSet],
       })
     }
   } else {
@@ -262,6 +331,7 @@ export function buildDeck(d: ProjectDocsData) {
     for (const r of d.products) {
       const ref = `Q${pad(items.length + 1)}`
       refOfProduct.set(r.product.id, ref)
+      const matched = pointsByProductId.get(r.product.id) ?? []
       items.push({
         ref,
         deviceType: r.deviceType,
@@ -274,13 +344,13 @@ export function buildDeck(d: ProjectDocsData) {
         price: r.product.price,
         subtotal: r.subtotal,
         pending: false,
-        codes: d.points.filter((p) => p.productId === r.product.id).map((p) => p.code),
+        codes: matched.map((p) => p.code),
         rooms: r.rooms,
       })
     }
     for (const t of DEVICE_TYPE_ORDER) {
-      const pts = d.points.filter((p) => !p.productId && p.deviceType === t)
-      if (!pts.length) continue
+      const pts = unassignedByType.get(t)
+      if (!pts?.length) continue
       const ref = `Q${pad(items.length + 1)}`
       refOfPending.set(t, ref)
       items.push({
@@ -308,16 +378,36 @@ export function buildDeck(d: ProjectDocsData) {
         ? (refOfProduct.get(p.productId) ?? null)
         : (refOfPending.get(p.deviceType) ?? null)
 
+  const areasBySheet = new Map<string, AreaInfo[]>()
+  for (const a of d.areas) {
+    if (!a.sheetId) continue
+    let list = areasBySheet.get(a.sheetId)
+    if (!list) {
+      list = []
+      areasBySheet.set(a.sheetId, list)
+    }
+    list.push(a)
+  }
+  const floorBySheetId = new Map<string, string>()
+  for (const f of d.floors) {
+    if (!floorBySheetId.has(f.sheetId)) floorBySheetId.set(f.sheetId, f.floorName)
+  }
+
   // 点位编号：每张图纸按房间（自上而下、从左到右）→ 设备类型 → 代号排序，编号 01…；房间内编号连续
   const sheets: DeckSheet[] = []
   const numbered = new Map<string, DeckPoint>()
   for (const s of d.sheets) {
-    const pts = d.points.filter((p) => p.sheetId === s.id)
+    const pts = pointsBySheet.get(s.id) ?? []
     if (!pts.length && d.scope !== 'all') continue
     const buckets = new Map<string, DocPoint[]>()
     for (const p of pts) {
       const k = p.areaId && areaById.has(p.areaId) ? p.areaId : '_'
-      buckets.set(k, [...(buckets.get(k) ?? []), p])
+      let list = buckets.get(k)
+      if (!list) {
+        list = []
+        buckets.set(k, list)
+      }
+      list.push(p)
     }
     const keys = [...buckets.keys()].sort((a, b) => {
       if (a === '_') return 1
@@ -327,10 +417,12 @@ export function buildDeck(d: ProjectDocsData) {
       return Math.round(A.y / 60) - Math.round(B.y / 60) || A.x - B.x
     })
     let no = 0
+    const flat: DeckPoint[] = []
+    const typeSet = new Set<string>()
+    let sheetSubtotal = 0
     const groups: DeckGroup[] = keys.map((k) => {
       const list = buckets
         .get(k)!
-        .slice()
         .sort((a, b) => typeOrder(a.deviceType) - typeOrder(b.deviceType) || byCode(a.code, b.code))
       const name = k === '_' ? '公共区域' : areaById.get(k)!.name
       const dps = list.map((p) => {
@@ -342,25 +434,21 @@ export function buildDeck(d: ProjectDocsData) {
           ref: pointRef(p),
         }
         numbered.set(p.id, dp)
+        flat.push(dp)
+        typeSet.add(p.deviceType)
+        if (p.productId) sheetSubtotal += d.productById.get(p.productId)?.price ?? 0
         return dp
       })
       return { key: k, name, points: dps }
     })
-    const flat = groups.flatMap((g) => g.points)
     sheets.push({
       sheet: s,
-      floorName: d.floors.find((f) => f.sheetId === s.id)?.floorName ?? s.name,
+      floorName: floorBySheetId.get(s.id) ?? s.name,
       points: flat,
       groups,
-      areas: d.areas.filter((a) => a.sheetId === s.id),
-      subtotal:
-        Math.round(
-          flat.reduce(
-            (sum, p) => sum + (p.productId ? (d.productById.get(p.productId)?.price ?? 0) : 0),
-            0,
-          ) * 100,
-        ) / 100,
-      types: new Set(flat.map((p) => p.deviceType)).size,
+      areas: areasBySheet.get(s.id) ?? [],
+      subtotal: Math.round(sheetSubtotal * 100) / 100,
+      types: typeSet.size,
     })
   }
   /** 带编号的点位（不在任何图纸上的点位编号为 0） */
@@ -374,19 +462,35 @@ export function buildDeck(d: ProjectDocsData) {
     }
 
   // 场景章节：每类空间取点位最多的两间（进门章节玄关优先），其余房间进入「其余空间」
-  const withPoints = d.rooms.filter((r) => r.total > 0)
+  const roomsByZone = new Map<ZoneKey, Room[]>()
+  const unmappedZoneRooms: Room[] = []
+  const roomCountByType = new Map<string, number>()
+  for (const r of d.rooms) {
+    roomCountByType.set(r.areaType, (roomCountByType.get(r.areaType) ?? 0) + 1)
+    if (r.total <= 0) continue
+    const zk = ZONE_OF[r.areaType]
+    if (!zk) {
+      unmappedZoneRooms.push(r)
+    } else {
+      let list = roomsByZone.get(zk)
+      if (!list) {
+        list = []
+        roomsByZone.set(zk, list)
+      }
+      list.push(r)
+    }
+  }
   const zones: DeckZone[] = []
   const restRooms: Room[] = []
   for (const key of ZONE_ORDER) {
-    const rooms = withPoints
-      .filter((r) => ZONE_OF[r.areaType] === key)
-      .sort(
-        (a, b) =>
-          (key === 'arrive'
-            ? Number(b.areaType === 'entrance') - Number(a.areaType === 'entrance')
-            : 0) || b.total - a.total,
-      )
-    if (!rooms.length) continue
+    const rooms = roomsByZone.get(key)
+    if (!rooms?.length) continue
+    rooms.sort(
+      (a, b) =>
+        (key === 'arrive'
+          ? Number(b.areaType === 'entrance') - Number(a.areaType === 'entrance')
+          : 0) || b.total - a.total,
+    )
     const shown = rooms.slice(0, ZONE_ROOMS)
     restRooms.push(...rooms.slice(ZONE_ROOMS))
     const lead =
@@ -401,10 +505,11 @@ export function buildDeck(d: ProjectDocsData) {
       points: shown.flatMap((r) => r.points.map(deckPoint)),
     })
   }
-  const otherRooms = [...withPoints.filter((r) => !ZONE_OF[r.areaType]), ...restRooms]
+  const otherRooms = [...unmappedZoneRooms, ...restRooms]
 
   // 户型：按房间类型推算「三室两厅两卫」；多层时加楼层数
-  const roomCount = (types: string[]) => d.rooms.filter((r) => types.includes(r.areaType)).length
+  const roomCount = (types: string[]) =>
+    types.reduce((sum, t) => sum + (roomCountByType.get(t) ?? 0), 0)
   const shi = roomCount(['bedroom', 'kids', 'study'])
   const ting = roomCount(['living', 'dining'])
   const wei = roomCount(['bathroom'])
@@ -439,7 +544,6 @@ export function buildDeck(d: ProjectDocsData) {
   const finalAmount = d.quote ? (d.quote.total ?? totals.total) : d.total
 
   // 第 02 章：需求色带
-  const waterRoom = pointsOf('water-sensor')[0]
   const bedrooms = roomCount(['bedroom', 'kids'])
   const needs = [
     {

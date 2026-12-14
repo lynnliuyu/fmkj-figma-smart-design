@@ -1256,7 +1256,7 @@ async function main() {
     results.push({ name: '名片', path: '/capabilities/business-card', problems })
   }
 
-  // ── 3D 空间真实生成门禁：不自动触发、移除假样板壳、80 积分确认入口 ──
+  // ── 3D 空间真实生成门禁：不自动触发、移除假样板壳、30 积分确认入口 ──
   if (PID && (!only.length || only.some((o) => '3D'.includes(o) || 'twin-3d'.includes(o)))) {
     const problems = []
     let autoGenerateRequests = 0
@@ -1324,8 +1324,8 @@ async function main() {
               `未规范复刻门禁缺少「去点位图完成规范复刻（2 积分）」引导：${state.gotoStandardizeLabel}`,
             )
           }
-        } else if (!state.generateLabel.includes('80 积分')) {
-          problems.push(`生成按钮未明确标注 80 积分：${state.generateLabel}`)
+        } else if (!state.generateLabel.includes('30 积分')) {
+          problems.push(`生成按钮未明确标注 30 积分：${state.generateLabel}`)
         }
       }
 

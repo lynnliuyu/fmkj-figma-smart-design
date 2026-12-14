@@ -15,7 +15,6 @@
     { "root": "pages/need-result", "pages": ["index"] },
     { "root": "pages/owner-quote", "pages": ["index"] },
     { "root": "pages/project", "pages": ["index"] },
-    { "root": "pages/project-edit", "pages": ["index"] },
     { "root": "pages/pointmap", "pages": ["index"] },
     { "root": "pages/quote", "pages": ["index"] },
     { "root": "pages/contract", "pages": ["index"] },

@@ -140,10 +140,14 @@ export function PlanPage({
                   </div>
                 ))
               : groups.map((g) => {
-                  const types = [...new Set(g.points.map((p) => p.deviceType))]
-                  const refs = [
-                    ...new Set(g.points.map((p) => p.ref).filter((r): r is string => !!r)),
-                  ]
+                  const typeCounts = new Map<string, number>()
+                  const refSet = new Set<string>()
+                  for (const p of g.points) {
+                    typeCounts.set(p.deviceType, (typeCounts.get(p.deviceType) ?? 0) + 1)
+                    if (p.ref) refSet.add(p.ref)
+                  }
+                  const types = [...typeCounts.keys()]
+                  const refs = [...refSet]
                   return (
                     <div
                       key={g.key}
@@ -173,10 +177,7 @@ export function PlanPage({
                           )}
                         >
                           {types
-                            .map(
-                              (t) =>
-                                `${deviceTypeOf(t)?.name ?? '设备'}×${g.points.filter((p) => p.deviceType === t).length}`,
-                            )
+                            .map((t) => `${deviceTypeOf(t)?.name ?? '设备'}×${typeCounts.get(t)}`)
                             .join('  ')}
                         </p>
                       </div>
