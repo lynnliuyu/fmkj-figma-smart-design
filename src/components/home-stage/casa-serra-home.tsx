@@ -20,6 +20,7 @@ import type {
 } from '@/lib/twin3d-payload'
 
 import {
+  AmbientAudioButton,
   GalleryHeader,
   PlaybackButton,
   SCENES,
@@ -56,6 +57,7 @@ import {
   type TriggerLogEntry,
 } from './trigger-log'
 import { TriggerLogFeed } from './trigger-log-feed'
+import { useHomeAmbientAudio } from './use-home-ambient-audio'
 import {
   GROWTH_KEYFRAMES,
   GROWTH_MS,
@@ -163,6 +165,13 @@ export function CasaSerraHome({
     skipOpening: Boolean(preview),
     onViewModeSync: handleViewModeChanged,
   })
+
+  const {
+    playing: ambientPlaying,
+    muted: ambientMuted,
+    toggle: toggleAmbientAudio,
+    notifyUserInteraction: notifyAmbientInteraction,
+  } = useHomeAmbientAudio({ deferAutoplay: !ready })
 
   const pushLog = useCallback((draft: TriggerLogDraft) => {
     logIdRef.current += 1
@@ -288,7 +297,11 @@ export function CasaSerraHome({
     const frame = host.querySelector('iframe')?.contentDocument
     if (!frame) return
     const shell = frame.querySelector('.embed-hero') ?? frame
-    frame.addEventListener('pointerdown', yieldToUser, true)
+    const onIframePointerDown = () => {
+      yieldToUser()
+      notifyAmbientInteraction()
+    }
+    frame.addEventListener('pointerdown', onIframePointerDown, true)
     frame.addEventListener('wheel', yieldToUser, { capture: true, passive: true })
     let wasShowcaseOpen = false
     const syncShowcase = () => {
@@ -318,11 +331,11 @@ export function CasaSerraHome({
     syncShowcase()
     return () => {
       observer.disconnect()
-      frame.removeEventListener('pointerdown', yieldToUser, true)
+      frame.removeEventListener('pointerdown', onIframePointerDown, true)
       frame.removeEventListener('wheel', yieldToUser, true)
       host.removeAttribute('data-showcase-open')
     }
-  }, [ready, demo, pushLog, yieldToUser])
+  }, [ready, demo, pushLog, yieldToUser, notifyAmbientInteraction])
 
   useEffect(() => {
     if (!ready) return
@@ -650,23 +663,34 @@ export function CasaSerraHome({
           desktopAllowed={desktopAllowed}
           desktopReleases={desktopReleases}
         >
-          {!failed && (
-            <fieldset className="gallery-controls" disabled={!ready} aria-label="天气与演示">
-              <WeatherCycleButton weather={weather} onCycle={cycleWeather} />
-              <PlaybackButton
-                playing={playing || Boolean(preview)}
-                onToggle={() => {
-                  if (playing || preview) stopPlayback()
-                  else {
-                    interruptIntro()
-                    closeAllRailPanels()
-                    setWechatOpen(false)
-                    setPlaying(true)
-                  }
-                }}
-              />
-            </fieldset>
-          )}
+          <section className="gallery-controls" aria-label="天气、演示与氛围音乐">
+            {!failed && (
+              <fieldset
+                className="gallery-controls-stage"
+                disabled={!ready}
+                aria-label="天气与演示"
+              >
+                <WeatherCycleButton weather={weather} onCycle={cycleWeather} />
+                <PlaybackButton
+                  playing={playing || Boolean(preview)}
+                  onToggle={() => {
+                    if (playing || preview) stopPlayback()
+                    else {
+                      interruptIntro()
+                      closeAllRailPanels()
+                      setWechatOpen(false)
+                      setPlaying(true)
+                    }
+                  }}
+                />
+              </fieldset>
+            )}
+            <AmbientAudioButton
+              playing={ambientPlaying}
+              muted={ambientMuted}
+              onToggle={toggleAmbientAudio}
+            />
+          </section>
         </GalleryHeader>
         {!failed && (
           <fieldset

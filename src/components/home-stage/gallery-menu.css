@@ -379,6 +379,92 @@
   }
 }
 
+@keyframes gallery-audio-wave {
+  0%,
+  100% {
+    transform: scaleY(0.36);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+/* ── 顶栏极简无框氛围背景音乐开关（#626） ── */
+.gallery-controls-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.gallery-controls-stage:disabled {
+  opacity: 0.55;
+}
+
+.gallery-audio {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  min-height: 2.25rem;
+  padding-block: 0.5rem;
+  color: var(--color-text-primary);
+  opacity: 0.72;
+  cursor: pointer;
+  transition:
+    color 160ms ease,
+    opacity 160ms ease;
+}
+
+.gallery-audio:is(:hover, :focus-visible) {
+  color: var(--color-text-accent);
+  opacity: 1;
+}
+
+.gallery-audio[aria-pressed='true'] {
+  color: var(--color-icon-accent);
+  opacity: 0.94;
+}
+
+.gallery-audio-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0.15625rem;
+  width: 0.875rem;
+  height: 0.75rem;
+  filter: drop-shadow(0 0 4px var(--halo));
+}
+
+.gallery-audio-bar {
+  display: block;
+  width: 1.5px;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: currentColor;
+  transform-origin: bottom center;
+  animation: gallery-audio-wave 1.55s ease-in-out infinite;
+}
+
+.gallery-audio-bar:nth-child(1) {
+  height: 68%;
+  animation-delay: 0ms;
+}
+
+.gallery-audio-bar:nth-child(2) {
+  height: 100%;
+  animation-delay: 280ms;
+}
+
+.gallery-audio-bar:nth-child(3) {
+  height: 78%;
+  animation-delay: 560ms;
+}
+
 /* ── Live Trigger Log Feed (#579 frameless telemetry stream) ──
  * 无容器、无边框、无底色、无卡片阴影：直接浮于画布左下角的纯文字流。
  * 文字光晕取自当前主题 body 色，昼夜切换时自动在深/浅之间翻转，保证可读。 */
@@ -667,6 +753,10 @@
   .gallery-menu {
     width: 11rem;
   }
+  .gallery-audio {
+    min-height: 2rem;
+    padding-block: 0.4375rem;
+  }
   .gallery-solar-popover {
     width: min(19rem, calc(100vw - 1.5rem));
   }
@@ -789,6 +879,12 @@
   }
   .gallery-rail [data-picker='time'] .gallery-select em {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gallery-audio-bar {
+    animation: none;
   }
 }
 

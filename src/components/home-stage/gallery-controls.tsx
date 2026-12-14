@@ -25,6 +25,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  VolumeX,
   X,
 } from 'lucide-react'
 import Image from 'next/image'
@@ -404,6 +405,42 @@ export function PlaybackButton({ playing, onToggle }: { playing: boolean; onTogg
         <Icon aria-hidden className="size-3" fill="currentColor" strokeWidth={1.5} />
       )}
       <strong aria-hidden>{playing ? '暂停' : '演示'}</strong>
+    </button>
+  )
+}
+
+/** 顶栏极简无框氛围背景音乐开关（#626）：播放态呈现 3 条极柔和微动声波条，静音/待机态呈现简约静音细线图标 */
+export function AmbientAudioButton({
+  playing,
+  muted,
+  onToggle,
+}: {
+  playing: boolean
+  muted: boolean
+  onToggle: () => void
+}) {
+  const label = playing ? '静音背景音乐' : '开启背景音乐'
+  const state = playing ? 'playing' : muted ? 'muted' : 'standby'
+  return (
+    <button
+      type="button"
+      className="gallery-audio"
+      data-ambient-audio-toggle="true"
+      data-audio-state={state}
+      aria-label={label}
+      title={label}
+      aria-pressed={playing}
+      onClick={onToggle}
+    >
+      {playing ? (
+        <i aria-hidden className="gallery-audio-bars">
+          <i className="gallery-audio-bar" />
+          <i className="gallery-audio-bar" />
+          <i className="gallery-audio-bar" />
+        </i>
+      ) : (
+        <VolumeX aria-hidden className="size-3.5" strokeWidth={1.5} />
+      )}
     </button>
   )
 }
