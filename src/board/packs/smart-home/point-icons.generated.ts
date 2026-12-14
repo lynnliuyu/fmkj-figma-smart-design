@@ -1,6 +1,6 @@
 /** 由 scripts/build-point-icons.mjs 生成，已按紧凑元组表编码（运行时导出对象与原表完全等价）。 */
 
-export const POINT_ICON_VERSION = 6
+export const POINT_ICON_VERSION = 7
 
 const ICON_ROWS: readonly (readonly [string, number, number])[] = [
   ['switch-4', 1, 1],
@@ -12,7 +12,7 @@ const ICON_ROWS: readonly (readonly [string, number, number])[] = [
   ['downlight', 1, 1],
   ['ceiling-light', 1, 1],
   ['pendant-light', 1, 1],
-  ['wall-light', 1, 0.5243],
+  ['wall-light', 0.8393, 1],
   ['panel-light', 1, 0.6737],
   ['light-strip', 1, 0.4211],
   ['other-light', 1, 0.0465],

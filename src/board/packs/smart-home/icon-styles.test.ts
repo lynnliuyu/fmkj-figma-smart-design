@@ -261,4 +261,17 @@ describe('symbolOfType 与 CAD 符号键对得上', () => {
   it('每个设备类型的符号键都在 CAD 表里', () => {
     for (const t of DEVICE_TYPES) expect(cadSymbolBody(symbolOfType(t.value)), t.value).toBeTruthy()
   })
+
+  it('wall-light 采用现代极简壁灯 CAD 线稿与均衡画幅比例（Issue #628 回归）', () => {
+    const cad = cadSymbolBody('wall-light')
+    expect(cad).not.toContain('M6 10 H22 A8 8')
+    expect(cad).toContain('<line x1="6" y1="4" x2="6" y2="28"')
+    expect(cad).toContain('Q19 2.5 25 6')
+    expect(cad).toContain('Q19 29.5 25 26')
+
+    const defArt = deviceLook('wall-light').art
+    expect(defArt?.gw).toBeGreaterThan(0.75)
+    expect(defArt?.gh).toBe(1)
+    expect(SYMBOL_ASSETS['wall-light']).toEqual({ gw: 0.8393, gh: 1 })
+  })
 })
