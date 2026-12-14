@@ -31,7 +31,7 @@ vi.mock('@/lib/app-auth', () => ({
 vi.mock('@/plugins/state', () => ({
   getPluginFlags: vi.fn(async () => ({
     'business-card': true,
-    'floor-plan-style': true,
+    'ai-copilot': true,
   })),
 }))
 
@@ -48,6 +48,10 @@ describe('PluginToolsPage (/capabilities/tools · #617 紧凑小卡片与全局�
     expect(html).toContain('h-28')
     expect(html).toContain('p-3')
     expect(html).not.toContain('aspect-[16/10]')
+    expect(html).toContain('名片')
+    expect(html).toContain('户型图风格化')
+    expect(html).toContain('水电布线图')
+    expect(html).toContain('/capabilities/wiring')
   })
 
   it('styles.css 禁用点击蓝框（:focus:not(:focus-visible) 无 outline）并将焦点环收敛为低对比中性色', () => {
