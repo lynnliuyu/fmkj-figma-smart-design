@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { clamp, smoothstep } from '../core/geometryUtils';
 import type { PhysicalSolarLighting } from './solarLighting';
 
+export type BackdropSurroundingsMood = 'none' | 'city_skyline' | 'villa_garden';
+
 export interface StudioBackdropController {
   root: THREE.Mesh;
   update: (
@@ -10,7 +12,8 @@ export interface StudioBackdropController {
     centerZ: number,
     opacity: number,
     alpha: number,
-    elapsedSec?: number
+    elapsedSec?: number,
+    surroundingsMood?: BackdropSurroundingsMood
   ) => void;
   dispose: () => void;
 }
@@ -48,6 +51,8 @@ uniform float uOpacity;
 uniform float uNightFactor;
 uniform float uStarStrength;
 uniform float uTime;
+uniform float uCityMood;
+uniform float uGardenMood;
 
 varying vec3 vWorldDir;
 varying vec2 vScreenNdc;
@@ -97,6 +102,18 @@ void main() {
   // 2. 远景柔和地平线空气微雾带（锚定在建筑天际线上方，不把底部展厅染灰或染橙）
   float horizonRibbon = exp(-pow((skyBand - 0.56) * 5.2, 2.0));
   col = mix(col, uHorizonColor * mix(1.1, 1.05, uNightFactor), horizonRibbon * mix(0.28, 0.22, uNightFactor));
+
+  // 2b. 场景氛围地平线衔接增强（110㎡ 都市高空远景微暖蓝天际氤氲 / 180㎡ 独栋庭院外缘低饱和地坪柔和托底）
+  if (uCityMood > 0.005) {
+    float cityHaze = exp(-pow((skyBand - 0.52) * 3.8, 2.0));
+    vec3 nightCityMist = mix(vec3(0.08, 0.13, 0.23), vec3(0.26, 0.19, 0.12), 0.34);
+    col += nightCityMist * cityHaze * 0.26 * uNightFactor * uCityMood;
+  }
+  if (uGardenMood > 0.005) {
+    float lowerGroundBand = 1.0 - smoothstep(0.22, 0.60, skyBand);
+    vec3 gardenBlend = mix(vec3(0.56, 0.59, 0.54), vec3(0.06, 0.09, 0.08), uNightFactor);
+    col = mix(col, mix(col, gardenBlend, 0.14), lowerGroundBand * uGardenMood);
+  }
 
   // 3. 跟随真实太阳/月亮方位的方向性天光散射（水平方位角 + 三维朝向融合，俯视同样可见黄昏西霞与晨曦东光）
   vec3 sunDir = normalize(uSunDir);
@@ -167,6 +184,8 @@ export function createAtmosphereBackdrop(): StudioBackdropController {
       uNightFactor: { value: 1 },
       uStarStrength: { value: 1 },
       uTime: { value: 0 },
+      uCityMood: { value: 0 },
+      uGardenMood: { value: 0 },
     },
   });
 
@@ -185,7 +204,8 @@ export function createAtmosphereBackdrop(): StudioBackdropController {
     centerZ,
     opacity,
     alpha,
-    elapsedSec = 0
+    elapsedSec = 0,
+    surroundingsMood = 'none'
   ) => {
     const safeOp = clamp(opacity, 0, 1);
     dome.visible = safeOp > 0.005;
@@ -197,6 +217,8 @@ export function createAtmosphereBackdrop(): StudioBackdropController {
       ? 1
       : smoothstep(0.84, 0.98, solar.indoorWarmBalance);
     const targetStars = targetNight * smoothstep(0.16, 0.82, solar.weatherFactor);
+    const targetCityMood = surroundingsMood === 'city_skyline' ? 1 : 0;
+    const targetGardenMood = surroundingsMood === 'villa_garden' ? 1 : 0;
     mat.uniforms.uTime.value = Number.isFinite(elapsedSec) ? elapsedSec : 0;
 
     const a = !initialized || alpha >= 1 ? 1 : clamp(alpha, 0, 1);
@@ -211,6 +233,8 @@ export function createAtmosphereBackdrop(): StudioBackdropController {
       mat.uniforms.uVignetteStrength.value = solar.backdropVignetteStrength;
       mat.uniforms.uNightFactor.value = targetNight;
       mat.uniforms.uStarStrength.value = targetStars;
+      mat.uniforms.uCityMood.value = targetCityMood;
+      mat.uniforms.uGardenMood.value = targetGardenMood;
     } else {
       mat.uniforms.uZenithColor.value.lerp(solar.backdropZenithColor, a);
       mat.uniforms.uHorizonColor.value.lerp(solar.backdropHorizonColor, a);
@@ -223,6 +247,8 @@ export function createAtmosphereBackdrop(): StudioBackdropController {
         (solar.backdropVignetteStrength - mat.uniforms.uVignetteStrength.value) * a;
       mat.uniforms.uNightFactor.value += (targetNight - mat.uniforms.uNightFactor.value) * a;
       mat.uniforms.uStarStrength.value += (targetStars - mat.uniforms.uStarStrength.value) * a;
+      mat.uniforms.uCityMood.value += (targetCityMood - mat.uniforms.uCityMood.value) * a;
+      mat.uniforms.uGardenMood.value += (targetGardenMood - mat.uniforms.uGardenMood.value) * a;
     }
   };
 
