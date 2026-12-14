@@ -66,6 +66,7 @@ import { AI_PAGE_ACTION } from '@/lib/ai-bridge'
 import { compactScene, type StoredScene } from '@/lib/point-scene'
 
 import { PointMapStatusBar } from './editor-status-bar'
+import { PointMapCanvasPane } from './editor-canvas-pane'
 import { PointMapEditor } from './point-map-editor'
 
 function buildTestScene(): StoredScene {
@@ -542,6 +543,26 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
       const origBanner = container.querySelector('[data-slot="point-map-original-backdrop-banner"]')
       expect(origBanner).not.toBeNull()
       expect(origBanner?.textContent).toContain('当前为原始底图对照视图（点位已按规范图隐藏）')
+
+      // 点击关闭按钮立即隐藏原始底图提示条（不遮挡看图），仍停留在原始底图对照视图
+      const origBannerCloseBtn = container.querySelector(
+        '[data-slot="point-map-original-backdrop-banner-close"]',
+      ) as HTMLButtonElement | null
+      expect(origBannerCloseBtn).not.toBeNull()
+      expect(origBannerCloseBtn?.getAttribute('aria-label')).toBe('关闭提示')
+      await click(origBannerCloseBtn!)
+      expect(container.querySelector('[data-slot="point-map-original-backdrop-banner"]')).toBeNull()
+      expect(origSwitchBtn?.getAttribute('aria-pressed')).toBe('true')
+      expect(getLatestCanvasProps().readOnly).toBe(true)
+
+      // 切回规范底图后再次进入原始底图对照视图，提示条自然恢复（绝不永久隐藏）
+      await click(stdSwitchBtn!)
+      expect(stdSwitchBtn?.getAttribute('aria-pressed')).toBe('true')
+      await click(origSwitchBtn!)
+      expect(origSwitchBtn?.getAttribute('aria-pressed')).toBe('true')
+      expect(
+        container.querySelector('[data-slot="point-map-original-backdrop-banner"]'),
+      ).not.toBeNull()
 
       // 点击提示条中的「切回规范底图」立即恢复全部 2 个点位与可编辑状态
       const switchBackBtn = container.querySelector(
@@ -1086,5 +1107,122 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
       vi.useRealTimers()
       vi.unstubAllGlobals()
     }
+  })
+
+  it('PointMapCanvasPane：切换图纸重置原始底图提示条关闭态，规范复刻提示条也支持右上角关闭按钮', async () => {
+    const setStandardizeBannerSheet = vi.fn()
+    const baseProps: React.ComponentProps<typeof PointMapCanvasPane> = {
+      doc: { objects: [] },
+      files: {},
+      view: {
+        grid: false,
+        rulers: false,
+        labels: true,
+        symbolStyle: 'plan',
+        symbolSize: 28,
+        sheetOpacity: 1,
+        layers: { sheet: true, area: true, shape: true, symbol: true },
+        overlays: {},
+      },
+      viewport: { zoom: 1, scrollX: 0, scrollY: 0 },
+      setViewport: vi.fn(),
+      onSize: vi.fn(),
+      tool: 'select',
+      armed: null,
+      selection: new Set(),
+      setSelection: vi.fn(),
+      setCtxMenu: vi.fn(),
+      hidden: new Set(),
+      readOnly: false,
+      isOriginalReferenceView: true,
+      switchSheetBackdrop: vi.fn(),
+      mounted: true,
+      resolvedTheme: 'light',
+      ready: true,
+      activeSheetId: 'sheet-1',
+      commit: vi.fn(),
+      placePoint: vi.fn(),
+      createAreaBox: vi.fn(),
+      onCalibrateLine: vi.fn(),
+      startCalibrate: vi.fn(),
+      onContextMenu: vi.fn(),
+      onDrop: vi.fn(),
+      productImage: () => null,
+      defaults: {},
+      armedLabel: '',
+      setArmed: vi.fn(),
+      setTool: vi.fn(),
+      standardizeBannerSheet: null,
+      activeSheet: null,
+      activeBackdrop: null,
+      standardizeCost: 2,
+      openStandardizeConfirm: vi.fn(),
+      setStandardizeBannerSheet,
+      ctxMenu: null,
+      updatePointType: vi.fn(),
+      duplicate: vi.fn(),
+      removeIds: vi.fn(),
+      updateArea: vi.fn(),
+      addAreaAt: vi.fn(),
+      fitSheet: vi.fn(),
+      draft: null,
+      serverUpdatedAt: null,
+      setFiles: vi.fn(),
+      setDraft: vi.fn(),
+      showToast: vi.fn(),
+      projectId: 'p1',
+      notices: [],
+      missingSheets: 0,
+      setNotices: vi.fn(),
+      snap: { elements: [], sheets: [], areas: [], points: [] },
+      dwgEnabled: false,
+      aiCopilot: false,
+    }
+
+    await mount(<PointMapCanvasPane {...baseProps} />)
+    const closeOrig = container.querySelector<HTMLButtonElement>(
+      '[data-slot="point-map-original-backdrop-banner-close"]',
+    )
+    expect(closeOrig).not.toBeNull()
+    await click(closeOrig!)
+    expect(container.querySelector('[data-slot="point-map-original-backdrop-banner"]')).toBeNull()
+
+    // 切换到另一张图纸后，提示条自然恢复显示
+    await mount(<PointMapCanvasPane {...baseProps} activeSheetId="sheet-2" />)
+    expect(
+      container.querySelector('[data-slot="point-map-original-backdrop-banner"]'),
+    ).not.toBeNull()
+
+    // 规范复刻提示条也具备一致风格关闭按钮
+    const activeSheet = {
+      kind: 'sheet' as const,
+      id: 'el-s2',
+      sheetId: 'sheet-2',
+      name: '二层平面',
+      x: 0,
+      y: 0,
+      w: 1000,
+      h: 800,
+      fileId: 'f2',
+      mediaId: 'm2',
+      mmPerUnit: null,
+      scaleSource: null,
+    }
+    await mount(
+      <PointMapCanvasPane
+        {...baseProps}
+        isOriginalReferenceView={false}
+        activeSheetId="sheet-2"
+        activeSheet={activeSheet}
+        standardizeBannerSheet={{ sheetId: 'sheet-2', name: '二层平面' }}
+      />,
+    )
+    const closeStd = container.querySelector<HTMLButtonElement>(
+      '[data-slot="point-map-standardize-banner-close"]',
+    )
+    expect(closeStd).not.toBeNull()
+    expect(closeStd?.getAttribute('aria-label')).toBe('关闭提示')
+    await click(closeStd!)
+    expect(setStandardizeBannerSheet).toHaveBeenCalledWith(null)
   })
 })
