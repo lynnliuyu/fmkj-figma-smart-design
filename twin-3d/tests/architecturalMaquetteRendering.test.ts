@@ -19,7 +19,11 @@ import { REFERENCE_RESIDENCE_PLAN } from '../src/demos/referenceResidence';
 import { VILLA_GARAGE_180_PLAN } from '../src/demos/villaGarageResidence';
 import { getZonePreset } from '../src/presets';
 import { createBlueprintMorphController } from '../src/smart/blueprintMorph3D';
-import { createLaserScanlineController } from '../src/smart/laserScanline3D';
+import {
+  createLaserScanlineController,
+  evaluateBlueprintSoftDissolve,
+  evaluateStandaloneSheetFade,
+} from '../src/smart/laserScanline3D';
 
 function chromaSpread(color: THREE.Color): number {
   const maxC = Math.max(color.r, color.g, color.b);
@@ -239,7 +243,7 @@ describe('Issue #433: Architectural Maquette materials, Studio Softbox PMREM, Mi
     }
   });
 
-  it('drives Laser Scanline Blueprint Morph smoothly along heroProgress and leaves zero residue at 100% and skip(3d)', () => {
+  it('transitions 2D blueprint into 3D softly with zero laser scan plane/curtain across 0..1, standalone 2D<->3D, and skip(3d) (#610)', () => {
     const compiled = compileFloorPlan(REFERENCE_RESIDENCE_PLAN, {
       getAsset: getAssetDefinition,
       getPreset: getZonePreset,
@@ -253,54 +257,97 @@ describe('Issue #433: Architectural Maquette materials, Studio Softbox PMREM, Mi
     const finalTarget = new THREE.Vector3(5, 0.2, 5);
 
     try {
-      // p = 0: 纯 2D 阶段激光隐藏
-      morph.applyHeroProgress(0, 'night', built, camera, target, finalCamPos, finalTarget, 32);
-      expect(morph.getLaserScanlineState().visible).toBe(false);
-      expect(morph.getLaserScanlineState().intensity).toBe(0);
+      // 场景中彻底不再创建 laser_scan_plane / laser_scan_curtain 或立体描边线框
+      expect(morph.root.getObjectByName('laser_scan_plane')).toBeUndefined();
+      expect(morph.root.getObjectByName('laser_scan_curtain')).toBeUndefined();
+      const laserRoot = morph.root.getObjectByName('laser_scanline_root');
+      expect(laserRoot).toBeDefined();
+      expect(laserRoot!.children).toHaveLength(0);
+      expect(laserRoot!.visible).toBe(false);
 
-      // 中段扫升（p = 0.28 与 p = 0.50）：激光光带激活且高度随建筑前沿推进
-      morph.applyHeroProgress(0.28, 'night', built, camera, target, finalCamPos, finalTarget, 32);
-      const s28 = morph.getLaserScanlineState();
-      expect(s28.visible).toBe(true);
-      expect(s28.intensity).toBeGreaterThan(0.5);
-      expect(s28.scanYM).toBeGreaterThan(0.5);
+      const meshes = morph.root.children.filter((c): c is THREE.Mesh => c instanceof THREE.Mesh);
+      expect(meshes).toHaveLength(2); // 仅保留 raw sheetMesh + normSheetMesh，无扫光条 revealMesh
+      const normMat = meshes[1].material as THREE.ShaderMaterial;
 
-      morph.applyHeroProgress(0.37, 'night', built, camera, target, finalCamPos, finalTarget, 32);
-      const s37 = morph.getLaserScanlineState();
-      expect(s37.visible).toBe(true);
-      expect(s37.scanYM).toBeGreaterThan(s28.scanYM);
+      // 全程 0..1（每 0.01 采样）：激光扫描恒隐藏且强度 0，2D 平面图单调连续柔和淡出无跳变
+      let prevOpacity = 1;
+      for (let i = 0; i <= 100; i++) {
+        const p = i / 100;
+        morph.applyHeroProgress(p, 'night', built, camera, target, finalCamPos, finalTarget, 32);
+        const laser = morph.getLaserScanlineState();
+        expect(laser, `p=${p.toFixed(2)} laser inert`).toEqual({
+          visible: false,
+          scanYM: 0,
+          intensity: 0,
+        });
+        expect(laserRoot!.visible).toBe(false);
 
-      // p = 0.90 与 100% 建成后：激光与建筑墨线均平滑消隐、墙顶零线条残留（#453）
-      for (const settledP of [0.9, 1.0]) {
-        morph.applyHeroProgress(settledP, 'night', built, camera, target, finalCamPos, finalTarget, 32);
+        const opacity = normMat.uniforms.uOpacity.value as number;
+        expect(opacity, `p=${p.toFixed(2)} monotonic soft fade`).toBeLessThanOrEqual(
+          prevOpacity + 1e-6
+        );
+        expect(prevOpacity - opacity, `p=${p.toFixed(2)} no abrupt opacity jump`).toBeLessThan(
+          0.07
+        );
+        prevOpacity = opacity;
+
+        // 全程绝无任何可见激光扫描网格或线框
         morph.root.traverse((obj) => {
-          if (obj instanceof THREE.LineSegments) {
-            expect(obj.visible).toBe(false);
-            expect((obj.material as THREE.LineBasicMaterial).opacity).toBe(0);
-          }
+          expect(obj.name).not.toBe('laser_scan_plane');
+          expect(obj.name).not.toBe('laser_scan_curtain');
+          expect(obj instanceof THREE.LineSegments).toBe(false);
         });
       }
-      const s100 = morph.getLaserScanlineState();
-      expect(s100.visible).toBe(false);
-      expect(s100.intensity).toBe(0);
 
-      // skip('3d') 同样零残留
+      // 中段 25% 柔和交叉溶解、45%+ / 100% 干净淡出零残留
+      const d25 = evaluateBlueprintSoftDissolve(0.25, 'apple');
+      expect(d25.normSheetVisible).toBe(true);
+      expect(d25.normSheetOpacity).toBeGreaterThan(0.5);
+      expect(d25.normSheetOpacity).toBeLessThan(0.95);
+
+      for (const settledP of [0.65, 0.9, 1.0]) {
+        morph.applyHeroProgress(settledP, 'night', built, camera, target, finalCamPos, finalTarget, 32);
+        expect(morph.root.visible).toBe(false);
+        expect(normMat.uniforms.uOpacity.value).toBe(0);
+        expect(morph.getLaserScanlineState()).toEqual({ visible: false, scanYM: 0, intensity: 0 });
+      }
+
+      // 独立视图 2D→3D 与 3D→2D 全程同样零激光扫描、连续柔和淡出/淡入
+      morph.enter3D('night', { durationSec: 1.8, holdPlanSec: 0.2 });
+      for (let step = 0; step < 45; step++) {
+        morph.update(0.05, 'night', built, camera, target, finalCamPos, finalTarget, 32);
+        expect(morph.getLaserScanlineState()).toEqual({ visible: false, scanYM: 0, intensity: 0 });
+      }
+      morph.exitTo2D('sunny', finalCamPos, finalTarget, 32, { durationSec: 1.2 });
+      for (let step = 0; step < 30; step++) {
+        morph.update(0.05, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
+        expect(morph.getLaserScanlineState()).toEqual({ visible: false, scanYM: 0, intensity: 0 });
+      }
+      expect(evaluateStandaloneSheetFade(0, 'to_3d', 1)).toBe(1);
+      expect(evaluateStandaloneSheetFade(1, 'to_3d', 1)).toBe(0);
+      expect(evaluateStandaloneSheetFade(0, 'to_2d', 1)).toBe(0);
+      expect(evaluateStandaloneSheetFade(1, 'to_2d', 1)).toBe(1);
+
+      // skip('3d') 零残留
       morph.applyHeroProgress(0.32, 'night', built, camera, target, finalCamPos, finalTarget, 32);
-      expect(morph.getLaserScanlineState().visible).toBe(true);
       morph.skip(built, '3d');
-      expect(morph.getLaserScanlineState().visible).toBe(false);
-      expect(morph.getLaserScanlineState().intensity).toBe(0);
-      morph.root.traverse((obj) => {
-        if (obj instanceof THREE.LineSegments) {
-          expect(obj.visible).toBe(false);
-          expect((obj.material as THREE.LineBasicMaterial).opacity).toBe(0);
-        }
-      });
+      expect(morph.root.visible).toBe(false);
+      expect(morph.getLaserScanlineState()).toEqual({ visible: false, scanYM: 0, intensity: 0 });
 
-      // 独立 LaserScanlineController dispose() 验证
+      // 独立 LaserScanlineController 无几何空实现且 dispose() 干净
       const standalone = createLaserScanlineController(compiled.boundsMm, 2680);
-      standalone.update(0.35, 'sunny', 1.2);
-      expect(standalone.getState().visible).toBe(true);
+      expect(standalone.root.children).toHaveLength(0);
+      expect(standalone.root.visible).toBe(false);
+      for (const theme of ['night', 'sunny', 'mist', 'sunset'] as const) {
+        for (const p of [0, 0.08, 0.25, 0.45, 0.65, 1]) {
+          expect(standalone.update(p, theme, 1.2)).toEqual({
+            visible: false,
+            scanYM: 0,
+            intensity: 0,
+          });
+          expect(standalone.root.visible).toBe(false);
+        }
+      }
       standalone.dispose();
       expect(standalone.root.children).toHaveLength(0);
     } finally {

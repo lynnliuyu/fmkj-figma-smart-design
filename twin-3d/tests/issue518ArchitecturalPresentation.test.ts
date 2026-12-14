@@ -90,19 +90,35 @@ describe('#518 建筑展厅表现', () => {
     }
   });
 
-  it('外墙先起，墙顶扫光在门窗和家具阶段连续，入场后消隐', () => {
+  it('外墙先起、隔墙柔顺接续，全程不挂载或显示任何激光扫描面/光幕 (#610)', () => {
     expect(wallRise(0.24, true, 0.5)).toBeGreaterThan(wallRise(0.24, false, 0.5));
     expect(wallRise(0.38, false, 1)).toBe(1);
+    // 墙体拔起曲线全程单调平滑无跳变
+    let prevExt = 0;
+    let prevInt = 0;
+    for (let i = 0; i <= 100; i++) {
+      const p = i / 100;
+      const ext = wallRise(p, true, 0.5);
+      const intr = wallRise(p, false, 0.5);
+      expect(ext).toBeGreaterThanOrEqual(prevExt);
+      expect(intr).toBeGreaterThanOrEqual(prevInt);
+      expect(ext - prevExt).toBeLessThan(0.2);
+      expect(intr - prevInt).toBeLessThan(0.2);
+      prevExt = ext;
+      prevInt = intr;
+    }
+
     const scan = createLaserScanlineController({
       minX: 0, minY: 0, maxX: 12000, maxY: 8000, centerX: 6000, centerY: 4000, width: 12000, depth: 8000,
     });
-    for (const boundary of [0.38, 0.76]) {
-      const prev = scan.update(boundary - 0.0001, 'night');
-      const next = scan.update(boundary + 0.0001, 'night');
-      expect(prev.visible && next.visible).toBe(true);
-      expect(prev.scanYM).toBeCloseTo(next.scanYM, 4);
+    expect(scan.root.children).toHaveLength(0);
+    expect(scan.root.getObjectByName('laser_scan_plane')).toBeUndefined();
+    expect(scan.root.getObjectByName('laser_scan_curtain')).toBeUndefined();
+    for (const p of [0, 0.08, 0.25, 0.38, 0.45, 0.65, 0.76, 1]) {
+      const state = scan.update(p, 'night');
+      expect(state).toEqual({ visible: false, scanYM: 0, intensity: 0 });
+      expect(scan.root.visible).toBe(false);
     }
-    expect(scan.update(1, 'night').visible).toBe(false);
     scan.dispose();
   });
 
