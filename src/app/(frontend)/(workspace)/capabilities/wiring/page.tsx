@@ -111,8 +111,8 @@ export default async function WiringPlannerPage() {
           id: p.id,
           deviceType: p.deviceType,
           code: p.code,
-          rx: Math.max(0.01, Math.min(0.99, p.rx!)),
-          ry: Math.max(0.01, Math.min(0.99, p.ry!)),
+          rx: Math.max(0, Math.min(1, p.rx!)),
+          ry: Math.max(0, Math.min(1, p.ry!)),
           roomName: (p.areaId ? areaNameById.get(p.areaId) : null) ?? '公共区域',
           areaId: p.areaId,
         }))

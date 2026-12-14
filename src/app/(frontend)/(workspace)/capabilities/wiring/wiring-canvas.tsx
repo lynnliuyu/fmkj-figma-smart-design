@@ -32,10 +32,13 @@ export type WiringLayerVisibility = {
 }
 
 type DragTarget =
-  | { kind: 'node'; id: string }
-  | { kind: 'panel'; id: string }
-  | { kind: 'trunk'; id: string }
+  | { kind: 'node'; id: string; offsetX: number; offsetY: number }
+  | { kind: 'panel'; id: string; offsetX: number; offsetY: number }
+  | { kind: 'trunk'; id: string; offsetX: number; offsetY: number }
   | { kind: 'pan'; startX: number; startY: number; origX: number; origY: number }
+
+const MIN_ZOOM = 0.5
+const MAX_ZOOM = 3.0
 
 function semiCircleRotation(side: WallSide): number {
   switch (side) {
@@ -288,12 +291,14 @@ export function WiringCanvas({
   layout,
   layers,
   toolMode,
+  placementSide = 'top',
   zoom,
   pan,
   selectedConduitId,
   selectedNodeId,
   onPanChange,
   onZoomChange,
+  onViewportChange,
   onSelectConduit,
   onSelectNode,
   onAddNode,
@@ -307,12 +312,14 @@ export function WiringCanvas({
   layout: ComputedWiringLayout
   layers: WiringLayerVisibility
   toolMode: WiringToolMode
+  placementSide?: WallSide
   zoom: number
   pan: { x: number; y: number }
   selectedConduitId: string | null
   selectedNodeId: string | null
   onPanChange: (next: { x: number; y: number }) => void
   onZoomChange: (next: number) => void
+  onViewportChange?: (next: { zoom: number; pan: { x: number; y: number } }) => void
   onSelectConduit: (id: string | null) => void
   onSelectNode: (id: string | null) => void
   onAddNode: (system: 'strong' | 'weak' | 'water', x: number, y: number) => void
@@ -324,47 +331,143 @@ export function WiringCanvas({
   const containerRef = React.useRef<HTMLDivElement>(null)
   const [drag, setDrag] = React.useState<DragTarget | null>(null)
   const [hoveredConduitId, setHoveredConduitId] = React.useState<string | null>(null)
+  const [hoverPt, setHoverPt] = React.useState<[number, number] | null>(null)
+  const justDraggedRef = React.useRef(false)
+  const viewportStateRef = React.useRef({ zoom, pan })
+  viewportStateRef.current = { zoom, pan }
 
+  const imageRect = React.useMemo(
+    () => scene.imageRect ?? { x: 0, y: 0, width: scene.width, height: scene.height },
+    [scene.imageRect, scene.width, scene.height],
+  )
+
+  const clampToImageRect = React.useCallback(
+    (x: number, y: number): [number, number] => [
+      Math.round(Math.max(imageRect.x, Math.min(imageRect.x + imageRect.width, x)) * 10) / 10,
+      Math.round(Math.max(imageRect.y, Math.min(imageRect.y + imageRect.height, y)) * 10) / 10,
+    ],
+    [imageRect],
+  )
+
+  /** 严格走 SVG getScreenCTM().inverse() 反算屏幕坐标 → SVG 视图坐标，缩放/平移/任意分辨率下零漂移 */
   const clientToSvg = React.useCallback(
     (clientX: number, clientY: number): [number, number] | null => {
       const svg = svgRef.current
       if (!svg) return null
-      const rect = svg.getBoundingClientRect()
-      if (rect.width <= 0 || rect.height <= 0) return null
-      const x = ((clientX - rect.left) / rect.width) * scene.width
-      const y = ((clientY - rect.top) / rect.height) * scene.height
-      return [
-        Math.round(Math.max(16, Math.min(scene.width - 16, x))),
-        Math.round(Math.max(16, Math.min(scene.height - 16, y))),
-      ]
+      const ctm = typeof svg.getScreenCTM === 'function' ? svg.getScreenCTM() : null
+      let x: number
+      let y: number
+      if (ctm && typeof ctm.inverse === 'function') {
+        try {
+          const inv = ctm.inverse()
+          if (typeof svg.createSVGPoint === 'function') {
+            const pt = svg.createSVGPoint()
+            pt.x = clientX
+            pt.y = clientY
+            const mapped = pt.matrixTransform(inv)
+            x = mapped.x
+            y = mapped.y
+          } else {
+            x = inv.a * clientX + inv.c * clientY + inv.e
+            y = inv.b * clientX + inv.d * clientY + inv.f
+          }
+        } catch {
+          return null
+        }
+      } else {
+        // 测试环境无 getScreenCTM 时按 SVG xMidYMid meet 精确扣除留白反算
+        const rect = svg.getBoundingClientRect()
+        if (rect.width <= 0 || rect.height <= 0) return null
+        const scale = Math.min(rect.width / scene.width, rect.height / scene.height)
+        if (scale <= 0) return null
+        const offsetX = (rect.width - scene.width * scale) / 2
+        const offsetY = (rect.height - scene.height * scale) / 2
+        x = (clientX - rect.left - offsetX) / scale
+        y = (clientY - rect.top - offsetY) / scale
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+      return clampToImageRect(x, y)
     },
-    [svgRef, scene.width, scene.height],
+    [svgRef, scene.width, scene.height, clampToImageRect],
   )
 
+  // 以鼠标光标为中心的顺滑滚轮缩放（50%–300%），原生 non-passive 监听确保阻止页面误滚
+  React.useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const onNativeWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const rect = el.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+      const { zoom: curZoom, pan: curPan } = viewportStateRef.current
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12
+      const nextZoom = Math.max(
+        MIN_ZOOM,
+        Math.min(MAX_ZOOM, Math.round(curZoom * factor * 100) / 100),
+      )
+      if (nextZoom === curZoom) return
+      const mx = e.clientX - (rect.left + rect.width / 2)
+      const my = e.clientY - (rect.top + rect.height / 2)
+      const ratio = nextZoom / curZoom
+      const nextPan = {
+        x: Math.round((mx - (mx - curPan.x) * ratio) * 10) / 10,
+        y: Math.round((my - (my - curPan.y) * ratio) * 10) / 10,
+      }
+      if (onViewportChange) {
+        onViewportChange({ zoom: nextZoom, pan: nextPan })
+      } else {
+        onZoomChange(nextZoom)
+        onPanChange(nextPan)
+      }
+    }
+    el.addEventListener('wheel', onNativeWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onNativeWheel)
+  }, [onPanChange, onViewportChange, onZoomChange])
+
+  // 切回选择工具时清空放点虚影
+  React.useEffect(() => {
+    if (toolMode === 'select') setHoverPt(null)
+  }, [toolMode])
+
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!drag) return
-    if (drag.kind === 'pan') {
-      onPanChange({
-        x: drag.origX + (e.clientX - drag.startX),
-        y: drag.origY + (e.clientY - drag.startY),
-      })
+    if (drag) {
+      if (drag.kind === 'pan') {
+        const dx = e.clientX - drag.startX
+        const dy = e.clientY - drag.startY
+        if (Math.hypot(dx, dy) > 3) justDraggedRef.current = true
+        onPanChange({
+          x: drag.origX + dx,
+          y: drag.origY + dy,
+        })
+        return
+      }
+      justDraggedRef.current = true
+      const pt = clientToSvg(e.clientX, e.clientY)
+      if (!pt) return
+      const [nx, ny] = clampToImageRect(pt[0] + drag.offsetX, pt[1] + drag.offsetY)
+      if (drag.kind === 'node') onMoveNode(drag.id, nx, ny)
+      else if (drag.kind === 'panel') onMovePanel(drag.id, nx, ny)
+      else if (drag.kind === 'trunk') onMoveTrunk(drag.id, nx, ny)
       return
     }
-    const pt = clientToSvg(e.clientX, e.clientY)
-    if (!pt) return
-    if (drag.kind === 'node') onMoveNode(drag.id, pt[0], pt[1])
-    else if (drag.kind === 'panel') onMovePanel(drag.id, pt[0], pt[1])
-    else if (drag.kind === 'trunk') onMoveTrunk(drag.id, pt[0], pt[1])
+    if (toolMode !== 'select') {
+      setHoverPt(clientToSvg(e.clientX, e.clientY))
+    }
   }
 
   const handlePointerUp = () => {
     if (!drag) return
     if (drag.kind !== 'pan') onCommitDrag()
     setDrag(null)
+    if (justDraggedRef.current) {
+      setTimeout(() => {
+        justDraggedRef.current = false
+      }, 0)
+    }
   }
 
   const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (drag) return
+    if (drag || justDraggedRef.current) return
     const pt = clientToSvg(e.clientX, e.clientY)
     if (!pt) return
     if (toolMode === 'add-strong') {
@@ -400,13 +503,6 @@ export function WiringCanvas({
     }
   }
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (!e.ctrlKey && !e.metaKey) return
-    e.preventDefault()
-    const delta = e.deltaY < 0 ? 0.1 : -0.1
-    onZoomChange(Math.max(0.55, Math.min(2.4, Math.round((zoom + delta) * 100) / 100)))
-  }
-
   const visibleConduits = React.useMemo(
     () =>
       layout.conduits.filter(
@@ -431,14 +527,22 @@ export function WiringCanvas({
 
   const activeFocusId = selectedConduitId ?? hoveredConduitId
 
+  const aspectRatio = scene.width > 0 && scene.height > 0 ? scene.width / scene.height : 1
+  const ghostColor =
+    toolMode === 'add-strong' || toolMode === 'place-strong-panel'
+      ? WIRING_SYSTEM_META.strong.color
+      : toolMode === 'add-weak' || toolMode === 'place-weak-panel'
+        ? WIRING_SYSTEM_META.weak.color
+        : WIRING_SYSTEM_META.water.color
+
   return (
     <div
       ref={containerRef}
       data-slot="wiring-canvas-viewport"
       onPointerMove={handlePointerMove}
+      onPointerLeave={() => setHoverPt(null)}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
-      onWheel={handleWheel}
       onPointerDown={(e) => {
         if (e.button === 1 || (e.button === 0 && e.altKey)) {
           e.preventDefault()
@@ -452,7 +556,7 @@ export function WiringCanvas({
         }
       }}
       className={cn(
-        'relative flex h-full min-h-[480px] w-full items-center justify-center overflow-hidden bg-muted/40 select-none dark:bg-muted/25',
+        'relative flex h-full min-h-[420px] w-full items-center justify-center overflow-hidden bg-muted/40 select-none dark:bg-muted/25',
         toolMode !== 'select'
           ? 'cursor-crosshair'
           : drag?.kind === 'pan'
@@ -461,7 +565,7 @@ export function WiringCanvas({
       )}
     >
       <div
-        className="flex items-center justify-center p-2.5 transition-transform duration-75 sm:p-3.5"
+        className="flex w-full items-center justify-center p-2 sm:p-2.5"
         style={{
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
           transformOrigin: 'center center',
@@ -472,7 +576,12 @@ export function WiringCanvas({
           data-slot="wiring-svg"
           viewBox={`0 0 ${scene.width} ${scene.height}`}
           onClick={handleSvgClick}
-          className="h-[min(60vh,600px)] w-auto max-w-full rounded-xl bg-white shadow-[0_2px_10px_rgba(0,0,0,0.06),0_20px_48px_-20px_rgba(0,0,0,0.16)] ring-1 ring-black/8 dark:ring-white/10"
+          style={{
+            aspectRatio: `${scene.width} / ${scene.height}`,
+            width: `min(100%, calc(min(54vh, 560px) * ${aspectRatio.toFixed(4)}))`,
+            height: 'auto',
+          }}
+          className="block rounded-xl bg-white shadow-[0_2px_10px_rgba(0,0,0,0.06),0_20px_48px_-20px_rgba(0,0,0,0.16)] ring-1 ring-black/8 dark:ring-white/10"
         >
           <defs>
             <filter id="wiring-wall-shadow" x="-6%" y="-6%" width="114%" height="114%">
@@ -503,14 +612,15 @@ export function WiringCanvas({
             />
           ) : (
             <g data-layer="custom-floorplan">
-              <rect x={0} y={0} width={scene.width} height={scene.height} fill="#F8F7F5" />
+              <rect x={0} y={0} width={scene.width} height={scene.height} fill="#FFFFFF" />
               <image
+                data-slot="wiring-backdrop-image"
                 href={scene.backgroundUrl}
-                x={0}
-                y={0}
-                width={scene.width}
-                height={scene.height}
-                preserveAspectRatio="xMidYMid meet"
+                x={imageRect.x}
+                y={imageRect.y}
+                width={imageRect.width}
+                height={imageRect.height}
+                preserveAspectRatio="none"
                 opacity={scene.backgroundOpacity}
               />
             </g>
@@ -615,7 +725,13 @@ export function WiringCanvas({
                   onPointerDown={(e) => {
                     if (toolMode !== 'select' || e.button !== 0) return
                     e.stopPropagation()
-                    setDrag({ kind: 'panel', id: panel.id })
+                    const ptr = clientToSvg(e.clientX, e.clientY)
+                    setDrag({
+                      kind: 'panel',
+                      id: panel.id,
+                      offsetX: ptr ? panel.x - ptr[0] : 0,
+                      offsetY: ptr ? panel.y - ptr[1] : 0,
+                    })
                   }}
                 >
                   <rect
@@ -691,7 +807,13 @@ export function WiringCanvas({
                     e.stopPropagation()
                     onSelectConduit(null)
                     onSelectNode(node.id)
-                    setDrag({ kind: 'node', id: node.id })
+                    const ptr = clientToSvg(e.clientX, e.clientY)
+                    setDrag({
+                      kind: 'node',
+                      id: node.id,
+                      offsetX: ptr ? node.x - ptr[0] : 0,
+                      offsetY: ptr ? node.y - ptr[1] : 0,
+                    })
                   }}
                 >
                   {isSelected || inActiveCircuit ? (
@@ -710,7 +832,10 @@ export function WiringCanvas({
                       <circle r={2.2} fill="#FFFFFF" />
                     </g>
                   ) : node.side === 'center' ? (
-                    <circle r={7} fill={color} stroke="#FFFFFF" strokeWidth={1.6} />
+                    <g>
+                      <circle r={5.8} fill={color} stroke="#FFFFFF" strokeWidth={1.6} />
+                      <circle r={1.8} fill="#FFFFFF" />
+                    </g>
                   ) : (
                     // 经典贴墙半圆底盒（平边紧贴墙面，弧面朝向室内）
                     <g transform={`rotate(${rot})`}>
@@ -720,6 +845,7 @@ export function WiringCanvas({
                         stroke="#FFFFFF"
                         strokeWidth={1.2}
                       />
+                      {isSelected ? <circle r={1.6} fill="#FFFFFF" /> : null}
                     </g>
                   )}
                 </g>
@@ -749,7 +875,13 @@ export function WiringCanvas({
                   onPointerDown={(e) => {
                     if (e.button !== 0) return
                     e.stopPropagation()
-                    setDrag({ kind: 'trunk', id: wp.id })
+                    const ptr = clientToSvg(e.clientX, e.clientY)
+                    setDrag({
+                      kind: 'trunk',
+                      id: wp.id,
+                      offsetX: ptr ? wp.x - ptr[0] : 0,
+                      offsetY: ptr ? wp.y - ptr[1] : 0,
+                    })
                   }}
                 >
                   <circle r={11} fill="transparent" />
@@ -763,6 +895,78 @@ export function WiringCanvas({
                   <circle r={2} fill="#0F172A" fillOpacity={0.75} />
                 </g>
               ))}
+            </g>
+          ) : null}
+
+          {/* 6. 放点工具实时十字准星与半透明底盒预览虚影（导出 PNG 时自动剔除） */}
+          {toolMode !== 'select' && hoverPt ? (
+            <g
+              data-layer="placement-ghost"
+              data-slot="wiring-placement-ghost"
+              data-export-exclude="true"
+              pointerEvents="none"
+              transform={`translate(${hoverPt[0]}, ${hoverPt[1]})`}
+            >
+              <line
+                x1={-18}
+                y1={0}
+                x2={18}
+                y2={0}
+                stroke={ghostColor}
+                strokeWidth={1}
+                strokeOpacity={0.55}
+                strokeDasharray="3 2"
+              />
+              <line
+                x1={0}
+                y1={-18}
+                x2={0}
+                y2={18}
+                stroke={ghostColor}
+                strokeWidth={1}
+                strokeOpacity={0.55}
+                strokeDasharray="3 2"
+              />
+              {toolMode === 'add-water' ? (
+                <circle
+                  r={6.5}
+                  fill={ghostColor}
+                  fillOpacity={0.55}
+                  stroke="#FFFFFF"
+                  strokeWidth={1.6}
+                />
+              ) : toolMode === 'place-strong-panel' || toolMode === 'place-weak-panel' ? (
+                <rect
+                  x={-8}
+                  y={-17}
+                  width={16}
+                  height={34}
+                  rx={2.5}
+                  fill={ghostColor}
+                  fillOpacity={0.25}
+                  stroke={ghostColor}
+                  strokeWidth={2}
+                />
+              ) : placementSide === 'center' ? (
+                <circle
+                  r={5.8}
+                  fill={ghostColor}
+                  fillOpacity={0.58}
+                  stroke="#FFFFFF"
+                  strokeWidth={1.5}
+                />
+              ) : (
+                <g transform={`rotate(${semiCircleRotation(placementSide)})`}>
+                  <path
+                    d="M -8.5 0 A 8.5 8.5 0 0 1 8.5 0 Z"
+                    fill={ghostColor}
+                    fillOpacity={0.58}
+                    stroke="#FFFFFF"
+                    strokeWidth={1.2}
+                  />
+                </g>
+              )}
+              <circle r={1.8} fill={ghostColor} />
             </g>
           ) : null}
         </svg>

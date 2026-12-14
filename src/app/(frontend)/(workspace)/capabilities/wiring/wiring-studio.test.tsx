@@ -168,5 +168,81 @@ describe('WiringStudio (/capabilities/wiring)', () => {
     expect(container.textContent).toContain('观澜壹号 142㎡')
     expect(container.querySelectorAll('[data-node-system="strong"]').length).toBe(1)
     expect(container.querySelectorAll('[data-node-system="weak"]').length).toBe(1)
+
+    // 导入底图严格使用 preserveAspectRatio="none" 锁定 imageRect，杜绝 xMidYMid meet 隐形留白挤偏
+    const backdropImg = container.querySelector('[data-slot="wiring-backdrop-image"]')
+    expect(backdropImg?.getAttribute('preserveAspectRatio')).toBe('none')
+  })
+
+  it('缩放平移下通过 getScreenCTM().inverse() 精准放点、渲染虚影并支持 R 键旋转贴墙朝向', () => {
+    act(() => {
+      root.render(<WiringStudio projectSheets={[]} />)
+    })
+
+    const svg = container.querySelector('[data-slot="wiring-svg"]') as SVGSVGElement
+    expect(svg).toBeTruthy()
+
+    // 模拟 2× 缩放 + (120, 60) 平移的浏览器屏幕矩阵：clientX = 2 * svgX + 120, clientY = 2 * svgY + 60
+    const mockCtm = {
+      a: 2,
+      b: 0,
+      c: 0,
+      d: 2,
+      e: 120,
+      f: 60,
+      inverse: () => ({ a: 0.5, b: 0, c: 0, d: 0.5, e: -60, f: -30 }),
+    }
+    ;(svg as unknown as { getScreenCTM: () => unknown }).getScreenCTM = () => mockCtm
+    ;(svg as unknown as { createSVGPoint?: unknown }).createSVGPoint = undefined
+
+    const addStrongBtn = [...container.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('强电红盒'),
+    )
+    expect(addStrongBtn).toBeTruthy()
+    act(() => {
+      addStrongBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
+    // 悬停画布渲染实时十字准星 + 半透明虚影
+    const viewport = container.querySelector('[data-slot="wiring-canvas-viewport"]')!
+    const targetSvgX = 320
+    const targetSvgY = 440
+    const clientX = targetSvgX * 2 + 120
+    const clientY = targetSvgY * 2 + 60
+    act(() => {
+      viewport.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX, clientY }))
+    })
+    const ghost = container.querySelector('[data-slot="wiring-placement-ghost"]')
+    expect(ghost?.getAttribute('transform')).toBe(`translate(${targetSvgX}, ${targetSvgY})`)
+
+    // 点击后落点坐标严格精确到目标 SVG 坐标（0 误差）
+    const beforeCount = container.querySelectorAll('[data-node-system="strong"]').length
+    act(() => {
+      svg.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX, clientY }))
+    })
+    const strongNodes = [...container.querySelectorAll('[data-node-system="strong"]')]
+    expect(strongNodes.length).toBe(beforeCount + 1)
+    const added = strongNodes[strongNodes.length - 1]!
+    expect(added.getAttribute('transform')).toBe(`translate(${targetSvgX}, ${targetSvgY})`)
+
+    // 新建点默认贴上墙（rotate(180)），按 R 顺时针切至贴右墙（rotate(-90)），再点旋转按钮切至贴下墙（rotate(0)）
+    expect(added.innerHTML).toContain('rotate(180)')
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }))
+    })
+    const afterKey = container.querySelector(
+      `[data-node-id="${added.getAttribute('data-node-id')}"]`,
+    )!
+    expect(afterKey.innerHTML).toContain('rotate(-90)')
+
+    const rotateBtn = container.querySelector('[data-slot="wiring-rotate-node-btn"]')!
+    expect(rotateBtn).toBeTruthy()
+    act(() => {
+      rotateBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    const afterClick = container.querySelector(
+      `[data-node-id="${added.getAttribute('data-node-id')}"]`,
+    )!
+    expect(afterClick.innerHTML).toContain('rotate(0)')
   })
 })
