@@ -111,11 +111,7 @@ export const PinnedQuickStrip = memo(function PinnedQuickStrip({
 
           const handleQuickToggle = () => {
             if (busy || offline) return
-            if (entity.domain === 'climate') {
-              onAction(entity, active ? 'turn_off' : 'turn_on')
-            } else {
-              onAction(entity, active ? 'turn_off' : 'turn_on')
-            }
+            onAction(entity, active ? 'turn_off' : 'turn_on')
           }
 
           const surfaceClass = offline

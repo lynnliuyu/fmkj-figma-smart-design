@@ -1,10 +1,15 @@
+/* 底部安全留白高于悬浮 Dock（112rpx + 24rpx），同时收紧设置列表行距使首屏与滚到底均清晰脱离 Dock */
+.page.page-pad-bottom { padding-bottom: calc(340rpx + env(safe-area-inset-bottom)); }
 .hero-eyebrow { color: rgba(255, 255, 255, 0.65); }
-.profile { display: flex; align-items: center; gap: 24rpx; padding: 8rpx 4rpx 0; }
-.credits-card { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; }
-.credits-num { font-size: 64rpx; font-weight: 700; line-height: 1; letter-spacing: -2rpx; font-variant-numeric: tabular-nums; color: var(--ink); }
+.profile { display: flex; align-items: center; gap: 24rpx; padding: 4rpx 4rpx 0; }
+.credits-card { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; padding: 24rpx 30rpx; }
+.credits-num { font-size: 56rpx; font-weight: 700; line-height: 1; letter-spacing: -2rpx; font-variant-numeric: tabular-nums; color: var(--ink); }
 .redeem-pill { display: inline-flex; align-items: center; height: 64rpx; padding: 0 26rpx; border-radius: 999rpx; background: var(--brand-bg); color: var(--brand-ink); font-size: 25rpx; font-weight: 600; flex-shrink: 0; }
+.desktop-guide { padding: 20rpx 26rpx; }
 .guide-pill { display: inline-flex; align-items: center; height: 56rpx; padding: 0 22rpx; border-radius: 999rpx; background: var(--ink-primary); color: #ffffff; font-size: 22rpx; font-weight: 600; flex-shrink: 0; }
-.group-label { font-size: 22rpx; font-weight: 600; letter-spacing: 1.6rpx; color: var(--pencil); padding: 32rpx 8rpx 14rpx; }
+.group-label { font-size: 22rpx; font-weight: 600; letter-spacing: 1.6rpx; color: var(--pencil); padding: 22rpx 8rpx 10rpx; }
+.card-flush .list-item { padding: 18rpx 28rpx; }
+.card-flush .icon-tile { width: 64rpx; height: 64rpx; border-radius: 18rpx; }
 .name-col { max-width: 260rpx; }
 .foot { padding: 0 8rpx; line-height: 1.65; }
 .redeem-body { max-height: 68vh; }
