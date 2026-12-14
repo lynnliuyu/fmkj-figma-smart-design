@@ -1,6 +1,7 @@
 'use client'
 
 import { Button } from '@astryxdesign/core/Button'
+import { ProgressBar } from '@astryxdesign/core/ProgressBar'
 import { Text } from '@astryxdesign/core/Text'
 import { Theme } from '@astryxdesign/core/theme'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -12,7 +13,11 @@ import {
   type Twin3dIframeHandle,
 } from '@/components/twin-3d/Twin3dIframeViewport'
 import type { DesktopReleaseManifest } from '@/lib/desktop-release-shared'
-import type { Twin3dOutboundDeviceToggled, Twin3dOutboundPointSelected } from '@/lib/twin3d-payload'
+import type {
+  Twin3dOutboundDeviceToggled,
+  Twin3dOutboundLoadingProgress,
+  Twin3dOutboundPointSelected,
+} from '@/lib/twin3d-payload'
 
 import {
   GalleryHeader,
@@ -51,68 +56,37 @@ import {
   type TriggerLogEntry,
 } from './trigger-log'
 import { TriggerLogFeed } from './trigger-log-feed'
+import {
+  GROWTH_KEYFRAMES,
+  GROWTH_MS,
+  OPENING_CURTAIN_FADE_MS,
+  OPENING_MORPH_KEYFRAMES,
+  OPENING_MORPH_MS,
+  OPENING_PLAN_HOLD_MS,
+  RETURN_TO_PLAN_MS,
+  growthProgressAt,
+  openingMorphProgressAt,
+  returnProgressAt,
+  useHeroPacemaker,
+} from './use-hero-pacemaker'
 import { HOME_DEMOS, VILLA_PLAN_ID, type HomeDemoId } from './villa-stage-data'
+
+export {
+  GROWTH_KEYFRAMES,
+  GROWTH_MS,
+  OPENING_CURTAIN_FADE_MS,
+  OPENING_MORPH_KEYFRAMES,
+  OPENING_MORPH_MS,
+  OPENING_PLAN_HOLD_MS,
+  RETURN_TO_PLAN_MS,
+  growthProgressAt,
+  openingMorphProgressAt,
+  returnProgressAt,
+}
 
 const PLAN_HOLD_MS = 1000
 const SCENE_MS = 4800
 const SOLAR_THROTTLE_MS = 48
-
-/** 点播时从完整 3D 丝滑回落到俯视 2D 图纸的时长 */
-export const RETURN_TO_PLAN_MS = 720
-/**
- * 电影级升维五个高光时刻（时间 ms → heroProgress），对齐 twin-3d `applyHeroProgress` 的阶段边界：
- * 光学扫光 → 承重墙/隔墙错落拔起 → 门窗玻璃落位 → 定制柜与软装波浪浮现 → 全屋暖光依次点亮。
- */
-export const GROWTH_KEYFRAMES: ReadonlyArray<readonly [number, number]> = [
-  [0, 0],
-  [900, 0.17],
-  [2300, 0.38],
-  [3200, 0.5],
-  [4700, 0.72],
-  [6200, 1],
-]
-export const GROWTH_MS = GROWTH_KEYFRAMES[GROWTH_KEYFRAMES.length - 1][0]
-
-const GROWTH_TANGENTS = (() => {
-  const n = GROWTH_KEYFRAMES.length
-  const slopes = GROWTH_KEYFRAMES.slice(1).map(
-    ([t, p], i) => (p - GROWTH_KEYFRAMES[i][1]) / (t - GROWTH_KEYFRAMES[i][0]),
-  )
-  // 单调三次 Hermite（相邻斜率调和平均，满足 Fritsch–Carlson 单调条件）：中段连续不停顿，首尾缓入缓出
-  return GROWTH_KEYFRAMES.map((_, i) => {
-    if (i === 0 || i === n - 1) return 0
-    const a = slopes[i - 1]
-    const b = slopes[i]
-    return a * b <= 0 ? 0 : (2 * a * b) / (a + b)
-  })
-})()
-
-/** 升维第 `elapsedMs` 毫秒的 heroProgress（单调、分段电影缓动） */
-export function growthProgressAt(elapsedMs: number): number {
-  if (!(elapsedMs > 0)) return 0
-  if (elapsedMs >= GROWTH_MS) return 1
-  let i = 0
-  while (elapsedMs > GROWTH_KEYFRAMES[i + 1][0]) i++
-  const [t0, p0] = GROWTH_KEYFRAMES[i]
-  const [t1, p1] = GROWTH_KEYFRAMES[i + 1]
-  const h = t1 - t0
-  const s = (elapsedMs - t0) / h
-  const s2 = s * s
-  const s3 = s2 * s
-  const value =
-    (2 * s3 - 3 * s2 + 1) * p0 +
-    (s3 - 2 * s2 + s) * h * GROWTH_TANGENTS[i] +
-    (-2 * s3 + 3 * s2) * p1 +
-    (s3 - s2) * h * GROWTH_TANGENTS[i + 1]
-  return Math.min(1, Math.max(0, value))
-}
-
-/** 点播回落：从完整 3D（1）以 easeInOutCubic 优雅回到俯视 2D（0） */
-export function returnProgressAt(elapsedMs: number): number {
-  const t = Math.min(1, Math.max(0, elapsedMs / RETURN_TO_PLAN_MS))
-  const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
-  return 1 - eased
-}
 
 export interface CasaSerraHomeProps {
   initialDemo?: HomeDemoId
@@ -148,6 +122,7 @@ export function CasaSerraHome({
 
   const [demo, setDemo] = useState(initialDemo)
   const [status, setStatus] = useState<'loading' | 'ready' | 'unsupported' | 'timeout'>('loading')
+  const [loadingProgress, setLoadingProgress] = useState<Twin3dOutboundLoadingProgress | null>(null)
   const [visible, setVisible] = useState(true)
   const [solarHour, setSolarHour] = useState<number>(DEFAULT_SOLAR_PRESET.solarHour)
   const [weather, setWeather] = useState<(typeof WEATHER)[number]>(WEATHER[0])
@@ -157,7 +132,7 @@ export function CasaSerraHome({
   const [proposalOpen, setProposalOpen] = useState(false)
   const [wechatOpen, setWechatOpen] = useState(false)
   const [activeRailPanel, setActiveRailPanel] = useState<'smart' | 'time' | null>(null)
-  const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d')
+  const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d')
   const [ecosystem, setEcosystem] = useState<QuoteEcosystemId>(DEFAULT_QUOTE_ECOSYSTEM_ID)
   const [quoteMode, setQuoteMode] = useState<QuoteViewMode>('owner')
   const [triggerLogs, setTriggerLogs] = useState<TriggerLogEntry[]>([])
@@ -171,6 +146,24 @@ export function CasaSerraHome({
   const activeTheme = themeFromSolarHour(solarHour)
   const isDarkStage = isDarkSolarTheme(activeTheme)
 
+  const handleViewModeChanged = useCallback((nextMode: '2d' | '3d') => {
+    setViewMode(nextMode)
+    if (nextMode === '2d') {
+      setActiveRailPanel(null)
+      engine.current?.setSmartPanelOpen(false)
+    }
+  }, [])
+
+  const { curtainState, introPhase, interruptIntro } = useHeroPacemaker({
+    demoKey: demo,
+    engineRef: engine,
+    engineReady: ready,
+    loadingProgress,
+    visible,
+    skipOpening: Boolean(preview),
+    onViewModeSync: handleViewModeChanged,
+  })
+
   const pushLog = useCallback((draft: TriggerLogDraft) => {
     logIdRef.current += 1
     const nextId = logIdRef.current
@@ -181,6 +174,11 @@ export function CasaSerraHome({
     setPlaying(false)
     setPreview(null)
   }, [])
+
+  const yieldToUser = useCallback(() => {
+    interruptIntro()
+    stopPlayback()
+  }, [interruptIntro, stopPlayback])
 
   const closeSmartPanel = useCallback(() => {
     setActiveRailPanel((prev) => (prev === 'smart' ? null : prev))
@@ -193,25 +191,25 @@ export function CasaSerraHome({
   }, [])
 
   const toggleSmartPanel = useCallback(() => {
-    stopPlayback()
+    yieldToUser()
     setWechatOpen(false)
     setActiveRailPanel((prev) => {
       const nextOpen = prev !== 'smart'
       engine.current?.setSmartPanelOpen(nextOpen)
       return nextOpen ? 'smart' : null
     })
-  }, [stopPlayback])
+  }, [yieldToUser])
 
   const handleWechatOpenChange = useCallback(
     (next: boolean) => {
       if (next) {
-        stopPlayback()
+        yieldToUser()
         closeAllRailPanels()
         setProposalOpen(false)
       }
       setWechatOpen(next)
     },
-    [closeAllRailPanels, stopPlayback],
+    [closeAllRailPanels, yieldToUser],
   )
 
   useEffect(() => {
@@ -290,15 +288,15 @@ export function CasaSerraHome({
     const frame = host.querySelector('iframe')?.contentDocument
     if (!frame) return
     const shell = frame.querySelector('.embed-hero') ?? frame
-    frame.addEventListener('pointerdown', stopPlayback, true)
-    frame.addEventListener('wheel', stopPlayback, { capture: true, passive: true })
+    frame.addEventListener('pointerdown', yieldToUser, true)
+    frame.addEventListener('wheel', yieldToUser, { capture: true, passive: true })
     let wasShowcaseOpen = false
     const syncShowcase = () => {
       const modal = shell.querySelector('[data-slot="device-showcase-modal"]')
       const open = Boolean(modal)
       host.toggleAttribute('data-showcase-open', open)
       if (open) {
-        stopPlayback()
+        yieldToUser()
         if (!wasShowcaseOpen && Date.now() - lastDeviceLogAtRef.current > 240) {
           const title = modal?.querySelector('[data-role="showcase-title"]')?.textContent?.trim()
           const room = modal?.querySelector('[data-role="showcase-room"]')?.textContent?.trim()
@@ -320,11 +318,11 @@ export function CasaSerraHome({
     syncShowcase()
     return () => {
       observer.disconnect()
-      frame.removeEventListener('pointerdown', stopPlayback, true)
-      frame.removeEventListener('wheel', stopPlayback, true)
+      frame.removeEventListener('pointerdown', yieldToUser, true)
+      frame.removeEventListener('wheel', yieldToUser, true)
       host.removeAttribute('data-showcase-open')
     }
-  }, [ready, demo, pushLog, stopPlayback])
+  }, [ready, demo, pushLog, yieldToUser])
 
   useEffect(() => {
     if (!ready) return
@@ -454,7 +452,8 @@ export function CasaSerraHome({
     stopPlayback()
     closeAllRailPanels()
     setWechatOpen(false)
-    setViewMode('3d')
+    setViewMode('2d')
+    setLoadingProgress(null)
     setDemo(next)
     if (status !== 'unsupported') setStatus('loading')
     pushLog({
@@ -471,7 +470,7 @@ export function CasaSerraHome({
   }
 
   function cycleWeather() {
-    stopPlayback()
+    yieldToUser()
     const next = nextWeather(weather)
     setWeather(next)
     pushLog({
@@ -483,7 +482,7 @@ export function CasaSerraHome({
   }
 
   function handlePresetTime(preset: SolarTimePreset) {
-    stopPlayback()
+    yieldToUser()
     setSolarHour(preset.solarHour)
     dispatchSolarTheme(preset.solarHour, weather.id, true)
     pushLog({
@@ -495,7 +494,7 @@ export function CasaSerraHome({
   }
 
   function handleSolarSliderChange(nextHour: number) {
-    stopPlayback()
+    yieldToUser()
     const clamped = clampSolarHour(nextHour)
     setSolarHour(clamped)
     dispatchSolarTheme(clamped, weather.id, false)
@@ -526,11 +525,11 @@ export function CasaSerraHome({
 
   const handleDeviceToggled = useCallback(
     (msg: Twin3dOutboundDeviceToggled) => {
-      stopPlayback()
+      yieldToUser()
       lastDeviceLogAtRef.current = Date.now()
       pushLog(formatDeviceToggledLog(msg))
     },
-    [pushLog, stopPlayback],
+    [pushLog, yieldToUser],
   )
 
   const handleSmartPanelStateChange = useCallback((open: boolean) => {
@@ -538,13 +537,9 @@ export function CasaSerraHome({
     setActiveRailPanel((prev) => (open ? 'smart' : prev === 'smart' ? null : prev))
   }, [])
 
-  const handleViewModeChanged = useCallback((nextMode: '2d' | '3d') => {
-    setViewMode(nextMode)
-    if (nextMode === '2d') {
-      setActiveRailPanel(null)
-      engine.current?.setSmartPanelOpen(false)
-    }
-  }, [])
+  const loadingPercent = loadingProgress ? Math.min(100, Math.max(0, loadingProgress.percent)) : 0
+  const loadingStage = loadingProgress?.stage || '正在加载 3D 空间…'
+  const showCurtain = failed || curtainState !== 'hidden'
 
   return (
     <Theme theme={themes[defaultThemeSlug]} mode={isDarkStage ? 'dark' : 'light'}>
@@ -559,10 +554,13 @@ export function CasaSerraHome({
         data-weather={weather.id}
         data-standard-scene={scene.sceneId}
         data-auto-playing={playing}
+        data-intro-phase={introPhase}
+        data-curtain-state={curtainState}
         data-proposal-open={proposalOpen}
         data-wechat-open={wechatOpen}
         data-smart-panel-open={smartPanelOpen}
         data-view-mode={viewMode}
+        onWheel={introPhase === 'hold_2d' || introPhase === 'morphing' ? yieldToUser : undefined}
       >
         {!failed && (
           <Twin3dIframeViewport
@@ -571,14 +569,18 @@ export function CasaSerraHome({
             mode="hero"
             payload={null}
             plan={demo}
-            initialViewMode="3d"
+            initialViewMode="2d"
             initialTheme="night"
             interactive
             intro={false}
             className="h-full rounded-none border-0 bg-transparent"
             iframeClassName="h-full min-h-full lg:h-full"
             onReady={() => {
-              engine.current?.setHeroProgress(1)
+              const reduce =
+                typeof window !== 'undefined' &&
+                typeof window.matchMedia === 'function' &&
+                window.matchMedia('(prefers-reduced-motion: reduce)').matches
+              engine.current?.setHeroProgress(reduce ? 1 : 0)
               engine.current?.setMepHighlight(false, { showAnnotations: false })
               setStatus('ready')
               pushLog({
@@ -588,14 +590,24 @@ export function CasaSerraHome({
                 tone: 'blueprint',
               })
             }}
+            onLoadingProgress={setLoadingProgress}
+            onHeroWheel={yieldToUser}
             onPointSelected={handlePointSelected}
             onDeviceToggled={handleDeviceToggled}
             onSmartPanelStateChange={handleSmartPanelStateChange}
             onViewModeChanged={handleViewModeChanged}
           />
         )}
-        {!ready && (
-          <section role="status" className="gallery-status">
+        {showCurtain && (
+          <section
+            role="status"
+            data-curtain-state={curtainState}
+            className={
+              !failed && curtainState === 'fading'
+                ? 'gallery-status pointer-events-none opacity-0 transition-opacity duration-300 ease-out'
+                : 'gallery-status transition-opacity duration-300 ease-out'
+            }
+          >
             {failed ? (
               <>
                 <Text type="body" color="secondary" as="p">
@@ -611,9 +623,16 @@ export function CasaSerraHome({
                 />
               </>
             ) : (
-              <Text type="supporting" color="secondary">
-                正在加载 3D 空间…
-              </Text>
+              <section className="w-64 max-w-full" aria-label="加载进度">
+                <ProgressBar
+                  label={loadingStage}
+                  value={loadingPercent}
+                  max={100}
+                  hasValueLabel={loadingProgress !== null}
+                  isIndeterminate={loadingProgress === null}
+                  variant="accent"
+                />
+              </section>
             )}
           </section>
         )}
@@ -621,7 +640,7 @@ export function CasaSerraHome({
           demo={demo}
           onDemo={selectDemo}
           onProposal={() => {
-            stopPlayback()
+            yieldToUser()
             closeAllRailPanels()
             setWechatOpen(false)
             setProposalOpen(true)
@@ -639,6 +658,7 @@ export function CasaSerraHome({
                 onToggle={() => {
                   if (playing || preview) stopPlayback()
                   else {
+                    interruptIntro()
                     closeAllRailPanels()
                     setWechatOpen(false)
                     setPlaying(true)
@@ -663,6 +683,7 @@ export function CasaSerraHome({
                 open={activeRailPanel === 'time'}
                 onOpenChange={(next) => {
                   if (next) {
+                    yieldToUser()
                     setWechatOpen(false)
                     if (smartPanelOpen) engine.current?.setSmartPanelOpen(false)
                     setActiveRailPanel('time')
@@ -679,7 +700,7 @@ export function CasaSerraHome({
               options={SCENES}
               value={scene}
               onSelect={(next) => {
-                stopPlayback()
+                yieldToUser()
                 setActiveRailPanel((prev) => (prev === 'time' ? null : prev))
                 setScene(next)
                 pushLog({

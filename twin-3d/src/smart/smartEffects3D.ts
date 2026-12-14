@@ -33,8 +33,6 @@ import {
   createLinearWashTexture,
   createMoonlightTexture,
   createRadialGlowTexture,
-  createSolarPatchTexture,
-  createSolarShaftTexture,
 } from './fxTextures';
 import {
   buildBlockingWallSegments,
@@ -76,6 +74,12 @@ import {
 import { kelvinToHex } from './smartHomeEngine';
 import type { SmartHomeState } from './smartHomeTypes';
 import { createSecurityFxSubsystem } from './smartSecurityFx3D';
+import {
+  createSunlitFloorPoolMaterial,
+  createVolumetricSunShaftGeometry,
+  createVolumetricSunShaftMaterial,
+  updateVolumetricSunShaftGeometry,
+} from './solarLighting';
 import { intersectRaySegment2D, prepareWallBoxes } from './visibilityGeometry';
 
 export {
@@ -108,8 +112,8 @@ interface SolarBeamRig {
   openingId: string; wallId: string; wxMm: number; wyMm: number; inwardNormal: Vec2Mm;
   wallHalfThickMm: number; sillHeightMm: number; floorY: number; winWidthM: number;
   sillAboveFloorM: number; windowTopAboveFloorM: number; rootGroup: THREE.Group;
-  floorPatchMesh: THREE.Mesh; floorPatchGeo: THREE.BufferGeometry; floorPatchMat: THREE.MeshBasicMaterial;
-  shaftMesh: THREE.Mesh; shaftGeo: THREE.BufferGeometry; shaftMat: THREE.MeshBasicMaterial;
+  floorPatchMesh: THREE.Mesh; floorPatchGeo: THREE.BufferGeometry; floorPatchMat: THREE.ShaderMaterial;
+  shaftMesh: THREE.Mesh; shaftGeo: THREE.BufferGeometry; shaftMat: THREE.ShaderMaterial;
   currentStrength: number; currentColor: THREE.Color; hasSolarState: boolean;
   lastSunX: number; lastSunZ: number; lastElev: number; lastOpen: number; lastWallCut: number;
 }
@@ -179,8 +183,6 @@ export function createSmartEffectsController(
   const radialGlowTex = trackTex(createRadialGlowTexture());
   const baseboardWashTex = heroMode ? null : trackTex(createBaseboardWashTexture());
   const moonlightTex = trackTex(createMoonlightTexture());
-  const solarPatchTex = trackTex(createSolarPatchTexture());
-  const solarShaftTex = trackTex(createSolarShaftTexture());
   const linearWashTex = trackTex(createLinearWashTexture());
   const coveBloomTex = trackTex(createCoveBloomTexture());
   const downlightBeamTex = trackTex(createDownlightBeamTexture());
@@ -622,18 +624,24 @@ export function createSmartEffectsController(
     rootGroup.rotation.y = facingToRotationY(inwardNormal[0], inwardNormal[1]);
     rootGroup.visible = false;
 
+    const winWidthM = mm(dim.width);
+    const paneCount = winWidthM >= 2.2 ? 3 : winWidthM >= 1.25 ? 2 : 1;
+    const hasTransom = opening.type === 'floor_window' || dim.height >= 1900;
+
     const floorPatchGeo = buildDynamicQuadGeometry();
-    const floorPatchMat = fxBasicMat(0xffcf88, 0, { map: solarPatchTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, poly: -3 });
+    const floorPatchMat = trackMat(createSunlitFloorPoolMaterial(paneCount, hasTransom));
     const floorPatchMesh = fxMesh(rootGroup, floorPatchGeo, floorPatchMat, 5, undefined, { frustumCulled: false });
-    const shaftGeo = buildDynamicQuadGeometry();
-    const shaftMat = fxBasicMat(0xffcf88, 0, { map: solarShaftTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    floorPatchMesh.name = 'solar_floor_pool';
+    const shaftGeo = createVolumetricSunShaftGeometry();
+    const shaftMat = trackMat(createVolumetricSunShaftMaterial(paneCount));
     const shaftMesh = fxMesh(rootGroup, shaftGeo, shaftMat, 6, undefined, { frustumCulled: false });
+    shaftMesh.name = 'solar_volumetric_shaft';
 
     solarBeamsGroup.add(rootGroup);
     solarBeamRigs.push({
       openingId: opening.id, wallId: opening.wallId, wxMm: wx, wyMm: wy, inwardNormal,
       wallHalfThickMm: wallGeo.thickness * 0.5, sillHeightMm: dim.sillHeight, floorY: mm(floorElevMm),
-      winWidthM: mm(dim.width), sillAboveFloorM: mm(Math.max(0, dim.sillHeight - floorElevMm)),
+      winWidthM, sillAboveFloorM: mm(Math.max(0, dim.sillHeight - floorElevMm)),
       windowTopAboveFloorM: mm(Math.max(300, dim.sillHeight + dim.height - floorElevMm)),
       rootGroup, floorPatchMesh, floorPatchGeo, floorPatchMat, shaftMesh, shaftGeo, shaftMat,
       currentStrength: 0, currentColor: new THREE.Color(0xffcf88), hasSolarState: false,
@@ -963,8 +971,8 @@ export function createSmartEffectsController(
     securityFx.update(state.security, safeElapsed, isNight, isLightBg, cutWallIds, cutHeightMm, lerpFast, lerpSmooth, isFirstFrame);
     wifiCoverageFx.update(safeElapsed, theme, wifiCoverageVisible, state.appliances);
 
-    // 11. 物理方向感太阳光/月光束层
-    if (!solar) {
+    // 11. 物理方向感体积阳光光柱与地板日光光斑层
+    if (!solar || isNight || solar.intensity <= 0.01) {
       solarBeamsGroup.visible = false;
       for (const beam of solarBeamRigs) {
         beam.currentStrength = 0;
@@ -975,32 +983,38 @@ export function createSmartEffectsController(
       const sunX = Number.isFinite(solar.sunDir.x) ? solar.sunDir.x : 0;
       const sunY = Number.isFinite(solar.sunDir.y) ? solar.sunDir.y : 0;
       const sunZ = Number.isFinite(solar.sunDir.z) ? solar.sunDir.z : 0;
+      const horizLen = Math.hypot(sunX, sunZ);
+      const horizSunX = horizLen > 1e-4 ? sunX / horizLen : 0;
+      const horizSunZ = horizLen > 1e-4 ? sunZ / horizLen : 0;
       const elevDeg = Number.isFinite(solar.elevationDeg) ? solar.elevationDeg : 0;
       const baseIntensity = Number.isFinite(solar.intensity) ? clamp(solar.intensity, 0, 1.5) : 0;
       const weatherAtten = Number.isFinite(solar.weatherFactor) ? clamp(solar.weatherFactor, 0, 1.5) : 1;
       const elevFade = elevDeg <= 0 || sunY < -0.02 ? 0 : smoothstep(0, 5, elevDeg);
-      const tanElev = Math.tan(THREE.MathUtils.degToRad(clamp(elevDeg, 10, 75)));
+      const tanElev = Math.tan(THREE.MathUtils.degToRad(clamp(elevDeg, 10, 72)));
       const qSunX = Math.round(sunX * 10000);
       const qSunZ = Math.round(sunZ * 10000);
       const qElev = Math.round(elevDeg * 100);
+      const dayBoost = isSunny ? 1 : isMist ? 0.65 : 0.15;
+      const warmShift = isSunset ? 1 : isMist ? 0.45 : 0.18;
 
       solarBeamsGroup.visible = true;
       tmpColorA.setHex(solar.colorHex);
 
       for (const beam of solarBeamRigs) {
-        const inwardDot = -(sunX * beam.inwardNormal[0] + sunZ * beam.inwardNormal[1]);
-        const dirFactor = smoothstep(0.05, 0.45, inwardDot);
+        // 使用归一化水平太阳向量点积，消除高仰角日间 cos(elev) 双重衰减导致的日照光束隐身
+        const horizInwardDot = -(horizSunX * beam.inwardNormal[0] + horizSunZ * beam.inwardNormal[1]);
+        const dirFactor = smoothstep(0.08, 0.42, horizInwardDot);
         const cState = curtainStateByOpeningId.get(beam.openingId);
         const curtainRig = curtainRigByOpeningId.get(beam.openingId);
         const openPercent = cState ? (curtainRig ? curtainRig.currentOpenPercent : clamp(cState.openPercent, 0, 100)) : 100;
         const openFrac = clamp(openPercent / 100, 0, 1);
-        const targetStrength = dirFactor * elevFade * (0.08 + 0.92 * openFrac) * baseIntensity * weatherAtten;
+        const targetStrength = dirFactor * elevFade * (0.14 + 0.86 * openFrac) * baseIntensity * weatherAtten;
         const beamAlpha = beam.hasSolarState ? lerpSmooth : 1;
         beam.hasSolarState = true;
         beam.currentStrength = THREE.MathUtils.lerp(beam.currentStrength, targetStrength, beamAlpha);
         beam.currentColor.lerp(tmpColorA, beamAlpha);
 
-        if (beam.currentStrength < 0.004) { beam.rootGroup.visible = false; continue; }
+        if (beam.currentStrength < 0.006) { beam.rootGroup.visible = false; continue; }
         beam.rootGroup.visible = true;
 
         const isWallCut = cutWallIds.has(beam.wallId);
@@ -1015,15 +1029,15 @@ export function createSmartEffectsController(
         ) {
           beam.lastSunX = qSunX; beam.lastSunZ = qSunZ; beam.lastElev = qElev; beam.lastOpen = qOpen; beam.lastWallCut = qCut;
           const localXx = beam.inwardNormal[1], localXz = -beam.inwardNormal[0];
-          const latDot = -sunX * localXx - sunZ * localXz;
-          const latSlope = clamp(latDot / Math.max(0.08, inwardDot), -0.95, 0.95);
+          const latDot = -(horizSunX * localXx + horizSunZ * localXz);
+          const latSlope = clamp(latDot / Math.max(0.22, horizInwardDot), -1.15, 1.15);
           const slopeHypot = Math.hypot(latSlope, 1);
           const rayWorldX = localXx * (latSlope / slopeHypot) + beam.inwardNormal[0] * (1 / slopeHypot);
           const rayWorldZ = localXz * (latSlope / slopeHypot) + beam.inwardNormal[1] * (1 / slopeHypot);
           const rayOriginX = beam.wxMm + beam.inwardNormal[0] * (beam.wallHalfThickMm + 20);
           const rayOriginY = beam.wyMm + beam.inwardNormal[1] * (beam.wallHalfThickMm + 20);
 
-          let maxWallReachM = 4.6;
+          let maxWallReachM = 5.4;
           for (const w of compiled.spec.walls) {
             if (w.id === beam.wallId) continue;
             const hitRaw = intersectRaySegment2D(rayOriginX, rayOriginY, rayWorldX, rayWorldZ, w.start[0], w.start[1], w.end[0], w.end[1], 220);
@@ -1033,13 +1047,18 @@ export function createSmartEffectsController(
             }
           }
 
-          const reachM = Math.min(clamp(beam.windowTopAboveFloorM / tanElev, 0.65, 4.6), Math.max(0.5, maxWallReachM));
+          const minReachM = isSunset || isMist
+            ? 2.45
+            : beam.windowTopAboveFloorM >= 2.0
+              ? 2.95
+              : 2.2;
+          const reachM = Math.min(clamp(beam.windowTopAboveFloorM / (tanElev * 0.68), minReachM, 5.4), Math.max(0.65, maxWallReachM));
           const zReachM = reachM / slopeHypot, xShiftM = zReachM * latSlope;
           const wallInnerZ = mm(beam.wallHalfThickMm);
-          const halfOpenW = cState ? beam.winWidthM * 0.5 * (0.14 + 0.86 * openFrac) : beam.winWidthM * 0.48;
-          const farHalfW = halfOpenW * 1.08;
-          const nearZOffset = clamp((beam.sillAboveFloorM / tanElev) * 0.16, 0.02, Math.min(0.28, zReachM * 0.25));
-          const nearShiftX = nearZOffset * latSlope, floorPatchY = beam.floorY + 0.017;
+          const halfOpenW = cState ? beam.winWidthM * 0.5 * (0.22 + 0.78 * openFrac) : beam.winWidthM * 0.48;
+          const farHalfW = halfOpenW * 1.12;
+          const nearZOffset = clamp((beam.sillAboveFloorM / tanElev) * 0.14, 0.02, Math.min(0.32, zReachM * 0.24));
+          const nearShiftX = nearZOffset * latSlope, floorPatchY = beam.floorY + 0.018;
 
           setQuadPositions(
             beam.floorPatchGeo,
@@ -1051,26 +1070,40 @@ export function createSmartEffectsController(
 
           if (!(isWallCut && beam.sillHeightMm >= cutHeightMm - 30)) {
             const fullTopY = beam.floorY + beam.windowTopAboveFloorM - 0.04;
-            const shaftTopY = isWallCut ? Math.max(beam.floorY + 0.24, Math.min(fullTopY, mm(cutHeightMm) - 0.02)) : fullTopY;
-            const shaftFarZOffset = Math.max(nearZOffset + 0.2, zReachM * 0.92);
-            const shaftFarShiftX = shaftFarZOffset * latSlope;
-            setQuadPositions(
-              beam.shaftGeo,
-              -halfOpenW, shaftTopY, wallInnerZ + 0.01,
-              halfOpenW, shaftTopY, wallInnerZ + 0.01,
-              -farHalfW + shaftFarShiftX, beam.floorY + 0.02, wallInnerZ + shaftFarZOffset,
-              farHalfW + shaftFarShiftX, beam.floorY + 0.02, wallInnerZ + shaftFarZOffset
-            );
+            const shaftTopY = isWallCut ? Math.max(beam.floorY + 0.26, Math.min(fullTopY, mm(cutHeightMm) - 0.02)) : fullTopY;
+            const shaftFarZOffset = Math.max(nearZOffset + 0.24, zReachM * 0.96);
+            updateVolumetricSunShaftGeometry(beam.shaftGeo, {
+              halfOpenW,
+              farHalfW,
+              sillY: beam.floorY + beam.sillAboveFloorM,
+              topY: shaftTopY,
+              floorY: beam.floorY,
+              wallInnerZ,
+              nearZOffset,
+              farZOffset: shaftFarZOffset,
+              latSlope,
+            });
           }
         }
-        beam.floorPatchMat.color.copy(beam.currentColor);
-        beam.floorPatchMat.opacity = clamp(beam.currentStrength * 0.48, 0, 0.62);
+        beam.floorPatchMat.uniforms.uColor.value.copy(beam.currentColor);
+        beam.floorPatchMat.uniforms.uDayBoost.value = dayBoost;
+        beam.floorPatchMat.uniforms.uOpacity.value = clamp(
+          beam.currentStrength * (isSunset ? 0.72 : isMist ? 0.66 : 0.76),
+          0,
+          0.86
+        );
         if (isWallCut && beam.sillHeightMm >= cutHeightMm - 30) {
           beam.shaftMesh.visible = false;
         } else {
           beam.shaftMesh.visible = true;
-          beam.shaftMat.color.copy(beam.currentColor);
-          beam.shaftMat.opacity = clamp(beam.currentStrength * 0.22 * (isWallCut ? 0.45 : 1), 0, 0.28);
+          beam.shaftMat.uniforms.uColor.value.copy(beam.currentColor);
+          beam.shaftMat.uniforms.uTime.value = safeElapsed;
+          beam.shaftMat.uniforms.uWarmShift.value = warmShift;
+          beam.shaftMat.uniforms.uOpacity.value = clamp(
+            beam.currentStrength * (isSunset ? 0.4 : isMist ? 0.34 : 0.38) * (isWallCut ? 0.45 : 1),
+            0,
+            0.48
+          );
         }
       }
     }

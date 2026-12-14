@@ -1209,7 +1209,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           : isMorphRunning
             ? Math.max(0, Math.min(1, ((morph?.getStatus().progress ?? 1) - 0.12) / 0.3))
             : 1;
-      studioBackdrop.update(solar, cx, cz, backdropOpacity, lightAlpha);
+      studioBackdrop.update(solar, cx, cz, backdropOpacity, lightAlpha, elapsed);
       renderer.toneMappingExposure += (solar.exposure - renderer.toneMappingExposure) * lightAlpha;
       const continuousEnvTarget = Math.max(
         0.26 + (1 - solar.indoorWarmBalance) * 0.34,
@@ -1625,6 +1625,19 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       ensureDeferredReadyRef.current = null;
       if (!builtRef.current) {
         glbFadeInsRef.current = [];
+        const pendingExternalCount = compiled.resolvedItems.filter((it) => Boolean(GLB_ASSET_OVERRIDES[it.asset.id])).length;
+        if (pendingExternalCount > 0) {
+          onLoadingProgressRef.current?.({
+            percent: 12,
+            stage: '正在载入建筑与软装 3D 资产…',
+            loadedCount: 0,
+            totalCount: pendingExternalCount,
+            loadedBytes: 0,
+            totalBytes: 0,
+            done: false,
+            failedCount: 0,
+          });
+        }
         const built = buildThreeFloorPlan(compiled, materials, {
           skipEdges: isHero && !stateRef.current.showEdges,
           skipCutGroup: isHero && stateRef.current.wallMode === 'full',
@@ -1737,7 +1750,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       deferredInitTimerRef.current = window.setTimeout(() => {
         deferredInitTimerRef.current = 0;
         initHeavySubsystems();
-      }, 80);
+      }, 20);
     } else {
       initHeavySubsystems();
     }

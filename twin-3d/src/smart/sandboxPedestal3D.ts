@@ -2,25 +2,18 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { clamp, mm } from '../core/geometryUtils';
 import type { CompiledFloorPlan, StudioTheme, WeatherType } from '../core/types';
-import type { PhysicalSolarLighting } from './solarLighting';
+import {
+  createAtmosphereBackdrop,
+  type StudioBackdropController,
+} from './atmosphereBackdrop3D';
+
+export { createAtmosphereBackdrop as createStudioBackdrop, type StudioBackdropController };
 
 export interface SandboxPedestalController {
   root: THREE.Group;
   pedestalTopY: number;
   pedestalBottomY: number;
   update: (theme: StudioTheme, weather: WeatherType, elapsedSec: number) => void;
-  dispose: () => void;
-}
-
-export interface StudioBackdropController {
-  root: THREE.Mesh;
-  update: (
-    solar: PhysicalSolarLighting,
-    centerX: number,
-    centerZ: number,
-    opacity: number,
-    alpha: number
-  ) => void;
   dispose: () => void;
 }
 
@@ -64,18 +57,18 @@ interface PedestalThemeStyle {
 // 建筑美术馆级哑光石灰岩 / 深玄武岩沙盘配色（告别死板蓝灰与泥棕，突出温润石材质感与香槟微光暗槽）
 const PEDESTAL_THEME_STYLES: Record<StudioTheme, PedestalThemeStyle> = {
   night: {
-    deckColor: 0x3f4651,
-    lowerColor: 0x262b33,
-    collarColor: 0x0c0e13,
-    rimColor: 0xf4daa8,
-    rimBaseOpacity: 0.56,
+    deckColor: 0x2d333e,
+    lowerColor: 0x191d26,
+    collarColor: 0x090b10,
+    rimColor: 0xf6d89e,
+    rimBaseOpacity: 0.64,
     rimPulseAmp: 0.08,
-    lineColor: 0xbcc0c8,
+    lineColor: 0xb4bcc8,
     lineOpacity: 0.24,
     compassColor: 0xebe6dc,
     compassOpacity: 0.64,
     plaqueTint: 0xf2ece0,
-    edgeVignetteStrength: 0.24,
+    edgeVignetteStrength: 0.28,
   },
   mist: {
     deckColor: 0x8c929a,
@@ -223,145 +216,6 @@ export function fitPedestalShadow(ground: THREE.Mesh, compiled: CompiledFloorPla
   const margin = PEDESTAL_DECK_MARGIN_M + 5.2;
   ground.position.set(mm(bounds.centerX), PEDESTAL_BOTTOM_Y - 0.003, mm(bounds.centerY));
   ground.scale.set(mm(bounds.width) + margin, mm(bounds.depth) + margin, 1);
-}
-
-/**
- * 轻量级无边摄影棚柔焦纵深背景（Cyclorama / Atmospheric Studio Backdrop Shader，仅 1 Draw Call、零重度后处理）：
- * - 随 solarHour 与 weather 实时柔和呼吸变色（晨曦微雾青白 / 正午建筑画册暖灰白 / 黄昏琥珀微霞 / 夜晚深蓝曜石静谧雾感）；
- * - 内置径向空间主光晕 + 远处无边摄影棚空气透视纵深消隐 + 克制光学暗角 + 1/255 抖动去色带；
- * - 2D 建筑蓝图态下自动完全消隐（visible = false），零干扰 4K 蓝图清晰度。
- */
-const STUDIO_BACKDROP_VERT = /* glsl */ `
-varying vec3 vWorldDir;
-varying vec2 vScreenNdc;
-
-void main() {
-  vec4 wp = modelMatrix * vec4(position, 1.0);
-  vWorldDir = normalize(position);
-  vec4 clipPos = projectionMatrix * viewMatrix * wp;
-  vScreenNdc = clipPos.xy / max(clipPos.w, 0.0001);
-  gl_Position = clipPos;
-}
-`;
-
-const STUDIO_BACKDROP_FRAG = /* glsl */ `
-uniform vec3 uZenithColor;
-uniform vec3 uHorizonColor;
-uniform vec3 uFloorColor;
-uniform vec3 uHaloColor;
-uniform vec3 uSunDir;
-uniform float uHaloStrength;
-uniform float uVignetteStrength;
-uniform float uOpacity;
-
-varying vec3 vWorldDir;
-varying vec2 vScreenNdc;
-
-void main() {
-  if (uOpacity <= 0.004) discard;
-  vec3 dir = normalize(vWorldDir);
-  float elev = clamp(dir.y, -1.0, 1.0);
-
-  // 1. 无边摄影棚弯幕垂直过渡（地面吸光延展 -> 柔和地平线空气雾带 -> 穹顶天光纵深）
-  vec3 upperGrad = mix(uHorizonColor, uZenithColor, pow(smoothstep(-0.04, 0.68, elev), 0.78));
-  vec3 lowerGrad = mix(uHorizonColor, uFloorColor, pow(smoothstep(0.06, -0.58, elev), 0.72));
-  vec3 col = mix(lowerGrad, upperGrad, smoothstep(-0.14, 0.14, elev));
-
-  // 2. 远处空气透视柔焦地平线辉光（消除死板纯色底与硬边界）
-  float horizonBelt = exp(-pow((elev + 0.03) * 4.2, 2.0));
-  col = mix(col, uHorizonColor * 1.08, horizonBelt * 0.28);
-
-  // 3. 跟随物理太阳/月亮方位的棚拍空间柔光晕 + 中心沙盘舞台聚光呼吸感
-  vec3 sunDir = normalize(uSunDir);
-  float sunAlign = max(0.0, dot(dir, sunDir));
-  float dirHalo = pow(sunAlign, 4.0) * 0.55 + pow(sunAlign, 18.0) * 0.45;
-  float stageCenterGlow = exp(-dot(vScreenNdc * vec2(0.88, 1.05), vScreenNdc * vec2(0.88, 1.05)) * 1.65);
-  col += uHaloColor * (dirHalo * 0.34 + stageCenterGlow * 0.24) * uHaloStrength;
-
-  // 4. 克制光学暗角（聚焦建筑沙盘主体，绝不发闷死黑）
-  float radSq = dot(vScreenNdc * vec2(0.82, 0.92), vScreenNdc * vec2(0.82, 0.92));
-  float vig = 1.0 - smoothstep(0.32, 1.55, radSq) * uVignetteStrength;
-  col *= vig;
-
-  // 5. 极微 1/255 抖动彻底消除暗夜渐变的 8-bit 色带
-  float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  col += dither / 255.0;
-
-  gl_FragColor = vec4(max(col, vec3(0.0)), clamp(uOpacity, 0.0, 1.0));
-  #include <colorspace_fragment>
-}
-`;
-
-export function createStudioBackdrop(): StudioBackdropController {
-  const geo = new THREE.SphereGeometry(78, 32, 20);
-  const mat = new THREE.ShaderMaterial({
-    vertexShader: STUDIO_BACKDROP_VERT,
-    fragmentShader: STUDIO_BACKDROP_FRAG,
-    side: THREE.BackSide,
-    depthWrite: false,
-    depthTest: true,
-    transparent: true,
-    toneMapped: false,
-    uniforms: {
-      uZenithColor: { value: new THREE.Color(0x090e18) },
-      uHorizonColor: { value: new THREE.Color(0x192538) },
-      uFloorColor: { value: new THREE.Color(0x0c121d) },
-      uHaloColor: { value: new THREE.Color(0x304968) },
-      uSunDir: { value: new THREE.Vector3(0.5, 0.6, 0.6).normalize() },
-      uHaloStrength: { value: 0.44 },
-      uVignetteStrength: { value: 0.34 },
-      uOpacity: { value: 0 },
-    },
-  });
-
-  const dome = new THREE.Mesh(geo, mat);
-  dome.name = 'studio_cyclorama_backdrop';
-  dome.renderOrder = -100;
-  dome.frustumCulled = false;
-  dome.raycast = () => {};
-  dome.visible = false;
-
-  let initialized = false;
-
-  const update: StudioBackdropController['update'] = (solar, centerX, centerZ, opacity, alpha) => {
-    const safeOp = clamp(opacity, 0, 1);
-    dome.visible = safeOp > 0.005;
-    dome.position.set(centerX, 0, centerZ);
-    mat.uniforms.uOpacity.value = safeOp;
-    if (!dome.visible) return;
-
-    const a = !initialized || alpha >= 1 ? 1 : clamp(alpha, 0, 1);
-    initialized = true;
-    if (a >= 1) {
-      mat.uniforms.uZenithColor.value.copy(solar.backdropZenithColor);
-      mat.uniforms.uHorizonColor.value.copy(solar.backdropHorizonColor);
-      mat.uniforms.uFloorColor.value.copy(solar.backdropFloorColor);
-      mat.uniforms.uHaloColor.value.copy(solar.backdropHaloColor);
-      mat.uniforms.uSunDir.value.copy(solar.sunDir);
-      mat.uniforms.uHaloStrength.value = solar.backdropHaloStrength;
-      mat.uniforms.uVignetteStrength.value = solar.backdropVignetteStrength;
-    } else {
-      mat.uniforms.uZenithColor.value.lerp(solar.backdropZenithColor, a);
-      mat.uniforms.uHorizonColor.value.lerp(solar.backdropHorizonColor, a);
-      mat.uniforms.uFloorColor.value.lerp(solar.backdropFloorColor, a);
-      mat.uniforms.uHaloColor.value.lerp(solar.backdropHaloColor, a);
-      mat.uniforms.uSunDir.value.lerp(solar.sunDir, a).normalize();
-      mat.uniforms.uHaloStrength.value +=
-        (solar.backdropHaloStrength - mat.uniforms.uHaloStrength.value) * a;
-      mat.uniforms.uVignetteStrength.value +=
-        (solar.backdropVignetteStrength - mat.uniforms.uVignetteStrength.value) * a;
-    }
-  };
-
-  let disposed = false;
-  const dispose = (): void => {
-    if (disposed) return;
-    disposed = true;
-    geo.dispose();
-    mat.dispose();
-  };
-
-  return { root: dome, update, dispose };
 }
 
 /**

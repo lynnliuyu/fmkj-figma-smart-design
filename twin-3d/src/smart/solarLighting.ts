@@ -93,270 +93,270 @@ interface SolarKeyframe {
 
 const moonlight: SolarKeyframe = {
   hour: 0,
-  keyHex: 0x9ec0ee,
-  keyIntensity: 0.16,
-  hemiSkyHex: 0x8eb2e6,
+  keyHex: 0x8eb4ea,
+  keyIntensity: 0.15,
+  hemiSkyHex: 0x7da4de,
   hemiGroundHex: 0xffd1a3,
-  hemiIntensity: 0.072,
-  fillHex: 0xffd7b0,
-  fillIntensity: 0.16,
-  rimHex: 0x94beff,
-  rimIntensity: 0.54,
-  beamHex: 0xaac4e6,
-  beamIntensity: 0.08,
-  shadowOpacity: 0.74,
-  exposure: 0.97,
-  envIntensity: 0.052,
+  hemiIntensity: 0.05,
+  fillHex: 0xffd5aa,
+  fillIntensity: 0.14,
+  rimHex: 0x8ab8ff,
+  rimIntensity: 0.58,
+  beamHex: 0x9ab8e4,
+  beamIntensity: 0.0,
+  shadowOpacity: 0.78,
+  exposure: 0.99,
+  envIntensity: 0.048,
   indoorWarmBalance: 1.0,
-  backdropZenithHex: 0x0a101c,
-  backdropHorizonHex: 0x203048,
-  backdropFloorHex: 0x0e1522,
-  backdropHaloHex: 0x3a577c,
-  backdropHaloStrength: 0.52,
-  backdropVignetteStrength: 0.3,
+  backdropZenithHex: 0x05070d,
+  backdropHorizonHex: 0x131e32,
+  backdropFloorHex: 0x060910,
+  backdropHaloHex: 0x263b5c,
+  backdropHaloStrength: 0.44,
+  backdropVignetteStrength: 0.34,
 };
 
 const KEYFRAMES: SolarKeyframe[] = [
   moonlight,
   {
     hour: 5.2, // 黎明前静谧蓝调
-    keyHex: 0xb9cce8,
-    keyIntensity: 0.19,
-    hemiSkyHex: 0x95aed2,
-    hemiGroundHex: 0xe3bfa2,
-    hemiIntensity: 0.11,
-    fillHex: 0xf0d6be,
-    fillIntensity: 0.17,
-    rimHex: 0xc2d4f0,
-    rimIntensity: 0.44,
+    keyHex: 0xb0c8e8,
+    keyIntensity: 0.2,
+    hemiSkyHex: 0x8faad2,
+    hemiGroundHex: 0xdfbaa0,
+    hemiIntensity: 0.1,
+    fillHex: 0xebd0b8,
+    fillIntensity: 0.16,
+    rimHex: 0xbad0f0,
+    rimIntensity: 0.46,
     beamHex: 0xc8d8ec,
-    beamIntensity: 0.14,
-    shadowOpacity: 0.64,
-    exposure: 0.95,
+    beamIntensity: 0.1,
+    shadowOpacity: 0.66,
+    exposure: 0.96,
     envIntensity: 0.085,
     indoorWarmBalance: 0.88,
-    backdropZenithHex: 0x131d30,
-    backdropHorizonHex: 0x354761,
-    backdropFloorHex: 0x17202e,
-    backdropHaloHex: 0x7084a0,
-    backdropHaloStrength: 0.38,
+    backdropZenithHex: 0x0d1526,
+    backdropHorizonHex: 0x2a3b56,
+    backdropFloorHex: 0x101824,
+    backdropHaloHex: 0x5c7596,
+    backdropHaloStrength: 0.4,
     backdropVignetteStrength: 0.3,
   },
   {
-    hour: 6.4, // 破晓初露（东方微暖 + 冷青薄雾过渡）
-    keyHex: 0xffd1a3,
-    keyIntensity: 1.18,
-    hemiSkyHex: 0xb8cee4,
-    hemiGroundHex: 0x807268,
+    hour: 6.4, // 破晓初露（06:24 东向清澈金桃斜阳 + 通透浅晨蓝天光，确保深色文字清晰可读）
+    keyHex: 0xffd39e,
+    keyIntensity: 1.88,
+    hemiSkyHex: 0xb7d4f2,
+    hemiGroundHex: 0x7d6f64,
     hemiIntensity: 0.36,
-    fillHex: 0xc6d6ea,
-    fillIntensity: 0.21,
-    rimHex: 0xffe4c4,
-    rimIntensity: 0.34,
-    beamHex: 0xffd09c,
-    beamIntensity: 0.48,
-    shadowOpacity: 0.52,
-    exposure: 0.96,
-    envIntensity: 0.22,
-    indoorWarmBalance: 0.58,
-    backdropZenithHex: 0x4b607a,
-    backdropHorizonHex: 0xb8bcc2,
-    backdropFloorHex: 0x627082,
-    backdropHaloHex: 0xffd9b3,
-    backdropHaloStrength: 0.42,
-    backdropVignetteStrength: 0.22,
-  },
-  {
-    hour: 7.5, // 晨曦（06:30–08:30：低角度清透东升暖白光 + 微凉青灰天光暗部）
-    keyHex: 0xffe3bd,
-    keyIntensity: 1.98,
-    hemiSkyHex: 0xd0dfef,
-    hemiGroundHex: 0x696460,
-    hemiIntensity: 0.5,
-    fillHex: 0xc2d4ea,
-    fillIntensity: 0.22,
-    rimHex: 0xfff0da,
-    rimIntensity: 0.28,
-    beamHex: 0xffdfb2,
-    beamIntensity: 0.56,
-    shadowOpacity: 0.46,
-    exposure: 0.97,
-    envIntensity: 0.31,
-    indoorWarmBalance: 0.36,
-    backdropZenithHex: 0x8195ad,
-    backdropHorizonHex: 0xd7dde3,
-    backdropFloorHex: 0x9aa6b4,
-    backdropHaloHex: 0xffe8cb,
-    backdropHaloStrength: 0.4,
-    backdropVignetteStrength: 0.16,
-  },
-  {
-    hour: 9.8, // 上午清朗（暖白晴光 + 干净建筑影调）
-    keyHex: 0xfff4e4,
-    keyIntensity: 2.24,
-    hemiSkyHex: 0xdbe6f5,
-    hemiGroundHex: 0x888179,
-    hemiIntensity: 0.56,
-    fillHex: 0xd7dee8,
+    fillHex: 0xc2d8ee,
     fillIntensity: 0.19,
-    rimHex: 0xfffaf2,
-    rimIntensity: 0.24,
-    beamHex: 0xfff0d2,
-    beamIntensity: 0.52,
-    shadowOpacity: 0.45,
-    exposure: 0.96,
-    envIntensity: 0.35,
-    indoorWarmBalance: 0.18,
-    backdropZenithHex: 0xd0d6de,
-    backdropHorizonHex: 0xefede8,
-    backdropFloorHex: 0xcac8c3,
-    backdropHaloHex: 0xfff9f0,
-    backdropHaloStrength: 0.32,
-    backdropVignetteStrength: 0.12,
+    rimHex: 0xffe4c0,
+    rimIntensity: 0.36,
+    beamHex: 0xffd699,
+    beamIntensity: 0.92,
+    shadowOpacity: 0.58,
+    exposure: 0.98,
+    envIntensity: 0.23,
+    indoorWarmBalance: 0.5,
+    backdropZenithHex: 0x9cb9d6,
+    backdropHorizonHex: 0xdfd3c4,
+    backdropFloorHex: 0xabb8c6,
+    backdropHaloHex: 0xffe2b8,
+    backdropHaloStrength: 0.56,
+    backdropVignetteStrength: 0.14,
   },
   {
-    hour: 13.0, // 正午/日间（10:00–15:30：通透立体高阳阴影，克制室内人工泛光避免发灰过曝）
-    keyHex: 0xfff6ea,
-    keyIntensity: 2.28,
-    hemiSkyHex: 0xdce7f6,
-    hemiGroundHex: 0x9b9084,
-    hemiIntensity: 0.57,
-    fillHex: 0xd9e0e9,
-    fillIntensity: 0.17,
-    rimHex: 0xffffff,
-    rimIntensity: 0.21,
-    beamHex: 0xfff4dc,
-    beamIntensity: 0.44,
-    shadowOpacity: 0.47,
+    hour: 7.5, // 晨曦（06:30–08:30：低角度清透东升暖白光 + 清爽晨雾天光）
+    keyHex: 0xffe3bd,
+    keyIntensity: 2.38,
+    hemiSkyHex: 0xc8ddf4,
+    hemiGroundHex: 0x6f6861,
+    hemiIntensity: 0.44,
+    fillHex: 0xc2d6ee,
+    fillIntensity: 0.19,
+    rimHex: 0xfff0da,
+    rimIntensity: 0.3,
+    beamHex: 0xffe0ac,
+    beamIntensity: 0.88,
+    shadowOpacity: 0.54,
+    exposure: 0.98,
+    envIntensity: 0.3,
+    indoorWarmBalance: 0.32,
+    backdropZenithHex: 0xb2c9e0,
+    backdropHorizonHex: 0xe6e0d6,
+    backdropFloorHex: 0xbcc5cf,
+    backdropHaloHex: 0xffead0,
+    backdropHaloStrength: 0.48,
+    backdropVignetteStrength: 0.13,
+  },
+  {
+    hour: 9.8, // 上午清朗（高对比度暖白晴光 + 通透冷天光阴影，消除平面发灰感并凸显穿窗阳光束）
+    keyHex: 0xfff0d4,
+    keyIntensity: 3.04,
+    hemiSkyHex: 0xc2daf8,
+    hemiGroundHex: 0x726a62,
+    hemiIntensity: 0.39,
+    fillHex: 0xc4d4e8,
+    fillIntensity: 0.13,
+    rimHex: 0xfff6e4,
+    rimIntensity: 0.28,
+    beamHex: 0xffdc8a,
+    beamIntensity: 1.08,
+    shadowOpacity: 0.64,
     exposure: 0.94,
-    envIntensity: 0.36,
-    indoorWarmBalance: 0.14,
-    backdropZenithHex: 0xd8dce1,
-    backdropHorizonHex: 0xf4f2ed,
-    backdropFloorHex: 0xd4d1cb,
-    backdropHaloHex: 0xffffff,
-    backdropHaloStrength: 0.28,
+    envIntensity: 0.29,
+    indoorWarmBalance: 0.15,
+    backdropZenithHex: 0xc4d7ec,
+    backdropHorizonHex: 0xf1efe9,
+    backdropFloorHex: 0xd1cec7,
+    backdropHaloHex: 0xfff6e2,
+    backdropHaloStrength: 0.42,
     backdropVignetteStrength: 0.11,
   },
   {
-    hour: 15.6, // 午后斜阳（光色渐暖，投影拉长）
-    keyHex: 0xffdeb0,
-    keyIntensity: 2.34,
-    hemiSkyHex: 0xc8d4e6,
-    hemiGroundHex: 0x86705d,
-    hemiIntensity: 0.49,
-    fillHex: 0xcad6e8,
-    fillIntensity: 0.19,
-    rimHex: 0xffe4bc,
-    rimIntensity: 0.27,
-    beamHex: 0xffcf8b,
-    beamIntensity: 0.58,
-    shadowOpacity: 0.5,
-    exposure: 0.96,
-    envIntensity: 0.31,
-    indoorWarmBalance: 0.28,
-    backdropZenithHex: 0xa2aab9,
-    backdropHorizonHex: 0xe6dcd0,
-    backdropFloorHex: 0xaba39a,
-    backdropHaloHex: 0xffe0b2,
+    hour: 13.0, // 正午/日间（10:00–15:30：高对比通透立体高阳阴影 + 鲜明温暖日光束与地面光斑）
+    keyHex: 0xfff4e0,
+    keyIntensity: 3.12,
+    hemiSkyHex: 0xc6ddfa,
+    hemiGroundHex: 0x7d756b,
+    hemiIntensity: 0.41,
+    fillHex: 0xcbd8e8,
+    fillIntensity: 0.12,
+    rimHex: 0xffffff,
+    rimIntensity: 0.25,
+    beamHex: 0xffe092,
+    beamIntensity: 1.02,
+    shadowOpacity: 0.65,
+    exposure: 0.93,
+    envIntensity: 0.3,
+    indoorWarmBalance: 0.13,
+    backdropZenithHex: 0xc8daf0,
+    backdropHorizonHex: 0xf5f3ed,
+    backdropFloorHex: 0xd6d3cc,
+    backdropHaloHex: 0xfff8e8,
     backdropHaloStrength: 0.38,
-    backdropVignetteStrength: 0.15,
+    backdropVignetteStrength: 0.1,
   },
   {
-    hour: 16.9, // 黄金时刻起势（低仰角暖金 + 阴影冷青初现）
-    keyHex: 0xffbd76,
-    keyIntensity: 2.46,
-    hemiSkyHex: 0xa6b9d8,
-    hemiGroundHex: 0x8a644b,
+    hour: 15.6, // 午后斜阳（光色渐暖，斜阳拉长）
+    keyHex: 0xffd9a0,
+    keyIntensity: 2.78,
+    hemiSkyHex: 0xbcd0ea,
+    hemiGroundHex: 0x7e6855,
     hemiIntensity: 0.44,
-    fillHex: 0xa4b9da,
-    fillIntensity: 0.22,
-    rimHex: 0xffc684,
-    rimIntensity: 0.32,
-    beamHex: 0xffb362,
-    beamIntensity: 0.68,
-    shadowOpacity: 0.55,
-    exposure: 0.96,
-    envIntensity: 0.25,
+    fillHex: 0xc0d2e8,
+    fillIntensity: 0.17,
+    rimHex: 0xffe2b4,
+    rimIntensity: 0.31,
+    beamHex: 0xffcd82,
+    beamIntensity: 0.92,
+    shadowOpacity: 0.58,
+    exposure: 0.98,
+    envIntensity: 0.3,
+    indoorWarmBalance: 0.28,
+    backdropZenithHex: 0x8fa3bd,
+    backdropHorizonHex: 0xeadacc,
+    backdropFloorHex: 0xa49c94,
+    backdropHaloHex: 0xffdca8,
+    backdropHaloStrength: 0.48,
+    backdropVignetteStrength: 0.14,
+  },
+  {
+    hour: 16.9, // 黄金时刻起势（低仰角暖金 + 冷青阴影反差）
+    keyHex: 0xffb866,
+    keyIntensity: 2.82,
+    hemiSkyHex: 0x8faed6,
+    hemiGroundHex: 0x7a563e,
+    hemiIntensity: 0.4,
+    fillHex: 0x8caad4,
+    fillIntensity: 0.21,
+    rimHex: 0xffc176,
+    rimIntensity: 0.38,
+    beamHex: 0xffb357,
+    beamIntensity: 1.04,
+    shadowOpacity: 0.62,
+    exposure: 0.98,
+    envIntensity: 0.24,
     indoorWarmBalance: 0.52,
-    backdropZenithHex: 0x45526c,
-    backdropHorizonHex: 0xb78464,
-    backdropFloorHex: 0x4f4544,
-    backdropHaloHex: 0xf4b26e,
-    backdropHaloStrength: 0.52,
+    backdropZenithHex: 0x26324c,
+    backdropHorizonHex: 0xc47e57,
+    backdropFloorHex: 0x352a2e,
+    backdropHaloHex: 0xf8ad60,
+    backdropHaloStrength: 0.68,
     backdropVignetteStrength: 0.22,
   },
   {
-    hour: 17.75, // 黄金日落（16:45–18:45：低仰角暖琥珀斜阳修长投影 + 阴影冷青高级冷暖反差）
-    keyHex: 0xff9f4d,
-    keyIntensity: 2.52,
-    hemiSkyHex: 0x8ea6cc,
-    hemiGroundHex: 0x7d5842,
-    hemiIntensity: 0.4,
-    fillHex: 0x8ba7cf,
-    fillIntensity: 0.24,
-    rimHex: 0xffb166,
-    rimIntensity: 0.34,
-    beamHex: 0xffa450,
-    beamIntensity: 0.72,
-    shadowOpacity: 0.6,
-    exposure: 0.96,
-    envIntensity: 0.21,
+    hour: 17.75, // 黄金日落（17:36–17:45：低仰角琥珀金长斜阳穿厅而过 + 深蓝暮空与琥珀玫瑰天际线反差）
+    keyHex: 0xff943d,
+    keyIntensity: 2.98,
+    hemiSkyHex: 0x789bd0,
+    hemiGroundHex: 0x6b4733,
+    hemiIntensity: 0.35,
+    fillHex: 0x7699ce,
+    fillIntensity: 0.22,
+    rimHex: 0xffab59,
+    rimIntensity: 0.42,
+    beamHex: 0xff9d3c,
+    beamIntensity: 1.15,
+    shadowOpacity: 0.68,
+    exposure: 0.98,
+    envIntensity: 0.2,
     indoorWarmBalance: 0.74,
-    backdropZenithHex: 0x222c44,
-    backdropHorizonHex: 0x9b6446,
-    backdropFloorHex: 0x2a232d,
-    backdropHaloHex: 0xf2a258,
-    backdropHaloStrength: 0.64,
-    backdropVignetteStrength: 0.25,
+    backdropZenithHex: 0x101526,
+    backdropHorizonHex: 0xa85d42,
+    backdropFloorHex: 0x11101a,
+    backdropHaloHex: 0xf49848,
+    backdropHaloStrength: 0.66,
+    backdropVignetteStrength: 0.28,
   },
   {
     hour: 18.7, // 晚霞落幕（蓝调暮色渐浓，室内暖金接管视觉中心）
-    keyHex: 0xd98a64,
+    keyHex: 0xd9845c,
     keyIntensity: 0.88,
-    hemiSkyHex: 0x7f95be,
-    hemiGroundHex: 0x996d53,
-    hemiIntensity: 0.22,
-    fillHex: 0xa4b8d8,
-    fillIntensity: 0.2,
-    rimHex: 0xb7a6cc,
-    rimIntensity: 0.38,
-    beamHex: 0xd89c78,
-    beamIntensity: 0.32,
-    shadowOpacity: 0.66,
-    exposure: 0.94,
-    envIntensity: 0.13,
+    hemiSkyHex: 0x7892be,
+    hemiGroundHex: 0x94684e,
+    hemiIntensity: 0.2,
+    fillHex: 0x9bb2d6,
+    fillIntensity: 0.19,
+    rimHex: 0xb29fc8,
+    rimIntensity: 0.4,
+    beamHex: 0xd8946c,
+    beamIntensity: 0.36,
+    shadowOpacity: 0.7,
+    exposure: 0.96,
+    envIntensity: 0.12,
     indoorWarmBalance: 0.88,
-    backdropZenithHex: 0x141b2c,
-    backdropHorizonHex: 0x4a3946,
-    backdropFloorHex: 0x181824,
-    backdropHaloHex: 0xa96d54,
-    backdropHaloStrength: 0.46,
-    backdropVignetteStrength: 0.31,
+    backdropZenithHex: 0x0b101e,
+    backdropHorizonHex: 0x46323e,
+    backdropFloorHex: 0x10101a,
+    backdropHaloHex: 0xa6644c,
+    backdropHaloStrength: 0.48,
+    backdropVignetteStrength: 0.32,
   },
   {
-    hour: 19.6, // 入夜蓝调（冷蓝暮空 + 温暖室内初绽）
-    keyHex: 0x9db4d8,
-    keyIntensity: 0.25,
-    hemiSkyHex: 0x839fc9,
+    hour: 19.6, // 入夜蓝调（黑曜石深空初现 + 温暖室内绽放）
+    keyHex: 0x92add6,
+    keyIntensity: 0.22,
+    hemiSkyHex: 0x7c9ac8,
     hemiGroundHex: 0xd4a984,
-    hemiIntensity: 0.11,
-    fillHex: 0xf4cfa9,
-    fillIntensity: 0.18,
-    rimHex: 0x9eb9e8,
-    rimIntensity: 0.46,
-    beamHex: 0xb0c2de,
-    beamIntensity: 0.12,
-    shadowOpacity: 0.7,
-    exposure: 0.95,
-    envIntensity: 0.075,
+    hemiIntensity: 0.095,
+    fillHex: 0xf0c9a2,
+    fillIntensity: 0.16,
+    rimHex: 0x94b4e8,
+    rimIntensity: 0.5,
+    beamHex: 0xa6bcd8,
+    beamIntensity: 0.06,
+    shadowOpacity: 0.74,
+    exposure: 0.97,
+    envIntensity: 0.07,
     indoorWarmBalance: 0.96,
-    backdropZenithHex: 0x0d1423,
-    backdropHorizonHex: 0x243148,
-    backdropFloorHex: 0x101624,
-    backdropHaloHex: 0x455c7c,
+    backdropZenithHex: 0x070b15,
+    backdropHorizonHex: 0x19253a,
+    backdropFloorHex: 0x080c15,
+    backdropHaloHex: 0x344a6c,
     backdropHaloStrength: 0.44,
-    backdropVignetteStrength: 0.33,
+    backdropVignetteStrength: 0.34,
   },
   { ...moonlight, hour: 21.5 },
   { ...moonlight, hour: 24 },
@@ -397,11 +397,11 @@ export function createPhysicalSolarLightingScratch(): PhysicalSolarLighting {
     beamIntensity: 0,
     weatherFactor: 1,
     indoorWarmBalance: 1,
-    backdropZenithColor: new THREE.Color(0x090e18),
-    backdropHorizonColor: new THREE.Color(0x192538),
-    backdropFloorColor: new THREE.Color(0x0c121d),
-    backdropHaloColor: new THREE.Color(0x304968),
-    backdropHaloStrength: 0.44,
+    backdropZenithColor: new THREE.Color(0x05070d),
+    backdropHorizonColor: new THREE.Color(0x131e32),
+    backdropFloorColor: new THREE.Color(0x060910),
+    backdropHaloColor: new THREE.Color(0x263b5c),
+    backdropHaloStrength: 0.48,
     backdropVignetteStrength: 0.34,
   };
 }
@@ -442,10 +442,12 @@ export function computePhysicalSolarLighting(
   if (!isNightLunar) {
     // 太阳日间进度 0 (05:48 东升) -> 0.5 (12:24 正南高点) -> 1.0 (19:00 西落)
     const dayProgress = clamp((h - 5.8) / (19.0 - 5.8), 0, 1);
-    azimuthDeg = lerpNum(82, 274, dayProgress);
+    // 贴合春夏北纬 ~31° 太阳方位角曲线：11:12 位于东南偏东 (~140°) 直穿东向落地窗，17:36 位于西偏南 (~266°)
+    const azEase = clamp(dayProgress - 0.13 * Math.sin(dayProgress * Math.PI * 2), 0, 1);
+    azimuthDeg = lerpNum(82, 274, azEase);
     const arc = Math.sin(dayProgress * Math.PI);
-    // 日出/黄金日落低仰角（11°~17°）拉出修长斜影穿透落地窗，正午 60° 立体高阳
-    elevationDeg = 10.5 + Math.pow(arc, 0.92) * 50.5;
+    // 晨曦(06:24 ~14.3°)/黄金日落(17:36 ~22.7°)低仰角拉出修长斜阳穿透客厅，正午 ~60.4° 立体高阳
+    elevationDeg = 9.5 + Math.pow(arc, 1.22) * 51.5;
   } else {
     // 夜间月亮从东北偏东向东南缓缓移动（32°~42° 静谧月影角度）
     const nightProgress = h >= 19.0 ? (h - 19.0) / 10.8 : (h + 5.0) / 10.8;
@@ -544,4 +546,323 @@ export function computePhysicalSolarLighting(
   res.backdropHaloStrength = backdropHaloStrength;
   res.backdropVignetteStrength = backdropVignetteStrength;
   return res;
+}
+
+// =========================================================================
+// 建筑摄影级体积阳光光柱 & 地板日光光斑着色器/几何体构建器（单窗仅 2 Draw Calls）
+// =========================================================================
+
+const VOLUMETRIC_SHAFT_VERT = /* glsl */ `
+attribute float aLayerWeight;
+varying vec2 vUv;
+varying vec3 vViewNormal;
+varying vec3 vViewDir;
+varying float vLayerWeight;
+
+void main() {
+  vUv = uv;
+  vLayerWeight = aLayerWeight;
+  vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+  vViewNormal = normalize(normalMatrix * normal);
+  vViewDir = normalize(-mvPos.xyz);
+  gl_Position = projectionMatrix * mvPos;
+}
+`;
+
+const VOLUMETRIC_SHAFT_FRAG = /* glsl */ `
+uniform vec3 uColor;
+uniform float uOpacity;
+uniform float uPaneCount;
+uniform float uTime;
+uniform float uWarmShift;
+
+varying vec2 vUv;
+varying vec3 vViewNormal;
+varying vec3 vViewDir;
+varying float vLayerWeight;
+
+void main() {
+  if (uOpacity <= 0.002) discard;
+
+  // 1. 视角菲涅尔软羽化：彻底消除掠射角纸片硬边感，任意俯仰/环绕角度均为柔和体积雾柱
+  float ndotv = abs(dot(normalize(vViewNormal), normalize(vViewDir)));
+  float fresnelSoft = smoothstep(0.04, 0.46, ndotv);
+
+  // 2. 沿光程指数散射衰减 + 窗框入口与地面尾端柔滑羽化
+  float entrySoft = smoothstep(0.0, 0.075, vUv.y);
+  float tailFade = 1.0 - smoothstep(0.72, 1.0, vUv.y);
+  float scatterDecay = exp(-vUv.y * 1.18);
+
+  // 3. 横向柔边羽化 + 窗棂分格光束纹（近窗清晰、远处因太阳张角半影自然融合）
+  float sideFeather = pow(sin(clamp(vUv.x, 0.0, 1.0) * 3.14159265), 1.18);
+  float innerMask = smoothstep(0.06, 0.16, vUv.x) * smoothstep(0.06, 0.16, 1.0 - vUv.x);
+  float panePhase = fract(vUv.x * max(1.0, uPaneCount));
+  float distToMullion = min(panePhase, 1.0 - panePhase);
+  float mullionSoft = 1.0 - innerMask * (1.0 - smoothstep(0.015, 0.095, distToMullion)) * mix(0.54, 0.16, vUv.y);
+
+  // 4. 极细微空气浮尘慢速漂移光呼吸
+  float airShimmer = 0.94 + 0.06 * sin(vUv.y * 8.5 - uTime * 0.42 + vUv.x * 5.2);
+
+  float alpha = uOpacity * vLayerWeight * fresnelSoft * entrySoft * tailFade * scatterDecay * sideFeather * mullionSoft * airShimmer;
+  if (alpha <= 0.002) discard;
+
+  // 5. 窗洞核心明亮阳光向空气深处柔和过渡为温润散射色（AdditiveBlending 由 GPU 乘以 alpha）
+  vec3 coreTint = mix(uColor, vec3(1.0, 0.96, 0.84), 0.24 * (1.0 - vUv.y));
+  vec3 warmTail = uColor * mix(vec3(1.02, 0.93, 0.74), vec3(1.08, 0.82, 0.56), uWarmShift);
+  vec3 col = mix(coreTint, warmTail, smoothstep(0.12, 0.85, vUv.y));
+
+  gl_FragColor = vec4(col, alpha);
+}
+`;
+
+const SUNLIT_FLOOR_POOL_VERT = /* glsl */ `
+varying vec2 vUv;
+
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const SUNLIT_FLOOR_POOL_FRAG = /* glsl */ `
+uniform vec3 uColor;
+uniform float uOpacity;
+uniform float uPaneCount;
+uniform float uHasTransom;
+uniform float uDayBoost;
+
+varying vec2 vUv;
+
+void main() {
+  if (uOpacity <= 0.002) discard;
+
+  // 1. 随投影距离自然加宽的太阳半影边缘（近窗锐利、远端柔和）
+  float penumbraX = mix(0.055, 0.14, vUv.y);
+  float edgeX = smoothstep(0.0, penumbraX, vUv.x) * smoothstep(0.0, penumbraX, 1.0 - vUv.x);
+  float edgeY = smoothstep(0.0, 0.065, vUv.y) * (1.0 - smoothstep(0.76, 1.0, vUv.y));
+  float rectCore = edgeX * edgeY;
+
+  // 2. 建筑窗棂柔焦半影格（让地板光斑一眼呈现真实穿窗日光质感）
+  float innerMask = smoothstep(0.07, 0.15, vUv.x) * smoothstep(0.07, 0.15, 1.0 - vUv.x);
+  float panePhase = fract(vUv.x * max(1.0, uPaneCount));
+  float dMullion = min(panePhase, 1.0 - panePhase);
+  float mullionWidth = mix(0.024, 0.058, vUv.y);
+  float mullionMask = 1.0 - innerMask * (1.0 - smoothstep(mullionWidth * 0.4, mullionWidth * 1.85, dMullion)) * mix(0.66, 0.28, vUv.y);
+
+  float transomMask = 1.0;
+  if (uHasTransom > 0.5) {
+    float dTransom = abs(vUv.y - 0.56);
+    transomMask = 1.0 - (1.0 - smoothstep(0.014, 0.052, dTransom)) * 0.42;
+  }
+
+  // 3. 漫反射环境溢光外圈（真实地面漫反射微晕）+ 远端自然衰减
+  float falloff = mix(1.0, 0.48, smoothstep(0.2, 0.96, vUv.y));
+  float softHalo = smoothstep(0.0, 0.24, vUv.x) * smoothstep(0.0, 0.24, 1.0 - vUv.x)
+                 * smoothstep(0.0, 0.12, vUv.y) * (1.0 - smoothstep(0.65, 1.0, vUv.y)) * 0.28;
+
+  float energy = (rectCore * mullionMask * transomMask * 0.92 + softHalo) * falloff;
+  float alpha = clamp(uOpacity * energy, 0.0, 0.95);
+  if (alpha <= 0.002) discard;
+
+  // 4. 日间温暖香槟金日光池（在浅木/石材地板上清晰跳出）+ 黄昏浓郁琥珀金高饱和日光池
+  vec3 dayGold = mix(uColor, vec3(1.0, 0.91, 0.64), 0.34);
+  vec3 hotCore = mix(uColor, dayGold, uDayBoost);
+  vec3 col = mix(uColor, hotCore, clamp(rectCore * (1.0 - vUv.y * 0.35), 0.0, 1.0));
+
+  gl_FragColor = vec4(col, alpha);
+}
+`;
+
+/** 预分配 4 层体积光柱合批几何体（单窗 16 顶点 / 8 三角形 = 1 Draw Call，原地零 GC 更新） */
+export function createVolumetricSunShaftGeometry(): THREE.BufferGeometry {
+  const quadCount = 4;
+  const positions = new Float32Array(quadCount * 4 * 3);
+  const normals = new Float32Array(quadCount * 4 * 3);
+  const uvs = new Float32Array(quadCount * 4 * 2);
+  const weights = new Float32Array(quadCount * 4);
+  const indices: number[] = [];
+  const layerWeights = [0.64, 1.0, 0.78, 0.54];
+
+  for (let q = 0; q < quadCount; q++) {
+    const vBase = q * 4;
+    const uvBase = vBase * 2;
+    uvs[uvBase] = 0; uvs[uvBase + 1] = 0;
+    uvs[uvBase + 2] = 1; uvs[uvBase + 3] = 0;
+    uvs[uvBase + 4] = 0; uvs[uvBase + 5] = 1;
+    uvs[uvBase + 6] = 1; uvs[uvBase + 7] = 1;
+    const w = layerWeights[q];
+    weights[vBase] = w; weights[vBase + 1] = w; weights[vBase + 2] = w; weights[vBase + 3] = w;
+    indices.push(vBase, vBase + 2, vBase + 1, vBase + 1, vBase + 2, vBase + 3);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute('aLayerWeight', new THREE.BufferAttribute(weights, 1));
+  geo.setIndex(indices);
+  return geo;
+}
+
+const _shaftE1 = new THREE.Vector3();
+const _shaftE2 = new THREE.Vector3();
+const _shaftNorm = new THREE.Vector3();
+
+function writeShaftQuad(
+  posArr: Float32Array,
+  normArr: Float32Array,
+  quadIdx: number,
+  ax: number, ay: number, az: number,
+  bx: number, by: number, bz: number,
+  cx: number, cy: number, cz: number,
+  dx: number, dy: number, dz: number
+): void {
+  const base = quadIdx * 12;
+  posArr[base] = ax; posArr[base + 1] = ay; posArr[base + 2] = az;
+  posArr[base + 3] = bx; posArr[base + 4] = by; posArr[base + 5] = bz;
+  posArr[base + 6] = cx; posArr[base + 7] = cy; posArr[base + 8] = cz;
+  posArr[base + 9] = dx; posArr[base + 10] = dy; posArr[base + 11] = dz;
+
+  _shaftE1.set(bx - ax, by - ay, bz - az);
+  _shaftE2.set(cx - ax, cy - ay, cz - az);
+  _shaftNorm.crossVectors(_shaftE1, _shaftE2);
+  if (_shaftNorm.lengthSq() < 1e-8) _shaftNorm.set(0, 1, 0);
+  else _shaftNorm.normalize();
+
+  for (let v = 0; v < 4; v++) {
+    const ni = base + v * 3;
+    normArr[ni] = _shaftNorm.x;
+    normArr[ni + 1] = _shaftNorm.y;
+    normArr[ni + 2] = _shaftNorm.z;
+  }
+}
+
+export interface VolumetricShaftLayout {
+  halfOpenW: number;
+  farHalfW: number;
+  sillY: number;
+  topY: number;
+  floorY: number;
+  wallInnerZ: number;
+  nearZOffset: number;
+  farZOffset: number;
+  latSlope: number;
+}
+
+/** 原地更新单窗 4 层交叉体积光柱顶点与法线（零堆分配） */
+export function updateVolumetricSunShaftGeometry(
+  geo: THREE.BufferGeometry,
+  layout: VolumetricShaftLayout
+): void {
+  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
+  const normAttr = geo.getAttribute('normal') as THREE.BufferAttribute;
+  const posArr = posAttr.array as Float32Array;
+  const normArr = normAttr.array as Float32Array;
+
+  const {
+    halfOpenW, farHalfW, sillY, topY, floorY,
+    wallInnerZ, nearZOffset, farZOffset, latSlope,
+  } = layout;
+  const safeTopY = Math.max(sillY + 0.18, topY);
+  const spanH = safeTopY - sillY;
+  const z0 = wallInnerZ + 0.012;
+  const floorHitY = floorY + 0.025;
+
+  // Layer 0: 窗顶至远端地面斜射主光帘
+  const zFar0 = farZOffset;
+  const xFar0 = zFar0 * latSlope;
+  writeShaftQuad(
+    posArr, normArr, 0,
+    -halfOpenW, safeTopY, z0,
+    halfOpenW, safeTopY, z0,
+    -farHalfW + xFar0, floorHitY, wallInnerZ + zFar0,
+    farHalfW + xFar0, floorHitY, wallInnerZ + zFar0
+  );
+
+  // Layer 1: 窗中上部核心体积光层（与 Layer 0 平行错层营造厚实光柱体积）
+  const y1 = sillY + spanH * 0.66;
+  const zFar1 = nearZOffset + (farZOffset - nearZOffset) * 0.72;
+  const xFar1 = zFar1 * latSlope;
+  const w1 = halfOpenW * 0.94;
+  const fw1 = farHalfW * 0.95;
+  writeShaftQuad(
+    posArr, normArr, 1,
+    -w1, y1, z0,
+    w1, y1, z0,
+    -fw1 + xFar1, floorHitY, wallInnerZ + zFar1,
+    fw1 + xFar1, floorHitY, wallInnerZ + zFar1
+  );
+
+  // Layer 2: 窗中下部暖雾体积层
+  const y2 = sillY + spanH * 0.34;
+  const zFar2 = nearZOffset + (farZOffset - nearZOffset) * 0.45;
+  const xFar2 = zFar2 * latSlope;
+  const w2 = halfOpenW * 0.88;
+  const fw2 = farHalfW * 0.9;
+  writeShaftQuad(
+    posArr, normArr, 2,
+    -w2, y2, z0,
+    w2, y2, z0,
+    -fw2 + xFar2, floorHitY, wallInnerZ + zFar2,
+    fw2 + xFar2, floorHitY, wallInnerZ + zFar2
+  );
+
+  // Layer 3: 纵深垂直中轴光幕（法线近似水平，与 Layer 0/1/2 正交互补，任意俯仰环绕均呈真实体积厚度）
+  const zFar3 = farZOffset * 0.88;
+  const xFar3 = zFar3 * latSlope;
+  writeShaftQuad(
+    posArr, normArr, 3,
+    0, safeTopY, z0,
+    0, Math.max(floorHitY + 0.06, sillY), z0,
+    xFar3, floorHitY + spanH * 0.26, wallInnerZ + zFar3,
+    xFar3, floorHitY, wallInnerZ + zFar3
+  );
+
+  posAttr.needsUpdate = true;
+  normAttr.needsUpdate = true;
+  geo.computeBoundingSphere();
+}
+
+export function createVolumetricSunShaftMaterial(paneCount: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: VOLUMETRIC_SHAFT_VERT,
+    fragmentShader: VOLUMETRIC_SHAFT_FRAG,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+    uniforms: {
+      uColor: { value: new THREE.Color(0xffcf88) },
+      uOpacity: { value: 0 },
+      uPaneCount: { value: paneCount },
+      uTime: { value: 0 },
+      uWarmShift: { value: 0 },
+    },
+  });
+}
+
+export function createSunlitFloorPoolMaterial(
+  paneCount: number,
+  hasTransom: boolean
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: SUNLIT_FLOOR_POOL_VERT,
+    fragmentShader: SUNLIT_FLOOR_POOL_FRAG,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+    uniforms: {
+      uColor: { value: new THREE.Color(0xffcf88) },
+      uOpacity: { value: 0 },
+      uPaneCount: { value: paneCount },
+      uHasTransom: { value: hasTransom ? 1 : 0 },
+      uDayBoost: { value: 0.5 },
+    },
+  });
 }
