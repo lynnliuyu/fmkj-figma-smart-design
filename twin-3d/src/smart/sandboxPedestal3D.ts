@@ -4,10 +4,15 @@ import { clamp, mm } from '../core/geometryUtils';
 import type { CompiledFloorPlan, StudioTheme, WeatherType } from '../core/types';
 import {
   createAtmosphereBackdrop,
+  type BackdropSurroundingsMood,
   type StudioBackdropController,
 } from './atmosphereBackdrop3D';
 
-export { createAtmosphereBackdrop as createStudioBackdrop, type StudioBackdropController };
+export {
+  createAtmosphereBackdrop as createStudioBackdrop,
+  type BackdropSurroundingsMood,
+  type StudioBackdropController,
+};
 
 export interface SandboxPedestalController {
   root: THREE.Group;
