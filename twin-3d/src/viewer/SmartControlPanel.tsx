@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Siren, X } from 'lucide-react';
+import { Siren, Smartphone, X } from 'lucide-react';
 import type { AcDesignMode, CompiledFloorPlan, LightingDesignMode, StudioTheme } from '../core/types';
 import type { EeveeQuoteContext } from '../eevee';
 import type { AcMode, SecurityArmMode, SmartHomeState, SmartSceneId } from '../smart/smartHomeTypes';
@@ -311,13 +311,15 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
           title={activeAlert ? `告警 · ${activeAlert.message}` : statusSummary}
         >
           <span className="sh-collapsed-caret" aria-hidden="true">◂</span>
+          <Smartphone size={13} aria-hidden="true" />
           <span className={`sh-header-dot ${headerDotClass}`} aria-hidden="true" />
           <span>智控</span>
           {activeAlert && <span className="sh-collapsed-alert">· 告警</span>}
         </button>
       ) : (
         <>
-          <div className="sh-eco-topbar">
+          {/* 悬浮于 iPhone 机身正上方的极简生态切换轻胶囊栏，让手机屏内 100% 纯粹呈现原生 App */}
+          <div className="sh-phone-float-bar" data-slot="eco-topbar">
             <div
               className="sh-eco-switcher"
               data-slot="eco-style-switcher"
@@ -356,32 +358,73 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
             </button>
           </div>
 
-          {activeAlert && (
-            <div
-              className="sh-alert-banner"
-              role="alert"
-              onClick={() => onSelectRoom(activeAlert.roomId)}
-              title="点击定位告警所在房间"
-            >
-              <div className="sh-alert-main">
-                <Siren size={12} className="sh-alert-icon" />
-                <span className="sh-alert-text">{activeAlert.message}</span>
-              </div>
-              <button
-                type="button"
-                className="sh-alert-clear-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onClearAlert();
-                }}
-                onKeyDown={stopEvent}
-              >
-                解除
-              </button>
-            </div>
-          )}
+          {/* 极简高定钛金属 iPhone 真机机身与 OLED 屏幕 */}
+          <div className="sh-iphone-frame" data-slot="iphone-device-frame">
+            <span className="sh-iphone-hw-btn sh-iphone-hw-action" aria-hidden="true" />
+            <span className="sh-iphone-hw-btn sh-iphone-hw-vol-up" aria-hidden="true" />
+            <span className="sh-iphone-hw-btn sh-iphone-hw-vol-down" aria-hidden="true" />
+            <span className="sh-iphone-hw-btn sh-iphone-hw-power" aria-hidden="true" />
 
-          <SmartPanelEcoBody ecoStyle={ecoStyle} vm={viewModel} />
+            <div className="sh-iphone-screen" data-slot="iphone-screen">
+              {/* iOS 顶栏状态栏：9:41 + 居中黑色灵动岛 + 信号 / Wi-Fi / 电量 */}
+              <div className="sh-ios-statusbar" data-slot="ios-status-bar" aria-hidden="true">
+                <span className="sh-ios-time">9:41</span>
+                <span className="sh-ios-island" data-slot="ios-dynamic-island">
+                  <span className="sh-ios-island-lens" />
+                </span>
+                <span className="sh-ios-indicators">
+                  <svg className="sh-ios-sig" viewBox="0 0 15 10" width="13" height="9" fill="currentColor">
+                    <rect x="0" y="6.5" width="2.4" height="3.5" rx="0.7" />
+                    <rect x="3.8" y="4.5" width="2.4" height="5.5" rx="0.7" />
+                    <rect x="7.6" y="2.2" width="2.4" height="7.8" rx="0.7" />
+                    <rect x="11.4" y="0" width="2.4" height="10" rx="0.7" />
+                  </svg>
+                  <svg className="sh-ios-wifi" viewBox="0 0 14 10" width="12" height="9" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round">
+                    <path d="M1.2 3.2C4.4 0.4 9.6 0.4 12.8 3.2" />
+                    <path d="M3.4 5.8C5.4 4.0 8.6 4.0 10.6 5.8" />
+                    <circle cx="7" cy="8.4" r="1.05" fill="currentColor" stroke="none" />
+                  </svg>
+                  <svg className="sh-ios-bat" viewBox="0 0 22 11" width="19" height="9.5" fill="none">
+                    <rect x="0.75" y="0.75" width="18" height="9.5" rx="2.7" stroke="currentColor" strokeWidth="1.2" opacity="0.52" />
+                    <rect x="2.4" y="2.4" width="13.5" height="6.2" rx="1.4" fill="currentColor" />
+                    <path d="M20.2 3.6V7.4C21.0 7.1 21.5 6.4 21.5 5.5C21.5 4.6 21.0 3.9 20.2 3.6Z" fill="currentColor" opacity="0.55" />
+                  </svg>
+                </span>
+              </div>
+
+              {activeAlert && (
+                <div
+                  className="sh-alert-banner"
+                  role="alert"
+                  onClick={() => onSelectRoom(activeAlert.roomId)}
+                  title="点击定位告警所在房间"
+                >
+                  <div className="sh-alert-main">
+                    <Siren size={12} className="sh-alert-icon" />
+                    <span className="sh-alert-text">{activeAlert.message}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="sh-alert-clear-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onClearAlert();
+                    }}
+                    onKeyDown={stopEvent}
+                  >
+                    解除
+                  </button>
+                </div>
+              )}
+
+              <SmartPanelEcoBody ecoStyle={ecoStyle} vm={viewModel} />
+
+              {/* iOS 底部 Home 指示横条 */}
+              <div className="sh-ios-home-indicator" data-slot="ios-home-indicator" aria-hidden="true">
+                <span className="sh-ios-home-bar" />
+              </div>
+            </div>
+          </div>
         </>
       )}
     </aside>

@@ -107,6 +107,12 @@ export function createViewportPerfProbe(deps: PerfProbeRuntimeDeps) {
       dprResizeCount: c.dprResizeCount,
       settledBatchActive: settled?.active ?? false,
       settledBatchToggleCount: settled?.toggleCount ?? 0,
+      cameraAzimuthDeg: Number(
+        (
+          (Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z) * 180) /
+          Math.PI
+        ).toFixed(1)
+      ),
     };
   };
 

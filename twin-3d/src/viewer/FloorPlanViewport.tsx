@@ -37,10 +37,8 @@ import {
   defaultSolarHourForTheme,
 } from '../smart/solarLighting';
 import {
-  computeBackdropTimeWeights,
   computeSurroundingsReveal,
   createSceneSurroundings,
-  resolveBackdropAssetUrl,
   type BackdropStyle,
   type SceneSurroundingsController,
 } from '../smart/surroundings3D';
@@ -233,10 +231,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const effectiveSolarHour = solarHour ?? defaultSolarHourForTheme(theme);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const photoBackdropRef = useRef<HTMLDivElement | null>(null);
-  const photoDayRef = useRef<HTMLImageElement | null>(null);
-  const photoSunsetRef = useRef<HTMLImageElement | null>(null);
-  const photoNightRef = useRef<HTMLImageElement | null>(null);
   const svgOverlayRef = useRef<SVGSVGElement | null>(null);
   const labelsContainerRef = useRef<HTMLDivElement | null>(null);
   const morphBarRef = useRef<HTMLDivElement | null>(null);
@@ -472,7 +466,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     let cachedVpW = container.clientWidth || window.innerWidth;
     let cachedVpH = container.clientHeight || window.innerHeight;
 
-    const camera = new THREE.PerspectiveCamera(32, cachedVpW / Math.max(1, cachedVpH), 0.4, 160);
+    const camera = new THREE.PerspectiveCamera(32, cachedVpW / Math.max(1, cachedVpH), 0.4, 340);
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({
@@ -1233,26 +1227,26 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         morphProgress: morphStatusNow?.progress ?? 1,
       });
       const activeSurroundings = surroundingsRef.current;
-      const photoActive = curState.backdropStyle === 'city' || curState.backdropStyle === 'garden';
-      const photoReveal = photoActive ? surroundingsReveal : 0;
-      const effectiveSkyOpacity = backdropOpacity * (1 - photoReveal);
+      const surround3dActive = curState.backdropStyle === 'city' || curState.backdropStyle === 'garden';
+      const surroundReveal = surround3dActive ? surroundingsReveal : 0;
+      const effectiveSkyOpacity = backdropOpacity * (1 - surroundReveal);
       studioBackdrop.update(solar, cx, cz, effectiveSkyOpacity, lightAlpha, elapsed, 'none');
-      if (photoBackdropRef.current) {
-        photoBackdropRef.current.style.opacity = photoReveal.toFixed(4);
-        if (photoActive) {
-          const w = computeBackdropTimeWeights(curSolarHourRef.current, curState.theme);
-          if (photoDayRef.current) photoDayRef.current.style.opacity = w.day.toFixed(4);
-          if (photoSunsetRef.current) photoSunsetRef.current.style.opacity = w.sunset.toFixed(4);
-          if (photoNightRef.current) photoNightRef.current.style.opacity = w.night.toFixed(4);
-        }
-      }
+      const camDx = controls.target.x - camera.position.x;
+      const camDy = controls.target.y - camera.position.y;
+      const camDz = controls.target.z - camera.position.z;
+      const cameraPitchRad = Math.atan2(camDy, Math.max(0.001, Math.hypot(camDx, camDz)));
       activeSurroundings?.update({
         solar,
+        solarHour: curSolarHourRef.current,
+        backdropStyle: curState.backdropStyle,
         theme: curState.theme,
         weather: effectiveWeather,
-        reveal: surroundingsReveal,
+        reveal: surroundReveal,
         alpha: lightAlpha,
         elapsedSec: elapsed,
+        centerX: cx,
+        centerZ: cz,
+        cameraPitchRad,
       });
       renderer.toneMappingExposure += (solar.exposure - renderer.toneMappingExposure) * lightAlpha;
       const continuousEnvTarget = Math.max(
@@ -1764,7 +1758,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         if (ground) fitPedestalShadow(ground, compiled);
       }
       if (!surroundingsRef.current) {
-        const surroundings = createSceneSurroundings(compiled);
+        const surroundings = createSceneSurroundings(compiled, {
+          onTextureReady: () => markNeedsRender(900),
+        });
         surroundings.root.visible = false;
         sceneRef.current.add(surroundings.root);
         surroundingsRef.current = surroundings;
@@ -2103,42 +2099,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   return (
     <div
       className="viewport-root"
+      data-backdrop-style={backdropStyle}
       onWheel={embedHero && onHeroWheel ? (e) => { if (!heroFreeExploreRef.current) onHeroWheel(e.deltaY); } : undefined}
     >
-      <div
-        ref={photoBackdropRef}
-        className={`viewport-photo-backdrop${backdropStyle !== 'pure' ? ' is-enabled' : ''}`}
-        data-slot="photo-backdrop"
-        data-backdrop-style={backdropStyle}
-        aria-hidden="true"
-        style={{ opacity: 0 }}
-      >
-        {backdropStyle !== 'pure' && (
-          <>
-            <img
-              ref={photoNightRef}
-              className="viewport-photo-backdrop-layer"
-              src={resolveBackdropAssetUrl(backdropStyle, 'night')}
-              alt=""
-              decoding="async"
-            />
-            <img
-              ref={photoSunsetRef}
-              className="viewport-photo-backdrop-layer"
-              src={resolveBackdropAssetUrl(backdropStyle, 'sunset')}
-              alt=""
-              decoding="async"
-            />
-            <img
-              ref={photoDayRef}
-              className="viewport-photo-backdrop-layer"
-              src={resolveBackdropAssetUrl(backdropStyle, 'day')}
-              alt=""
-              decoding="async"
-            />
-          </>
-        )}
-      </div>
       <div ref={containerRef} className="viewport-canvas" />
       <div ref={hoverTipRef} className="powered-hover-tip" role="tooltip" style={{ opacity: 0, visibility: 'hidden' }}>
         <span data-role="title" className="powered-hover-tip-title" />

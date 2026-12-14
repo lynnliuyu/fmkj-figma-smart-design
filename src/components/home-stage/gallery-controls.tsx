@@ -24,7 +24,7 @@ import {
   Pause,
   Play,
   ShieldCheck,
-  SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Sun,
   Trees,
@@ -166,7 +166,7 @@ export function SmartControlRailButton({
         onClick={onToggle}
       >
         <small>全屋</small>
-        <SlidersHorizontal aria-hidden className="size-3.5" strokeWidth={1.5} />
+        <Smartphone aria-hidden className="size-3.5" strokeWidth={1.6} data-icon="smartphone" />
         <strong>智控</strong>
         <ChevronDown aria-hidden className="size-3" strokeWidth={1.5} />
       </button>
