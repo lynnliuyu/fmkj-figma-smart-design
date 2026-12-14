@@ -1,11 +1,21 @@
 import { cache } from 'react'
 import { redirect } from 'next/navigation'
 
+import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
-import { countScenePoints } from '@/lib/point-count'
-import { getPayloadClient } from '@/lib/payload'
-import { getProjectRole, type CollaboratorItem } from '@/lib/project-access'
+import { getCatalog } from '@/lib/cached-data'
 import { redirectToLogin } from '@/lib/login-redirect'
+import { getPayloadClient } from '@/lib/payload'
+import { countScenePoints } from '@/lib/point-count'
+import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
+import { normalizeScene, sceneSheets, type StoredScene } from '@/lib/point-scene'
+import { getProjectRole, type CollaboratorItem } from '@/lib/project-access'
+import {
+  buildEeveeProjectTwinPayload,
+  resolveTwin3dShellForSheet,
+  type EeveeProjectTwinPayload,
+  type Twin3dQuoteSource,
+} from '@/lib/twin3d-payload'
 
 import { buildShareOverviewState, type OverviewQuoteItemInput } from './overview-summary'
 
@@ -140,12 +150,16 @@ export const getProjectDeals = cache(async (id: string) => {
 
 /**
  * 项目详情页总览专用的只读可视化聚合查询（与 layout / 报价 / 合同的轻量缓存查询解耦）：
- * - `pointMap`、`twin3d` 与报价明细行均严格走 `overrideAccess: false` + 当前登录 `user`；
+ * - `pointMap`、`twin3d`、`defaultProducts` 与报价明细行均严格走 `overrideAccess: false` + 当前登录 `user`；
+ * - 若项目已生成 3D 空间壳，在服务端一次性就地组装各楼层 `twinPayloadsBySheetId` 供总览页直接内嵌交互式 3D 视图（0 自动生成、0 扣积分）；
  * - 业主免登录分享状态（`shareConfig`）仅在 `getProject(id)` 已核验项目成员角色后读取，
  *   且在服务端立刻脱敏为布尔状态摘要，绝不向客户端透出 `token` 或 `passwordHash`。
  */
 export const getProjectOverviewVisuals = cache(async (id: string) => {
-  const { user, payload, project } = await getProject(id)
+  const [{ user, payload, project }, deals] = await Promise.all([
+    getProject(id),
+    getProjectDeals(id),
+  ])
 
   const [visualDoc, quoteItemDocs, shareDoc] = await Promise.all([
     payload
@@ -158,6 +172,7 @@ export const getProjectOverviewVisuals = cache(async (id: string) => {
         select: {
           pointMap: true,
           twin3d: true,
+          defaultProducts: true,
         },
       })
       .catch(() => null),
@@ -172,11 +187,19 @@ export const getProjectOverviewVisuals = cache(async (id: string) => {
         user,
         overrideAccess: false,
         select: {
+          title: true,
+          status: true,
+          updatedAt: true,
           items: {
             id: true,
+            product: true,
+            deviceType: true,
             name: true,
+            shortName: true,
             sku: true,
+            unit: true,
             price: true,
+            quantity: true,
             pricePending: true,
           },
         },
@@ -201,10 +224,79 @@ export const getProjectOverviewVisuals = cache(async (id: string) => {
     quoteItemsById.set(String(doc.id), rows)
   }
 
+  const pointMap = (visualDoc as { pointMap?: unknown } | null)?.pointMap ?? null
+  const twin3d = (visualDoc as { twin3d?: unknown } | null)?.twin3d ?? null
+  const defaultProducts =
+    (visualDoc as { defaultProducts?: unknown } | null)?.defaultProducts ?? null
+
+  const twinPayloadsBySheetId: Record<string, EeveeProjectTwinPayload> = {}
+  if (twin3d) {
+    const normalized = normalizeScene(pointMap as Partial<StoredScene> | null | undefined)
+    const realSheets = sceneSheets(normalized.elements, normalized.files).filter(
+      (s) =>
+        !s.missing &&
+        Boolean(s.url) &&
+        s.url !== BLANK_SHEET_URL &&
+        s.fileId !== BLANK_SHEET_FILE_ID,
+    )
+    const availableSheetIds = realSheets.map((s) => s.id)
+    const primarySheetId = availableSheetIds[0] ?? null
+    const resolved3d = resolveTwin3dShellForSheet(twin3d, {
+      availableSheetIds,
+      primarySheetId,
+    })
+
+    const targetSheetIds =
+      resolved3d.generatedSheetIds.length > 0
+        ? resolved3d.generatedSheetIds
+        : resolved3d.shell
+          ? ['']
+          : []
+
+    if (targetSheetIds.length > 0) {
+      const catalog = await getCatalog().catch(() => [])
+      const products = catalog.map((p) => ({
+        id: p.id,
+        name: p.name,
+        sku: p.sku,
+        deviceType: p.deviceType,
+        status: p.status,
+        price: p.price,
+        brand: p.brand ? { name: p.brand.name } : null,
+        image: p.image,
+      }))
+      const contractQuoteId = relId(deals.contract?.quote)
+      const twinQuotes = quoteItemDocs.docs as unknown as Twin3dQuoteSource[]
+      for (const sheetId of targetSheetIds) {
+        const built = buildEeveeProjectTwinPayload({
+          project: {
+            id: String(project.id),
+            name: project.name,
+            community: project.community,
+            platform: project.platform,
+            pointMap,
+            defaultProducts,
+            finalQuote: project.finalQuote,
+            twin3d,
+          },
+          products,
+          quotes: twinQuotes,
+          contractQuoteId,
+          redactForShare: false,
+          sheetId: sheetId || undefined,
+        })
+        if (built) {
+          twinPayloadsBySheetId[sheetId] = built
+        }
+      }
+    }
+  }
+
   const rawShare = (shareDoc as { shareConfig?: unknown } | null)?.shareConfig
   return {
-    pointMap: (visualDoc as { pointMap?: unknown } | null)?.pointMap ?? null,
-    twin3d: (visualDoc as { twin3d?: unknown } | null)?.twin3d ?? null,
+    pointMap,
+    twin3d,
+    twinPayloadsBySheetId,
     quoteItemsById,
     share: buildShareOverviewState(rawShare),
   }

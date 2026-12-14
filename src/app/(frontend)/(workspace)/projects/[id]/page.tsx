@@ -9,7 +9,7 @@ import { buildProjectVisualOverview } from './overview-summary'
 import { getProject, getProjectDeals, getProjectOverviewVisuals } from './project-data'
 import { ProjectOverview, type ProjectOverviewData } from './project-overview'
 
-/** 项目总览页：直观呈现核心指标、全流程进度、户型点位预览、房间与设备分布及紧凑客户档案。 */
+/** 项目总览页：极简三块布局（单行页头 + 2D/3D 主视觉舞台 + 报价单与方案双栏预览）。 */
 export default async function ProjectInfoPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const [{ user, project, role, readOnly, archived }, deals, visuals] = await Promise.all([
@@ -25,6 +25,7 @@ export default async function ProjectInfoPage({ params }: { params: Promise<{ id
 
   const { quotes, contract } = deals
   const twin3dEnabled = Boolean(flags['twin-3d'])
+  const proposalEnabled = Boolean(flags.proposal)
   const summary = buildProjectVisualOverview({
     projectId: pid,
     projectName: project.name,
@@ -32,7 +33,6 @@ export default async function ProjectInfoPage({ params }: { params: Promise<{ id
     pointMap: visuals.pointMap,
     twin3d: visuals.twin3d,
     twin3dEnabled,
-    archived,
     quotes,
     quoteItemsById: visuals.quoteItemsById,
     finalQuoteId: relId(project.finalQuote),
@@ -72,9 +72,11 @@ export default async function ProjectInfoPage({ params }: { params: Promise<{ id
     <ProjectOverview
       data={data}
       summary={summary}
+      twinPayloadsBySheetId={visuals.twinPayloadsBySheetId}
       owners={ownerOptions}
       readOnly={readOnly}
       twin3dEnabled={twin3dEnabled}
+      proposalEnabled={proposalEnabled}
       form={{
         id: pid,
         name: project.name,
