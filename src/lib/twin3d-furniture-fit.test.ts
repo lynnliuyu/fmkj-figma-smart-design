@@ -350,4 +350,39 @@ describe('Issue #533 Layer 1 & Layer 2 · AI 尺寸提示、护栏校验与 OBB 
       ).toBe(true)
     }
   })
+
+  it('Issue #648：新增 3 款大平层白模与餐岛一体 / 镜柜具备精确默认平面尺寸与物理区间护栏', () => {
+    expect(getDefaultFurnitureFootprint('elevator_door')).toMatchObject({
+      width: 1360,
+      depth: 180,
+      wallBacked: true,
+    })
+    expect(getDefaultFurnitureFootprint('closet_island')).toMatchObject({
+      width: 1650,
+      depth: 820,
+    })
+    expect(getDefaultFurnitureFootprint('activity_table')).toMatchObject({
+      width: 2200,
+      depth: 960,
+      minWidth: 1500,
+      maxWidth: 3600,
+    })
+    expect(getDefaultFurnitureFootprint('island_dining_combo')).toMatchObject({
+      width: 2800,
+      depth: 900,
+    })
+    expect(getDefaultFurnitureFootprint('mirror_cabinet')).toMatchObject({
+      width: 900,
+      depth: 160,
+      wallBacked: true,
+    })
+    expect(clampParsedFurnitureSize('activity_table', { width: 2400, depth: 1000 })).toEqual({
+      width: 2400,
+      depth: 1000,
+    })
+    expect(clampParsedFurnitureSize('elevator_door', { width: 600, depth: 500 })).toEqual({
+      width: 950,
+      depth: 320,
+    })
+  })
 })

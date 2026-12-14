@@ -92,7 +92,7 @@ describe('twin3d-credits & twin3d-vision', () => {
     expect(TWIN3D_GLB_MEP_IDS).toEqual(['ev_charger_wallbox', 'pendant_light', 'smart_camera'])
     expect(TWIN3D_GLB_ALL_IDS).toHaveLength(55)
     expect(new Set(TWIN3D_GLB_ALL_IDS).size).toBe(55)
-    expect(TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS).toHaveLength(22)
+    expect(TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS).toHaveLength(25)
     expect(TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS).toEqual(
       expect.arrayContaining([
         'pantry_shelving',
@@ -104,6 +104,9 @@ describe('twin3d-credits & twin3d-vision', () => {
         'outdoor_garden_light',
         'raised_garden_bed',
         'stepping_stones',
+        'elevator_door',
+        'closet_island',
+        'activity_table',
       ]),
     )
     expect(TWIN3D_BED_ASSET_IDS).toEqual([
@@ -178,6 +181,7 @@ describe('twin3d-credits & twin3d-vision', () => {
     expect(shell.openings[0].type).toBe('entry_door')
     expect(shell.furniture?.filter(({ roomId }) => roomId === 'bath').map(({ id }) => id)).toEqual([
       'vanity',
+      'fallback_bath_mirror_cabinet',
     ])
     const fallback = shell.furniture?.filter(({ roomId }) => roomId === 'living') ?? []
     expect(fallback.length).toBeGreaterThan(0)
@@ -894,6 +898,7 @@ describe('twin3d-credits & twin3d-vision', () => {
       'bathroom_vanity',
       'bed_single',
       'nightstand',
+      'mirror_cabinet',
     ])
     expect(shell.furniture?.[1]).toEqual({
       id: 'furn_tv_wall_cabinet',
@@ -918,7 +923,7 @@ describe('twin3d-credits & twin3d-vision', () => {
     expect(realCompiled.plan.walls).toHaveLength(15)
     expect(realCompiled.plan.openings).toHaveLength(11)
     expect(realCompiled.plan.rooms).toHaveLength(8)
-    expect(realCompiled.plan.items.filter((i) => !i.params?.eeveePointId)).toHaveLength(6)
+    expect(realCompiled.plan.items.filter((i) => !i.params?.eeveePointId)).toHaveLength(7)
 
     const cmShell = parseAndAlignTwin3dVisionResult(
       JSON.stringify({
@@ -1207,7 +1212,7 @@ describe('twin3d-credits & twin3d-vision', () => {
           { id: 'area-kitchen', name: '厨房', areaType: 'kitchen', x: 10, y: 15, w: 22, h: 25 },
           { id: 'area-bath', name: '卫生间', areaType: 'bathroom', x: 40, y: 15, w: 18, h: 22 },
         ]),
-        expected: { walls: 24, openings: 17, rooms: 10, furniture: 47 },
+        expected: { walls: 24, openings: 17, rooms: 10, furniture: 49 },
       },
       {
         fixture: respPlan2,
@@ -1218,7 +1223,7 @@ describe('twin3d-credits & twin3d-vision', () => {
           { id: 'area-1f-kitchen', name: '厨房', areaType: 'kitchen', x: 18, y: 22, w: 22, h: 22 },
           { id: 'area-1f-elder', name: '长辈房', areaType: 'bedroom', x: 15, y: 55, w: 24, h: 26 },
         ]),
-        expected: { walls: 16, openings: 13, rooms: 8, furniture: 25 },
+        expected: { walls: 16, openings: 13, rooms: 8, furniture: 26 },
       },
       {
         fixture: respPlan3,
@@ -1229,7 +1234,7 @@ describe('twin3d-credits & twin3d-vision', () => {
           { id: 'area-2f-bed2', name: '次卧', areaType: 'bedroom', x: 18, y: 18, w: 28, h: 28 },
           { id: 'area-2f-bath', name: '主卫', areaType: 'bathroom', x: 25, y: 55, w: 20, h: 22 },
         ]),
-        expected: { walls: 25, openings: 15, rooms: 10, furniture: 19 },
+        expected: { walls: 25, openings: 15, rooms: 10, furniture: 20 },
       },
     ]
 
@@ -1300,8 +1305,8 @@ describe('twin3d-credits & twin3d-vision', () => {
       'dressing_table',
     ] as const
 
-    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(74)
-    expect(new Set(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).size).toBe(74)
+    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(77)
+    expect(new Set(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).size).toBe(77)
     for (const id of [...new16Ids, 'bed_master_king', 'bed_guest_minimal']) {
       expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toContain(id)
       expect(resolveTwin3dFurnitureAssetId({ assetId: id })).toBe(id)
@@ -2317,5 +2322,356 @@ describe('twin3d-credits & twin3d-vision', () => {
       north: 200,
       south: 800,
     })
+  })
+
+  it('Issue #648：3 款大平层新资产注册归一化 + 餐岛一体 / 多功能房大桌 / 紧凑次卫镜柜 3 项识图与兜底修复全覆盖', () => {
+    // 1) 3 款新资产精确别名与关键词归一化（含带指示灯文案不被 MEP 误杀）
+    const aliasCases: ReadonlyArray<readonly [Record<string, unknown>, string]> = [
+      [{ assetId: 'elevator_door' }, 'elevator_door'],
+      [{ assetId: 'private_lift' }, 'elevator_door'],
+      [{ label: '私梯入户不锈钢电梯门指示灯' }, 'elevator_door'],
+      [{ assetId: 'closet_island' }, 'closet_island'],
+      [{ label: '主卧衣帽间玻璃首饰中岛柜' }, 'closet_island'],
+      [{ assetId: 'kitchen_island', label: '衣帽间首饰岛台' }, 'closet_island'],
+      [{ assetId: 'activity_table' }, 'activity_table'],
+      [{ label: '多功能房圆弧大长桌' }, 'activity_table'],
+      [{ assetId: 'coffee_table_rect', label: '多功能房长桌' }, 'activity_table'],
+      [{ assetId: 'coffee_table_rect', label: '书房写字台' }, 'desk_study'],
+      // 2) 餐岛一体识别与升级
+      [{ label: '餐岛一体' }, 'island_dining_combo'],
+      [{ label: '餐厅带岛台' }, 'island_dining_combo'],
+      [{ assetId: 'dining_table', label: '餐岛一体桌' }, 'island_dining_combo'],
+      [{ assetId: 'kitchen_island', label: '岛台餐桌一体化' }, 'island_dining_combo'],
+      [{ assetId: 'dining_island_combo' }, 'island_dining_combo'],
+    ]
+    for (const [input, expected] of aliasCases) {
+      expect(resolveTwin3dFurnitureAssetId(input), JSON.stringify(input)).toBe(expected)
+    }
+
+    // 3) 提示词明确列出 3 款大平层白模 + 餐岛一体 + 防误配矮茶几规则
+    const prompt = buildTwin3dVisionPrompt({
+      sheet: {
+        id: 'sh-648',
+        name: '350㎡大平层',
+        imageUrl: '/350.png',
+        fileId: null,
+        mediaId: null,
+        width: 2400,
+        height: 1600,
+        x: 0,
+        y: 0,
+        mmPerUnit: 10,
+        sourceWidth: 2400,
+        sourceHeight: 1600,
+        contentBox: null,
+      },
+      areas: [],
+      sourceWidth: 2400,
+      sourceHeight: 1600,
+    })
+    expect(prompt).toContain('elevator_door')
+    expect(prompt).toContain('closet_island')
+    expect(prompt).toContain('activity_table')
+    expect(prompt).toContain('island_dining_combo')
+    expect(prompt).toContain('严禁错配成矮茶几 coffee_table_rect')
+
+    // 4) 端到端 350㎡ 解析与兜底验证：
+    //    - 私梯电梯厅配 elevator_door；
+    //    - 主卧衣帽间误标 kitchen_island 自动纠偏 closet_island；
+    //    - 餐岛一体餐厅内 dining_table 升级 island_dining_combo；
+    //    - 多功能房内 2200×950 误标 coffee_table_rect 纠偏为 activity_table（保留 2200mm 长度不截断成 1800mm）；
+    //    - 书房内 1350×650 误标 coffee_table_rect 纠偏为 desk_study；
+    //    - 客厅常规 1200×600 茶几仍保留 coffee_table_rect；
+    //    - 紧凑型南次卫（已配 bathroom_vanity）与双盆主卫（已配 double_vanity）均自动贴墙对齐补配 mirror_cabinet；
+    //    - 已有 mirror_cabinet 的客卫不重复补配；
+    const vision350 = JSON.stringify({
+      outerBoundsNorm: { west: 0.08, east: 0.92, north: 0.08, south: 0.92 },
+      walls: [
+        { id: 'W_N', start: [0, 0], end: [16000, 0], type: 'exterior', thickness: 240 },
+        { id: 'W_E', start: [16000, 0], end: [16000, 10000], type: 'exterior', thickness: 240 },
+        { id: 'W_S', start: [16000, 10000], end: [0, 10000], type: 'exterior', thickness: 240 },
+        { id: 'W_W', start: [0, 10000], end: [0, 0], type: 'exterior', thickness: 240 },
+        { id: 'W_MID_H', start: [0, 5000], end: [16000, 5000], type: 'interior', thickness: 200 },
+        { id: 'W_V1', start: [5000, 0], end: [5000, 10000], type: 'interior', thickness: 200 },
+        { id: 'W_V2', start: [10000, 0], end: [10000, 10000], type: 'interior', thickness: 200 },
+        {
+          id: 'W_BATH_DIV',
+          start: [12000, 5000],
+          end: [12000, 10000],
+          type: 'interior',
+          thickness: 160,
+        },
+        {
+          id: 'W_BATH_DIV2',
+          start: [14000, 5000],
+          end: [14000, 10000],
+          type: 'interior',
+          thickness: 160,
+        },
+      ],
+      openings: [
+        { id: 'OP_1', wallId: 'W_S', type: 'entry_door', offsetAlongWall: 2500, width: 1000 },
+      ],
+      rooms: [
+        {
+          id: 'r_dining_island',
+          name: '餐厅带岛台',
+          type: 'dining',
+          polygon: [
+            [120, 120],
+            [4900, 120],
+            [4900, 4900],
+            [120, 4900],
+          ],
+        },
+        {
+          id: 'r_activity',
+          name: '多功能房',
+          type: '',
+          polygon: [
+            [5100, 120],
+            [9900, 120],
+            [9900, 4900],
+            [5100, 4900],
+          ],
+        },
+        {
+          id: 'r_living',
+          name: '客厅',
+          type: 'living',
+          polygon: [
+            [10100, 120],
+            [15880, 120],
+            [15880, 4900],
+            [10100, 4900],
+          ],
+        },
+        {
+          id: 'r_closet',
+          name: '主卧衣帽间',
+          type: 'closet',
+          polygon: [
+            [120, 5100],
+            [4900, 5100],
+            [4900, 9880],
+            [120, 9880],
+          ],
+        },
+        {
+          id: 'r_study',
+          name: '书房',
+          type: 'study',
+          polygon: [
+            [5100, 5100],
+            [9900, 5100],
+            [9900, 9880],
+            [5100, 9880],
+          ],
+        },
+        {
+          id: 'r_south_bath',
+          name: '南次卫',
+          type: 'bathroom',
+          polygon: [
+            [10100, 5100],
+            [11920, 5100],
+            [11920, 7600],
+            [10100, 7600],
+          ],
+        },
+        {
+          id: 'r_master_bath',
+          name: '主卫',
+          type: 'bathroom',
+          polygon: [
+            [12080, 5100],
+            [13920, 5100],
+            [13920, 9880],
+            [12080, 9880],
+          ],
+        },
+        {
+          id: 'r_guest_bath',
+          name: '外卫',
+          type: 'bathroom',
+          polygon: [
+            [14080, 5100],
+            [15880, 5100],
+            [15880, 7600],
+            [14080, 7600],
+          ],
+        },
+      ],
+      furniture: [
+        {
+          id: 'f_dining',
+          assetId: 'dining_table',
+          label: '餐岛桌',
+          roomId: 'r_dining_island',
+          placement: { mode: 'world', position: [2500, 2500], rotationDeg: 0 },
+          size: { width: 2800, depth: 900 },
+        },
+        {
+          id: 'f_activity_wrong',
+          assetId: 'coffee_table_rect',
+          label: '中心桌',
+          roomId: 'r_activity',
+          placement: { mode: 'world', position: [7500, 2500], rotationDeg: 0 },
+          size: { width: 2200, depth: 950 },
+        },
+        {
+          id: 'f_study_wrong',
+          assetId: 'coffee_table_rect',
+          label: '写字台',
+          roomId: 'r_study',
+          placement: { mode: 'world', position: [7500, 7200], rotationDeg: 0 },
+          size: { width: 1350, depth: 650 },
+        },
+        {
+          id: 'f_living_coffee',
+          assetId: 'coffee_table_rect',
+          label: '客厅茶几',
+          roomId: 'r_living',
+          placement: { mode: 'world', position: [13000, 2500], rotationDeg: 0 },
+          size: { width: 1200, depth: 620 },
+        },
+        {
+          id: 'f_closet_wrong',
+          assetId: 'kitchen_island',
+          label: '衣帽间中岛',
+          roomId: 'r_closet',
+          placement: { mode: 'world', position: [2500, 7500], rotationDeg: 0 },
+          size: { width: 1650, depth: 820 },
+        },
+        {
+          id: 'f_south_vanity',
+          assetId: 'bathroom_vanity',
+          label: '南次卫台盆',
+          roomId: 'r_south_bath',
+          placement: { mode: 'world', position: [11000, 5360], rotationDeg: 0 },
+          size: { width: 820, depth: 480 },
+        },
+        {
+          id: 'f_master_vanity',
+          assetId: 'double_vanity',
+          label: '主卫双台盆',
+          roomId: 'r_master_bath',
+          placement: { mode: 'world', position: [13000, 5370], rotationDeg: 0 },
+          size: { width: 1450, depth: 500 },
+        },
+        {
+          id: 'f_guest_vanity',
+          assetId: 'bathroom_vanity',
+          label: '外卫台盆',
+          roomId: 'r_guest_bath',
+          placement: { mode: 'world', position: [15000, 5360], rotationDeg: 0 },
+          size: { width: 780, depth: 480 },
+        },
+        {
+          id: 'f_guest_mirror_existing',
+          assetId: 'mirror_cabinet',
+          label: '外卫镜柜',
+          roomId: 'r_guest_bath',
+          placement: {
+            mode: 'wall_attach',
+            wallId: 'W_MID_H',
+            roomId: 'r_guest_bath',
+            anchor: 'start',
+            offsetAlongWall: 15000,
+            elevation: 1320,
+          },
+          size: { width: 780, depth: 160, height: 750 },
+        },
+      ],
+    })
+
+    const shell = parseAndAlignTwin3dVisionResult(vision350, {
+      imageUrl: '/350-penthouse.png',
+      sourceWidth: 2400,
+      sourceHeight: 1600,
+      areas: [],
+      scaleSource: 'manual',
+    })
+
+    // 多功能房自动归类为 study，且其中大桌纠偏为 activity_table（保留完整 2200mm 宽度）
+    expect(shell.rooms?.find((r) => r.id === 'r_activity')?.type).toBe('study')
+    const actTable = shell.furniture?.find((f) => f.id === 'f_activity_wrong')
+    expect(actTable?.assetId).toBe('activity_table')
+    expect(actTable?.size?.width).toBe(2200)
+
+    // 书房小桌纠偏为 desk_study；客厅茶几保留 coffee_table_rect
+    expect(shell.furniture?.find((f) => f.id === 'f_study_wrong')?.assetId).toBe('desk_study')
+    expect(shell.furniture?.find((f) => f.id === 'f_living_coffee')?.assetId).toBe(
+      'coffee_table_rect',
+    )
+
+    // 餐岛一体升级为 island_dining_combo；衣帽间中岛升级为 closet_island
+    expect(shell.furniture?.find((f) => f.id === 'f_dining')?.assetId).toBe('island_dining_combo')
+    expect(shell.furniture?.find((f) => f.id === 'f_closet_wrong')?.assetId).toBe('closet_island')
+
+    // 紧凑南次卫（单盆）与主卫（双盆）自动在台盆正上方贴墙对齐补配 mirror_cabinet
+    const southMirrors = (shell.furniture ?? []).filter(
+      (f) => f.roomId === 'r_south_bath' && f.assetId === 'mirror_cabinet',
+    )
+    expect(southMirrors).toHaveLength(1)
+    expect(southMirrors[0]!.placement).toMatchObject({
+      mode: 'wall_attach',
+      wallId: 'W_MID_H',
+      elevation: 1320,
+    })
+    expect(southMirrors[0]!.size?.width).toBe(820)
+
+    const masterMirrors = (shell.furniture ?? []).filter(
+      (f) => f.roomId === 'r_master_bath' && f.assetId === 'mirror_cabinet',
+    )
+    expect(masterMirrors).toHaveLength(1)
+    expect(masterMirrors[0]!.placement).toMatchObject({
+      mode: 'wall_attach',
+      wallId: 'W_MID_H',
+      elevation: 1320,
+    })
+    expect(masterMirrors[0]!.size?.width).toBe(1450)
+
+    // 已有 mirror_cabinet 的外卫不重复补配
+    const guestMirrors = (shell.furniture ?? []).filter(
+      (f) => f.roomId === 'r_guest_bath' && f.assetId === 'mirror_cabinet',
+    )
+    expect(guestMirrors).toHaveLength(1)
+    expect(guestMirrors[0]!.id).toBe('f_guest_mirror_existing')
+
+    // 空房兜底：空「餐岛一体」餐厅优先配 island_dining_combo，空「多功能房」配 activity_table
+    const fallbackRooms: import('@/lib/twin3d-payload').Twin3dRoomSpec[] = [
+      {
+        id: 'empty_island_dining',
+        name: '餐岛一体餐厅',
+        type: 'dining',
+        polygon: [
+          [200, 200],
+          [5200, 200],
+          [5200, 4200],
+          [200, 4200],
+        ],
+      },
+      {
+        id: 'empty_activity',
+        name: '家庭活动室',
+        type: 'study',
+        polygon: [
+          [5600, 200],
+          [10400, 200],
+          [10400, 4200],
+          [5600, 4200],
+        ],
+      },
+    ]
+    const fallbackPlaced = furnishEmptyTwin3dRooms(fallbackRooms, [], [], [])
+    expect(
+      fallbackPlaced.some(
+        (f) => f.roomId === 'empty_island_dining' && f.assetId === 'island_dining_combo',
+      ),
+    ).toBe(true)
+    expect(
+      fallbackPlaced.some((f) => f.roomId === 'empty_activity' && f.assetId === 'activity_table'),
+    ).toBe(true)
   })
 })

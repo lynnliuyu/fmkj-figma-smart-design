@@ -472,6 +472,48 @@ export const FURNITURE_FOOTPRINT_SPECS: Partial<
     maxWidth: 6500,
     maxDepth: 3000,
   },
+  island_dining_combo: {
+    width: 2800,
+    depth: 900,
+    minWidth: 1800,
+    minDepth: 720,
+    maxWidth: 4200,
+    maxDepth: 1250,
+  },
+  mirror_cabinet: {
+    width: 900,
+    depth: 160,
+    minWidth: 500,
+    minDepth: 120,
+    maxWidth: 1800,
+    maxDepth: 220,
+    wallBacked: true,
+  },
+  elevator_door: {
+    width: 1360,
+    depth: 180,
+    minWidth: 950,
+    minDepth: 110,
+    maxWidth: 2200,
+    maxDepth: 320,
+    wallBacked: true,
+  },
+  closet_island: {
+    width: 1650,
+    depth: 820,
+    minWidth: 950,
+    minDepth: 580,
+    maxWidth: 2800,
+    maxDepth: 1250,
+  },
+  activity_table: {
+    width: 2200,
+    depth: 960,
+    minWidth: 1500,
+    minDepth: 720,
+    maxWidth: 3600,
+    maxDepth: 1300,
+  },
 }
 
 const OUTDOOR_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>(['terrace', 'porch', 'balcony', 'pool'])

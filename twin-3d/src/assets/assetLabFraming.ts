@@ -99,6 +99,9 @@ const details: Record<string, { target: THREE.Vector3Tuple; offset: THREE.Vector
   double_vanity: { target: [0, 0.96, 0.22], offset: [1.25, 0.54, 2.48] },
   bathroom_vanity: { target: [0, 0.46, 0.22], offset: [0.95, 0.52, 1.45] },
   mirror_cabinet: { target: [0, 0.38, 0.08], offset: [0.64, 0.24, 1.38] },
+  elevator_door: { target: [0, 1.16, 0.09], offset: [0.95, 0.36, 2.75] },
+  closet_island: { target: [0, 0.44, 0], offset: [1.32, 0.92, 1.88] },
+  activity_table: { target: [0, 0.38, 0], offset: [1.75, 1.05, 2.45] },
 };
 
 export function showcaseFrame(slot: LabShowcaseSlot, aspect: number) {
