@@ -46,7 +46,7 @@ export const planAreaLabelAt = (a: PlanArea): [number, number] =>
  * - symbol：平台设备图标；
  * - product：产品图（统一规格：纯白底圆框 + 白色防撞外晕 + 类别色描边、图片等比居中），
  *   折线灯带始终保留发光折线轨迹，没有产品图的设备平滑回退到图标。
- * 默认仅显示图标，需要设备类别名称时显式开启 showCodes。
+ * 默认仅显示图标、不叠加区域框线（避免生硬灰框遮挡建筑底图），需要设备类别名称或极淡区域参考轮廓时显式开启 showCodes / showAreas。
  * 底图、设备图标与产品缩略图共用 SVG 坐标系；传入图纸真实尺寸时底图与画板 1:1 对齐，零留白零错位。
  * 图标使用内嵌 SVG DataURL，导出 PDF / PNG 时不会因外链子资源被浏览器拦截而漏图。
  */
@@ -59,7 +59,7 @@ export function PlanFigure({
   areas = [],
   mode = 'symbol',
   showCodes = false,
-  showAreas = true,
+  showAreas = false,
   effects = false,
   dim = 0.55,
   className,
@@ -92,7 +92,7 @@ export function PlanFigure({
   const scaleFactor = sheetSymbolScaleFactor(mmPerUnit)
   const stripWidthScale = (W / sw) * effectiveStripWidthScale(mmPerUnit)
   const baseSize = mode === 'product' ? 84 : 64
-  const areaFontSize = Math.max(18, Math.round(26 * Math.pow(scaleFactor, 0.4)))
+  const areaFontSize = Math.max(16, Math.round(22 * Math.pow(scaleFactor, 0.4)))
   const productClipPrefix = useId().replace(/:/g, '')
   const placed = points.filter((p) => p.rx !== null && p.ry !== null)
   const placedNodes = placed.map((p, index) => {
@@ -161,26 +161,31 @@ export function PlanFigure({
           ? areas.map((a) => {
               const [lx, ly] = planAreaLabelAt(a)
               return (
-                <g key={a.id}>
+                <g key={a.id} data-plan-area={a.id}>
                   <polygon
                     points={planAreaOutline(a)
                       .map(([x, y]) => `${x * W},${y * H}`)
                       .join(' ')}
-                    fill="#0f172a"
-                    fillOpacity={0.025}
-                    stroke="#64748b"
-                    strokeWidth={2.4}
+                    fill="#64748b"
+                    fillOpacity={0.012}
+                    stroke="#94a3b8"
+                    strokeOpacity={0.34}
+                    strokeWidth={1.4}
+                    strokeDasharray="10 8"
                     strokeLinejoin="round"
                   />
                   <text
                     x={lx * W + 12}
-                    y={ly * H + areaFontSize + 8}
+                    y={ly * H + areaFontSize + 6}
                     fontSize={areaFontSize}
-                    fontWeight={600}
-                    fill="#475569"
-                    stroke="#fff"
-                    strokeWidth={6}
+                    fontWeight={500}
+                    fill="#64748b"
+                    fillOpacity={0.62}
+                    stroke="#ffffff"
+                    strokeOpacity={0.82}
+                    strokeWidth={4}
                     paintOrder="stroke"
+                    strokeLinejoin="round"
                   >
                     {a.name}
                   </text>

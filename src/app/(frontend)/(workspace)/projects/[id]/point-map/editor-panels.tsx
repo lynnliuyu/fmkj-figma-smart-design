@@ -232,6 +232,8 @@ export function AreasPanel({
   onAdd,
   onFocus,
   readOnly,
+  areasVisible = true,
+  onShowAreas,
 }: {
   sheets: SheetInfo[]
   areas: AreaInfo[]
@@ -241,6 +243,8 @@ export function AreasPanel({
   onAdd: (areaType: string) => void
   onFocus: (areaId: string) => void
   readOnly: boolean
+  areasVisible?: boolean
+  onShowAreas?: () => void
 }) {
   const [type, setType] = useState('living')
   const groups = [
@@ -253,6 +257,23 @@ export function AreasPanel({
   ].filter((g) => g.items.length)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {!areasVisible ? (
+        <div
+          data-slot="areas-panel-hidden-notice"
+          className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground"
+        >
+          <span>画布区域框已隐藏（不影响归属与报价）</span>
+          {onShowAreas ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 shrink-0 px-2 text-xs text-primary"
+              onClick={onShowAreas}
+              label="显示"
+            />
+          ) : null}
+        </div>
+      ) : null}
       {readOnly ? null : (
         <div className="border-b border-border px-3.5 py-3">
           <div className="flex gap-2">

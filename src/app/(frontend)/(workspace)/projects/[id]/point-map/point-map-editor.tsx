@@ -5,7 +5,7 @@ import { useTheme } from 'next-themes'
 import { useWorkspaceChrome } from '@/components/workspace-chrome'
 import { type CanvasContext } from '@/board/canvas/board-canvas'
 import { download, exportSheetPng } from '@/board/canvas/export'
-import { useViewSettings } from '@/board/canvas/use-view-settings'
+import { useViewSettings, type ViewSettingsPatch } from '@/board/canvas/use-view-settings'
 import { fromDeg } from '@/board/core/geometry'
 import { useBoardHistory } from '@/board/core/history'
 import { buildDefaultWallStripPath, isLightStripSymbol } from '@/board/core/light-strip-path'
@@ -435,9 +435,63 @@ function PointMapEditorInner({
     })
   }, [calib, commit, view.grid, setView, showToast])
 
+  const clearSelectedAreas = useCallback(() => {
+    const areaIds = new Set(areasOf(board.current.current.doc).map((a) => a.id))
+    if (!areaIds.size) return
+    setSelection((prev) => {
+      if (![...prev].some((id) => areaIds.has(id))) return prev
+      return new Set([...prev].filter((id) => !areaIds.has(id)))
+    })
+  }, [board])
+
+  const handleViewChange = useCallback(
+    (patch: ViewSettingsPatch) => {
+      setView(patch)
+      if (patch.layers?.area === false) {
+        clearSelectedAreas()
+        if (tool === 'area') setTool('select')
+      }
+    },
+    [setView, clearSelectedAreas, tool],
+  )
+
+  const ensureAreaLayerVisible = useCallback(
+    (reason = '已自动显示区域框，便于绘制和查看房间轮廓') => {
+      if (view.layers.area) return
+      setView({ layers: { area: true } })
+      showToast({ body: reason })
+    },
+    [view.layers.area, setView, showToast],
+  )
+
+  const toggleAreaLayer = useCallback(() => {
+    if (isOriginalReferenceView) return
+    const nextVisible = !view.layers.area
+    handleViewChange({ layers: { area: nextVisible } })
+    if (!nextVisible) {
+      showToast({ body: '已隐藏区域框（房间归属与报价分组仍完整保留）' })
+    }
+  }, [isOriginalReferenceView, view.layers.area, handleViewChange, showToast])
+
+  const startAreaTool = useCallback(() => {
+    if (canvasReadOnly) return
+    setArmed(null)
+    setTool('area')
+    ensureAreaLayerVisible('已自动显示区域框，便于绘制房间轮廓')
+  }, [canvasReadOnly, ensureAreaLayerVisible])
+
+  const focusArea = useCallback(
+    (areaId: string) => {
+      ensureAreaLayerVisible('已自动显示区域框，便于查看和编辑该房间')
+      vp.focusArea(areaId)
+    },
+    [ensureAreaLayerVisible, vp],
+  )
+
   const addAreaAt = useCallback(
     (cx: number, cy: number, areaType = 'living') => {
       if (canvasReadOnly) return
+      if (!view.layers.area) setView({ layers: { area: true } })
       const r = createArea(
         board.current.current.doc,
         { x: cx - 110, y: cy - 75, w: 220, h: 150 },
@@ -445,9 +499,13 @@ function PointMapEditorInner({
       )
       commit(r.doc)
       setSelection(new Set([r.obj.id]))
-      showToast({ body: '已添加区域：拖动顶点调整形状，拖动边的中点可以加顶点' })
+      showToast({
+        body: view.layers.area
+          ? '已添加区域：拖动顶点调整形状，拖动边的中点可以加顶点'
+          : '已自动显示区域框并添加区域：拖动顶点调整形状，拖动边的中点可以加顶点',
+      })
     },
-    [canvasReadOnly, board, commit, showToast],
+    [canvasReadOnly, view.layers.area, setView, board, commit, showToast],
   )
 
   const addArea = useCallback(
@@ -597,12 +655,13 @@ function PointMapEditorInner({
     tool,
     setTool,
     view,
-    setView,
+    setView: handleViewChange,
     board,
     doc,
     hidden,
     viewportRef: vp.viewportRef,
     startCalibrate,
+    startAreaTool,
     removeIds,
     duplicate,
     rotate,
@@ -673,12 +732,15 @@ function PointMapEditorInner({
         armed={armed}
         setArmed={setArmed}
         startCalibrate={startCalibrate}
+        startAreaTool={startAreaTool}
+        onToggleAreaLayer={toggleAreaLayer}
+        isOriginalReferenceView={isOriginalReferenceView}
         setTool={setTool}
         board={board}
         zoomBy={vp.zoomBy}
         zoomPct={vp.zoomPct}
         view={view}
-        setView={setView}
+        setView={handleViewChange}
         scope={scope}
         setScope={setScope}
         setSelection={setSelection}
@@ -802,7 +864,9 @@ function PointMapEditorInner({
           armed={armed}
           activeSheet={vp.activeSheet}
           addArea={addArea}
-          focusArea={vp.focusArea}
+          focusArea={focusArea}
+          areasVisible={view.layers.area}
+          onShowAreas={() => handleViewChange({ layers: { area: true } })}
           platform={platform}
           selecting={session.selecting}
           saving={session.saving}
