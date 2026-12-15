@@ -287,7 +287,7 @@ export function createModelSpecialsFxSubsystem(opts: {
           on = Boolean(app?.on);
       }
       lifecycle.setActive(on && !hidden, first || hidden);
-      const { powerLevel } = lifecycle.step(dt);
+      const { powerLevel } = lifecycle.step(kind === 'tv' && on ? dt * 2.2 : dt);
       if (powerLevel === 0 && !g.visible) return;
       g.visible = powerLevel > 0;
       effect.update(elapsed, powerLevel, app?.mode);

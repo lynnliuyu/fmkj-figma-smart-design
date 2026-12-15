@@ -71,9 +71,9 @@ interface ThemePalette {
  */
 const PALETTES: Record<StudioTheme, ThemePalette> = {
   night: {
-    wallSolid: 0xc2b8aa,
+    wallSolid: 0xd1c8bb,
     wallGlass: 0x626e80,
-    wallSheen: 0x9b958b,
+    wallSheen: 0xa69f94,
     // 6 类建筑高定精装地坪（低彩度基色叠加强化宽板实木/卡拉拉石纹 PBR 贴图，自然承接 2700K 暖光反光）
     floor: 0xbdb6ac,
     floorWood: 0xb6afa6,
@@ -98,15 +98,15 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     fridgeTrim: 0x32353b,
     applianceMist: 0x33373f,
     applianceGunmetal: 0x1e2127,
-    // 床品：五星酒店墨绿织物 + 温润燕麦米白床品（对标高定套房软装调性）
+    // 床品：温润燕麦米白床品 + 焦糖棕/暖雾灰亚麻搭毯（高定酒店软装，去生硬偏绿）
     bedFrame: 0x5c4f44,
     bedLinens: 0xbeb7ab,
-    bedThrowMaster: 0x3b493f,
-    bedThrowGuest: 0x525a55,
-    // 客厅软装与台面：墨绿高定织物沙发 + 燕麦抱枕 + 卡拉拉白大理石 + 温润胡桃木
-    sofaFabric: 0x4b584e,
-    sofaPillow: 0x9c8b78,
-    rugFabric: 0x767067,
+    bedThrowMaster: 0x9b7556,
+    bedThrowGuest: 0x867e74,
+    // 客厅软装与台面：高定暖灰亚麻织物沙发 + 焦糖棕亚麻抱枕 + 卡拉拉白大理石 + 温润胡桃木（去塑料偏绿感）
+    sofaFabric: 0x7b756d,
+    sofaPillow: 0x9e7454,
+    rugFabric: 0x7a736a,
     stoneCounter: 0xb4afa7,
     woodLight: 0x9a846c,
     woodWalnut: 0x6a5342,

@@ -125,7 +125,8 @@ const STANDARD_TOUR_ACTS: readonly FirstPersonTourActSpec[] = [
     subtitle: '主灯柔灭 · 窗帘闭拢 · 75寸巨幕与背墙氛围光亮起',
     startSec: 9.5,
     endSec: 16.0,
-    smartTriggerSec: 12.9,
+    // 提前在转身面朝电视墙瞬间利落点亮影院模式与 4K 巨幕，避免落座后仍见黑屏
+    smartTriggerSec: 11.85,
   },
   {
     index: 3,
@@ -212,21 +213,21 @@ const RESIDENCE_110_SCRIPT: FirstPersonTourScript = {
     { t: 13.75, pos: [8.86, 1.08, 4.76], target: [8.50, 1.22, 7.03], fov: 58 },
     { t: 15.0, pos: [8.82, 1.08, 4.78], target: [8.50, 1.22, 7.03], fov: 58 },
     { t: 16.0, pos: [8.86, 1.08, 4.76], target: [8.50, 1.22, 7.03], fov: 58 },
-    // ④ 起身离开客厅 → 步入客餐厅通往卧区过道，人到灯亮（展现过道纵深与客厅低照度对比） (16.0 – 20.5s)
-    { t: 17.0, pos: [8.42, 1.60, 4.94], target: [5.95, 1.44, 4.75], fov: 60 },
-    { t: 18.2, pos: [7.38, 1.60, 5.02], target: [5.15, 1.44, 4.55], fov: 60 },
-    { t: 19.35, pos: [6.70, 1.60, 4.72], target: [5.35, 1.44, 3.85], fov: 60 },
-    { t: 20.5, pos: [6.32, 1.60, 4.08], target: [6.32, 1.44, 3.05], fov: 60 },
+    // ④ 起身离开客厅 → 避开前景餐椅步入客餐厅通往卧区过道，展现清晰过道纵深与远端开放厨房柔光 (16.0 – 20.5s)
+    { t: 17.0, pos: [8.38, 1.60, 4.96], target: [5.40, 1.48, 4.35], fov: 60 },
+    { t: 18.2, pos: [6.96, 1.62, 4.98], target: [4.05, 1.52, 4.10], fov: 60 },
+    { t: 19.35, pos: [6.56, 1.62, 4.14], target: [3.65, 1.50, 3.92], fov: 58 },
+    { t: 20.5, pos: [6.28, 1.60, 4.00], target: [6.25, 1.44, 2.95], fov: 60 },
     // ⑤ 停步推开主卧门 D_MASTER → 步入主卧点亮暖光并环顾大床、飘窗与玻璃展柜 (20.5 – 25.5s)
-    { t: 21.6, pos: [6.32, 1.60, 4.02], target: [6.55, 1.44, 2.55], fov: 60 },
+    { t: 21.6, pos: [6.32, 1.60, 3.98], target: [6.55, 1.44, 2.55], fov: 60 },
     { t: 22.9, pos: [6.42, 1.60, 2.74], target: [8.45, 1.28, 1.65], fov: 60 },
     { t: 24.2, pos: [7.28, 1.60, 2.56], target: [9.15, 1.18, 1.45], fov: 60 },
-    { t: 25.5, pos: [7.34, 1.58, 2.22], target: [9.35, 1.24, 2.35], fov: 60 },
-    // ⑥ 走到床边平滑上床倚靠/躺卧（眼高 1.02m 斜望闭合夜色飘窗、顶棚灯槽与 2700K 起夜微光）启动睡眠模式 (25.5 – 30.5s)
-    { t: 26.6, pos: [7.42, 1.52, 1.54], target: [9.05, 1.18, 1.48], fov: 60 },
-    { t: 27.9, pos: [8.46, 1.02, 0.94], target: [10.30, 1.38, 1.85], fov: 60 },
-    { t: 29.3, pos: [8.48, 1.02, 0.94], target: [10.35, 1.44, 1.88], fov: 60 },
-    { t: 30.5, pos: [8.48, 1.02, 0.94], target: [10.35, 1.42, 1.88], fov: 60 },
+    { t: 25.5, pos: [7.34, 1.58, 2.28], target: [9.25, 1.18, 1.65], fov: 60 },
+    // ⑥ 步至床尾低位斜拍主卧睡眠模式（清晰呈现 2700K 床底环绕地洗微光、哑光胡桃木格栅与柔褶闭合窗帘，零窗帘遮挡） (25.5 – 30.5s)
+    { t: 26.6, pos: [7.26, 1.38, 2.52], target: [8.92, 0.92, 1.48], fov: 60 },
+    { t: 27.9, pos: [7.18, 1.06, 2.64], target: [8.96, 0.72, 1.38], fov: 60 },
+    { t: 29.3, pos: [7.18, 1.06, 2.64], target: [8.96, 0.72, 1.38], fov: 60 },
+    { t: 30.5, pos: [7.18, 1.06, 2.64], target: [8.96, 0.72, 1.38], fov: 60 },
   ],
 };
 
@@ -287,11 +288,11 @@ const VILLA_180_SCRIPT: FirstPersonTourScript = {
     { t: 22.9, pos: [3.15, 1.60, 3.92], target: [1.45, 1.18, 2.35], fov: 60 },
     { t: 24.2, pos: [2.75, 1.60, 3.35], target: [1.22, 1.10, 2.25], fov: 60 },
     { t: 25.5, pos: [2.65, 1.58, 2.85], target: [1.45, 1.15, 4.45], fov: 60 },
-    // ⑥ 走到床旁平滑上床倚靠/躺卧并启动睡眠模式 (25.5 – 30.5s)
-    { t: 26.6, pos: [2.35, 1.48, 2.75], target: [1.25, 1.05, 2.25], fov: 60 },
-    { t: 27.9, pos: [0.82, 0.98, 2.25], target: [3.10, 1.32, 3.35], fov: 60 },
-    { t: 29.3, pos: [0.82, 0.98, 2.25], target: [3.20, 1.40, 3.15], fov: 60 },
-    { t: 30.5, pos: [0.82, 0.98, 2.25], target: [3.18, 1.38, 3.20], fov: 60 },
+    // ⑥ 退至床尾低位斜拍主卧睡眠模式，完整呈现 2700K 床底地洗与暖光格栅
+    { t: 26.6, pos: [2.78, 1.36, 3.22], target: [1.32, 0.88, 2.22], fov: 60 },
+    { t: 27.9, pos: [2.95, 1.08, 3.55], target: [1.38, 0.72, 2.20], fov: 60 },
+    { t: 29.3, pos: [2.95, 1.08, 3.55], target: [1.38, 0.72, 2.20], fov: 60 },
+    { t: 30.5, pos: [2.95, 1.08, 3.55], target: [1.38, 0.72, 2.20], fov: 60 },
   ],
 };
 
@@ -576,6 +577,7 @@ export function buildTourActCommands(
       setLightsByPredicate((_roomId, rt) => {
         if (rt === 'entry') return { on: true, brightness: 86, kelvin: 2900 };
         if (rt === 'dining' || rt === 'hallway') return { on: true, brightness: 84, kelvin: 2950 };
+        if (rt === 'kitchen') return { on: true, brightness: 26, kelvin: 3000 };
         return { on: false };
       });
       setCurtains(32);
@@ -599,6 +601,7 @@ export function buildTourActCommands(
         if (rt === 'living' || rt === 'living_dining' || rt === 'dining' || rt === 'hallway') {
           return { on: true, brightness: 84, kelvin: 2950 };
         }
+        if (rt === 'kitchen') return { on: true, brightness: 34, kelvin: 3000 };
         return { on: false };
       });
       setCurtains(78);
@@ -639,8 +642,9 @@ export function buildTourActCommands(
           if (rt === 'living' || rt === 'living_dining') return { on: true, brightness: 12, kelvin: 2700 };
           return { on: false };
         }
-        // 110㎡ 开放式餐客过道：精准点亮餐厅/过道通道区，客厅保持极低照度
+        // 110㎡ 开放式餐客过道：精准点亮餐厅/过道通道区，开放厨房给柔和基础暖光，客厅保持极低照度
         if (rt === 'dining') return { on: true, brightness: 84, kelvin: 3000 };
+        if (rt === 'kitchen') return { on: true, brightness: 28, kelvin: 2950 };
         if (rt === 'entry') return { on: true, brightness: 24, kelvin: 2800 };
         if (rt === 'living' || rt === 'living_dining') return { on: true, brightness: 12, kelvin: 2700 };
         return { on: false };
@@ -674,17 +678,17 @@ export function buildTourActCommands(
     }
 
     case 'bed_sleep': {
-      // ⑥ 上床 · 睡眠模式：主卧与全屋顶灯柔灭、主卧窗帘闭合、仅留 2700K 地脚/床底起夜微光
+      // ⑥ 睡眠模式：主卧与全屋顶灯柔灭、主卧窗帘闭合、清晰保留 2700K 地脚与床底环绕起夜暖光
       cmds.push({ type: 'scene', sceneId: 'night' });
       setTvs(false);
       setLightsByPredicate(() => ({ on: false }));
       setCurtains(0);
       setStrips((zone) => {
-        if (zone === 'bed_headboard') return { on: true, brightness: 28, kelvin: 2700 };
-        if (zone === 'ceiling_cove') return { on: true, brightness: 22, kelvin: 2700 };
+        if (zone === 'bed_headboard') return { on: true, brightness: 68, kelvin: 2700 };
+        if (zone === 'ceiling_cove') return { on: true, brightness: 18, kelvin: 2700 };
         return { on: false };
       });
-      cmds.push({ type: 'baseboard', on: true, brightness: 28 });
+      cmds.push({ type: 'baseboard', on: true, brightness: 30 });
       return cmds;
     }
   }

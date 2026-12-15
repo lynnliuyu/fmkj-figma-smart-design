@@ -4,11 +4,14 @@ import {
   Box,
   ChevronLeft,
   ChevronRight,
+  Cpu,
+  Eye,
   Maximize2,
   Orbit,
   Power,
   Search,
   Sparkles,
+  ZoomIn,
 } from 'lucide-react';
 import { GLB_ASSET_OVERRIDES } from '../core/glbAdapter';
 import type { AssetDefinition } from '../core/types';
@@ -16,6 +19,28 @@ import { ALL_ASSETS } from './registry';
 import { catalogGroups, filterCatalog, type CatalogSection } from './assetLabCatalog';
 import type { ModelSource } from './assetLabModel';
 import { createCatalogStudio } from './assetLabStudio';
+import {
+  BLENDER_HARDWARE_GLBS,
+  findBlenderHardwareById,
+  type BlenderHardwareAsset,
+} from './blenderHardwareCatalog';
+import {
+  createBlenderHardwareStudio,
+  type HardwareCameraViewKey,
+  type HardwareStudioTelemetry,
+} from './blenderHardwareStudio';
+
+type LabViewMode = 'showcase' | 'catalog' | 'hardware';
+
+function readInitialLabParams(): { view: LabViewMode; hardwareModelId: string | null } {
+  if (typeof window === 'undefined') return { view: 'showcase', hardwareModelId: null };
+  const params = new URLSearchParams(window.location.search);
+  const tab = params.get('tab');
+  const model = params.get('model');
+  if (tab === 'hardware') return { view: 'hardware', hardwareModelId: model };
+  if (tab === 'catalog') return { view: 'catalog', hardwareModelId: null };
+  return { view: 'showcase', hardwareModelId: model };
+}
 
 interface Props {
   onExitLab: () => void;
@@ -24,7 +49,8 @@ interface Props {
 }
 
 export function AssetLabGallery({ onExitLab, slotCount, children }: Props) {
-  const [catalog, setCatalog] = useState(false);
+  const initial = readInitialLabParams();
+  const [view, setView] = useState<LabViewMode>(initial.view);
   return (
     <section className="asset-lab-shell" data-slot="asset-fx-lab">
       <header className="asset-lab-topbar">
@@ -35,28 +61,38 @@ export function AssetLabGallery({ onExitLab, slotCount, children }: Props) {
           <button
             type="button"
             data-action="lab-showcase"
-            aria-pressed={!catalog}
-            onClick={() => setCatalog(false)}
+            aria-pressed={view === 'showcase'}
+            onClick={() => setView('showcase')}
           >
             智控特效展台 ({slotCount})
           </button>
           <button
             type="button"
             data-action="lab-catalog"
-            aria-pressed={catalog}
-            onClick={() => setCatalog(true)}
+            aria-pressed={view === 'catalog'}
+            onClick={() => setView('catalog')}
           >
             全屋模型总库 ({ALL_ASSETS.length})
+          </button>
+          <button
+            type="button"
+            data-action="lab-hardware"
+            aria-pressed={view === 'hardware'}
+            onClick={() => setView('hardware')}
+          >
+            <Cpu size={13} />
+            产品库精模硬件 ({BLENDER_HARDWARE_GLBS.length})
           </button>
         </nav>
         <button type="button" className="asset-lab-exit-btn" onClick={onExitLab} title="返回 3D 户型空间">
           <ArrowLeft size={13} /> 返回空间
         </button>
       </header>
-      <section className="asset-lab-view" hidden={catalog}>
+      <section className="asset-lab-view" hidden={view !== 'showcase'}>
         {children}
       </section>
-      {catalog && <Catalog />}
+      {view === 'catalog' && <Catalog />}
+      {view === 'hardware' && <BlenderHardwareGallery initialModelId={initial.hardwareModelId} />}
     </section>
   );
 }
@@ -265,5 +301,246 @@ function CatalogStage({
         </nav>
       </footer>
     </main>
+  );
+}
+
+declare global {
+  interface Window {
+    __BLENDER_HARDWARE_LAB__?: {
+      telemetry: HardwareStudioTelemetry;
+      catalogIds: string[];
+      selectModel: (id: string) => void;
+      setPreset: (preset: HardwareCameraViewKey) => void;
+    };
+  }
+}
+
+function BlenderHardwareGallery({ initialModelId }: { initialModelId: string | null }) {
+  const [selected, setSelected] = useState<BlenderHardwareAsset>(() => findBlenderHardwareById(initialModelId));
+  const [preset, setPreset] = useState<HardwareCameraViewKey>('hero');
+  const [rotating, setRotating] = useState(false);
+  const [telemetry, setTelemetry] = useState<HardwareStudioTelemetry>({
+    modelId: selected.id,
+    glbUrl: selected.glbUrl,
+    status: 'loading',
+    meshes: 0,
+    triangles: 0,
+    materials: 0,
+    drawCalls: 0,
+    loadMs: 0,
+  });
+
+  const hostRef = useRef<HTMLElement>(null);
+  const studioRef = useRef<ReturnType<typeof createBlenderHardwareStudio> | null>(null);
+  const index = Math.max(0, BLENDER_HARDWARE_GLBS.findIndex((item) => item.id === selected.id));
+
+  useLayoutEffect(() => {
+    const studio = createBlenderHardwareStudio(hostRef.current!);
+    studioRef.current = studio;
+    return () => {
+      studio.dispose();
+      studioRef.current = null;
+      delete window.__BLENDER_HARDWARE_LAB__;
+    };
+  }, []);
+
+  useEffect(() => {
+    setPreset('hero');
+    setRotating(false);
+    void studioRef.current?.select(selected, (next) => {
+      setTelemetry(next);
+    });
+  }, [selected]);
+
+  useEffect(() => {
+    window.__BLENDER_HARDWARE_LAB__ = {
+      telemetry,
+      catalogIds: BLENDER_HARDWARE_GLBS.map((item) => item.id),
+      selectModel: (id: string) => setSelected(findBlenderHardwareById(id)),
+      setPreset: (nextPreset: HardwareCameraViewKey) => {
+        setPreset(nextPreset);
+        setRotating(false);
+        studioRef.current?.setPreset(nextPreset);
+      },
+    };
+  }, [telemetry]);
+
+  const stepModel = (offset: number) => {
+    const nextIdx = (index + offset + BLENDER_HARDWARE_GLBS.length) % BLENDER_HARDWARE_GLBS.length;
+    setSelected(BLENDER_HARDWARE_GLBS[nextIdx]);
+  };
+
+  const applyPreset = (nextPreset: HardwareCameraViewKey) => {
+    setPreset(nextPreset);
+    setRotating(false);
+    studioRef.current?.setPreset(nextPreset);
+  };
+
+  const { width, height, depth } = selected.dimensionsMm;
+
+  return (
+    <section className="asset-lab-view asset-catalog hardware-lab-view" data-slot="lab-hardware">
+      <aside className="asset-lab-sidebar" aria-label="产品库精模硬件列表">
+        <header className="asset-lab-header">
+          <h1 className="asset-lab-title">产品库精模硬件</h1>
+          <p className="asset-lab-subtitle">Blender 原生 PBR · 本地离线 Draco GLB</p>
+        </header>
+        <section className="asset-lab-list">
+          <section className="asset-lab-group">
+            <h2 className="asset-lab-group-title">
+              智能中控与墙壁开关 · {BLENDER_HARDWARE_GLBS.length}
+            </h2>
+            <section className="asset-lab-group-items">
+              {BLENDER_HARDWARE_GLBS.map((item) => {
+                const isSelected = item.id === selected.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-hardware-model={item.id}
+                    className={isSelected ? 'asset-lab-item hardware-card selected' : 'asset-lab-item hardware-card'}
+                    aria-current={isSelected}
+                    onClick={() => setSelected(item)}
+                  >
+                    <span className="hardware-card-main">
+                      <span className="hardware-card-meta">
+                        <strong>{item.brand}</strong> · {item.categoryZh}
+                      </span>
+                      <span className="hardware-card-title">{item.nameZh}</span>
+                      <span className="hardware-card-dims">
+                        {item.dimensionsMm.width}×{item.dimensionsMm.height}×{item.dimensionsMm.depth} mm ·{' '}
+                        {item.fileSizeKb} KB Draco
+                      </span>
+                    </span>
+                    <small className="hardware-card-badge">GLB</small>
+                  </button>
+                );
+              })}
+            </section>
+          </section>
+          <section className="hardware-ext-slot-note" aria-label="扩展槽说明">
+            <strong>可扩展产线槽位</strong>
+            <p>
+              放入 <code>models/hardware/*.glb</code> 并在 <code>BLENDER_HARDWARE_GLBS</code> 追加 1
+              项即可接入新精模，严格零外部 CDN。
+            </p>
+          </section>
+        </section>
+      </aside>
+      <main
+        className="catalog-stage hardware-softbox-stage"
+        data-slot="hardware-glb-stage"
+        data-model-id={selected.id}
+        data-status={telemetry.status}
+      >
+        <header>
+          <section aria-live="polite">
+            <span className="hardware-eyebrow">
+              {selected.brand} · {selected.sku} · {selected.categoryZh}
+            </span>
+            <h1>{selected.nameZh}</h1>
+            <p>
+              <Cpu size={14} />
+              {telemetry.status === 'ready'
+                ? `Blender 原生 PBR · 本地 Draco 离线解码 · ${telemetry.materials} 材质 / ${telemetry.triangles.toLocaleString()} 三角面 / ${telemetry.drawCalls} DC`
+                : telemetry.status === 'error'
+                  ? `GLB 载入失败：${telemetry.errorMessage ?? '未知错误'}`
+                  : '正在通过本地 Draco 解码器载入 Blender GLB…'}
+            </p>
+          </section>
+          <nav aria-label="切换硬件模型">
+            <button
+              type="button"
+              aria-label="上一款硬件"
+              disabled={BLENDER_HARDWARE_GLBS.length < 2}
+              onClick={() => stepModel(-1)}
+            >
+              <ChevronLeft size={17} />
+            </button>
+            <output>
+              {index + 1} / {BLENDER_HARDWARE_GLBS.length}
+            </output>
+            <button
+              type="button"
+              aria-label="下一款硬件"
+              disabled={BLENDER_HARDWARE_GLBS.length < 2}
+              onClick={() => stepModel(1)}
+            >
+              <ChevronRight size={17} />
+            </button>
+          </nav>
+        </header>
+        <figure ref={hostRef} aria-label={`${selected.nameZh} 柔光箱 3D 转台，可拖动旋转、滚轮缩放`} />
+        <footer>
+          <section className="catalog-spec hardware-spec-block">
+            <small>
+              物理尺寸（宽 × 高 × 厚） · {selected.materialNote}
+            </small>
+            <strong>
+              {width} × {height} × {depth} mm
+            </strong>
+            <span className="hardware-finish-tags">
+              {selected.finishTags.map((tag) => (
+                <em key={tag}>{tag}</em>
+              ))}
+            </span>
+          </section>
+          <nav aria-label="影棚镜头与转台控制">
+            <button
+              type="button"
+              data-action="hardware-preset-hero"
+              aria-pressed={preset === 'hero' && !rotating}
+              onClick={() => applyPreset('hero')}
+            >
+              <Eye size={14} />
+              3/4 精修
+            </button>
+            <button
+              type="button"
+              data-action="hardware-preset-front"
+              aria-pressed={preset === 'front' && !rotating}
+              onClick={() => applyPreset('front')}
+            >
+              <Box size={14} />
+              正面平视
+            </button>
+            <button
+              type="button"
+              data-action="hardware-preset-macro"
+              aria-pressed={preset === 'macro' && !rotating}
+              onClick={() => applyPreset('macro')}
+            >
+              <ZoomIn size={14} />
+              微距细节
+            </button>
+            <button
+              type="button"
+              data-action="hardware-rotate"
+              aria-pressed={rotating}
+              onClick={() => {
+                const next = !rotating;
+                setRotating(next);
+                studioRef.current?.setAutoRotate(next);
+              }}
+            >
+              <Orbit size={14} />
+              {rotating ? '暂停旋转' : '360° 旋转'}
+            </button>
+            <button
+              type="button"
+              data-action="hardware-reset"
+              onClick={() => {
+                setPreset('hero');
+                setRotating(false);
+                studioRef.current?.reset();
+              }}
+            >
+              <Maximize2 size={14} />
+              复位
+            </button>
+          </nav>
+        </footer>
+      </main>
+    </section>
   );
 }
