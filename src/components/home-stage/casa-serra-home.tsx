@@ -15,12 +15,14 @@ import {
 import type { DesktopReleaseManifest } from '@/lib/desktop-release-shared'
 import type {
   Twin3dOutboundDeviceToggled,
+  Twin3dOutboundFirstPersonTourState,
   Twin3dOutboundLoadingProgress,
   Twin3dOutboundPointSelected,
 } from '@/lib/twin3d-payload'
 
 import {
   AmbientAudioButton,
+  FirstPersonTourButton,
   GalleryHeader,
   PlaybackButton,
   SCENES,
@@ -129,6 +131,7 @@ export function CasaSerraHome({
   const [weather, setWeather] = useState<(typeof WEATHER)[number]>(WEATHER[0])
   const [scene, setScene] = useState(SCENES[0])
   const [playing, setPlaying] = useState(false)
+  const [firstPersonTourActive, setFirstPersonTourActive] = useState(false)
   const [preview, setPreview] = useState<AutomationScriptSpec | null>(null)
   const [proposalOpen, setProposalOpen] = useState(false)
   const [wechatOpen, setWechatOpen] = useState(false)
@@ -183,6 +186,13 @@ export function CasaSerraHome({
     setPreview(null)
   }, [])
 
+  const stopFirstPersonTour = useCallback(() => {
+    setFirstPersonTourActive((prev) => {
+      if (prev) engine.current?.controlFirstPersonTour('stop')
+      return false
+    })
+  }, [])
+
   const yieldToUser = useCallback(() => {
     interruptIntro()
     stopPlayback()
@@ -200,24 +210,45 @@ export function CasaSerraHome({
 
   const toggleSmartPanel = useCallback(() => {
     yieldToUser()
+    stopFirstPersonTour()
     setWechatOpen(false)
     setActiveRailPanel((prev) => {
       const nextOpen = prev !== 'smart'
       engine.current?.setSmartPanelOpen(nextOpen)
       return nextOpen ? 'smart' : null
     })
-  }, [yieldToUser])
+  }, [yieldToUser, stopFirstPersonTour])
+
+  const toggleFirstPersonTour = useCallback(() => {
+    if (firstPersonTourActive) {
+      stopFirstPersonTour()
+      return
+    }
+    yieldToUser()
+    closeAllRailPanels()
+    setWechatOpen(false)
+    setProposalOpen(false)
+    setFirstPersonTourActive(true)
+    engine.current?.controlFirstPersonTour('start')
+    pushLog({
+      category: '第一人称漫游',
+      title: `沉浸漫游 · ${demoLabelFor(demo)}`,
+      detail: '远景入户 → 回家 → 影院 → 过道感应 → 主卧 → 睡眠',
+      tone: 'scene',
+    })
+  }, [firstPersonTourActive, stopFirstPersonTour, yieldToUser, closeAllRailPanels, pushLog, demo])
 
   const handleWechatOpenChange = useCallback(
     (next: boolean) => {
       if (next) {
         yieldToUser()
+        stopFirstPersonTour()
         closeAllRailPanels()
         setProposalOpen(false)
       }
       setWechatOpen(next)
     },
-    [closeAllRailPanels, yieldToUser],
+    [closeAllRailPanels, yieldToUser, stopFirstPersonTour],
   )
 
   useEffect(() => {
@@ -462,6 +493,7 @@ export function CasaSerraHome({
   function selectDemo(next: HomeDemoId) {
     if (next === demo) return
     stopPlayback()
+    stopFirstPersonTour()
     closeAllRailPanels()
     setWechatOpen(false)
     setViewMode('2d')
@@ -483,6 +515,7 @@ export function CasaSerraHome({
 
   function cycleWeather() {
     yieldToUser()
+    stopFirstPersonTour()
     const next = nextWeather(weather)
     setWeather(next)
     pushLog({
@@ -495,6 +528,7 @@ export function CasaSerraHome({
 
   function handlePresetTime(preset: SolarTimePreset) {
     yieldToUser()
+    stopFirstPersonTour()
     setSolarHour(preset.solarHour)
     dispatchSolarTheme(preset.solarHour, weather.id, true)
     pushLog({
@@ -549,6 +583,13 @@ export function CasaSerraHome({
     setActiveRailPanel((prev) => (open ? 'smart' : prev === 'smart' ? null : prev))
   }, [])
 
+  const handleFirstPersonTourStateChange = useCallback(
+    (msg: Twin3dOutboundFirstPersonTourState) => {
+      setFirstPersonTourActive(msg.active)
+    },
+    [],
+  )
+
   const loadingPercent = loadingProgress ? Math.min(100, Math.max(0, loadingProgress.percent)) : 0
   const loadingStage = loadingProgress?.stage || '正在加载 3D 空间…'
   const showCurtain = failed || curtainState !== 'hidden'
@@ -566,6 +607,7 @@ export function CasaSerraHome({
         data-weather={weather.id}
         data-standard-scene={scene.sceneId}
         data-auto-playing={playing}
+        data-first-person-tour={firstPersonTourActive}
         data-intro-phase={introPhase}
         data-curtain-state={curtainState}
         data-proposal-open={proposalOpen}
@@ -609,6 +651,7 @@ export function CasaSerraHome({
             onDeviceToggled={handleDeviceToggled}
             onSmartPanelStateChange={handleSmartPanelStateChange}
             onViewModeChanged={handleViewModeChanged}
+            onFirstPersonTourStateChange={handleFirstPersonTourStateChange}
           />
         )}
         {showCurtain && (
@@ -654,6 +697,7 @@ export function CasaSerraHome({
           onDemo={selectDemo}
           onProposal={() => {
             yieldToUser()
+            stopFirstPersonTour()
             closeAllRailPanels()
             setWechatOpen(false)
             setProposalOpen(true)
@@ -676,6 +720,7 @@ export function CasaSerraHome({
                   onOpenChange={(next) => {
                     if (next) {
                       yieldToUser()
+                      stopFirstPersonTour()
                       setWechatOpen(false)
                       if (smartPanelOpen) engine.current?.setSmartPanelOpen(false)
                       setActiveRailPanel('time')
@@ -694,11 +739,16 @@ export function CasaSerraHome({
                     if (playing || preview) stopPlayback()
                     else {
                       interruptIntro()
+                      stopFirstPersonTour()
                       closeAllRailPanels()
                       setWechatOpen(false)
                       setPlaying(true)
                     }
                   }}
+                />
+                <FirstPersonTourButton
+                  active={firstPersonTourActive}
+                  onToggle={toggleFirstPersonTour}
                 />
               </fieldset>
             )}
@@ -715,7 +765,7 @@ export function CasaSerraHome({
             data-slot="gallery-rail"
             disabled={!ready}
             aria-label="全屋智控"
-            inert={proposalOpen || viewMode === '2d' || smartPanelOpen}
+            inert={proposalOpen || viewMode === '2d' || smartPanelOpen || firstPersonTourActive}
           >
             <section className="gallery-rail-actions">
               <SmartControlRailButton open={smartPanelOpen} onToggle={toggleSmartPanel} />

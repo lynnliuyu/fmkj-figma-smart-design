@@ -199,6 +199,11 @@ export const eeveeInboundMessageSchema = createSchema<EeveeInboundMessage>(
     'eevee:set_hud_mode': msg('eevee:set_hud_mode', { hud: vEnum(['default', 'frameless']) }),
     'eevee:set_hero_progress': msg('eevee:set_hero_progress', { progress: vNum({ min: 0, max: 1 }) }),
     'eevee:set_hero_stage': msg('eevee:set_hero_stage', { stage: heroStageEnum, animateMorph: boolOpt, durationSec: durationOpt }),
+    'eevee:first_person_tour': msg('eevee:first_person_tour', {
+      action: vEnum(['start', 'pause', 'resume', 'stop', 'restart', 'jump', 'seek']),
+      actIndex: vOpt(vNum({ min: 0, max: 5 })),
+      timeSec: vOpt(vNum({ min: 0, max: 60 })),
+    }),
     'eevee:command_ack': msg('eevee:command_ack', { requestId: str1, ok: vBool, error: strOpt }),
   }),
 );
@@ -232,6 +237,7 @@ export type EeveeInboundMessage = InboundBase & (
   | { kind: 'eevee:set_hud_mode'; hud: 'default' | 'frameless' }
   | { kind: 'eevee:set_hero_progress'; progress: number }
   | { kind: 'eevee:set_hero_stage'; stage: HeroShowcaseStage; animateMorph?: boolean; durationSec?: number }
+  | { kind: 'eevee:first_person_tour'; action: 'start' | 'pause' | 'resume' | 'stop' | 'restart' | 'jump' | 'seek'; actIndex?: number; timeSec?: number }
   | { kind: 'eevee:command_ack'; requestId: string; ok: boolean; error?: string }
 );
 
@@ -280,6 +286,7 @@ export type EeveeOutboundMessage = OutboundBase & (
   | { kind: 'twin:snapshot_ready'; requestId: string; ok: boolean; dataUrl?: string; width?: number; height?: number; error?: string }
   | { kind: 'twin:hero_wheel'; deltaY: number }
   | { kind: 'twin:loading_progress'; percent: number; stage: string; loadedCount: number; totalCount: number; loadedBytes: number; totalBytes: number; done: boolean }
+  | { kind: 'twin:first_person_tour_state'; active: boolean; status: 'idle' | 'playing' | 'paused' | 'completed'; actIndex: number; actTitle: string; actSubtitle: string; elapsedSec: number; durationSec: number }
 );
 
 /** 校验来自外部 WebSocket / postMessage 的原始 Eevee 消息 */

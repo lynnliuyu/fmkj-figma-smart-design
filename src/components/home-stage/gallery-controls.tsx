@@ -16,6 +16,7 @@ import {
   CloudRain,
   CloudSnow,
   Film,
+  Footprints,
   House,
   MessageCircle,
   MoonStar,
@@ -362,6 +363,35 @@ export function PlaybackButton({ playing, onToggle }: { playing: boolean; onTogg
         <Icon aria-hidden className="size-3" fill="currentColor" strokeWidth={1.5} />
       )}
       <strong aria-hidden>{playing ? '暂停' : '演示'}</strong>
+    </button>
+  )
+}
+
+/** 顶栏一线无框「漫游」：第一人称 6 幕智能生活沉浸体验入口（#667） */
+export function FirstPersonTourButton({
+  active,
+  onToggle,
+}: {
+  active: boolean
+  onToggle: () => void
+}) {
+  const label = active ? '退出第一人称漫游' : '第一人称漫游'
+  return (
+    <button
+      type="button"
+      className="gallery-play gallery-tour"
+      data-action="first-person-tour-toggle"
+      aria-label={label}
+      title={label}
+      aria-pressed={active}
+      onClick={onToggle}
+    >
+      {active ? (
+        <i aria-hidden className="gallery-play-pulse" />
+      ) : (
+        <Footprints aria-hidden className="size-3.5" strokeWidth={1.6} />
+      )}
+      <strong aria-hidden>{active ? '退出' : '漫游'}</strong>
     </button>
   )
 }

@@ -114,6 +114,13 @@ export interface StudioEngineSnapshot {
   /** 官网首页连续滚轮进度（0..1，null 表示非连续滚轮模式） */
   heroProgress: number | null;
   heroProgressSeq: number;
+  /** 宿主触发的第一人称沉浸漫游指令请求（#667） */
+  firstPersonTourRequest: {
+    seq: number;
+    action: 'start' | 'pause' | 'resume' | 'stop' | 'restart' | 'jump' | 'seek';
+    actIndex?: number;
+    timeSec?: number;
+  } | null;
 }
 
 export interface StudioEngineOptions {
@@ -285,6 +292,8 @@ export class FloorPlanStudioEngine {
   private visualFlagsSeq = 0;
   private heroProgress: number | null = null;
   private heroProgressSeq = 0;
+  private firstPersonTourReqSeq = 0;
+  private firstPersonTourRequest: StudioEngineSnapshot['firstPersonTourRequest'] = null;
 
   constructor(options: StudioEngineOptions) {
     this.plan = options.initialPlan;
@@ -363,6 +372,7 @@ export class FloorPlanStudioEngine {
       visualFlagsSeq: this.visualFlagsSeq,
       heroProgress: this.heroProgress,
       heroProgressSeq: this.heroProgressSeq,
+      firstPersonTourRequest: this.firstPersonTourRequest,
     };
   }
 
@@ -1193,6 +1203,16 @@ export class FloorPlanStudioEngine {
         this.notify();
         return;
 
+      case 'eevee:first_person_tour':
+        this.firstPersonTourRequest = {
+          seq: ++this.firstPersonTourReqSeq,
+          action: msg.action,
+          ...(msg.actIndex !== undefined ? { actIndex: msg.actIndex } : {}),
+          ...(msg.timeSec !== undefined ? { timeSec: msg.timeSec } : {}),
+        };
+        this.notify();
+        return;
+
       case 'eevee:bind_entities': this.setEntityBindings(msg.bindings); return;
       case 'eevee:state_patch': this.applyAuthoritativeCommands(msg.commands); return;
       case 'eevee:command_ack': this.settlePendingByRequestId(msg.requestId, msg.ok, msg.error); return;
@@ -1382,6 +1402,32 @@ export class FloorPlanStudioEngine {
   }
   notifyViewModeChanged(viewMode: '2d' | '3d'): void { this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:view_mode_changed', viewMode }); }
   notifySmartPanelState(open: boolean): void { this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'eevee:smart_panel_state', open }); }
+  notifyFirstPersonTourState(payload: {
+    active: boolean;
+    status: 'idle' | 'playing' | 'paused' | 'completed';
+    actIndex: number;
+    actTitle: string;
+    actSubtitle: string;
+    elapsedSec: number;
+    durationSec: number;
+  }): void {
+    this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:first_person_tour_state', ...payload });
+  }
+  /** 仅本地原子施加第一人称漫游剧本的智能状态变更（零回写外部硬件，退出漫游时由 restoreSmartStateSnapshot 完整复原） */
+  applyLocalTourCommands(commands: ReadonlyArray<EeveeDeviceCommand>): void {
+    if (commands.length === 0) return;
+    let next = this.smartState;
+    for (const cmd of commands) {
+      next = applyEeveeCommand(next, cmd, this.compiled);
+    }
+    this.smartState = next;
+    this.notify();
+  }
+  /** 退出第一人称漫游时原子还原进入前的智能家居状态快照 */
+  restoreSmartStateSnapshot(snapshotState: SmartHomeState): void {
+    this.smartState = snapshotState;
+    this.notify();
+  }
   notifyHeroWheel(deltaY: number): void { if (Number.isFinite(deltaY) && deltaY !== 0) this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:hero_wheel', deltaY }); }
   emitSnapshotResult(payload: { requestId: string; ok: boolean; dataUrl?: string; width?: number; height?: number; error?: string }): void {
     this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:snapshot_ready', ...payload });

@@ -1224,3 +1224,199 @@ html, body, #root {
   0%, 100% { opacity: 0.38; transform: scale(0.9); }
   50% { opacity: 1; transform: scale(1.1); }
 }
+
+/* ── Issue #667 · 第一人称沉浸漫游底部极简剧情胶囊 ── */
+.fp-tour-hud {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 42;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  max-width: calc(100vw - 24px);
+  padding: 9px 14px 10px 16px;
+  border-radius: 999px;
+  background: rgba(14, 16, 22, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.44);
+  color: rgba(247, 245, 241, 0.94);
+  font-size: 12.5px;
+  line-height: 1.25;
+  overflow: hidden;
+  user-select: none;
+}
+
+.fp-tour-hud.is-hero {
+  bottom: 44px;
+}
+
+.fp-tour-progress-bar {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.fp-tour-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, rgba(246, 203, 134, 0.72), #f7d79d);
+  transition: width 140ms linear;
+}
+
+.fp-tour-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.fp-tour-badge {
+  color: #f6cf92;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.fp-tour-title {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #f9f7f3;
+  flex-shrink: 0;
+}
+
+.fp-tour-sep {
+  color: rgba(255, 255, 255, 0.28);
+  flex-shrink: 0;
+}
+
+.fp-tour-sub {
+  color: rgba(226, 224, 219, 0.72);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 250px;
+}
+
+.fp-tour-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 0 2px;
+}
+
+.fp-tour-dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  cursor: pointer;
+  transition: transform 160ms ease, background-color 160ms ease, width 180ms ease;
+}
+
+.fp-tour-dot:hover {
+  background: rgba(246, 207, 146, 0.75);
+  transform: scale(1.2);
+}
+
+.fp-tour-dot.is-passed {
+  background: rgba(246, 207, 146, 0.48);
+}
+
+.fp-tour-dot.is-active {
+  width: 18px;
+  background: #f6cf92;
+}
+
+.fp-tour-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.fp-tour-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(248, 246, 242, 0.92);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.fp-tour-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.fp-tour-btn-icon {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+.fp-tour-btn-primary {
+  background: rgba(246, 207, 146, 0.2);
+  border-color: rgba(246, 207, 146, 0.5);
+  color: #fde4b8;
+}
+
+.fp-tour-btn-primary:hover {
+  background: rgba(246, 207, 146, 0.3);
+  border-color: rgba(246, 207, 146, 0.72);
+}
+
+@media (max-width: 960px) {
+  .fp-tour-sep,
+  .fp-tour-sub {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .fp-tour-hud {
+    gap: 8px;
+    padding: 7px 10px 8px 12px;
+    font-size: 11.5px;
+  }
+  .fp-tour-hud.is-hero {
+    bottom: 38px;
+  }
+  .fp-tour-dots {
+    gap: 4px;
+  }
+  .fp-tour-dot {
+    width: 6px;
+    height: 6px;
+  }
+  .fp-tour-dot.is-active {
+    width: 13px;
+  }
+  .fp-tour-btn {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  .fp-tour-btn-icon {
+    width: 24px;
+    padding: 0;
+  }
+}

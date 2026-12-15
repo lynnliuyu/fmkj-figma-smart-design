@@ -199,6 +199,8 @@ export interface SmartEffectsController {
     entityId: string,
     segmentName?: string
   ) => THREE.Object3D | null;
+  /** 第一人称室内吊顶模式：微调无主灯磁吸轨道与筒灯垂向高度紧贴 2.678m 吊顶底面，退出时 100% 归零（#667） */
+  setFirstPersonCeilingMode?: (active: boolean) => void;
   /** 摄像头巡航期间视锥几何体重建次数（预分配原地更新后严格为 0） */
   getCameraGeoRebuildCount?: () => number;
   dispose: () => void;

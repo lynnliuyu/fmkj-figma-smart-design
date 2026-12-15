@@ -13,6 +13,11 @@ import {
   type EeveeProjectTwinPayload, type EngineSyncMode, type EntitySlotDescriptor, type StudioEngineSnapshot,
 } from './eevee';
 import type { ViewDimensionMode } from './smart/blueprintMorph3D';
+import {
+  buildTourActCommands,
+  type FirstPersonTourActKey,
+  type FirstPersonTourHudSnapshot,
+} from './smart/firstPersonTour';
 import type { SelectedSmartDevice } from './smart/smartEffects3D';
 import type { AcMode, SecurityArmMode, SmartHomeState } from './smart/smartHomeTypes';
 import { buildItemFocusTargetMm } from './viewer/deviceFocusCamera';
@@ -38,6 +43,8 @@ import { resolveDeviceShowcaseSnapshot, type DeviceShowcaseSource } from './view
 import {
   FloorPlanViewport, type FocusTargetMm, type RenderQualityProfile, type SnapshotCaptureResult,
 } from './viewer/FloorPlanViewport';
+import { FirstPersonTourHud } from './viewer/FirstPersonTourHud';
+import type { FirstPersonTourControlPayload } from './viewer/firstPersonTourController';
 import type { DirectDeviceControls, ShareViewMode } from './viewer/HudOverlay';
 import {
   computeSceneBounds, normalizeDirectorCameraPose, normalizeStudioOptionsPatch,
@@ -70,6 +77,12 @@ declare global {
       getSceneBounds: () => SceneBoundsSnapshot;
       setStudioOptions: (opts: StudioOptionsPatch) => void;
       triggerCarScript: (scriptId: CarScriptId) => CarScriptTriggerResult;
+      startFirstPersonTour: () => void;
+      stopFirstPersonTour: () => void;
+      pauseFirstPersonTour: () => void;
+      resumeFirstPersonTour: () => void;
+      jumpFirstPersonTourAct: (actIndex: number) => void;
+      seekFirstPersonTour: (timeSec: number) => void;
     };
   }
 }
@@ -229,6 +242,25 @@ export const App: React.FC = () => {
   const heroWakeRef = useRef<(() => void) | null>(null);
   const directorCameraSetterRef = useRef<((pose: NormalizedDirectorCameraPose | null) => void) | null>(null);
   const pendingDirectorPoseRef = useRef<NormalizedDirectorCameraPose | null | undefined>(undefined);
+  const firstPersonTourHandlerRef = useRef<((cmd: FirstPersonTourControlPayload) => void) | null>(null);
+  const pendingFirstPersonCmdRef = useRef<FirstPersonTourControlPayload | null>(null);
+  const lastTourReqSeqRef = useRef(0);
+  const [tourHud, setTourHud] = useState<FirstPersonTourHudSnapshot | null>(null);
+  const tourPreSnapshotRef = useRef<{
+    wallMode: WallDisplayMode;
+    translucentMode: boolean;
+    theme: StudioTheme;
+    solarHour: number;
+    weather: WeatherType;
+    wifiCoverageVisible: boolean;
+    showAnnotations: boolean;
+    mepHighlight: boolean;
+    viewDimension: ViewDimensionMode;
+    smartCollapsed: boolean;
+    smartState: SmartHomeState;
+    heroScrubEnabled: boolean;
+    heroProgress: number | null;
+  } | null>(null);
   const carSequenceTimerRef = useRef<number | null>(null);
   const lastViewModeReqSeqRef = useRef(0);
   const lastSnapshotReqSeqRef = useRef(0);
@@ -271,6 +303,120 @@ export const App: React.FC = () => {
     setShowcaseSource(null);
     setFocusPointMm(null);
   }, []);
+
+  const dispatchTourControl = useCallback((cmd: FirstPersonTourControlPayload) => {
+    if (firstPersonTourHandlerRef.current) {
+      pendingFirstPersonCmdRef.current = null;
+      firstPersonTourHandlerRef.current(cmd);
+    } else {
+      pendingFirstPersonCmdRef.current = cmd;
+    }
+  }, []);
+
+  const handleRegisterFirstPersonTour = useCallback(
+    (handler: ((cmd: FirstPersonTourControlPayload) => void) | null) => {
+      firstPersonTourHandlerRef.current = handler;
+      if (handler && pendingFirstPersonCmdRef.current) {
+        const queued = pendingFirstPersonCmdRef.current;
+        pendingFirstPersonCmdRef.current = null;
+        handler(queued);
+      }
+    },
+    [],
+  );
+
+  const handleFirstPersonTourModeChange = useCallback(
+    (active: boolean) => {
+      if (active) {
+        const curSnap = engine.getSnapshot();
+        tourPreSnapshotRef.current = {
+          wallMode,
+          translucentMode: curSnap.translucentMode,
+          theme: curSnap.theme,
+          solarHour: curSnap.solarHour,
+          weather: curSnap.weather,
+          wifiCoverageVisible: curSnap.wifiCoverageVisible,
+          showAnnotations,
+          mepHighlight,
+          viewDimension,
+          smartCollapsed,
+          smartState: curSnap.smartState,
+          heroScrubEnabled: heroScrubEnabledRef.current,
+          heroProgress: heroProgressRef.current,
+        };
+        clearSelectionState();
+        setSmartCollapsed(true);
+        setWallMode('full');
+        setMepHighlight(false);
+        setShowAnnotations(false);
+        setViewDimension('3d');
+        if (heroInBlueprintOrMorphRef.current) {
+          heroInBlueprintOrMorphRef.current = false;
+          setHeroInBlueprintOrMorph(false);
+        }
+        engine.applyStudioOptions({
+          theme: 'night',
+          solarHour: 21.3,
+          weather: 'clear',
+          translucent: false,
+          wifi: false,
+          showAnnotations: false,
+        });
+      } else {
+        const saved = tourPreSnapshotRef.current;
+        tourPreSnapshotRef.current = null;
+        setTourHud(null);
+        if (saved) {
+          setWallMode(saved.wallMode);
+          setMepHighlight(saved.mepHighlight);
+          setShowAnnotations(saved.showAnnotations);
+          setViewDimension(saved.viewDimension);
+          setSmartCollapsed(saved.smartCollapsed);
+          if (saved.heroScrubEnabled && saved.heroProgress !== null) {
+            heroProgressRef.current = saved.heroProgress;
+            const inBp = saved.heroProgress < 0.985;
+            heroInBlueprintOrMorphRef.current = inBp;
+            setHeroInBlueprintOrMorph(inBp);
+          }
+          engine.applyStudioOptions({
+            theme: saved.theme,
+            solarHour: saved.solarHour,
+            weather: saved.weather,
+            translucent: saved.translucentMode,
+            wifi: saved.wifiCoverageVisible,
+            showAnnotations: saved.showAnnotations,
+          });
+          engine.restoreSmartStateSnapshot(saved.smartState);
+        }
+      }
+    },
+    [engine, wallMode, showAnnotations, mepHighlight, viewDimension, smartCollapsed, clearSelectionState],
+  );
+
+  const handleFirstPersonTourHudChange = useCallback(
+    (hud: FirstPersonTourHudSnapshot) => {
+      setTourHud(hud.active ? hud : null);
+      engine.notifyFirstPersonTourState({
+        active: hud.active,
+        status: hud.status,
+        actIndex: hud.actIndex,
+        actTitle: hud.actTitle,
+        actSubtitle: hud.actSubtitle,
+        elapsedSec: hud.elapsedSec,
+        durationSec: hud.durationSec,
+      });
+    },
+    [engine],
+  );
+
+  const handleFirstPersonTourActTrigger = useCallback(
+    (actKey: FirstPersonTourActKey) => {
+      const cur = engine.getSnapshot();
+      const cmds = buildTourActCommands(actKey, cur.compiled, cur.smartState);
+      engine.applyLocalTourCommands(cmds);
+    },
+    [engine],
+  );
 
   // 快捷键 T 平滑切换 2D ⇄ 3D；Esc 收起已展开的智控面板
   useEffect(() => {
@@ -350,10 +496,16 @@ export const App: React.FC = () => {
         if (norm.showAnnotations !== undefined) setShowAnnotations(norm.showAnnotations);
       },
       triggerCarScript: (scriptId: CarScriptId) => { clearCarSequenceTimer(); return engine.executeCarScript(scriptId); },
+      startFirstPersonTour: () => dispatchTourControl({ action: 'start' }),
+      stopFirstPersonTour: () => dispatchTourControl({ action: 'stop' }),
+      pauseFirstPersonTour: () => dispatchTourControl({ action: 'pause' }),
+      resumeFirstPersonTour: () => dispatchTourControl({ action: 'resume' }),
+      jumpFirstPersonTourAct: (actIndex: number) => dispatchTourControl({ action: 'jump', actIndex }),
+      seekFirstPersonTour: (timeSec: number) => dispatchTourControl({ action: 'seek', timeSec }),
     };
 
     return () => { unsubscribe(); engine.disconnectTransport(); delete window.__EEVEE_3D__; };
-  }, [engine, urlConfig, clearSelectionState, clearCarSequenceTimer]);
+  }, [engine, urlConfig, clearSelectionState, clearCarSequenceTimer, dispatchTourControl]);
 
   useEffect(() => engine.subscribeHeroProgress((p) => {
     heroProgressRef.current = p;
@@ -394,6 +546,17 @@ export const App: React.FC = () => {
       return req.viewMode;
     });
   }, [snapshot.viewModeRequest, snapshot.plan.meta.id, clearSelectionState, urlConfig.autoPlayMorph]);
+
+  useEffect(() => {
+    const req = snapshot.firstPersonTourRequest;
+    if (!req || req.seq === lastTourReqSeqRef.current) return;
+    lastTourReqSeqRef.current = req.seq;
+    dispatchTourControl({
+      action: req.action,
+      actIndex: req.actIndex,
+      timeSec: req.timeSec,
+    });
+  }, [snapshot.firstPersonTourRequest, dispatchTourControl]);
 
   useEffect(() => {
     const req = snapshot.snapshotRequest;
@@ -791,17 +954,22 @@ export const App: React.FC = () => {
     onToggleContact: handleToggleContact, onToggleHazardAlert: handleToggleHazardAlert,
   } : undefined;
 
-  const renderSmartPanel = shouldRenderSmartControlPanel({
-    embedMode: effectiveEmbedMode,
-    awaitHostProject: isAwaitingHostPlan,
-    hideAllUi: urlConfig.hideAllUi,
-  });
-  const renderLegacyHud = shouldRenderLegacyHudOverlay({
-    embedMode: effectiveEmbedMode,
-    hudMode: effectiveHudMode,
-    awaitHostProject: isAwaitingHostPlan,
-    hideAllUi: urlConfig.hideAllUi,
-  });
+  const isFirstPersonTourActive = Boolean(tourHud?.active);
+  const renderSmartPanel =
+    !isFirstPersonTourActive &&
+    shouldRenderSmartControlPanel({
+      embedMode: effectiveEmbedMode,
+      awaitHostProject: isAwaitingHostPlan,
+      hideAllUi: urlConfig.hideAllUi,
+    });
+  const renderLegacyHud =
+    !isFirstPersonTourActive &&
+    shouldRenderLegacyHudOverlay({
+      embedMode: effectiveEmbedMode,
+      hudMode: effectiveHudMode,
+      awaitHostProject: isAwaitingHostPlan,
+      hideAllUi: urlConfig.hideAllUi,
+    });
   const effectivePanelViewDimension: ViewDimensionMode =
     heroScrubEnabled ? (heroInBlueprintOrMorph ? '2d' : '3d') : effectiveViewDimension;
   const hideSmartPanelForTransition = shouldFadeHideSmartControlPanel({
@@ -882,6 +1050,10 @@ export const App: React.FC = () => {
         onRegisterCaptureSnapshot={handleRegisterCaptureSnapshot}
         onGarageDoorPhysicalOpenChange={handleGarageDoorPhysicalOpen}
         onVehicleDoorwayStatusesChange={handleVehicleDoorwayStatuses}
+        onRegisterFirstPersonTour={handleRegisterFirstPersonTour}
+        onFirstPersonTourHudChange={handleFirstPersonTourHudChange}
+        onFirstPersonTourActTrigger={handleFirstPersonTourActTrigger}
+        onFirstPersonTourModeChange={handleFirstPersonTourModeChange}
       />
       {mountBootCurtain && (
         <div className={`client-3d-boot-curtain${showBootCurtain ? ' is-visible' : ' is-hidden'}`} data-stage={isAwaitingHostPlan ? 'awaiting-project' : 'warming-up'} aria-live="polite">
@@ -1039,8 +1211,19 @@ export const App: React.FC = () => {
             onReplayMorph={() => { clearSelectionState(); setMorphDurationSec(undefined); setViewDimension('3d'); setMorphSeq((v) => v + 1); }}
             onExportRenderPng={() => exportRenderRef.current?.()}
             onOpenAssetLab={() => { setAssetLabOpen(true); updateUrlMode('asset-lab'); }}
+            onStartFirstPersonTour={() => dispatchTourControl({ action: 'start' })}
           />
         </Suspense>
+      )}
+      {tourHud && tourHud.active && (
+        <FirstPersonTourHud
+          hud={tourHud}
+          isHeroEmbed={isHeroEmbed}
+          onPauseToggle={() => dispatchTourControl({ action: tourHud.status === 'playing' ? 'pause' : 'resume' })}
+          onJumpAct={(idx) => dispatchTourControl({ action: 'jump', actIndex: idx })}
+          onReplay={() => dispatchTourControl({ action: 'restart' })}
+          onExit={() => dispatchTourControl({ action: 'stop' })}
+        />
       )}
       {showcaseSnapshot && (
         <Suspense fallback={null}>

@@ -405,6 +405,27 @@ export type Twin3dOutboundLoadingProgress = {
   done: boolean
 }
 
+export type Twin3dFirstPersonTourAction =
+  | 'start'
+  | 'pause'
+  | 'resume'
+  | 'stop'
+  | 'restart'
+  | 'jump'
+  | 'seek'
+
+export type Twin3dOutboundFirstPersonTourState = {
+  protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+  kind: 'twin:first_person_tour_state'
+  active: boolean
+  status: 'idle' | 'playing' | 'paused' | 'completed'
+  actIndex: number
+  actTitle: string
+  actSubtitle: string
+  elapsedSec: number
+  durationSec: number
+}
+
 export type Twin3dOutboundMessage =
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
@@ -414,6 +435,7 @@ export type Twin3dOutboundMessage =
     }
   | Twin3dOutboundDeviceToggled
   | Twin3dOutboundLoadingProgress
+  | Twin3dOutboundFirstPersonTourState
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
       kind: 'twin:view_mode_changed'
@@ -543,4 +565,11 @@ export type Twin3dInboundMessage =
       stage: Twin3dHeroStage
       animateMorph?: boolean
       durationSec?: number
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:first_person_tour'
+      action: Twin3dFirstPersonTourAction
+      actIndex?: number
+      timeSec?: number
     }

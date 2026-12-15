@@ -19,9 +19,11 @@ import {
   type EeveeProjectTwinPayload,
   type Twin3dCinemaCameraPreset,
   type Twin3dDeviceCommand,
+  type Twin3dFirstPersonTourAction,
   type Twin3dHeroStage,
   type Twin3dInboundMessage,
   type Twin3dOutboundDeviceToggled,
+  type Twin3dOutboundFirstPersonTourState,
   type Twin3dOutboundLoadingProgress,
   type Twin3dOutboundMessage,
   type Twin3dOutboundOpenQuoteItem,
@@ -58,6 +60,10 @@ export type Twin3dIframeHandle = {
   ) => void
   focusRoom: (roomId?: string, preset?: 'iso' | 'perspective' | 'top') => void
   setCinemaCamera: (cinemaPreset: Twin3dCinemaCameraPreset) => void
+  controlFirstPersonTour: (
+    action: Twin3dFirstPersonTourAction,
+    opts?: { actIndex?: number; timeSec?: number },
+  ) => void
   setViewportActive: (active: boolean) => void
   requestSnapshot: (maxWidth?: number) => Promise<Twin3dOutboundSnapshotReady>
   isReady: () => boolean
@@ -93,6 +99,7 @@ export type Twin3dIframeViewportProps = {
   onDeviceToggled?: (msg: Twin3dOutboundDeviceToggled) => void
   onHeroWheel?: (deltaY: number) => void
   onLoadingProgress?: (msg: Twin3dOutboundLoadingProgress) => void
+  onFirstPersonTourStateChange?: (msg: Twin3dOutboundFirstPersonTourState) => void
 }
 
 type SnapshotWaiter = {
@@ -256,6 +263,8 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
             ...(preset !== undefined ? { preset } : {}),
           }),
         setCinemaCamera: (cinemaPreset) => send({ kind: 'eevee:camera_focus', cinemaPreset }),
+        controlFirstPersonTour: (action, opts) =>
+          send({ kind: 'eevee:first_person_tour', action, ...opts }),
         setViewportActive: (active) => send({ kind: 'eevee:set_viewport_active', active }),
         requestSnapshot: (maxWidth = 2048) => {
           const requestId = `snap_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
@@ -380,6 +389,9 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
             return
           case 'twin:loading_progress':
             cur.onLoadingProgress?.(msg as Twin3dOutboundLoadingProgress)
+            return
+          case 'twin:first_person_tour_state':
+            cur.onFirstPersonTourStateChange?.(msg as Twin3dOutboundFirstPersonTourState)
             return
           case 'twin:snapshot_ready': {
             const snap = msg as Twin3dOutboundSnapshotReady

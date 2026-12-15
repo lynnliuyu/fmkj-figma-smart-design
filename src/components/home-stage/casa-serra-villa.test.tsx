@@ -641,4 +641,81 @@ describe('homepage villa example', () => {
     )
     expect(smartTrigger?.querySelector('[data-icon="smartphone"]')).not.toBeNull()
   })
+
+  it('顶栏极简「漫游」按钮发送第一人称漫游协议并在漫游态收起干扰浮层 (#667)', () => {
+    const { frame, postMessage } = renderVilla(RESIDENCE)
+    settleOpening(frame, RESIDENCE)
+
+    const tourBtn = container.querySelector<HTMLButtonElement>(
+      '[data-action="first-person-tour-toggle"]',
+    )
+    expect(tourBtn).not.toBeNull()
+    expect(tourBtn?.className).toContain('gallery-tour')
+    expect(tourBtn?.getAttribute('aria-pressed')).toBe('false')
+
+    // 点击「漫游」向 iframe 发送启动指令
+    act(() => tourBtn!.click())
+    expect(
+      postMessage.mock.calls.some(
+        ([m]) => m?.kind === 'eevee:first_person_tour' && m?.action === 'start',
+      ),
+    ).toBe(true)
+
+    // 收到 iframe 漫游激活回执后，舞台打标 data-first-person-tour="true"
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: window.location.origin,
+          source: frame.contentWindow,
+          data: {
+            protocol: 'eevee.twin3d/1.0',
+            kind: 'twin:first_person_tour_state',
+            active: true,
+            status: 'playing',
+            actIndex: 0,
+            actTitle: '远景俯冲 · 抵达入户门',
+            actSubtitle: '离家布防暗态 · 平滑降至人眼视角',
+            elapsedSec: 0,
+            durationSec: 30.5,
+          },
+        }),
+      )
+    })
+    expect(container.querySelector('.home-gallery')?.getAttribute('data-first-person-tour')).toBe(
+      'true',
+    )
+    expect(tourBtn?.getAttribute('aria-pressed')).toBe('true')
+
+    // 再次点击「漫游」发送退出指令，收到退出回执后解除漫游态
+    act(() => tourBtn!.click())
+    expect(
+      postMessage.mock.calls.some(
+        ([m]) => m?.kind === 'eevee:first_person_tour' && m?.action === 'stop',
+      ),
+    ).toBe(true)
+
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: window.location.origin,
+          source: frame.contentWindow,
+          data: {
+            protocol: 'eevee.twin3d/1.0',
+            kind: 'twin:first_person_tour_state',
+            active: false,
+            status: 'idle',
+            actIndex: 0,
+            actTitle: '远景俯冲 · 抵达入户门',
+            actSubtitle: '离家布防暗态 · 平滑降至人眼视角',
+            elapsedSec: 0,
+            durationSec: 30.5,
+          },
+        }),
+      )
+    })
+    expect(container.querySelector('.home-gallery')?.getAttribute('data-first-person-tour')).toBe(
+      'false',
+    )
+    expect(tourBtn?.getAttribute('aria-pressed')).toBe('false')
+  })
 })
