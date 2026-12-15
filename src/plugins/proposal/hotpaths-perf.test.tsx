@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/payload', () => ({ getPayloadClient: async () => null }))
 vi.mock('@/lib/cached-data', () => ({
@@ -474,6 +474,16 @@ function buildPointMapFixture() {
 }
 
 describe('Issue #651 核心高频路径基准（300 点位 / 16 房间 / 3 层 / 728 产品）', () => {
+  // 仅冻结 Date（保留 node:perf_hooks performance.now 真实计时），确保 deckHtml 封面日期在任意日期与时区（UTC / Asia/Shanghai）下均稳定为 2026.12.15
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-15T04:00:00.000Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('打印可复跑 Before/After 实测毫秒与字节级哈希', () => {
     const villaWithQuote = buildLargeVillaDocs(true)
     const villaNoQuote = buildLargeVillaDocs(false)
