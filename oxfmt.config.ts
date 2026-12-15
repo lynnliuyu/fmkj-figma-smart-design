@@ -15,6 +15,7 @@ export default {
     // 上游自托管资源（CAD worker / 字体清单 / 样例模板）：按上游原样提交，不改写
     'public/workers/**',
     'public/cad-data/**',
+    'src/app/(frontend)/harmonyos-sans.css',
     'tsconfig.json',
     'src/app/(payload)/**',
     'miniprogram/**',

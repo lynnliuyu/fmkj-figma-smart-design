@@ -1,3 +1,4 @@
+import { PrintTable } from '@/app/(frontend)/print/_components/project-print-shell'
 import { PrintToolbar } from '@/components/print-toolbar'
 import {
   DocArticle,
@@ -53,42 +54,42 @@ function ItemsTable({
   const cell = cn(table.td, compact ? 'py-1' : 'py-1.5', 'align-top')
   return (
     <div className="overflow-x-auto print:overflow-visible">
-      <table className="w-full min-w-[590px] table-fixed border-collapse text-[11px] print:min-w-0">
-        <thead className="print:table-header-group">
-          <tr className={table.head}>
-            <th className={cn(table.th, 'w-[29%]')}>产品 / 品牌 / 型号</th>
-            <th className={table.th}>规格与安装位置</th>
-            <th className={cn(table.th, 'w-[8%] text-right')}>数量</th>
-            <th className={cn(table.th, 'w-[7%]')}>单位</th>
-            <th className={cn(table.th, 'w-[13%] text-right')}>单价</th>
-            <th className={cn(table.th, 'w-[14%] text-right')}>小计</th>
+      <PrintTable
+        table={table}
+        className="min-w-[590px] table-fixed text-[11px] print:min-w-0"
+        headClassName="print:table-header-group"
+        columns={[
+          ['产品 / 品牌 / 型号', 'w-[29%]'],
+          ['规格与安装位置'],
+          ['数量', 'w-[8%] text-right'],
+          ['单位', 'w-[7%]'],
+          ['单价', 'w-[13%] text-right'],
+          ['小计', 'w-[14%] text-right'],
+        ]}
+      >
+        {rows.map((row, index) => (
+          <tr key={row.key} className={cn(table.row(index), 'break-inside-avoid')}>
+            <td className={cell}>
+              <div className="font-medium">{row.name}</div>
+              <div className="text-[10px] wrap-anywhere text-doc-muted">
+                {row.brand} · {row.model}
+              </div>
+            </td>
+            <td className={cell}>
+              {row.spec}
+              {row.placement ? <div className="text-doc-muted">{row.placement}</div> : null}
+            </td>
+            <td className={cn(cell, currency)}>{row.quantity}</td>
+            <td className={cell}>{row.unit}</td>
+            <td className={cn(cell, currency)} data-quote-money>
+              {money(row.unitPrice)}
+            </td>
+            <td className={cn(cell, currency)} data-quote-money>
+              {money(row.subtotal)}
+            </td>
           </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr key={row.key} className={cn(table.row(index), 'break-inside-avoid')}>
-              <td className={cell}>
-                <div className="font-medium">{row.name}</div>
-                <div className="text-[10px] wrap-anywhere text-doc-muted">
-                  {row.brand} · {row.model}
-                </div>
-              </td>
-              <td className={cell}>
-                {row.spec}
-                {row.placement ? <div className="text-doc-muted">{row.placement}</div> : null}
-              </td>
-              <td className={cn(cell, currency)}>{row.quantity}</td>
-              <td className={cell}>{row.unit}</td>
-              <td className={cn(cell, currency)} data-quote-money>
-                {money(row.unitPrice)}
-              </td>
-              <td className={cn(cell, currency)} data-quote-money>
-                {money(row.subtotal)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+        ))}
+      </PrintTable>
     </div>
   )
 }
@@ -161,26 +162,21 @@ function Budget({ style, quote }: { style: DocStyle; quote: Quote }) {
   return (
     <section className="space-y-2 break-inside-avoid" data-pdf-block>
       <DocSectionHeading style={style} title="各系统预算分布" note="设备硬件" />
-      <table className="w-full border-collapse text-[11.5px]">
-        <thead>
-          <tr className={table.head}>
-            <th className={table.th}>系统</th>
-            <th className={cn(table.th, 'text-right')}>选型项数</th>
-            <th className={cn(table.th, 'w-[24%] text-right')}>小计</th>
+      <PrintTable
+        table={table}
+        className="text-[11.5px]"
+        columns={[['系统'], ['选型项数', 'text-right'], ['小计', 'w-[24%] text-right']]}
+      >
+        {quote.systems.map((system, index) => (
+          <tr key={system.name} className={table.row(index)}>
+            <td className={cn(table.td, 'py-1.5')}>{system.name}</td>
+            <td className={cn(table.td, currency)}>{system.rows.length}</td>
+            <td className={cn(table.td, currency)} data-quote-money>
+              {money(system.subtotal)}
+            </td>
           </tr>
-        </thead>
-        <tbody>
-          {quote.systems.map((system, index) => (
-            <tr key={system.name} className={table.row(index)}>
-              <td className={cn(table.td, 'py-1.5')}>{system.name}</td>
-              <td className={cn(table.td, currency)}>{system.rows.length}</td>
-              <td className={cn(table.td, currency)} data-quote-money>
-                {money(system.subtotal)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+        ))}
+      </PrintTable>
     </section>
   )
 }
@@ -330,32 +326,27 @@ export default async function DemoPrintQuotePage({
 
           <section className="space-y-2 break-inside-avoid" data-pdf-block>
             <DocSectionHeading style={style} title="付款节点与质保" />
-            <table className="w-full border-collapse text-[11px]">
-              <thead>
-                <tr className={table.head}>
-                  <th className={table.th}>付款节点</th>
-                  <th className={table.th}>触发条件与交付</th>
-                  <th className={cn(table.th, 'w-[19%] text-right')}>应付金额</th>
+            <PrintTable
+              table={table}
+              className="text-[11px]"
+              columns={[['付款节点'], ['触发条件与交付'], ['应付金额', 'w-[19%] text-right']]}
+            >
+              {quote.payments.map((payment, index) => (
+                <tr key={payment.phase} className={table.row(index)}>
+                  <td className={cn(table.td, 'py-1.5 font-medium')}>
+                    {payment.phase} · {payment.ratio}
+                  </td>
+                  <td className={cn(table.td, 'py-1.5')}>
+                    {payment.trigger}
+                    <br />
+                    {payment.deliverable}
+                  </td>
+                  <td className={cn(table.td, currency)} data-quote-money>
+                    {money(payment.amount)}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {quote.payments.map((payment, index) => (
-                  <tr key={payment.phase} className={table.row(index)}>
-                    <td className={cn(table.td, 'py-1.5 font-medium')}>
-                      {payment.phase} · {payment.ratio}
-                    </td>
-                    <td className={cn(table.td, 'py-1.5')}>
-                      {payment.trigger}
-                      <br />
-                      {payment.deliverable}
-                    </td>
-                    <td className={cn(table.td, currency)} data-quote-money>
-                      {money(payment.amount)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              ))}
+            </PrintTable>
             <p className="text-[11px]">
               验收合格之日起提供{quote.warranty}，设备适用的保修范围按最终合同约定。
             </p>

@@ -1,56 +1,21 @@
 'use client'
 
-import { Badge } from '@astryxdesign/core/Badge'
-import { Divider } from '@astryxdesign/core/Divider'
-import { Slider } from '@astryxdesign/core/Slider'
-import { HStack, VStack } from '@astryxdesign/core/Stack'
-import { Text } from '@astryxdesign/core/Text'
-import {
-  Check,
-  ChevronDown,
-  Film,
-  House,
-  MoonStar,
-  ShieldCheck,
-  SlidersHorizontal,
-  Sparkles,
-  type LucideIcon,
-} from 'lucide-react'
+import { ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 
 import {
-  SOLAR_MAX_HOUR,
-  SOLAR_MIN_HOUR,
-  SOLAR_STEP,
-  TIMES,
   formatSolarHour,
-  isDarkSolarTheme,
   resolveSolarPeriod,
   type SolarTimePreset,
 } from '@/components/home-stage/solar-time'
-import { STANDARD_TWIN3D_SCENES, type StandardTwin3dSceneSpec } from '@/lib/twin3d-standard-scenes'
+import {
+  SolarTimePopover,
+  STANDARD_SCENE_OPTIONS,
+  type StandardSceneOption,
+} from '@/components/home-stage/solar-time-popover'
 
-const SCENE_ICONS: Record<StandardTwin3dSceneSpec['iconKey'], LucideIcon> = {
-  home: House,
-  sparkles: Sparkles,
-  film: Film,
-  moon: MoonStar,
-  shield: ShieldCheck,
-}
-
-export const SHARE_SCENES = STANDARD_TWIN3D_SCENES.map((scene) => ({
-  ...scene,
-  icon: SCENE_ICONS[scene.iconKey],
-}))
-
-export type ShareSceneOption = (typeof SHARE_SCENES)[number]
-
-const SOLAR_MARKS = [
-  { value: 6, label: '06:00' },
-  { value: 12, label: '12:00' },
-  { value: 18, label: '18:00' },
-  { value: 23.5, label: '23:30' },
-]
+export const SHARE_SCENES = STANDARD_SCENE_OPTIONS
+export type ShareSceneOption = StandardSceneOption
 
 export interface ShareRightControlsProps {
   disabled: boolean
@@ -93,7 +58,6 @@ export function ShareRightControls({
   const timeListId = useId()
 
   const period = resolveSolarPeriod(solarHour)
-  const isDark = isDarkSolarTheme(period.theme)
   const timeText = formatSolarHour(solarHour)
   const PeriodIcon = period.icon
 
@@ -216,93 +180,19 @@ export function ShareRightControls({
           </button>
 
           {timeOpen && (
-            <section
-              data-slot="solar-time-popover"
-              className="share-rail-popover share-rail-solar-popover"
-            >
-              <VStack gap={3} padding={1.5}>
-                <HStack vAlign="center" hAlign="between" gap={2}>
-                  <VStack gap={0.5}>
-                    <Text type="supporting" color="secondary" weight="medium">
-                      24h 日照轨迹
-                    </Text>
-                    <Text type="large" weight="semibold" hasTabularNumbers>
-                      {timeText}
-                    </Text>
-                  </VStack>
-                  <Badge variant={isDark ? 'blue' : 'orange'} label={period.label} />
-                </HStack>
-
-                <VStack gap={1.5} className="pb-3">
-                  <i aria-hidden className="share-solar-spectrum" />
-                  <Slider
-                    label="日照时间"
-                    isLabelHidden
-                    value={solarHour}
-                    min={SOLAR_MIN_HOUR}
-                    max={SOLAR_MAX_HOUR}
-                    step={SOLAR_STEP}
-                    formatValue={formatSolarHour}
-                    valueDisplay="none"
-                    marks={SOLAR_MARKS}
-                    onChange={(val: number) => onSolarChange(val)}
-                    onChangeEnd={(val: number) => onSolarChangeEnd(val)}
-                  />
-                </VStack>
-              </VStack>
-
-              <Divider />
-
-              <ul
-                ref={timeListRef}
-                id={timeListId}
-                className="share-popover-list share-solar-presets"
-                role="listbox"
-                aria-label="时间时段"
-              >
-                {TIMES.map((option, index) => (
-                  <li
-                    key={option.id}
-                    role="option"
-                    tabIndex={-1}
-                    data-value={option.id}
-                    aria-selected={option.id === period.id}
-                    onClick={() => {
-                      closeTimeAndFocus()
-                      onPresetTime(option)
-                    }}
-                    onKeyDown={(event) => {
-                      const { key } = event
-                      if (key === 'Escape') closeTimeAndFocus()
-                      else if (key === 'Enter' || key === ' ') event.currentTarget.click()
-                      else if (key === 'ArrowUp' || key === 'ArrowDown') {
-                        const step = key === 'ArrowUp' ? -1 : 1
-                        const next = (index + step + TIMES.length) % TIMES.length
-                        const options =
-                          timeListRef.current?.querySelectorAll<HTMLElement>('[role="option"]')
-                        options?.[next]?.focus()
-                      } else return
-                      event.preventDefault()
-                    }}
-                  >
-                    <option.icon aria-hidden size={16} strokeWidth={1.6} />
-                    <Text type="label" color="inherit">
-                      {option.label}
-                    </Text>
-                    <Text
-                      type="code"
-                      size="sm"
-                      color="secondary"
-                      hasTabularNumbers
-                      className="ms-auto text-[11px]"
-                    >
-                      {formatSolarHour(option.solarHour)}
-                    </Text>
-                    {option.id === period.id && <Check aria-hidden size={14} strokeWidth={2} />}
-                  </li>
-                ))}
-              </ul>
-            </section>
+            <SolarTimePopover
+              solarHour={solarHour}
+              listId={timeListId}
+              listRef={timeListRef}
+              panelClassName="share-rail-popover share-rail-solar-popover"
+              spectrumClassName="share-solar-spectrum"
+              listClassName="share-popover-list share-solar-presets"
+              listAriaLabel="时间时段"
+              onPresetSelect={onPresetTime}
+              onSolarChange={onSolarChange}
+              onSolarChangeEnd={onSolarChangeEnd}
+              onClose={closeTimeAndFocus}
+            />
           )}
         </section>
       </section>

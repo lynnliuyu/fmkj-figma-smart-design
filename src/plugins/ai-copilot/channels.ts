@@ -163,6 +163,62 @@ export const DEFAULT_VISION_MODELS: VisionCapableModelEntry[] = [
   },
 ]
 
+export type ParsedModelBase = {
+  id: string
+  name: string
+  apiModel: string
+  channelId: AiProviderChannelId | 'custom'
+  customChannel?: string
+  provider: string
+  baseUrl: string
+  apiKeyEnv: string
+  enabled: boolean
+  isDefault: boolean
+  reasoning: boolean
+}
+
+export function parseModelEntryBase(
+  raw: unknown,
+  customChannels: AiCustomChannel[],
+  seen: Set<string>,
+): { base: ParsedModelBase; record: Record<string, unknown> } | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const name = cleanChannelStr(r.name, 80)
+  const apiModel = cleanChannelStr(r.apiModel, 120)
+  const rawId = cleanChannelStr(r.id, 60) || apiModel
+  const id = rawId.replace(/[^a-zA-Z0-9._:-]/g, '-')
+  const custom =
+    r.channelId === 'custom' ? customChannels.find((c) => c.key === r.customChannel) : undefined
+  if (r.channelId === 'custom' && !custom) return null
+  const channelId: AiProviderChannelId | 'custom' = custom
+    ? 'custom'
+    : isAiProviderChannelId(r.channelId)
+      ? r.channelId
+      : 'deepseek'
+  const channel = custom
+    ? { label: custom.label, baseUrl: custom.baseUrl, apiKeyEnv: custom.apiKeyEnv }
+    : AI_PROVIDER_CHANNELS[channelId as AiProviderChannelId]
+  if (!id || !name || !apiModel || seen.has(id)) return null
+  seen.add(id)
+  return {
+    record: r,
+    base: {
+      id,
+      name,
+      apiModel,
+      channelId,
+      ...(custom ? { customChannel: custom.key } : {}),
+      provider: channel.label,
+      baseUrl: channel.baseUrl,
+      apiKeyEnv: channel.apiKeyEnv,
+      enabled: r.enabled !== false,
+      isDefault: Boolean(r.isDefault),
+      reasoning: Boolean(r.reasoning),
+    },
+  }
+}
+
 export function parseVisionModels(
   value: unknown,
   customChannels: AiCustomChannel[] = [],
@@ -172,37 +228,10 @@ export function parseVisionModels(
   const out: VisionCapableModelEntry[] = []
   const seen = new Set<string>()
   for (const raw of value) {
-    if (!raw || typeof raw !== 'object') continue
-    const r = raw as Record<string, unknown>
-    const name = cleanChannelStr(r.name, 80)
-    const apiModel = cleanChannelStr(r.apiModel, 120)
-    const rawId = cleanChannelStr(r.id, 60) || apiModel
-    const id = rawId.replace(/[^a-zA-Z0-9._:-]/g, '-')
-    const custom =
-      r.channelId === 'custom' ? customChannels.find((c) => c.key === r.customChannel) : undefined
-    if (r.channelId === 'custom' && !custom) continue
-    const channelId: AiProviderChannelId | 'custom' = custom
-      ? 'custom'
-      : isAiProviderChannelId(r.channelId)
-        ? r.channelId
-        : 'deepseek'
-    const channel = custom
-      ? { label: custom.label, baseUrl: custom.baseUrl, apiKeyEnv: custom.apiKeyEnv }
-      : AI_PROVIDER_CHANNELS[channelId as AiProviderChannelId]
-    if (!id || !name || !apiModel || seen.has(id)) continue
-    seen.add(id)
-    out.push({
-      id,
-      name,
-      channelId,
-      ...(custom ? { customChannel: custom.key } : {}),
-      apiModel,
-      baseUrl: channel.baseUrl,
-      apiKeyEnv: channel.apiKeyEnv,
-      enabled: r.enabled !== false,
-      isDefault: Boolean(r.isDefault),
-      reasoning: Boolean(r.reasoning),
-    })
+    const parsed = parseModelEntryBase(raw, customChannels, seen)
+    if (!parsed) continue
+    const { provider: _provider, ...entry } = parsed.base
+    out.push(entry)
   }
   return out.length ? out : DEFAULT_VISION_MODELS.map((m) => ({ ...m }))
 }
