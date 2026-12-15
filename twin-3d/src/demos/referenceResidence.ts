@@ -181,8 +181,8 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
 
     // 11. 全屋高速无线漫游节点（主路由 + 双吸顶 AP + 四面板 AP）
     item('mep_living_wifi_router', 'wifi_ac_router', '客厅旗舰 AC 主路由 / 网关', 'living_room', atWorld(4860, 6950, 0, 918), undefined, { eeveeCoverageRadiusMm: 3800 }),
-    item('mep_dining_wifi_ap', 'wifi_ceiling_ap', '客餐厅中央吸顶 Wi-Fi AP', 'dining_room', atWorld(6500, 5400, undefined, 2580), undefined, { eeveeCoverageRadiusMm: 5200 }),
-    item('mep_kitchen_wifi_ap', 'wifi_ceiling_ap', '厨房与西翼过道吸顶 Wi-Fi AP', 'kitchen', atWorld(3050, 4850, undefined, 2580), undefined, { eeveeCoverageRadiusMm: 4400 }),
+    item('mep_dining_wifi_ap', 'wifi_ceiling_ap', '客餐厅中央吸顶 Wi-Fi AP', 'dining_room', atWorld(6500, 3860, undefined, 2642), undefined, { eeveeCoverageRadiusMm: 5200 }),
+    item('mep_kitchen_wifi_ap', 'wifi_ceiling_ap', '厨房与西翼过道吸顶 Wi-Fi AP', 'kitchen', atWorld(3050, 4850, undefined, 2642), undefined, { eeveeCoverageRadiusMm: 4400 }),
     item('mep_master_wifi_panel', 'wifi_ap_panel', '主卧 86 面板全屋 Wi-Fi AP', 'master_bedroom', onWall('W_MBATH_E', 'master_bedroom', 'center', -480, { side: 'left', elevation: 1150 }), undefined, { eeveeCoverageRadiusMm: 3800 }),
     item('mep_bed2_wifi_panel', 'wifi_ap_panel', '次卧 86 面板全屋 Wi-Fi AP', 'bedroom_2', onWall('W_BED2_S', 'bedroom_2', 'start', 2980, { side: 'left', elevation: 1150 }), undefined, { eeveeCoverageRadiusMm: 3800 }),
     item('mep_entry_wifi_panel', 'wifi_ap_panel', '玄关走廊 86 面板 Wi-Fi AP', 'entrance_art', onWall('W_S_ENTRY', 'entrance_art', 'start', 1480, { side: 'right', elevation: 1150 }), undefined, { eeveeCoverageRadiusMm: 3400 }),

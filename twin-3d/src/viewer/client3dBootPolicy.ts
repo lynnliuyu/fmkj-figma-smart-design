@@ -75,7 +75,7 @@ export function resolveInitialBootPlan(
   awaitHostProject: boolean;
   hasExplicitPlanParam: boolean;
 } {
-  const planParam = params.get('plan');
+  const planParam = params.get('plan') ?? params.get('demo');
   const trimmedPlan = planParam ? planParam.trim() : '';
   const hasExplicitPlanParam = trimmedPlan.length > 0;
   const awaitHostProject = shouldAwaitHostProjectPlan({

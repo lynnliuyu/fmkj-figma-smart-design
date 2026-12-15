@@ -966,9 +966,10 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
       washGain: stripWashGain,
     });
 
-    // 13. 无主灯照明系统实时联动更新
-    noMainLightingGroup.visible = isNoMainMode;
-    if (isNoMainMode) {
+    // 13. 无主灯照明系统实时联动更新（第一人称由建筑级内凹跌级吊顶 + 深杯防眩筒灯接管，隐藏半透俯视 CAD 轨道与锥形光束）
+    const showNoMainVisuals = isNoMainMode && !firstPersonMode;
+    noMainLightingGroup.visible = showNoMainVisuals;
+    if (showNoMainVisuals) {
       if (lastNoMainNight !== isNight) {
         lastNoMainNight = isNight;
         trackRailMat.color.setHex(isNight ? 0x3b4048 : 0x8b9099);

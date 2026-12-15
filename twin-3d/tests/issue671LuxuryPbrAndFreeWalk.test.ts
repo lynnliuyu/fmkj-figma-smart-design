@@ -56,12 +56,13 @@ describe('Issue #671: Luxury Hotel PBR Stage, Recessed Tray Ceiling, Staggered W
     }
   });
 
-  it('builds rounded floating tray ceiling with recessed 2700K cove glow synced to SmartHomeState (<=2 DCs)', () => {
+  it('builds architectural recessed tray ceiling with 2700K cove glow synced to SmartHomeState (<=6 FP-only DCs)', () => {
     const ceiling = createFirstPersonCeilingController(compiled110);
     const engine = new FloorPlanStudioEngine({ initialPlan: REFERENCE_RESIDENCE_PLAN });
     try {
       expect(ceiling.root.visible).toBe(false);
-      expect(ceiling.root.children.length).toBe(2);
+      expect(ceiling.root.children.length).toBeGreaterThanOrEqual(4);
+      expect(ceiling.root.children.length).toBeLessThanOrEqual(6);
       const cove = ceiling.root.getObjectByName('first_person_tray_cove_glow') as THREE.Mesh;
       expect(cove).toBeInstanceOf(THREE.Mesh);
 
