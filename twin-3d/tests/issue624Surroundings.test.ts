@@ -47,7 +47,7 @@ function compileDemo(planId: string) {
   return compileFloorPlan(plan, registry);
 }
 
-/** 构造用户上传的 350㎡ 不规则 L 形大平层自定义项目，验证全项目 100% 通用自适应包围盒 */
+/** 构造用户上传的 350㎡ 不规则 L 形大平层自定义项目，验证全项目 100% 通用自适应真 3D 沙盘 */
 function createCustomIrregularPlan(id: string, widthMm: number, depthMm: number): FloorPlanSpec {
   const w = widthMm;
   const d = depthMm;
@@ -133,8 +133,8 @@ function toBeamContext(hour: number, weather: 'clear' | 'cloudy' | 'rain' | 'sno
   };
 }
 
-describe('Issue #659 (superseding #657 / #642): Universal Procedural GLSL Architectural Electronic Diorama Base', () => {
-  it('removes all legacy 360° photo backdrop files so twin-3d is 100% procedural GLSL with zero network image latency', () => {
+describe('Issue #661 (superseding #659 / #657): True 3D Luxury Architectural Sales-Center Diorama & Double-Tier Cove Plinth', () => {
+  it('removes all legacy 360° photo backdrop files so twin-3d is 100% procedural geometry & GLSL with zero network image latency', () => {
     const backdropsDir = path.resolve(process.cwd(), 'public/backdrops');
     if (fs.existsSync(backdropsDir)) {
       const remaining = fs.readdirSync(backdropsDir).filter((f) => f.endsWith('.webp') || f === 'CREDITS.md');
@@ -142,7 +142,36 @@ describe('Issue #659 (superseding #657 / #642): Universal Procedural GLSL Archit
     }
   });
 
-  it('universally adapts diorama scale, center, and flush groundY across 60㎡, 110㎡, 180㎡, and custom 350㎡/500㎡ irregular plans', () => {
+  it('builds a sculpted 2-tier stepped exhibition plinth where lower tier steps outward around upper deck with 3000K recessed cove glow', () => {
+    const plan110 = compileDemo('reference_residence_110');
+    const pedestal = createSandboxPedestal(plan110);
+    try {
+      const upper = pedestal.root.getObjectByName('pedestal_upper_deck') as THREE.Mesh;
+      const lower = pedestal.root.getObjectByName('pedestal_lower_tier') as THREE.Mesh;
+      const rim = pedestal.root.getObjectByName('pedestal_luminous_rim') as THREE.Mesh;
+      expect(upper).toBeInstanceOf(THREE.Mesh);
+      expect(lower).toBeInstanceOf(THREE.Mesh);
+      expect(rim).toBeInstanceOf(THREE.Mesh);
+
+      const upperBox = new THREE.Box3().setFromObject(upper);
+      const lowerBox = new THREE.Box3().setFromObject(lower);
+      const upperSize = new THREE.Vector3();
+      const lowerSize = new THREE.Vector3();
+      upperBox.getSize(upperSize);
+      lowerBox.getSize(lowerSize);
+
+      // Lower exhibition podium must visibly step outward around the upper deck (creating a museum ziggurat ledge)
+      expect(lowerSize.x).toBeGreaterThan(upperSize.x + 0.45);
+      expect(lowerSize.z).toBeGreaterThan(upperSize.z + 0.45);
+      // Recessed cove LED sits cleanly between upper deck and lower terrace
+      expect(rim.position.y).toBeLessThan(upper.position.y);
+      expect(rim.position.y).toBeGreaterThan(lower.position.y);
+    } finally {
+      pedestal.dispose();
+    }
+  });
+
+  it('universally adapts 3D frosted city towers, 3D stepped Morandi garden terraces, mirror pool, model trees & bollards across 60㎡..500㎡ plans', () => {
     const plan110 = compileDemo('reference_residence_110');
     const plan180 = compileDemo('villa_garage_180');
     const compactPlan = DEMO_FLOOR_PLANS.find(
@@ -167,8 +196,6 @@ describe('Issue #659 (superseding #657 / #642): Universal Procedural GLSL Archit
     expect(resolveSurroundingsKind(compiledCompact)).toBe('city_skyline');
     expect(resolveSurroundingsKind(compiledCustom350)).toBe('city_skyline');
     expect(resolveSurroundingsKind(compiledVilla500)).toBe('villa_garden');
-
-    // Ground flush at PEDESTAL_BOTTOM_Y - 0.008m with zero floating gap
     expect(DIORAMA_GROUND_Y).toBeCloseTo(PEDESTAL_BOTTOM_Y - 0.008, 4);
 
     const boundsCompact = computeDioramaBounds(compiledCompact);
@@ -177,7 +204,6 @@ describe('Issue #659 (superseding #657 / #642): Universal Procedural GLSL Archit
     const bounds350 = computeDioramaBounds(compiledCustom350);
     const bounds500 = computeDioramaBounds(compiledVilla500);
 
-    // Monotonic adaptive scaling: larger floor plans automatically get larger diorama radius and wrapping dome
     expect(bounds110.scaleRadiusM).toBeGreaterThanOrEqual(boundsCompact.scaleRadiusM);
     expect(bounds180.scaleRadiusM).toBeGreaterThan(bounds110.scaleRadiusM);
     expect(bounds350.scaleRadiusM).toBeGreaterThan(bounds180.scaleRadiusM);
@@ -202,19 +228,34 @@ describe('Issue #659 (superseding #657 / #642): Universal Procedural GLSL Archit
 
       const ctrl = createSceneSurroundings(compiled);
       try {
-        expect(ctrl.metadata.drawCallBudget).toBe(1);
-        expect(ctrl.metadata.towerCount).toBe(0);
-        expect(ctrl.metadata.treeCount).toBe(0);
-        expect(ctrl.metadata.bollardCount).toBe(0);
-        expect(ctrl.metadata.towerFootprintsM).toHaveLength(0);
-        expect(ctrl.metadata.gardenObstaclesM).toHaveLength(0);
-        expect(ctrl.metadata.pedestalBounds.scaleRadiusM).toBeCloseTo(bounds.scaleRadiusM, 3);
+        // Real 3D city massing (36..64) & streetlights + 3D garden terraces, mirror pool, model trees & bollards
+        expect(ctrl.metadata.towerCount).toBeGreaterThanOrEqual(36);
+        expect(ctrl.metadata.towerCount).toBeLessThanOrEqual(64);
+        expect(ctrl.metadata.streetLampCount).toBeGreaterThanOrEqual(14);
+        expect(ctrl.metadata.terraceLayerCount).toBe(4);
+        expect(ctrl.metadata.hasMirrorPool).toBe(true);
+        expect(ctrl.metadata.treeCount).toBeGreaterThanOrEqual(25);
+        expect(ctrl.metadata.treeCount).toBeLessThanOrEqual(45);
+        expect(ctrl.metadata.bollardCount).toBeGreaterThanOrEqual(12);
+        expect(ctrl.metadata.bollardCount).toBeLessThanOrEqual(20);
 
-        const solar = computePhysicalSolarLighting(21.3, 'clear');
+        // Verify zero 3D city tower overlaps the house pedestal safe exclusion zone
+        const safeHalfW = bounds.pedestalHalfW + bounds.courtyardWidthM;
+        const safeHalfD = bounds.pedestalHalfD + bounds.courtyardWidthM;
+        for (const tf of ctrl.metadata.towerFootprintsM) {
+          const dx = Math.abs(tf.x - bounds.centerX);
+          const dz = Math.abs(tf.z - bounds.centerZ);
+          const insideSafePlaza = dx - tf.halfW < safeHalfW - 0.1 && dz - tf.halfD < safeHalfD - 0.1;
+          expect(insideSafePlaza, 'City 3D tower must stay outside central safe exclusion plaza').toBe(false);
+          expect(tf.topY - bounds.groundY).toBeLessThanOrEqual(6.2);
+        }
+
+        const solarNight = computePhysicalSolarLighting(21.3, 'clear');
+        const solarDay = computePhysicalSolarLighting(11.2, 'clear');
 
         // Pure mode -> completely hidden, 0 draw calls
         ctrl.update({
-          solar,
+          solar: solarNight,
           solarHour: 21.3,
           backdropStyle: 'pure',
           theme: 'night',
@@ -226,9 +267,9 @@ describe('Issue #659 (superseding #657 / #642): Universal Procedural GLSL Archit
         expect(ctrl.root.visible).toBe(false);
         expect(countVisibleDrawCalls([ctrl.root])).toBe(0);
 
-        // City diorama in 3D -> visible with exactly 1 unified procedural draw call
+        // City night -> 1 dome + 3D towers (1) + streetlamps (1) + lamp halos (1) = 4 DC (net +3 vs pure)
         ctrl.update({
-          solar,
+          solar: solarNight,
           solarHour: 21.3,
           backdropStyle: 'city',
           theme: 'night',
@@ -238,23 +279,35 @@ describe('Issue #659 (superseding #657 / #642): Universal Procedural GLSL Archit
           elapsedSec: 1,
         });
         expect(ctrl.root.visible).toBe(true);
-        expect(countVisibleDrawCalls([ctrl.root])).toBe(1);
+        expect(countVisibleDrawCalls([ctrl.root])).toBe(4);
+        expect(ctrl.root.getObjectByName('diorama_city_volumes')?.visible).toBe(true);
+        expect(ctrl.root.getObjectByName('diorama_garden_volumes')?.visible).toBe(false);
+
+        // City day -> lamp halos hidden -> 3 DC (net +2 vs pure)
+        ctrl.update({
+          solar: solarDay,
+          solarHour: 11.2,
+          backdropStyle: 'city',
+          theme: 'sunny',
+          weather: 'clear',
+          reveal: 1,
+          alpha: 1,
+          elapsedSec: 1.5,
+        });
+        expect(countVisibleDrawCalls([ctrl.root])).toBe(3);
 
         const dome = ctrl.root.getObjectByName('surround_diorama_dome') as THREE.Mesh;
-        expect(dome).toBeInstanceOf(THREE.Mesh);
-        expect(dome.position.y).toBeCloseTo(DIORAMA_GROUND_Y, 4);
         const mat = dome.material as THREE.ShaderMaterial;
-        expect(mat.uniforms.uGardenMode.value).toBe(0);
-        expect(mat.uniforms.uScaleRadius.value).toBeCloseTo(bounds.scaleRadiusM, 3);
+        expect(dome.position.y).toBeCloseTo(DIORAMA_GROUND_Y, 4);
         expect(mat.fragmentShader).toContain('evalStudioCyclorama');
-        expect(mat.fragmentShader).toContain('evalCityDiorama');
-        expect(mat.fragmentShader).toContain('evalGardenDiorama');
+        expect(mat.fragmentShader).toContain('evalCityTableBase');
+        expect(mat.fragmentShader).toContain('evalGardenTableBase');
         expect(mat.fragmentShader).not.toContain('sampleEquirectSeamless');
         expect(mat.fragmentShader).not.toContain('sampler2D');
 
-        // Garden diorama in 3D -> switches instantaneously without texture fetch
+        // Garden day -> 1 dome + terraces (1) + mirror pool (1) + tree trunks (1) + canopies (1) + bollards (1) = 6 DC (net +5 vs pure)
         ctrl.update({
-          solar: computePhysicalSolarLighting(11.2, 'clear'),
+          solar: solarDay,
           solarHour: 11.2,
           backdropStyle: 'garden',
           theme: 'sunny',
@@ -264,12 +317,26 @@ describe('Issue #659 (superseding #657 / #642): Universal Procedural GLSL Archit
           elapsedSec: 2,
         });
         expect(ctrl.root.visible).toBe(true);
-        expect(mat.uniforms.uGardenMode.value).toBe(1);
-        expect(mat.uniforms.uDayWeight.value).toBeGreaterThan(0.9);
+        expect(ctrl.root.getObjectByName('diorama_garden_volumes')?.visible).toBe(true);
+        expect(ctrl.root.getObjectByName('diorama_city_volumes')?.visible).toBe(false);
+        expect(countVisibleDrawCalls([ctrl.root])).toBe(6);
 
-        // 2D mode (reveal = 0) -> completely hidden, 0 draw calls
+        // Garden night -> +1 bollard warm ground halos = 7 DC (net +6 vs pure, well within <= +10 DC budget)
         ctrl.update({
-          solar,
+          solar: solarNight,
+          solarHour: 21.3,
+          backdropStyle: 'garden',
+          theme: 'night',
+          weather: 'clear',
+          reveal: 1,
+          alpha: 1,
+          elapsedSec: 2.5,
+        });
+        expect(countVisibleDrawCalls([ctrl.root])).toBe(7);
+
+        // 2D blueprint mode (reveal = 0) -> completely hidden, 0 draw calls
+        ctrl.update({
+          solar: solarNight,
           solarHour: 21.3,
           backdropStyle: 'garden',
           theme: 'night',
@@ -329,7 +396,6 @@ describe('Issue #659 (superseding #657 / #642): Universal Procedural GLSL Archit
     engine.loadFloorPlan(custom350);
     expect(engine.getSnapshot().backdropStyle).toBe('city');
 
-    // Explicit user override persists across plan changes
     engine.receiveRawMessage({ kind: 'eevee:set_backdrop_style', style: 'pure' });
     expect(engine.getSnapshot().backdropStyle).toBe('pure');
 
@@ -342,7 +408,7 @@ describe('Issue #659 (superseding #657 / #642): Universal Procedural GLSL Archit
     engine.dispose();
   });
 
-  it('completely hides diorama base in 2D blueprint mode or heroProgress < 0.16 and reveals smoothly in 3D', () => {
+  it('completely hides diorama in 2D blueprint mode or heroProgress < 0.16 and reveals smoothly in 3D', () => {
     expect(
       computeSurroundingsReveal({
         isHeroScrub: true,
@@ -395,7 +461,7 @@ describe('Issue #659 (superseding #657 / #642): Universal Procedural GLSL Archit
     ).toBe(0);
   });
 
-  it('keeps full 180㎡ villa Layer-0 drawCalls <= 240 with procedural diorama active (net +0 DC vs pure cyclorama)', () => {
+  it('keeps full 180㎡ villa Layer-0 drawCalls <= 250 with true 3D garden terraces, mirror pool, model trees & bollards active', () => {
     const compiled = compileDemo('villa_garage_180');
     const materials = createWhiteModelMaterials('night');
     const built = buildThreeFloorPlan(compiled, materials, { glbOverrides: {} });
@@ -421,13 +487,12 @@ describe('Issue #659 (superseding #657 / #642): Universal Procedural GLSL Archit
         surroundings.root,
       ];
 
-      for (const [hour, theme] of [
-        [21.3, 'night'],
-        [11.2, 'sunny'],
-        [17.6, 'sunset'],
+      for (const [hour, theme, expectedSurroundDc] of [
+        [21.3, 'night', 7],
+        [11.2, 'sunny', 6],
+        [17.6, 'sunset', 7],
       ] as const) {
         const solar = computePhysicalSolarLighting(hour, 'clear');
-        // Unified diorama dome replaces pure sky dome 1-for-1 (net +0 draw calls)
         backdrop.update(solar, 7.6, 9.85, 0, 1, 1.0, 'none');
         surroundings.update({
           solar,
@@ -445,9 +510,9 @@ describe('Issue #659 (superseding #657 / #642): Universal Procedural GLSL Archit
         fx.update(state, 0.016, 1.0, theme, emptyCut, toBeamContext(hour, 'clear'), true, 'high');
         residenceFx.update(state, 0.016, 1.0);
         const dc = countVisibleDrawCalls(roots);
-        expect(countVisibleDrawCalls([surroundings.root])).toBe(1);
+        expect(countVisibleDrawCalls([surroundings.root])).toBe(expectedSurroundDc);
         expect(countVisibleDrawCalls([backdrop.root])).toBe(0);
-        expect(dc, `180㎡ ${theme} total Layer-0 drawCalls`).toBeLessThanOrEqual(240);
+        expect(dc, `180㎡ ${theme} total Layer-0 drawCalls`).toBeLessThanOrEqual(250);
       }
     } finally {
       surroundings.dispose();

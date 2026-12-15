@@ -27,22 +27,24 @@ const PEDESTAL_TOP_Y = -0.052;
 // 升级为 32.8cm 博物馆级雕塑哑光石材展台（原 16.8cm 偏薄贴底 → 现多层微倒角+暗影收腰+厚实下台座）
 export const PEDESTAL_BOTTOM_Y = -0.38;
 
-const DECK_HEIGHT = 0.124; // -0.052m -> -0.176m
-const DECK_CENTER_Y = PEDESTAL_TOP_Y - DECK_HEIGHT / 2; // -0.114m
+const DECK_HEIGHT = 0.132; // -0.052m -> -0.184m（上层精切石材主承台）
+const DECK_CENTER_Y = PEDESTAL_TOP_Y - DECK_HEIGHT / 2; // -0.118m
 export const PEDESTAL_DECK_MARGIN_M = 0.9;
-const DECK_CORNER_RADIUS = 0.078;
+/** 上层石材主台面相对户型外墙的精致退台余量（下层宽大展台再向外挑出 28cm，形成双层博物馆雕塑台阶） */
+const UPPER_DECK_MARGIN_M = 0.34;
+const DECK_CORNER_RADIUS = 0.068;
 
-const COLLAR_HEIGHT = 0.068; // -0.176m -> -0.244m（深邃暗影收腰槽，塑造上台面悬挑雕塑感）
-const SHADOW_COLLAR_Y = PEDESTAL_TOP_Y - DECK_HEIGHT - COLLAR_HEIGHT / 2; // -0.210m
-const COLLAR_INSET = 0.23;
+const COLLAR_HEIGHT = 0.062; // -0.184m -> -0.246m（深邃退台暗影槽，藏入 3000K 暖金隐藏线性灯槽）
+const SHADOW_COLLAR_Y = PEDESTAL_TOP_Y - DECK_HEIGHT - COLLAR_HEIGHT / 2; // -0.215m
+const COLLAR_INSET = 0.16;
 
-const RIM_STRIP_Y = PEDESTAL_TOP_Y - DECK_HEIGHT - 0.018; // -0.194m（贴近上台面底沿内嵌香槟微光暗槽）
+const RIM_STRIP_Y = PEDESTAL_TOP_Y - DECK_HEIGHT - 0.022; // -0.206m（藏于上台底沿的 3000K 暖金线性灯槽）
 
-const LOWER_INSET = 0.15; // 下层石材底座略宽于收腰槽，形成阶梯建筑台座体量
-const LOWER_HEIGHT = 0.136; // -0.244m -> -0.380m
-const LOWER_CENTER_Y = PEDESTAL_BOTTOM_Y + LOWER_HEIGHT / 2; // -0.312m
+const LOWER_HEIGHT = 0.134; // -0.246m -> -0.380m（更宽大的下层石材展台，承接上层暗槽洒下的 3000K 暖金漫射光带）
+const LOWER_CENTER_Y = PEDESTAL_BOTTOM_Y + LOWER_HEIGHT / 2; // -0.313m
+const LOWER_TOP_Y = PEDESTAL_BOTTOM_Y + LOWER_HEIGHT; // -0.246m
 
-const TOP_MARKINGS_Y = -0.0505;
+const LOWER_MARKINGS_Y = LOWER_TOP_Y + 0.0018; // -0.2442m（精致刻在下层宽台阶石面上的比例刻度线）
 
 interface PedestalThemeStyle {
   deckColor: number;
@@ -51,6 +53,9 @@ interface PedestalThemeStyle {
   rimColor: number;
   rimBaseOpacity: number;
   rimPulseAmp: number;
+  /** 下层宽石材台阶顶面承接的 3000K 暖金隐藏灯槽漫射光强度 */
+  coveWashIntensity: number;
+  coveWashColor: number;
   lineColor: number;
   lineOpacity: number;
   compassColor: number;
@@ -59,63 +64,71 @@ interface PedestalThemeStyle {
   edgeVignetteStrength: number;
 }
 
-// 建筑美术馆级哑光石灰岩 / 深玄武岩沙盘配色（告别死板蓝灰与泥棕，突出温润石材质感与香槟微光暗槽）
+// 博物馆/一线售楼处高定双层石材展台色板：白天清透暖白石灰华、黄昏琥珀暖石、夜晚深邃哑光玄武岩 + 3000K 暖金底槽灯带
 const PEDESTAL_THEME_STYLES: Record<StudioTheme, PedestalThemeStyle> = {
   night: {
-    deckColor: 0x2d333e,
-    lowerColor: 0x191d26,
-    collarColor: 0x090b10,
-    rimColor: 0xf6d89e,
-    rimBaseOpacity: 0.64,
-    rimPulseAmp: 0.08,
-    lineColor: 0xb4bcc8,
-    lineOpacity: 0.24,
-    compassColor: 0xebe6dc,
-    compassOpacity: 0.64,
-    plaqueTint: 0xf2ece0,
-    edgeVignetteStrength: 0.28,
+    deckColor: 0x2a313e,
+    lowerColor: 0x171c26,
+    collarColor: 0x07090e,
+    rimColor: 0xffd794,
+    rimBaseOpacity: 0.92,
+    rimPulseAmp: 0.06,
+    coveWashIntensity: 1.25,
+    coveWashColor: 0xffc66e,
+    lineColor: 0xd9ccb6,
+    lineOpacity: 0.3,
+    compassColor: 0xf4ead8,
+    compassOpacity: 0.72,
+    plaqueTint: 0xf7efe0,
+    edgeVignetteStrength: 0.26,
   },
   mist: {
-    deckColor: 0x8c929a,
-    lowerColor: 0x646a73,
-    collarColor: 0x2d323a,
-    rimColor: 0xf4e8d6,
-    rimBaseOpacity: 0.28,
-    rimPulseAmp: 0.08,
-    lineColor: 0xf0efeb,
-    lineOpacity: 0.34,
-    compassColor: 0xfaf9f5,
-    compassOpacity: 0.68,
-    plaqueTint: 0xf7f5f0,
-    edgeVignetteStrength: 0.16,
-  },
-  sunny: {
-    deckColor: 0xcac6bd,
-    lowerColor: 0x918c83,
-    collarColor: 0x42403c,
-    rimColor: 0xfaf5eb,
-    rimBaseOpacity: 0.22,
-    rimPulseAmp: 0.06,
-    lineColor: 0xf7f5f0,
-    lineOpacity: 0.38,
-    compassColor: 0xffffff,
-    compassOpacity: 0.72,
-    plaqueTint: 0xffffff,
+    deckColor: 0xd8d3c9,
+    lowerColor: 0xbcb6aa,
+    collarColor: 0x45413c,
+    rimColor: 0xffe4b2,
+    rimBaseOpacity: 0.54,
+    rimPulseAmp: 0.07,
+    coveWashIntensity: 0.42,
+    coveWashColor: 0xffd28a,
+    lineColor: 0xf6f3ec,
+    lineOpacity: 0.4,
+    compassColor: 0xfdfbf7,
+    compassOpacity: 0.74,
+    plaqueTint: 0xfaf7f0,
     edgeVignetteStrength: 0.14,
   },
-  sunset: {
-    deckColor: 0x6b5c50,
-    lowerColor: 0x443931,
-    collarColor: 0x1a1410,
-    rimColor: 0xf6c37d,
-    rimBaseOpacity: 0.62,
-    rimPulseAmp: 0.14,
-    lineColor: 0xf5dcba,
-    lineOpacity: 0.32,
-    compassColor: 0xfae7ca,
+  sunny: {
+    deckColor: 0xf1ece2,
+    lowerColor: 0xe0d9cc,
+    collarColor: 0x6c655c,
+    rimColor: 0xffe8be,
+    rimBaseOpacity: 0.42,
+    rimPulseAmp: 0.05,
+    coveWashIntensity: 0.24,
+    coveWashColor: 0xffdca0,
+    lineColor: 0x8f887d,
+    lineOpacity: 0.36,
+    compassColor: 0x69635a,
     compassOpacity: 0.72,
-    plaqueTint: 0xfcf2e0,
-    edgeVignetteStrength: 0.22,
+    plaqueTint: 0xffffff,
+    edgeVignetteStrength: 0.1,
+  },
+  sunset: {
+    deckColor: 0xa48870,
+    lowerColor: 0x6e594a,
+    collarColor: 0x201712,
+    rimColor: 0xffca7a,
+    rimBaseOpacity: 0.88,
+    rimPulseAmp: 0.08,
+    coveWashIntensity: 0.96,
+    coveWashColor: 0xffb858,
+    lineColor: 0xfae1be,
+    lineOpacity: 0.38,
+    compassColor: 0xfff0d6,
+    compassOpacity: 0.78,
+    plaqueTint: 0xfff4e2,
+    edgeVignetteStrength: 0.2,
   },
 };
 
@@ -172,6 +185,91 @@ function applySculptedStoneDeckShader(
         float topGrad = mix(1.03, 1.0 - uEdgeVignette, clamp(edgeDist * edgeDist, 0.0, 1.0));
         float sideGrad = mix(0.84, 1.04, clamp((vPlinthLocalPos.y + 0.07) / 0.14, 0.0, 1.0));
         diffuseColor.rgb *= stoneMod * mix(sideGrad, topGrad, topMask) * (1.0 - 0.03 * sideBevel);`
+      );
+  };
+  material.needsUpdate = true;
+  return uniforms;
+}
+
+/**
+ * 为下层宽大石材展台注入 3000K 暖金隐藏底槽漫射光带 + 精细哑光洞石肌理（零额外 Draw Call）：
+ * - 上层台座悬挑缝隙向四周 28cm 退台石面柔和洒下连续 3000K 暖金光晕（夜/黄昏温润通透、白天克制微暖）；
+ * - 侧立面微渐变与倒角高光进一步拉开博物馆双层石材雕塑层次。
+ */
+function applyLowerPlinthCoveWashShader(
+  material: THREE.MeshStandardMaterial,
+  upperHalfW: number,
+  upperHalfD: number,
+  lowerHalfW: number,
+  lowerHalfD: number
+): {
+  uCoveIntensity: { value: number };
+  uCoveColor: { value: THREE.Color };
+  uEdgeVignette: { value: number };
+} {
+  const uniforms = {
+    uUpperHalfSize: { value: new THREE.Vector2(Math.max(0.5, upperHalfW), Math.max(0.5, upperHalfD)) },
+    uLowerHalfSize: { value: new THREE.Vector2(Math.max(1.0, lowerHalfW), Math.max(1.0, lowerHalfD)) },
+    uCoveIntensity: { value: PEDESTAL_THEME_STYLES.night.coveWashIntensity },
+    uCoveColor: { value: new THREE.Color(PEDESTAL_THEME_STYLES.night.coveWashColor) },
+    uEdgeVignette: { value: PEDESTAL_THEME_STYLES.night.edgeVignetteStrength },
+  };
+  material.customProgramCacheKey = () => 'eevee_lower_plinth_cove_wash_v2';
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uUpperHalfSize = uniforms.uUpperHalfSize;
+    shader.uniforms.uLowerHalfSize = uniforms.uLowerHalfSize;
+    shader.uniforms.uCoveIntensity = uniforms.uCoveIntensity;
+    shader.uniforms.uCoveColor = uniforms.uCoveColor;
+    shader.uniforms.uEdgeVignette = uniforms.uEdgeVignette;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLowerPos;\nvarying vec3 vLowerNorm;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vLowerPos = position;
+        vLowerNorm = normal;`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vLowerPos;
+        varying vec3 vLowerNorm;
+        uniform vec2 uUpperHalfSize;
+        uniform vec2 uLowerHalfSize;
+        uniform float uCoveIntensity;
+        uniform vec3 uCoveColor;
+        uniform float uEdgeVignette;`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec2 lpNorm = vLowerPos.xz / max(uLowerHalfSize, vec2(0.5));
+        float lEdgeDist = length(max(abs(lpNorm) - vec2(0.84), vec2(0.0))) / 0.22;
+        float lTopMask = smoothstep(0.55, 0.92, vLowerNorm.y);
+        vec2 lgp = vLowerPos.xz * 7.2;
+        float lGrain = fract(sin(dot(floor(lgp * 5.8), vec2(127.1, 311.7))) * 43758.5453) * 0.5
+                     + fract(sin(dot(floor(lgp * 2.1), vec2(269.5, 183.3))) * 43758.5453) * 0.5;
+        float lStoneMod = 0.97 + lGrain * 0.055;
+        float lTopGrad = mix(1.02, 1.0 - uEdgeVignette * 0.85, clamp(lEdgeDist * lEdgeDist, 0.0, 1.0));
+        float lSideGrad = mix(0.80, 1.05, clamp((vLowerPos.y + 0.07) / 0.14, 0.0, 1.0));
+        diffuseColor.rgb *= lStoneMod * mix(lSideGrad, lTopGrad, lTopMask);`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        // 3000K 暖金隐藏底槽向上下退台石面与外倒角投射的柔和线性漫射光带
+        vec2 qUp = abs(vLowerPos.xz) - (uUpperHalfSize - vec2(0.02));
+        float dFromCove = length(max(qUp, vec2(0.0))) + min(max(qUp.x, qUp.y), 0.0);
+        float topSurface = smoothstep(0.55, 0.92, vLowerNorm.y);
+        float sideBevel = 1.0 - topSurface;
+        // 退台石面主漫射光带：槽口高光核心 + 28cm 石面丝滑指数衰减
+        float coveCore = exp(-abs(dFromCove) * 14.5) * 0.72;
+        float coveWash = exp(-max(dFromCove, 0.0) * 6.2) * smoothstep(-0.14, 0.02, dFromCove) * 0.58;
+        // 下层展台底缘极克制反光呼应，令双层展台具悬浮轻盈感
+        float lowerSkirtGlow = sideBevel * smoothstep(0.05, -0.068, vLowerPos.y) * 0.14;
+        float totalGlow = (topSurface * (coveCore + coveWash) + lowerSkirtGlow) * uCoveIntensity;
+        totalEmissiveRadiance += uCoveColor * totalGlow;`
       );
   };
   material.needsUpdate = true;
@@ -379,28 +477,28 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   const czM = mm(bounds.centerY);
   const houseW = mm(bounds.width);
   const houseD = mm(bounds.depth);
-  const houseHalfW = houseW / 2;
-  const houseHalfD = houseD / 2;
 
-  const deckW = houseW + PEDESTAL_DECK_MARGIN_M;
-  const deckD = houseD + PEDESTAL_DECK_MARGIN_M;
+  const upperW = houseW + UPPER_DECK_MARGIN_M;
+  const upperD = houseD + UPPER_DECK_MARGIN_M;
+  const lowerW = houseW + PEDESTAL_DECK_MARGIN_M;
+  const lowerD = houseD + PEDESTAL_DECK_MARGIN_M;
 
   const root = new THREE.Group();
   root.name = 'sandbox_pedestal_root';
   root.position.set(cxM, 0, czM);
 
-  // 1. Upper Sculpted Matte Stone Deck (12.4cm 厚微倒角哑光石材台面，严丝合缝托住楼板底面 -0.052m)
+  // 1. Upper Sculpted Matte Travertine / Basalt Deck (13.2cm 厚精切上层石材主台，严丝合缝托住楼板 -0.052m)
   const deckGeo = trackGeo(
-    createBeveledDeckGeometry(deckW, DECK_HEIGHT, deckD, DECK_CORNER_RADIUS, 3)
+    createBeveledDeckGeometry(upperW, DECK_HEIGHT, upperD, DECK_CORNER_RADIUS, 3)
   );
   const deckMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: PEDESTAL_THEME_STYLES.night.deckColor,
-      roughness: 0.8,
+      roughness: 0.78,
       metalness: 0.04,
     })
   );
-  const deckShaderUniforms = applySculptedStoneDeckShader(deckMat, deckW * 0.5, deckD * 0.5);
+  const deckShaderUniforms = applySculptedStoneDeckShader(deckMat, upperW * 0.5, upperD * 0.5);
   const deckMesh = new THREE.Mesh(deckGeo, deckMat);
   deckMesh.name = 'pedestal_upper_deck';
   deckMesh.position.y = DECK_CENTER_Y;
@@ -408,11 +506,11 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   deckMesh.receiveShadow = true;
   root.add(deckMesh);
 
-  // 2a. Deep Recessed Shadow Reveal Collar（深邃暗影收腰槽，凸显上台面建筑悬挑感）
-  const collarW = Math.max(0.5, deckW - COLLAR_INSET);
-  const collarD = Math.max(0.5, deckD - COLLAR_INSET);
+  // 2a. Deep Recessed Shadow Reveal Collar（深邃退台暗影槽，凸显上层主台悬浮建筑体量）
+  const collarW = Math.max(0.5, upperW - COLLAR_INSET);
+  const collarD = Math.max(0.5, upperD - COLLAR_INSET);
   const collarGeo = trackGeo(
-    createBeveledDeckGeometry(collarW, COLLAR_HEIGHT, collarD, 0.048, 2)
+    createBeveledDeckGeometry(collarW, COLLAR_HEIGHT, collarD, 0.044, 2)
   );
   const collarMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -426,11 +524,11 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   collarMesh.position.y = SHADOW_COLLAR_Y;
   root.add(collarMesh);
 
-  // 2b. Warm Champagne Recessed Cove Glow Strip（内嵌香槟金微光暗槽，俯视与低角均可清晰感知层次）
-  const rimW = Math.max(0.5, deckW - 0.105);
-  const rimD = Math.max(0.5, deckD - 0.105);
+  // 2b. 3000K Warm-Gold Recessed Linear LED Cove Strip（藏于退台缝隙的 3000K 暖金线性灯槽，俯视/斜视皆温润可见）
+  const rimW = Math.max(0.5, upperW - 0.025);
+  const rimD = Math.max(0.5, upperD - 0.025);
   const rimGeo = trackGeo(
-    createBeveledDeckGeometry(rimW, 0.015, rimD, 0.056, 2)
+    createBeveledDeckGeometry(rimW, 0.024, rimD, 0.056, 2)
   );
   const rimMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -445,18 +543,23 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   rimMesh.position.y = RIM_STRIP_Y;
   root.add(rimMesh);
 
-  // 2c. Chamfered Lower Architectural Stone Plinth（13.6cm 厚实哑光下层石材基座，与收腰形成建筑展馆阶梯层次）
-  const lowerW = Math.max(0.5, deckW - LOWER_INSET);
-  const lowerD = Math.max(0.5, deckD - LOWER_INSET);
+  // 2c. Wider Sculpted Lower Architectural Exhibition Plinth（向外挑出 28cm 的宽大下层石材展台 + 3000K 暖金漫射光带）
   const lowerGeo = trackGeo(
-    createBeveledDeckGeometry(lowerW, LOWER_HEIGHT, lowerD, Math.max(0.065, DECK_CORNER_RADIUS - 0.015), 2)
+    createBeveledDeckGeometry(lowerW, LOWER_HEIGHT, lowerD, DECK_CORNER_RADIUS + 0.012, 3)
   );
   const lowerMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: PEDESTAL_THEME_STYLES.night.lowerColor,
-      roughness: 0.84,
+      roughness: 0.82,
       metalness: 0.05,
     })
+  );
+  const lowerCoveUniforms = applyLowerPlinthCoveWashShader(
+    lowerMat,
+    upperW * 0.5,
+    upperD * 0.5,
+    lowerW * 0.5,
+    lowerD * 0.5
   );
   const lowerMesh = new THREE.Mesh(lowerGeo, lowerMat);
   lowerMesh.name = 'pedestal_lower_tier';
@@ -465,11 +568,11 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   lowerMesh.receiveShadow = true;
   root.add(lowerMesh);
 
-  // 3a. Architectural Scale Ticks & Framing Lines (single LineSegments draw call)
-  const frameHalfW = houseHalfW + 0.34;
-  const frameHalfD = houseHalfD + 0.34;
+  // 3a. Architectural Scale Ticks & Framing Lines on Lower Exhibition Ledge (single LineSegments draw call)
+  const frameHalfW = lowerW * 0.5 - 0.065;
+  const frameHalfD = lowerD * 0.5 - 0.065;
   const markingsGeo = trackGeo(
-    createScaleMarkingsGeometry(houseHalfW, houseHalfD, frameHalfW, frameHalfD, TOP_MARKINGS_Y)
+    createScaleMarkingsGeometry(upperW * 0.5, upperD * 0.5, frameHalfW, frameHalfD, LOWER_MARKINGS_Y)
   );
   const markingsMat = trackMat(
     new THREE.LineBasicMaterial({
@@ -487,9 +590,9 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   markingsLines.renderOrder = 2;
   root.add(markingsLines);
 
-  // 3b. North Compass Chevron at NW corner
+  // 3b. North Compass Chevron on Lower Exhibition Ledge NW corner
   const compassGeo = trackGeo(
-    createNorthCompassGeometry(-houseHalfW - 0.22, TOP_MARKINGS_Y, -houseHalfD - 0.22)
+    createNorthCompassGeometry(-lowerW * 0.5 + 0.16, LOWER_MARKINGS_Y, -lowerD * 0.5 + 0.16)
   );
   const compassMat = trackMat(
     new THREE.LineBasicMaterial({
@@ -507,13 +610,13 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   compassLines.renderOrder = 2;
   root.add(compassLines);
 
-  // 3c. Optional Architectural Nameplate on front-south upper stone fascia (DOM-guarded)
+  // 3c. Optional Architectural Nameplate on front-south lower exhibition plinth fascia (DOM-guarded)
   const nameplateTex = trackTex(createNameplateTexture());
   let nameplateMat: THREE.MeshBasicMaterial | null = null;
   let nameplateBezelMat: THREE.MeshStandardMaterial | null = null;
   if (nameplateTex) {
-    const plaqueW = clamp(deckW * 0.22, 0.96, 1.54);
-    const plaqueH = Math.min(DECK_HEIGHT * 0.62, plaqueW * 0.088);
+    const plaqueW = clamp(lowerW * 0.22, 0.96, 1.54);
+    const plaqueH = Math.min(LOWER_HEIGHT * 0.62, plaqueW * 0.088);
     const bezelD = 0.02;
 
     const bezelGeo = trackGeo(new THREE.BoxGeometry(plaqueW + 0.024, plaqueH + 0.014, bezelD));
@@ -526,8 +629,8 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
     );
     const bezelMesh = new THREE.Mesh(bezelGeo, nameplateBezelMat);
     bezelMesh.name = 'pedestal_nameplate_bezel';
-    const plaqueY = DECK_CENTER_Y;
-    bezelMesh.position.set(0, plaqueY, deckD / 2 - bezelD * 0.2);
+    const plaqueY = LOWER_CENTER_Y;
+    bezelMesh.position.set(0, plaqueY, lowerD / 2 - bezelD * 0.2);
     root.add(bezelMesh);
 
     const plaqueGeo = trackGeo(new THREE.PlaneGeometry(plaqueW, plaqueH));
@@ -544,7 +647,7 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
     );
     const plaqueMesh = new THREE.Mesh(plaqueGeo, nameplateMat);
     plaqueMesh.name = 'pedestal_nameplate';
-    plaqueMesh.position.set(0, plaqueY, deckD / 2 + bezelD * 0.3 + 0.001);
+    plaqueMesh.position.set(0, plaqueY, lowerD / 2 + bezelD * 0.3 + 0.001);
     plaqueMesh.renderOrder = 3;
     root.add(plaqueMesh);
   }
@@ -554,6 +657,7 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   const targetLowerColor = new THREE.Color();
   const targetCollarColor = new THREE.Color();
   const targetRimColor = new THREE.Color();
+  const targetCoveWashColor = new THREE.Color();
   const targetLineColor = new THREE.Color();
   const targetCompassColor = new THREE.Color();
 
@@ -578,12 +682,13 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
     targetLowerColor.setHex(style.lowerColor);
     targetCollarColor.setHex(style.collarColor);
     targetRimColor.setHex(style.rimColor);
+    targetCoveWashColor.setHex(style.coveWashColor);
     targetLineColor.setHex(style.lineColor);
     targetCompassColor.setHex(style.compassColor);
 
-    let targetDeckRoughness = 0.8;
+    let targetDeckRoughness = 0.78;
     let targetDeckMetalness = 0.04;
-    let targetLowerRoughness = 0.84;
+    let targetLowerRoughness = 0.82;
     let targetLowerMetalness = 0.05;
 
     if (weather === 'rain') {
@@ -600,6 +705,10 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
       targetDeckMetalness = 0.06;
     }
 
+    const breathe = 0.5 + 0.5 * Math.sin(safeElapsed * 1.45);
+    const weatherGlowBoost = weather === 'rain' ? 0.08 : 0;
+    const targetCoveWash = style.coveWashIntensity * (0.94 + 0.08 * breathe) + weatherGlowBoost * 0.25;
+
     if (alpha >= 1) {
       deckMat.color.copy(targetDeckColor);
       lowerMat.color.copy(targetLowerColor);
@@ -609,6 +718,9 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
       lowerMat.roughness = targetLowerRoughness;
       lowerMat.metalness = targetLowerMetalness;
       deckShaderUniforms.uEdgeVignette.value = style.edgeVignetteStrength;
+      lowerCoveUniforms.uEdgeVignette.value = style.edgeVignetteStrength;
+      lowerCoveUniforms.uCoveColor.value.copy(targetCoveWashColor);
+      lowerCoveUniforms.uCoveIntensity.value = targetCoveWash;
     } else {
       deckMat.color.lerp(targetDeckColor, alpha);
       lowerMat.color.lerp(targetLowerColor, alpha);
@@ -619,15 +731,18 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
       lowerMat.metalness += (targetLowerMetalness - lowerMat.metalness) * alpha;
       deckShaderUniforms.uEdgeVignette.value +=
         (style.edgeVignetteStrength - deckShaderUniforms.uEdgeVignette.value) * alpha;
+      lowerCoveUniforms.uEdgeVignette.value +=
+        (style.edgeVignetteStrength - lowerCoveUniforms.uEdgeVignette.value) * alpha;
+      lowerCoveUniforms.uCoveColor.value.lerp(targetCoveWashColor, alpha);
+      lowerCoveUniforms.uCoveIntensity.value +=
+        (targetCoveWash - lowerCoveUniforms.uCoveIntensity.value) * alpha;
     }
 
-    const breathe = 0.5 + 0.5 * Math.sin(safeElapsed * 1.45);
-    const weatherGlowBoost = weather === 'rain' ? 0.08 : 0;
     rimMat.color.copy(targetRimColor);
     rimMat.opacity = clamp(
       style.rimBaseOpacity + style.rimPulseAmp * breathe + weatherGlowBoost,
       0.1,
-      0.96
+      0.98
     );
 
     markingsMat.color.copy(targetLineColor);
