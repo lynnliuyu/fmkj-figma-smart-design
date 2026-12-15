@@ -6,6 +6,7 @@ import { createPoweredResidenceFxController } from '../src/assets/poweredEffects
 import { getAssetDefinition } from '../src/assets/registry';
 import { createWhiteModelMaterials } from '../src/core/materials';
 import { buildThreeFloorPlan, compileFloorPlan } from '../src/core/sceneCompiler';
+import type { FloorPlanSpec } from '../src/core/types';
 import { DEMO_FLOOR_PLANS } from '../src/demos';
 import { REFERENCE_RESIDENCE_PLAN } from '../src/demos/referenceResidence';
 import { VILLA_GARAGE_180_PLAN } from '../src/demos/villaGarageResidence';
@@ -17,6 +18,7 @@ import {
   createSandboxPedestal,
   fitPedestalShadow,
   PEDESTAL_BOTTOM_Y,
+  PEDESTAL_DECK_MARGIN_M,
 } from '../src/smart/sandboxPedestal3D';
 import { createSmartEffectsController, type SolarBeamContext } from '../src/smart/smartEffects3D';
 import { deriveSmartHomeState } from '../src/smart/smartHomeEngine';
@@ -24,19 +26,18 @@ import { computePhysicalSolarLighting } from '../src/smart/solarLighting';
 import {
   BACKDROP_STYLES,
   computeBackdropTimeWeights,
-  computeGroundedProjectionParams,
-  computeSurroundHorizonElevRad,
+  computeDioramaBounds,
   computeSurroundingsReveal,
   createSceneSurroundings,
   defaultBackdropStyleForPlan,
-  GROUNDED_EYE_LEVEL_RADIUS_M,
-  GROUNDED_PANORAMA_CALIBRATION,
-  PANORAMA_DOME_RADIUS_M,
-  PANORAMA_GROUND_Y,
+  DIORAMA_GROUND_Y,
+  DIORAMA_MIN_DOME_RADIUS_M,
+  DIORAMA_MIN_SCALE_RADIUS_M,
+  DIORAMA_SCALE_FACTOR,
   parseBackdropStyle,
-  resolveBackdropAssetUrl,
   resolveSurroundingsKind,
 } from '../src/smart/surroundings3D';
+import { CLIENT_STANDBY_PLAN_ID } from '../src/viewer/client3dBootPolicy';
 
 const registry = { getAsset: getAssetDefinition, getPreset: getZonePreset };
 
@@ -44,6 +45,62 @@ function compileDemo(planId: string) {
   const plan = DEMO_FLOOR_PLANS.find((p) => p.meta.id === planId);
   if (!plan) throw new Error(`Missing demo plan ${planId}`);
   return compileFloorPlan(plan, registry);
+}
+
+/** 构造用户上传的 350㎡ 不规则 L 形大平层自定义项目，验证全项目 100% 通用自适应包围盒 */
+function createCustomIrregularPlan(id: string, widthMm: number, depthMm: number): FloorPlanSpec {
+  const w = widthMm;
+  const d = depthMm;
+  const midX = Math.round(w * 0.58);
+  const midY = Math.round(d * 0.55);
+  return {
+    meta: {
+      id,
+      name: `自定义大平层 ${Math.round((w * d) / 1_000_000)}㎡`,
+      description: '用户上传自定义不规则 L 形大平层测试户型',
+      unit: 'mm',
+      lightingDesignMode: 'no_main_light',
+      acDesignMode: 'central',
+    },
+    walls: [
+      { id: 'w1', start: [0, 0], end: [w, 0], type: 'exterior', thickness: 240, height: 2800 },
+      { id: 'w2', start: [w, 0], end: [w, midY], type: 'exterior', thickness: 240, height: 2800 },
+      { id: 'w3', start: [w, midY], end: [midX, midY], type: 'exterior', thickness: 240, height: 2800 },
+      { id: 'w4', start: [midX, midY], end: [midX, d], type: 'exterior', thickness: 240, height: 2800 },
+      { id: 'w5', start: [midX, d], end: [0, d], type: 'exterior', thickness: 240, height: 2800 },
+      { id: 'w6', start: [0, d], end: [0, 0], type: 'exterior', thickness: 240, height: 2800 },
+      { id: 'w7', start: [midX, 0], end: [midX, midY], type: 'interior', thickness: 140, height: 2800 },
+    ],
+    openings: [
+      { id: 'o1', wallId: 'w1', type: 'floor_window', offsetAlongWall: 3600, width: 4200, height: 2200, sillHeight: 400 },
+      { id: 'o2', wallId: 'w5', type: 'entry_door', offsetAlongWall: 2800, width: 1100, height: 2200, sillHeight: 0 },
+    ],
+    rooms: [
+      {
+        id: 'living_grand',
+        name: '全景横厅',
+        type: 'living',
+        polygon: [
+          [0, 0],
+          [midX, 0],
+          [midX, d],
+          [0, d],
+        ],
+      },
+      {
+        id: 'master_wing',
+        name: '主卧套房',
+        type: 'bedroom',
+        polygon: [
+          [midX, 0],
+          [w, 0],
+          [w, midY],
+          [midX, midY],
+        ],
+      },
+    ],
+    items: [],
+  };
 }
 
 function countVisibleDrawCalls(roots: readonly THREE.Object3D[]): number {
@@ -76,31 +133,73 @@ function toBeamContext(hour: number, weather: 'clear' | 'cloudy' | 'rain' | 'sno
   };
 }
 
-describe('Issue #642 (superseding #636 / #624): 3D 360° Surround Panorama Dome + Grounded Fog Disk (0 3D Trees / 0 Floating Towers)', () => {
-  it('builds a 2-draw-call 360° surround dome + grounded disk flush with PEDESTAL_BOTTOM_Y, with 0 towers and 0 trees', () => {
+describe('Issue #659 (superseding #657 / #642): Universal Procedural GLSL Architectural Electronic Diorama Base', () => {
+  it('removes all legacy 360° photo backdrop files so twin-3d is 100% procedural GLSL with zero network image latency', () => {
+    const backdropsDir = path.resolve(process.cwd(), 'public/backdrops');
+    if (fs.existsSync(backdropsDir)) {
+      const remaining = fs.readdirSync(backdropsDir).filter((f) => f.endsWith('.webp') || f === 'CREDITS.md');
+      expect(remaining).toEqual([]);
+    }
+  });
+
+  it('universally adapts diorama scale, center, and flush groundY across 60㎡, 110㎡, 180㎡, and custom 350㎡/500㎡ irregular plans', () => {
     const plan110 = compileDemo('reference_residence_110');
     const plan180 = compileDemo('villa_garage_180');
     const compactPlan = DEMO_FLOOR_PLANS.find(
       (p) => p.meta.id !== 'reference_residence_110' && p.meta.id !== 'villa_garage_180'
     );
     expect(compactPlan).toBeDefined();
-    const compiledOther = compileFloorPlan(compactPlan!, registry);
+    const compiledCompact = compileFloorPlan(compactPlan!, registry);
+    const compiledCustom350 = compileFloorPlan(createCustomIrregularPlan('eevee_project_custom_350', 24000, 17000), registry);
+    const compiledVilla500 = compileFloorPlan(createCustomIrregularPlan('custom_estate_villa_500', 30000, 22000), registry);
 
     expect(BACKDROP_STYLES).toEqual(['pure', 'city', 'garden']);
     expect(defaultBackdropStyleForPlan('reference_residence_110')).toBe('city');
     expect(defaultBackdropStyleForPlan('villa_garage_180')).toBe('garden');
-    expect(defaultBackdropStyleForPlan(compactPlan!.meta.id)).toBe('pure');
+    expect(defaultBackdropStyleForPlan(compactPlan!.meta.id)).toBe('city');
+    expect(defaultBackdropStyleForPlan('eevee_project_custom_350')).toBe('city');
+    expect(defaultBackdropStyleForPlan('custom_estate_villa_500')).toBe('garden');
+    expect(defaultBackdropStyleForPlan(CLIENT_STANDBY_PLAN_ID)).toBe('pure');
+    expect(defaultBackdropStyleForPlan(null)).toBe('pure');
 
     expect(resolveSurroundingsKind(plan110)).toBe('city_skyline');
     expect(resolveSurroundingsKind(plan180)).toBe('villa_garden');
-    expect(resolveSurroundingsKind(compiledOther)).toBe('none');
+    expect(resolveSurroundingsKind(compiledCompact)).toBe('city_skyline');
+    expect(resolveSurroundingsKind(compiledCustom350)).toBe('city_skyline');
+    expect(resolveSurroundingsKind(compiledVilla500)).toBe('villa_garden');
 
-    // Ground disk flush below PEDESTAL_BOTTOM_Y with zero Z-fighting gap (8mm below pedestal bottom)
-    expect(PANORAMA_DOME_RADIUS_M).toBeGreaterThanOrEqual(110);
-    expect(PANORAMA_GROUND_Y).toBeCloseTo(PEDESTAL_BOTTOM_Y - 0.008, 4);
+    // Ground flush at PEDESTAL_BOTTOM_Y - 0.008m with zero floating gap
+    expect(DIORAMA_GROUND_Y).toBeCloseTo(PEDESTAL_BOTTOM_Y - 0.008, 4);
 
-    // Zero floating 3D towers & zero 3D trees/hedges/walls/bollards on ALL plans
-    for (const compiled of [plan110, plan180, compiledOther]) {
+    const boundsCompact = computeDioramaBounds(compiledCompact);
+    const bounds110 = computeDioramaBounds(plan110);
+    const bounds180 = computeDioramaBounds(plan180);
+    const bounds350 = computeDioramaBounds(compiledCustom350);
+    const bounds500 = computeDioramaBounds(compiledVilla500);
+
+    // Monotonic adaptive scaling: larger floor plans automatically get larger diorama radius and wrapping dome
+    expect(bounds110.scaleRadiusM).toBeGreaterThanOrEqual(boundsCompact.scaleRadiusM);
+    expect(bounds180.scaleRadiusM).toBeGreaterThan(bounds110.scaleRadiusM);
+    expect(bounds350.scaleRadiusM).toBeGreaterThan(bounds180.scaleRadiusM);
+    expect(bounds500.scaleRadiusM).toBeGreaterThan(bounds350.scaleRadiusM);
+
+    for (const [compiled, bounds] of [
+      [compiledCompact, boundsCompact],
+      [plan110, bounds110],
+      [plan180, bounds180],
+      [compiledCustom350, bounds350],
+      [compiledVilla500, bounds500],
+    ] as const) {
+      expect(bounds.groundY).toBeCloseTo(DIORAMA_GROUND_Y, 4);
+      expect(bounds.pedestalWidthM).toBeCloseTo(bounds.houseWidthM + PEDESTAL_DECK_MARGIN_M, 3);
+      expect(bounds.pedestalDepthM).toBeCloseTo(bounds.houseDepthM + PEDESTAL_DECK_MARGIN_M, 3);
+      expect(bounds.scaleRadiusM).toBeGreaterThanOrEqual(
+        Math.max(DIORAMA_MIN_SCALE_RADIUS_M, bounds.pedestalSpanM * DIORAMA_SCALE_FACTOR) - 1e-4
+      );
+      expect(bounds.domeRadiusM).toBeGreaterThanOrEqual(
+        Math.max(DIORAMA_MIN_DOME_RADIUS_M, bounds.scaleRadiusM * 2.4) - 1e-4
+      );
+
       const ctrl = createSceneSurroundings(compiled);
       try {
         expect(ctrl.metadata.drawCallBudget).toBe(1);
@@ -109,6 +208,7 @@ describe('Issue #642 (superseding #636 / #624): 3D 360° Surround Panorama Dome 
         expect(ctrl.metadata.bollardCount).toBe(0);
         expect(ctrl.metadata.towerFootprintsM).toHaveLength(0);
         expect(ctrl.metadata.gardenObstaclesM).toHaveLength(0);
+        expect(ctrl.metadata.pedestalBounds.scaleRadiusM).toBeCloseTo(bounds.scaleRadiusM, 3);
 
         const solar = computePhysicalSolarLighting(21.3, 'clear');
 
@@ -126,7 +226,7 @@ describe('Issue #642 (superseding #636 / #624): 3D 360° Surround Panorama Dome 
         expect(ctrl.root.visible).toBe(false);
         expect(countVisibleDrawCalls([ctrl.root])).toBe(0);
 
-        // City / Garden in 3D -> visible with exactly 1 unified draw call (360° dome + analytic fog ground)
+        // City diorama in 3D -> visible with exactly 1 unified procedural draw call
         ctrl.update({
           solar,
           solarHour: 21.3,
@@ -136,14 +236,36 @@ describe('Issue #642 (superseding #636 / #624): 3D 360° Surround Panorama Dome 
           reveal: 1,
           alpha: 1,
           elapsedSec: 1,
-          cameraPitchRad: -0.64,
         });
         expect(ctrl.root.visible).toBe(true);
         expect(countVisibleDrawCalls([ctrl.root])).toBe(1);
 
-        const dome = ctrl.root.getObjectByName('surround_panorama_dome_360') as THREE.Mesh;
+        const dome = ctrl.root.getObjectByName('surround_diorama_dome') as THREE.Mesh;
         expect(dome).toBeInstanceOf(THREE.Mesh);
-        expect(dome.position.y).toBeCloseTo(PANORAMA_GROUND_Y, 4);
+        expect(dome.position.y).toBeCloseTo(DIORAMA_GROUND_Y, 4);
+        const mat = dome.material as THREE.ShaderMaterial;
+        expect(mat.uniforms.uGardenMode.value).toBe(0);
+        expect(mat.uniforms.uScaleRadius.value).toBeCloseTo(bounds.scaleRadiusM, 3);
+        expect(mat.fragmentShader).toContain('evalStudioCyclorama');
+        expect(mat.fragmentShader).toContain('evalCityDiorama');
+        expect(mat.fragmentShader).toContain('evalGardenDiorama');
+        expect(mat.fragmentShader).not.toContain('sampleEquirectSeamless');
+        expect(mat.fragmentShader).not.toContain('sampler2D');
+
+        // Garden diorama in 3D -> switches instantaneously without texture fetch
+        ctrl.update({
+          solar: computePhysicalSolarLighting(11.2, 'clear'),
+          solarHour: 11.2,
+          backdropStyle: 'garden',
+          theme: 'sunny',
+          weather: 'clear',
+          reveal: 1,
+          alpha: 1,
+          elapsedSec: 2,
+        });
+        expect(ctrl.root.visible).toBe(true);
+        expect(mat.uniforms.uGardenMode.value).toBe(1);
+        expect(mat.uniforms.uDayWeight.value).toBeGreaterThan(0.9);
 
         // 2D mode (reveal = 0) -> completely hidden, 0 draw calls
         ctrl.update({
@@ -154,7 +276,7 @@ describe('Issue #642 (superseding #636 / #624): 3D 360° Surround Panorama Dome 
           weather: 'clear',
           reveal: 0,
           alpha: 1,
-          elapsedSec: 1,
+          elapsedSec: 3,
         });
         expect(ctrl.root.visible).toBe(false);
         expect(countVisibleDrawCalls([ctrl.root])).toBe(0);
@@ -165,16 +287,12 @@ describe('Issue #642 (superseding #636 / #624): 3D 360° Surround Panorama Dome 
     }
   });
 
-  it('parses backdrop styles, resolves WebP asset URLs, computes day/sunset/night weights and adaptive horizon elevation', () => {
+  it('parses backdrop styles and computes continuous day/sunset/night weights cleanly', () => {
     expect(parseBackdropStyle('pure')).toBe('pure');
     expect(parseBackdropStyle('CITY')).toBe('city');
     expect(parseBackdropStyle(' garden ')).toBe('garden');
     expect(parseBackdropStyle('invalid', 'city')).toBe('city');
     expect(parseBackdropStyle(null, 'garden')).toBe('garden');
-
-    expect(resolveBackdropAssetUrl('city', 'day')).toBe('./backdrops/city-day.webp');
-    expect(resolveBackdropAssetUrl('city', 'sunset')).toBe('./backdrops/city-sunset.webp');
-    expect(resolveBackdropAssetUrl('garden', 'night')).toBe('./backdrops/garden-night.webp');
 
     const nightW = computeBackdropTimeWeights(21.3, 'night');
     expect(nightW.night).toBeGreaterThan(0.9);
@@ -189,97 +307,9 @@ describe('Issue #642 (superseding #636 / #624): 3D 360° Surround Panorama Dome 
     const sunsetW = computeBackdropTimeWeights(17.6, 'sunset');
     expect(sunsetW.sunset).toBeGreaterThan(0.85);
     expect(sunsetW.day + sunsetW.sunset + sunsetW.night).toBeCloseTo(1, 3);
-
-    // Eye-level orbit keeps horizon flush at 0 rad; hero isometric angle gently anchors horizon behind walls
-    expect(computeSurroundHorizonElevRad(0)).toBeCloseTo(0, 4);
-    const heroElev = computeSurroundHorizonElevRad(-0.64);
-    expect(heroElev).toBeLessThan(-0.45);
-    expect(heroElev).toBeGreaterThan(-0.60);
-
-    // Issue #657: GroundedSkybox projection keeps flat Euclidean floor at all pitches,
-    // converges to eye-level horizon (0 rad, skyVerticalScale = 1) at low pitch,
-    // and frames a straight horizontal skyline behind the house at 3/4 isometric pitch (-0.64 rad)
-    const eyeProj = computeGroundedProjectionParams({
-      cameraPitchRad: -0.04,
-      houseScale: 1,
-      baseVirtualHeightM: 4.8,
-      baseSkyVerticalScale: 1.65,
-      baseSkyBaseElevRad: 0.025,
-    });
-    expect(eyeProj.heroBlend).toBeCloseTo(0, 4);
-    expect(eyeProj.horizonShiftRad).toBeCloseTo(0, 4);
-    expect(eyeProj.skyVerticalScale).toBeCloseTo(1, 4);
-    expect(eyeProj.horizonRadiusM).toBeGreaterThanOrEqual(GROUNDED_EYE_LEVEL_RADIUS_M);
-
-    const heroProj = computeGroundedProjectionParams({
-      cameraPitchRad: -0.64,
-      houseScale: 1,
-      baseVirtualHeightM: 4.8,
-      baseSkyVerticalScale: 1.65,
-      baseSkyBaseElevRad: 0.025,
-    });
-    expect(heroProj.heroBlend).toBeCloseTo(1, 4);
-    expect(heroProj.horizonShiftRad).toBeLessThan(-0.45);
-    expect(heroProj.virtualHeightM).toBeCloseTo(4.8, 2);
-    expect(heroProj.skyVerticalScale).toBeCloseTo(1.65, 2);
   });
 
-  it('ships all 6 Poly Haven CC0 2:1 equirectangular WebP panoramas + CREDITS.md within size budget and uses true 360° seamless shader (#657)', () => {
-    const backdropsDir = path.resolve(process.cwd(), 'public/backdrops');
-    const expectedFiles = [
-      'city-day.webp',
-      'city-sunset.webp',
-      'city-night.webp',
-      'garden-day.webp',
-      'garden-sunset.webp',
-      'garden-night.webp',
-    ] as const;
-
-    let totalBytes = 0;
-    for (const file of expectedFiles) {
-      const fullPath = path.join(backdropsDir, file);
-      expect(fs.existsSync(fullPath), `${file} must exist`).toBe(true);
-      const stat = fs.statSync(fullPath);
-      expect(stat.size, `${file} should be HD 2.5K WebP (> 120 KB)`).toBeGreaterThan(120 * 1024);
-      expect(stat.size, `${file} should stay compact (< 500 KB)`).toBeLessThan(500 * 1024);
-      totalBytes += stat.size;
-    }
-    expect(totalBytes, 'All 6 CC0 panoramas combined must be <= 1.85 MiB').toBeLessThanOrEqual(1.85 * 1024 * 1024);
-
-    const creditsPath = path.join(backdropsDir, 'CREDITS.md');
-    expect(fs.existsSync(creditsPath)).toBe(true);
-    const credits = fs.readFileSync(creditsPath, 'utf8');
-    expect(credits).toContain('Poly Haven');
-    expect(credits).toContain('CC0');
-    for (const assetId of [
-      'canary_wharf',
-      'shanghai_riverside',
-      'shanghai_bund',
-      'limpopo_golf_course',
-      'sunset_fairway',
-      'moonlit_golf',
-    ]) {
-      expect(credits).toContain(assetId);
-    }
-
-    // Verify true 360° GroundedSkybox shader uniforms (no legacy mirror-repeat uMirror)
-    const plan110 = compileDemo('reference_residence_110');
-    const ctrl = createSceneSurroundings(plan110);
-    try {
-      const dome = ctrl.root.getObjectByName('surround_panorama_dome_360') as THREE.Mesh;
-      const mat = dome.material as THREE.ShaderMaterial;
-      expect(mat.fragmentShader).toContain('sampleEquirectSeamless');
-      expect(mat.fragmentShader).not.toContain('uMirror');
-      expect(mat.uniforms.uYawDay.value).toBeCloseTo(GROUNDED_PANORAMA_CALIBRATION.city.day.yawOffsetRad, 4);
-      expect(mat.uniforms.uYawNight.value).toBeCloseTo(GROUNDED_PANORAMA_CALIBRATION.city.night.yawOffsetRad, 4);
-      expect((mat.uniforms.uPanoNight.value as THREE.Texture).wrapS).toBe(THREE.RepeatWrapping);
-      expect((mat.uniforms.uPanoNight.value as THREE.Texture).wrapT).toBe(THREE.ClampToEdgeWrapping);
-    } finally {
-      ctrl.dispose();
-    }
-  });
-
-  it('handles eevee:set_backdrop_style protocol and switches backdrops live across 110㎡ and 180㎡ without reload', () => {
+  it('handles eevee:set_backdrop_style protocol and adapts defaults across 110㎡, 180㎡, and custom projects without reload', () => {
     expect(parseEeveeInboundMessage({ kind: 'eevee:set_backdrop_style', style: 'pure' }).ok).toBe(true);
     expect(parseEeveeInboundMessage({ kind: 'eevee:set_backdrop_style', style: 'city' }).ok).toBe(true);
     expect(parseEeveeInboundMessage({ kind: 'eevee:set_backdrop_style', style: 'garden' }).ok).toBe(true);
@@ -295,6 +325,11 @@ describe('Issue #642 (superseding #636 / #624): 3D 360° Surround Panorama Dome 
     engine.loadFloorPlan(VILLA_GARAGE_180_PLAN);
     expect(engine.getSnapshot().backdropStyle).toBe('garden');
 
+    const custom350 = createCustomIrregularPlan('eevee_project_user_350', 23000, 16500);
+    engine.loadFloorPlan(custom350);
+    expect(engine.getSnapshot().backdropStyle).toBe('city');
+
+    // Explicit user override persists across plan changes
     engine.receiveRawMessage({ kind: 'eevee:set_backdrop_style', style: 'pure' });
     expect(engine.getSnapshot().backdropStyle).toBe('pure');
 
@@ -307,7 +342,7 @@ describe('Issue #642 (superseding #636 / #624): 3D 360° Surround Panorama Dome 
     engine.dispose();
   });
 
-  it('completely hides 3D surround panorama in 2D blueprint mode or heroProgress < 0.16 and reveals smoothly in 3D', () => {
+  it('completely hides diorama base in 2D blueprint mode or heroProgress < 0.16 and reveals smoothly in 3D', () => {
     expect(
       computeSurroundingsReveal({
         isHeroScrub: true,
@@ -360,7 +395,7 @@ describe('Issue #642 (superseding #636 / #624): 3D 360° Surround Panorama Dome 
     ).toBe(0);
   });
 
-  it('keeps full 180㎡ villa Layer-0 drawCalls <= 242 with 3D 360° surround active (net +1 vs pure sky dome)', () => {
+  it('keeps full 180㎡ villa Layer-0 drawCalls <= 240 with procedural diorama active (net +0 DC vs pure cyclorama)', () => {
     const compiled = compileDemo('villa_garage_180');
     const materials = createWhiteModelMaterials('night');
     const built = buildThreeFloorPlan(compiled, materials, { glbOverrides: {} });
@@ -392,7 +427,7 @@ describe('Issue #642 (superseding #636 / #624): 3D 360° Surround Panorama Dome 
         [17.6, 'sunset'],
       ] as const) {
         const solar = computePhysicalSolarLighting(hour, 'clear');
-        // When 3D surround panorama is fully revealed, pure sky dome fades out (opacity = 0 -> hidden)
+        // Unified diorama dome replaces pure sky dome 1-for-1 (net +0 draw calls)
         backdrop.update(solar, 7.6, 9.85, 0, 1, 1.0, 'none');
         surroundings.update({
           solar,
@@ -401,11 +436,11 @@ describe('Issue #642 (superseding #636 / #624): 3D 360° Surround Panorama Dome 
           theme,
           weather: 'clear',
           reveal: 1,
+          skyOpacity: 1,
           alpha: 1,
           elapsedSec: 1.0,
           centerX: 7.6,
           centerZ: 9.85,
-          cameraPitchRad: -0.64,
         });
         fx.update(state, 0.016, 1.0, theme, emptyCut, toBeamContext(hour, 'clear'), true, 'high');
         residenceFx.update(state, 0.016, 1.0);

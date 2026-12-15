@@ -1227,9 +1227,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         morphProgress: morphStatusNow?.progress ?? 1,
       });
       const activeSurroundings = surroundingsRef.current;
-      const surround3dActive = curState.backdropStyle === 'city' || curState.backdropStyle === 'garden';
+      const surround3dActive =
+        Boolean(activeSurroundings) &&
+        (curState.backdropStyle === 'city' || curState.backdropStyle === 'garden');
       const surroundReveal = surround3dActive ? surroundingsReveal : 0;
-      const effectiveSkyOpacity = backdropOpacity * (1 - surroundReveal);
+      const useUnifiedDioramaDome =
+        surround3dActive && (backdropOpacity > 0.005 || surroundReveal > 0.005);
+      const effectiveSkyOpacity = useUnifiedDioramaDome ? 0 : backdropOpacity;
       studioBackdrop.update(solar, cx, cz, effectiveSkyOpacity, lightAlpha, elapsed, 'none');
       const camDx = controls.target.x - camera.position.x;
       const camDy = controls.target.y - camera.position.y;
@@ -1242,6 +1246,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         theme: curState.theme,
         weather: effectiveWeather,
         reveal: surroundReveal,
+        skyOpacity: useUnifiedDioramaDome ? backdropOpacity : 0,
         alpha: lightAlpha,
         elapsedSec: elapsed,
         centerX: cx,
@@ -1758,9 +1763,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         if (ground) fitPedestalShadow(ground, compiled);
       }
       if (!surroundingsRef.current) {
-        const surroundings = createSceneSurroundings(compiled, {
-          onTextureReady: () => markNeedsRender(900),
-        });
+        const surroundings = createSceneSurroundings(compiled);
         surroundings.root.visible = false;
         sceneRef.current.add(surroundings.root);
         surroundingsRef.current = surroundings;
