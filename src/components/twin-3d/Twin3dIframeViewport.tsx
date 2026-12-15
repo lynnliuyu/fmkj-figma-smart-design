@@ -17,7 +17,6 @@ import {
   isTrustedTwinMessageEvent,
   resolveTwin3dExpectedOrigin,
   type EeveeProjectTwinPayload,
-  type Twin3dBackdropStyle,
   type Twin3dCinemaCameraPreset,
   type Twin3dDeviceCommand,
   type Twin3dHeroStage,
@@ -43,7 +42,6 @@ export type Twin3dIframeHandle = {
     theme: Twin3dStudioTheme,
     opts?: { solarHour?: number; weather?: Twin3dWeatherType; translucentMode?: boolean },
   ) => void
-  setBackdropStyle: (style: Twin3dBackdropStyle) => void
   sendCommands: (commands: Twin3dDeviceCommand[]) => void
   setTelemetryOverride: (telemetry: Twin3dTelemetryOverride) => void
   setMepHighlight: (
@@ -73,7 +71,6 @@ export type Twin3dIframeViewportProps = {
   plan?: string
   initialViewMode?: '2d' | '3d'
   initialTheme?: Twin3dStudioTheme
-  initialBackdrop?: Twin3dBackdropStyle
   interactive?: boolean
   intro?: boolean
   sharePermission?: 'sandbox' | 'view'
@@ -114,7 +111,6 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
       plan,
       initialViewMode = '3d',
       initialTheme,
-      initialBackdrop,
       interactive = false,
       intro,
       sharePermission,
@@ -161,7 +157,6 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
               plan,
               view: mode === 'hero' ? initialViewMode : undefined,
               theme: initialTheme,
-              backdrop: initialBackdrop,
               interactive,
               intro,
               sharePermission,
@@ -176,7 +171,6 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
         plan,
         initialViewMode,
         initialTheme,
-        initialBackdrop,
         interactive,
         intro,
         sharePermission,
@@ -236,7 +230,6 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
         setViewMode,
         setWifiCoverage: (visible) => send({ kind: 'eevee:set_wifi_coverage', visible }),
         setTheme: (theme, opts) => send({ kind: 'eevee:set_theme', theme, ...opts }),
-        setBackdropStyle: (style) => send({ kind: 'eevee:set_backdrop_style', style }),
         sendCommands,
         setTelemetryOverride: (telemetry) =>
           send({ kind: 'eevee:telemetry_override', ...telemetry }),

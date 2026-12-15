@@ -148,10 +148,6 @@ html, body, #root {
   height: 100%;
 }
 
-.viewport-canvas {
-  z-index: 1;
-}
-
 .powered-hover-tip,
 .more-popover,
 .pop-section,

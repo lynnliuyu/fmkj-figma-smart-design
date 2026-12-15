@@ -10,10 +10,8 @@ import {
   ArrowDownToLine,
   ArrowUpRight,
   Box,
-  Building2,
   Check,
   ChevronDown,
-  Circle,
   Cloud,
   CloudRain,
   CloudSnow,
@@ -27,7 +25,6 @@ import {
   Smartphone,
   Sparkles,
   Sun,
-  Trees,
   VolumeX,
   X,
 } from 'lucide-react'
@@ -42,7 +39,6 @@ import {
   type DesktopReleaseManifest,
 } from '@/lib/desktop-release-shared'
 import { STANDARD_TWIN3D_SCENES } from '@/lib/twin3d-standard-scenes'
-import type { Twin3dBackdropStyle } from '@/lib/twin3d-payload'
 
 import {
   SOLAR_MAX_HOUR,
@@ -71,35 +67,6 @@ export type WeatherOption = (typeof WEATHER)[number]
 export function nextWeather(current: WeatherOption): WeatherOption {
   const index = WEATHER.findIndex((option) => option.id === current.id)
   return WEATHER[(index + 1) % WEATHER.length]
-}
-
-export const HOME_BACKDROP_STORAGE_KEY = 'eevee_home_backdrop_style'
-
-export const BACKDROPS = [
-  { id: 'city', label: '城市', detail: '摄影级柔焦都市天际线 · 平视接地融入', icon: Building2 },
-  { id: 'garden', label: '园林', detail: '摄影级静谧庭院绿意 · 柔和地面衔接', icon: Trees },
-  { id: 'pure', label: '纯净', detail: '极简建筑展厅穹顶 · 纯粹空间质感', icon: Circle },
-] as const
-
-export type BackdropOption = (typeof BACKDROPS)[number]
-
-export function defaultBackdropForDemo(demo: HomeDemoId): Twin3dBackdropStyle {
-  return demo === 'villa_garage_180' ? 'garden' : 'city'
-}
-
-export function resolveBackdropOption(id: Twin3dBackdropStyle): BackdropOption {
-  return BACKDROPS.find((option) => option.id === id) ?? BACKDROPS[0]
-}
-
-export function parseHomeBackdropStyle(raw: unknown): Twin3dBackdropStyle | null {
-  if (raw === 'pure' || raw === 'city' || raw === 'garden') return raw
-  return null
-}
-
-/** 背景一键循环：城市 → 园林 → 纯净 → 城市 */
-export function nextBackdropStyle(current: Twin3dBackdropStyle): BackdropOption {
-  const index = BACKDROPS.findIndex((option) => option.id === current)
-  return BACKDROPS[(index + 1) % BACKDROPS.length]
 }
 
 const sceneIcons = {
@@ -376,32 +343,6 @@ export function WeatherCycleButton({
   )
 }
 
-/** 顶栏无框「背景」：点击按 城市 → 园林 → 纯净 循环切换摄影级接地背景板（#636） */
-export function BackdropCycleButton({
-  backdrop,
-  onCycle,
-}: {
-  backdrop: BackdropOption
-  onCycle: () => void
-}) {
-  const Icon = backdrop.icon
-  const next = nextBackdropStyle(backdrop.id)
-  return (
-    <button
-      type="button"
-      className="gallery-weather gallery-backdrop"
-      data-backdrop-cycle={backdrop.id}
-      aria-label={`背景：${backdrop.label}，点击切换为${next.label}`}
-      title="点击切换背景氛围"
-      onClick={onCycle}
-    >
-      <small aria-hidden>背景</small>
-      <Icon aria-hidden className="size-3.5" strokeWidth={1.5} />
-      <strong aria-hidden>{backdrop.label}</strong>
-    </button>
-  )
-}
-
 /** 顶栏一线无框「演示」：纯图标 + 文字，播放中以主色与呼吸点提示（#579） */
 export function PlaybackButton({ playing, onToggle }: { playing: boolean; onToggle: () => void }) {
   const Icon = playing ? Pause : Play
@@ -615,7 +556,7 @@ export function WechatContactPopover({
 }
 
 /**
- * 方案 B · 顶栏一线无框直显（#579 / #655）：左段品牌 + 户型，中段居中时间 / 天气 / 背景 / 演示 / 音乐，
+ * 方案 B · 顶栏一线无框直显（#579 / #655 / #663）：左段品牌 + 户型，中段居中时间 / 天气 / 演示 / 音乐，
  * 右段报价、微信轻弹窗与下载；右侧纵列极简收口为唯一「全屋智控」手机入口（展开后呈现全尺寸钛金属 iPhone）。
  * 全部为浮于画布之上的纯文字 + 细线图标，零边框、零底板、零实心按钮。
  */
@@ -636,7 +577,7 @@ export function GalleryHeader({
   onWechatOpenChange?: (next: boolean) => void
   desktopAllowed: boolean
   desktopReleases: DesktopReleaseManifest
-  /** 顶栏中段：时间 / 天气 / 背景 / 演示 / 音乐 */
+  /** 顶栏中段：时间 / 天气 / 演示 / 音乐 */
   children?: ReactNode
 }) {
   return (

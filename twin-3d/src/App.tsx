@@ -15,7 +15,6 @@ import {
 import type { ViewDimensionMode } from './smart/blueprintMorph3D';
 import type { SelectedSmartDevice } from './smart/smartEffects3D';
 import type { AcMode, SecurityArmMode, SmartHomeState } from './smart/smartHomeTypes';
-import { parseBackdropStyle, type BackdropStyle } from './smart/surroundings3D';
 import { buildItemFocusTargetMm } from './viewer/deviceFocusCamera';
 import {
   HERO_PANEL_EXPAND_BREAKPOINT_PX,
@@ -110,7 +109,6 @@ function parseInitialUrlConfig() {
       shareMode: 'none' as ShareViewMode, shareTitle: undefined as string | undefined,
       initialPlan: DEMO_FLOOR_PLANS[0], awaitHostProject: false,
       initialTheme: 'night' as StudioTheme, initialWeather: 'clear' as WeatherType,
-      initialBackdropStyle: undefined as BackdropStyle | undefined,
       initialSolarHour: undefined as number | undefined, initialTranslucent: false, initialShowAnnotations: true,
       initialWifiCoverageVisible: true,
       initialLightingDesignMode: undefined as LightingDesignMode | undefined,
@@ -134,7 +132,6 @@ function parseInitialUrlConfig() {
   const bootPlan = resolveInitialBootPlan(p, embedMode, DEMO_FLOOR_PLANS, initialAssetLab);
   const themeParam = p.get('theme');
   const weatherParam = p.get('weather');
-  const backdropParam = p.get('backdrop');
   const parsedHour = p.get('hour') !== null ? Number(p.get('hour')) : NaN;
   const lightingParam = p.get('lighting');
   const acParam = p.get('ac');
@@ -153,7 +150,6 @@ function parseInitialUrlConfig() {
     initialPlan: bootPlan.initialPlan, awaitHostProject: bootPlan.awaitHostProject,
     initialTheme: (themeParam && THEMES.has(themeParam) ? themeParam : embedMode === 'hero' ? 'sunny' : 'night') as StudioTheme,
     initialWeather: (weatherParam && WEATHERS.has(weatherParam) ? weatherParam : 'clear') as WeatherType,
-    initialBackdropStyle: backdropParam ? parseBackdropStyle(backdropParam) : undefined,
     initialSolarHour: Number.isFinite(parsedHour) && parsedHour >= 0 && parsedHour <= 24 ? parsedHour : undefined,
     ...directorFlags,
     initialWifiCoverageVisible,
@@ -183,7 +179,6 @@ export const App: React.FC = () => {
       initialLightingDesignMode: urlConfig.initialLightingDesignMode,
       initialAcDesignMode: urlConfig.initialAcDesignMode,
       initialTheme: urlConfig.initialTheme, initialWeather: urlConfig.initialWeather,
-      initialBackdropStyle: urlConfig.initialBackdropStyle,
       initialSolarHour: urlConfig.initialSolarHour, initialTranslucent: urlConfig.initialTranslucent,
       initialWifiCoverageVisible: urlConfig.initialWifiCoverageVisible,
       initialShowAnnotations: urlConfig.initialShowAnnotations,
@@ -523,7 +518,7 @@ export const App: React.FC = () => {
     : selectedSmartDevice?.itemId ? (snapshot.eeveePointMetaByItemId[selectedSmartDevice.itemId] ?? null) : null;
 
   const {
-    plan: activePlan, compiled, smartState, theme, weather, backdropStyle, solarHour, translucentMode,
+    plan: activePlan, compiled, smartState, theme, weather, solarHour, translucentMode,
     wifiCoverageVisible, activeRoomId, cameraPreset, cameraRequestSeq, cinemaCameraPreset,
     cinemaCameraRequestSeq, viewportActive, pendingCount, lastCommandNotice, quoteContext,
   } = snapshot;
@@ -864,7 +859,7 @@ export const App: React.FC = () => {
   return (
     <div className={`app-shell theme-${theme} weather-${weather}${effectiveEmbedMode === 'design' ? ' embed-design' : ''}${isHeroEmbed ? ' embed-hero' : ''}${effectiveHudMode === 'frameless' ? ' hud-frameless' : ''}`}>
       <FloorPlanViewport
-        compiled={compiled} smartState={smartState} theme={theme} weather={weather} backdropStyle={backdropStyle} solarHour={solarHour}
+        compiled={compiled} smartState={smartState} theme={theme} weather={weather} solarHour={solarHour}
         translucentMode={translucentMode} wallMode={wallMode} cameraPreset={cameraPreset} cameraTrigger={cameraRequestSeq}
         cinemaCameraPreset={cinemaCameraPreset} cinemaCameraTrigger={cinemaCameraRequestSeq} viewportActive={viewportActive}
         onLoadingProgress={handleLoadingProgress} showEdges={showEdges} showAnnotations={showAnnotations}

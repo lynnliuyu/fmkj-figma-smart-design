@@ -36,12 +36,6 @@ import {
   createPhysicalSolarLightingScratch,
   defaultSolarHourForTheme,
 } from '../smart/solarLighting';
-import {
-  computeSurroundingsReveal,
-  createSceneSurroundings,
-  type BackdropStyle,
-  type SceneSurroundingsController,
-} from '../smart/surroundings3D';
 import { createWeatherSystem, type WeatherSystemController } from '../smart/weatherSystem3D';
 import { createCarHomeFxController, type CarHomeFxController } from '../smart/vehicleFxShaders';
 import { computeDeviceFocusPose, type DeviceFocusPose, type FocusTargetMm } from './deviceFocusCamera';
@@ -165,7 +159,6 @@ export interface FloorPlanViewportProps {
   smartState: SmartHomeState;
   theme: StudioTheme;
   weather?: WeatherType;
-  backdropStyle?: BackdropStyle;
   solarHour?: number;
   translucentMode: boolean;
   wallMode: WallDisplayMode;
@@ -216,7 +209,7 @@ export interface FloorPlanViewportProps {
 }
 
 export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
-  compiled, smartState, theme, weather = 'clear', backdropStyle = 'pure', solarHour, translucentMode, wallMode,
+  compiled, smartState, theme, weather = 'clear', solarHour, translucentMode, wallMode,
   cameraPreset, cameraTrigger, cinemaCameraPreset = null, cinemaCameraTrigger = 0,
   viewportActive = true, onLoadingProgress, showEdges, showAnnotations, mepHighlight,
   showWifiCoverage = true, qualityProfile = 'auto', layers, selectedItemId,
@@ -250,7 +243,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const blueprintMorphRef = useRef<BlueprintMorphController | null>(null);
   const darkMorphSmartStateRef = useRef<SmartHomeState | null>(null);
   const pedestalRef = useRef<SandboxPedestalController | null>(null);
-  const surroundingsRef = useRef<SceneSurroundingsController | null>(null);
   const weatherRef = useRef<WeatherSystemController | null>(null);
   const autoPlayMorphRef = useRef(autoPlayMorph);
   autoPlayMorphRef.current = autoPlayMorph;
@@ -379,7 +371,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   hasActiveCameraRef.current = smartState.security.cameras.some((c) => c.on);
 
   const latestState = {
-    compiled, smartState, theme, weather, backdropStyle, solarHour: effectiveSolarHour, translucentMode, wallMode,
+    compiled, smartState, theme, weather, solarHour: effectiveSolarHour, translucentMode, wallMode,
     showEdges, showAnnotations, mepHighlight, showWifiCoverage, layers, selectedItemId,
     selectedSmartDevice, focusPointMm, onSelectItem, onSelectSmartDevice, onSelectRoom,
     onViewDimensionChange, embedHero, heroProgress, standby, warmupBeforeMorph,
@@ -466,7 +458,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     let cachedVpW = container.clientWidth || window.innerWidth;
     let cachedVpH = container.clientHeight || window.innerHeight;
 
-    const camera = new THREE.PerspectiveCamera(32, cachedVpW / Math.max(1, cachedVpH), 0.4, 340);
+    const camera = new THREE.PerspectiveCamera(32, cachedVpW / Math.max(1, cachedVpH), 0.4, 160);
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({
@@ -1210,49 +1202,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const deck = pedestalRef.current?.root;
       ground.visible = Boolean(deck?.visible);
       ground.material.opacity = solar.shadowOpacity * (deck?.scale.y ?? 0);
-      const morphStatusNow = morph?.getStatus();
       const backdropOpacity = isHeroScrub
         ? Math.max(0, Math.min(1, (smoothedHeroProgressRef.current - 0.16) / 0.26))
         : activeViewMode === '2d'
           ? 0
           : isMorphRunning
-            ? Math.max(0, Math.min(1, ((morphStatusNow?.progress ?? 1) - 0.12) / 0.3))
+            ? Math.max(0, Math.min(1, ((morph?.getStatus().progress ?? 1) - 0.12) / 0.3))
             : 1;
-      const surroundingsReveal = computeSurroundingsReveal({
-        isHeroScrub,
-        heroProgress: smoothedHeroProgressRef.current,
-        activeViewMode,
-        isMorphRunning,
-        morphDirection: morphStatusNow?.direction ?? 'to_3d',
-        morphProgress: morphStatusNow?.progress ?? 1,
-      });
-      const activeSurroundings = surroundingsRef.current;
-      const surround3dActive =
-        Boolean(activeSurroundings) &&
-        (curState.backdropStyle === 'city' || curState.backdropStyle === 'garden');
-      const surroundReveal = surround3dActive ? surroundingsReveal : 0;
-      const useUnifiedDioramaDome =
-        surround3dActive && (backdropOpacity > 0.005 || surroundReveal > 0.005);
-      const effectiveSkyOpacity = useUnifiedDioramaDome ? 0 : backdropOpacity;
-      studioBackdrop.update(solar, cx, cz, effectiveSkyOpacity, lightAlpha, elapsed, 'none');
-      const camDx = controls.target.x - camera.position.x;
-      const camDy = controls.target.y - camera.position.y;
-      const camDz = controls.target.z - camera.position.z;
-      const cameraPitchRad = Math.atan2(camDy, Math.max(0.001, Math.hypot(camDx, camDz)));
-      activeSurroundings?.update({
-        solar,
-        solarHour: curSolarHourRef.current,
-        backdropStyle: curState.backdropStyle,
-        theme: curState.theme,
-        weather: effectiveWeather,
-        reveal: surroundReveal,
-        skyOpacity: useUnifiedDioramaDome ? backdropOpacity : 0,
-        alpha: lightAlpha,
-        elapsedSec: elapsed,
-        centerX: cx,
-        centerZ: cz,
-        cameraPitchRad,
-      });
+      studioBackdrop.update(solar, cx, cz, backdropOpacity, lightAlpha, elapsed);
       renderer.toneMappingExposure += (solar.exposure - renderer.toneMappingExposure) * lightAlpha;
       const continuousEnvTarget = Math.max(
         0.26 + (1 - solar.indoorWarmBalance) * 0.34,
@@ -1424,7 +1381,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       disposeSubsystemRef(scene, smartEffectsRef);
       disposeSubsystemRef(scene, blueprintMorphRef);
       disposeSubsystemRef(scene, pedestalRef);
-      disposeSubsystemRef(scene, surroundingsRef);
       disposeSubsystemRef(scene, weatherRef);
       keyLight.shadow.dispose();
       ground.geometry.dispose();
@@ -1440,10 +1396,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       if (renderer.domElement.parentNode === container) container.removeChild(renderer.domElement);
     };
   }, [markNeedsRender, ensureStudioEnvReady, precompileCurrentScene]);
-
-  useEffect(() => {
-    markNeedsRender(900);
-  }, [backdropStyle, markNeedsRender]);
 
   useEffect(() => {
     viewportActiveRef.current = viewportActive;
@@ -1577,7 +1529,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     disposeSubsystemRef(scene, smartEffectsRef);
     disposeSubsystemRef(scene, blueprintMorphRef);
     disposeSubsystemRef(scene, pedestalRef);
-    disposeSubsystemRef(scene, surroundingsRef);
     disposeSubsystemRef(scene, weatherRef);
     disposeSubsystemRef(scene, poweredResidenceFxRef);
     disposeSubsystemRef(scene, carHomeFxRef);
@@ -1761,12 +1712,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         sceneRef.current.add(pedestal.root);
         pedestalRef.current = pedestal;
         if (ground) fitPedestalShadow(ground, compiled);
-      }
-      if (!surroundingsRef.current) {
-        const surroundings = createSceneSurroundings(compiled);
-        surroundings.root.visible = false;
-        sceneRef.current.add(surroundings.root);
-        surroundingsRef.current = surroundings;
       }
       ensureStudioEnvReady();
       const mountFx = <T extends { root: THREE.Object3D }>(
@@ -2102,7 +2047,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   return (
     <div
       className="viewport-root"
-      data-backdrop-style={backdropStyle}
       onWheel={embedHero && onHeroWheel ? (e) => { if (!heroFreeExploreRef.current) onHeroWheel(e.deltaY); } : undefined}
     >
       <div ref={containerRef} className="viewport-canvas" />

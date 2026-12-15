@@ -62,7 +62,7 @@
   translate: -50% 0;
 }
 
-/* #655 顶部中央控制栏：时间 / 天气 / 背景 / 演示 / 音乐 单行清爽居中 */
+/* #655 顶部中央控制栏：时间 / 天气 / 演示 / 音乐 单行清爽居中 */
 .home-gallery .gallery-controls {
   gap: clamp(0.75rem, 1.35vw, 1.25rem);
 }
@@ -715,7 +715,7 @@
     left: auto;
     width: min(20rem, calc(100vw - 2rem));
   }
-  /* 手机：第三行左侧居中显示时间/天气/背景/演示/音乐，同行右侧仅留极简「智控」入口，与第三行精确齐平零碰撞 */
+  /* 手机：第三行左侧居中显示时间/天气/演示/音乐，同行右侧仅留极简「智控」入口，与第三行精确齐平零碰撞 */
   .home-gallery .gallery-rail {
     top: calc(max(env(safe-area-inset-top), 0.75rem) + 4.25rem);
     left: auto;
