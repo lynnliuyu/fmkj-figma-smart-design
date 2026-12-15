@@ -1,5 +1,6 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
 import { APIError } from 'payload'
 
 import { appAuth } from '@/lib/app-auth'
@@ -64,7 +65,16 @@ export async function setShareSettings(
   const user = await appAuth.getCurrentUser()
   if (!user) return { ok: false, error: '登录已过期，请重新登录' }
   try {
-    return await saveShareSettings(user, projectId, patch)
+    const res = await saveShareSettings(user, projectId, patch)
+    if (res.ok) {
+      try {
+        revalidatePath(`/projects/${projectId}`)
+        revalidatePath(`/projects/${projectId}/archive`)
+      } catch {
+        // 单测或非请求上下文中忽略 revalidatePath
+      }
+    }
+    return res
   } catch (error) {
     if (error instanceof APIError && error.status < 500) return { ok: false, error: error.message }
     console.error('[projects] share settings failed', error)

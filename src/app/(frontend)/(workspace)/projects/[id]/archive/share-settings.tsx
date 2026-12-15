@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { ChevronDown, KeyRound } from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
@@ -43,6 +44,7 @@ export function ShareSettings({
   embedded?: boolean
   defaultExpanded?: boolean
 }) {
+  const router = useRouter()
   const [expanded, setExpanded] = useState(defaultExpanded)
   const [expiresAt, setExpiresAt] = useState(toLocalInput(config.expiresAt))
   const [savedExpiresAt, setSavedExpiresAt] = useState<string | null>(config.expiresAt ?? null)
@@ -77,6 +79,7 @@ export function ShareSettings({
       setClearPassword(false)
       setHasPassword(res.config.hasPassword)
       setSavedExpiresAt(res.config.expiresAt ?? null)
+      router.refresh()
       showToast({
         body: (
           <>

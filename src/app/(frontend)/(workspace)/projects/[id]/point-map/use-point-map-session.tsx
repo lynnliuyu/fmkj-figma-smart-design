@@ -33,6 +33,7 @@ import type { SelectionTier } from '@/plugins/smart-select/auto-select'
 import { syncQuoteFromPointMap } from '../quotes/actions'
 import { draftKey, type Draft } from './editor-model'
 import type { usePointMapToast } from './point-map-toast'
+import { formatUploadNetworkError, SHEET_UPLOAD_TIMEOUT_MS } from './sheet-cropper'
 
 function buildHttpError(
   res: Response,
@@ -124,6 +125,7 @@ export function usePointMapSession({
   const [draft, setDraft] = useState<Draft | null>(null)
 
   const [autoGenOpen, setAutoGenOpen] = useState(false)
+  const [allowOriginalFallback, setAllowOriginalFallback] = useState(false)
   const [smartGenerating, setSmartGenerating] = useState(false)
   const [smartGenError, setSmartGenError] = useState<string | null>(null)
   const [smartGenAuthExpired, setSmartGenAuthExpired] = useState(false)
@@ -256,7 +258,24 @@ export function usePointMapSession({
       )
       body.append('name', name)
       body.append('kind', kind)
-      const res = await fetch(`/projects/${projectId}/point-map/sheets`, { method: 'POST', body })
+      const controller = new AbortController()
+      let timedOut = false
+      const timer = setTimeout(() => {
+        timedOut = true
+        controller.abort()
+      }, SHEET_UPLOAD_TIMEOUT_MS)
+      let res: Response
+      try {
+        res = await fetch(`/projects/${projectId}/point-map/sheets`, {
+          method: 'POST',
+          body,
+          signal: controller.signal,
+        })
+      } catch (error) {
+        throw new Error(formatUploadNetworkError(error, timedOut), { cause: error })
+      } finally {
+        clearTimeout(timer)
+      }
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean
         error?: string
@@ -491,7 +510,7 @@ export function usePointMapSession({
   }, [])
 
   const ensureStandardizedForAutoGen = useCallback(
-    (targetSheetId: string | null) => {
+    (targetSheetId: string | null, skipGate = false) => {
       const sheets = sheetsOf(board.current.current.doc)
       const targets = targetSheetId ? sheets.filter((s) => s.sheetId === targetSheetId) : sheets
       const realTargets = targets.filter((s) => !isBlankSheetObj(s))
@@ -503,6 +522,7 @@ export function usePointMapSession({
         })
         return false
       }
+      if (skipGate) return true
       const unstandardized = realTargets.find((s) => !isSheetObjStandardized(s, filesRef.current))
       if (unstandardized) {
         setAutoGenOpen(false)
@@ -523,11 +543,24 @@ export function usePointMapSession({
   const openAutoGeneratePoints = useCallback(() => {
     if (readOnly) return
     if (!sheetCount) return showToast({ body: '请先上传户型图', type: 'error' })
-    if (!ensureStandardizedForAutoGen(activeSheetId)) return
+    setAllowOriginalFallback(false)
+    if (!ensureStandardizedForAutoGen(activeSheetId, false)) return
     setSmartGenError(null)
     setSmartGenAuthExpired(false)
     setAutoGenOpen(true)
   }, [activeSheetId, ensureStandardizedForAutoGen, readOnly, showToast, sheetCount])
+
+  /** 规范复刻失败或用户显式跳过时，允许直接基于原图打开 AI 视觉智能布点弹窗（原图完整保留不覆盖）。 */
+  const skipStandardizeAndOpenAutoGen = useCallback(() => {
+    if (readOnly || standardizing) return
+    setStandardizeConfirmSheetId(null)
+    setStandardizeBannerSheet(null)
+    setStandardizeError(null)
+    setAllowOriginalFallback(true)
+    setSmartGenError(null)
+    setSmartGenAuthExpired(false)
+    setAutoGenOpen(true)
+  }, [readOnly, standardizing])
 
   const didAutoStandardize = useRef(false)
   useEffect(() => {
@@ -561,7 +594,7 @@ export function usePointMapSession({
   const runAutoGeneratePoints = useCallback(async () => {
     if (readOnly || smartGenerating) return
     const targetSheetId = autoGenScope === 'current' ? activeSheetId : null
-    if (!ensureStandardizedForAutoGen(targetSheetId)) return
+    if (!ensureStandardizedForAutoGen(targetSheetId, allowOriginalFallback)) return
     const saved = await saveBeforeAiAction(
       '生成点位前自动保存当前图纸失败，请先保存后重试',
       setSmartGenError,
@@ -577,6 +610,7 @@ export function usePointMapSession({
           sheetId: targetSheetId,
           includeLighting: autoGenIncludeLighting,
           annotationMode: autoGenAnnotationMode,
+          ...(allowOriginalFallback ? { allowOriginalFallback: true } : {}),
         }),
       })
       const data = (await res.json().catch(() => ({}))) as {
@@ -629,6 +663,7 @@ export function usePointMapSession({
     smartGenerating,
     autoGenScope,
     activeSheetId,
+    allowOriginalFallback,
     ensureStandardizedForAutoGen,
     saveBeforeAiAction,
     projectId,
@@ -697,6 +732,7 @@ export function usePointMapSession({
       if (data.savedAt) draftBase.current = data.savedAt
       setStandardizeConfirmSheetId(null)
       setStandardizeBannerSheet(null)
+      setAllowOriginalFallback(false)
       showToast({ body: '已规范复刻为繁梦标准建筑白底图，可随时 0 扣费切回原图' })
     } catch (error) {
       setStandardizeError(error instanceof Error ? error.message : '户型图规范复刻失败，请稍后重试')
@@ -837,6 +873,7 @@ export function usePointMapSession({
     syncQuote,
     autoGenOpen,
     setAutoGenOpen,
+    allowOriginalFallback,
     smartGenerating,
     smartGenError,
     smartGenAuthExpired,
@@ -860,6 +897,7 @@ export function usePointMapSession({
     activeBackdrop,
     openStandardizeConfirm,
     openAutoGeneratePoints,
+    skipStandardizeAndOpenAutoGen,
     runAutoGeneratePoints,
     runStandardize,
     switchSheetBackdrop,

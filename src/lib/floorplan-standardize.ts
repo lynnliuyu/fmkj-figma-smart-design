@@ -132,7 +132,79 @@ async function portraitContentOnSheet(image: Buffer, width: number, height: numb
  * 图片下载严格复用同一份剩余预算与中止信号，不再另起独立 60s 预算。
  */
 export const STANDARDIZE_TOTAL_TIMEOUT_MS = 280_000
+/** 上传给上游 `/v1/images/edits` 的最长边上限（px），控制任意长宽比（含竖幅 2348×2400）包体体积，避免大包超时。 */
+export const STANDARDIZE_MAX_UPLOAD_EDGE = 1536
 const STANDARDIZE_MAX_RETRIES = 2
+const STANDARDIZE_RETRY_BACKOFF_MS = 800
+
+async function prepareStandardizeUploadAsset(sourcePng: Buffer): Promise<{
+  wallMaskSource: Buffer
+  uploadBuffer: Buffer
+  uploadMimeType: 'image/png' | 'image/jpeg'
+  uploadFilename: 'source-plan.png' | 'source-plan.jpg'
+}> {
+  const meta = await sharp(sourcePng, { failOn: 'none' }).metadata()
+  const w = meta.width ?? 0
+  const h = meta.height ?? 0
+  const wallMaskSource =
+    w > STANDARDIZE_MAX_UPLOAD_EDGE || h > STANDARDIZE_MAX_UPLOAD_EDGE
+      ? await sharp(sourcePng, { failOn: 'none' })
+          .resize({
+            width: STANDARDIZE_MAX_UPLOAD_EDGE,
+            height: STANDARDIZE_MAX_UPLOAD_EDGE,
+            fit: 'inside',
+            withoutEnlargement: true,
+          })
+          .png({ compressionLevel: 9 })
+          .toBuffer()
+      : sourcePng
+
+  // 实拍/彩平图用高质量 JPEG 可把 ~4MB PNG 压至 ~300KB；纯线稿/小图 PNG 更小时保留无损 PNG
+  const jpegCandidate = await sharp(wallMaskSource, { failOn: 'none' })
+    .flatten({ background: '#ffffff' })
+    .jpeg({ quality: 92, mozjpeg: true })
+    .toBuffer()
+  if (jpegCandidate.length < wallMaskSource.length) {
+    return {
+      wallMaskSource,
+      uploadBuffer: jpegCandidate,
+      uploadMimeType: 'image/jpeg',
+      uploadFilename: 'source-plan.jpg',
+    }
+  }
+  return {
+    wallMaskSource,
+    uploadBuffer: wallMaskSource,
+    uploadMimeType: 'image/png',
+    uploadFilename: 'source-plan.png',
+  }
+}
+
+async function sleepWithinBudget(
+  delayMs: number,
+  budget: ReturnType<typeof createStandardizeBudget>,
+): Promise<void> {
+  const safeDelay = Math.min(delayMs, Math.max(0, budget.remainingMs() - 500))
+  if (safeDelay <= 0) return
+  await budget.runWithinBudget(
+    (signal) =>
+      new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          signal.removeEventListener('abort', onAbort)
+          resolve()
+        }, safeDelay)
+        const onAbort = () => {
+          clearTimeout(timer)
+          reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+        }
+        if (signal.aborted) {
+          onAbort()
+          return
+        }
+        signal.addEventListener('abort', onAbort, { once: true })
+      }),
+  )
+}
 
 type ImageEditAttempt = {
   model: string
@@ -181,6 +253,7 @@ export async function runStandardizeFloorplanImageEdit(opts: {
   targetHeight: number
   fetchFn?: typeof fetch
   totalTimeoutMs?: number
+  retryBackoffMs?: number
 }): Promise<{ buffer: Buffer; model: string; durationMs: number }> {
   const key = process.env.AI_APIKEY_FAN_KEY?.trim()
   if (!key) {
@@ -192,6 +265,7 @@ export async function runStandardizeFloorplanImageEdit(opts: {
   }
 
   const totalTimeoutMs = opts.totalTimeoutMs ?? STANDARDIZE_TOTAL_TIMEOUT_MS
+  const retryBackoffMs = Math.max(0, opts.retryBackoffMs ?? STANDARDIZE_RETRY_BACKOFF_MS)
   const budget = createStandardizeBudget(totalTimeoutMs)
 
   try {
@@ -201,8 +275,10 @@ export async function runStandardizeFloorplanImageEdit(opts: {
       normalized.width,
       normalized.height,
     )
-    const source = portrait?.image ?? normalized.image
-    const wallMask = await buildWallMask(source)
+    const rawSource = portrait?.image ?? normalized.image
+    const { wallMaskSource, uploadBuffer, uploadMimeType, uploadFilename } =
+      await prepareStandardizeUploadAsset(rawSource)
+    const wallMask = await buildWallMask(wallMaskSource)
     const requestSize = portrait ? '1024x1536' : normalized.size
     const primaryModel = getStyleTransferImageModel()
     const fallbackModel = getStyleTransferFallbackImageModel()
@@ -215,8 +291,8 @@ export async function runStandardizeFloorplanImageEdit(opts: {
       form.append('size', requestSize)
       form.append(
         'image[]',
-        new Blob([new Uint8Array(source)], { type: 'image/png' }),
-        'source-plan.png',
+        new Blob([new Uint8Array(uploadBuffer)], { type: uploadMimeType }),
+        uploadFilename,
       )
       if (attempt.includeMask) {
         form.append(
@@ -246,8 +322,27 @@ export async function runStandardizeFloorplanImageEdit(opts: {
         )
       } catch (err) {
         if (err instanceof FloorplanStandardizeError) throw err
-        console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
-        throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
+        if (budget.signal.aborted) {
+          console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
+          throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
+        }
+        const next =
+          round < STANDARDIZE_MAX_RETRIES
+            ? nextImageEditAttempt(attempt, 504, fallbackModel, usedFallbackModel)
+            : null
+        if (!next) {
+          console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
+          throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
+        }
+        console.info('[floorplan-standardize] 上游网络/超时异常，退避后切换备用模型重试', {
+          fromModel: attempt.model,
+          toModel: next.attempt.model,
+          round: round + 1,
+        })
+        if (next.switchedToFallback) usedFallbackModel = true
+        attempt = next.attempt
+        await sleepWithinBudget(retryBackoffMs * (round + 1), budget)
+        continue
       }
 
       if (currentRes.ok) {
@@ -272,6 +367,9 @@ export async function runStandardizeFloorplanImageEdit(opts: {
       }
       if (next.switchedToFallback) usedFallbackModel = true
       attempt = next.attempt
+      if (currentRes.status === 429 || currentRes.status >= 500) {
+        await sleepWithinBudget(retryBackoffMs * (round + 1), budget)
+      }
     }
 
     if (!res) {

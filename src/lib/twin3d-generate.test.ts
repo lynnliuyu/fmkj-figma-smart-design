@@ -542,4 +542,53 @@ describe('POST /api/projects/[id]/twin-3d/generate 与积分/权限契约', () =
     )
     expect(state.balance).toBe(170)
   })
+
+  it('Issue #681 P0-2：未规范复刻底图显式 allowOriginalFallback=true 放行 3D 生成（扣 30 / 失败全额退 30 / 保留原图）', async () => {
+    state.projects.set('proj-unstd-fb', {
+      id: 'proj-unstd-fb',
+      name: '原图兜底 3D 项目',
+      status: 'active',
+      owner: 'user-owner',
+      collaborators: [],
+      pointMap: buildRealScene(false),
+      twin3d: null,
+      isDemoTemplate: false,
+    })
+
+    // 1. 失败场景：放行后扣 30，识图异常自动全额退还 30
+    const failRes = await generateProjectTwin3d({
+      projectId: 'proj-unstd-fb',
+      user: { id: 'user-owner', aiCredits: 200 } as never,
+      allowOriginalFallback: true,
+      deps: {
+        loadImage: makeImageLoader(),
+        extractShell: async () => {
+          throw new Error('upstream down')
+        },
+      },
+    })
+    expect(failRes.status).toBe(500)
+    expect(failRes.body.ok).toBe(false)
+    if (!failRes.body.ok) {
+      expect(failRes.body.refunded).toBe(true)
+      expect(failRes.body.refundedCredits).toBe(30)
+    }
+    expect(state.balance).toBe(200)
+    expect(state.ledger.map((l) => l.delta)).toEqual([-30, 30])
+
+    // 2. 成功场景：直接读取原图并完成 3D 生成，余额扣除 30 积分
+    const loadSpy = vi.fn(makeImageLoader())
+    const extractSpy = vi.fn(makeExtractor())
+    const okRes = await generateProjectTwin3d({
+      projectId: 'proj-unstd-fb',
+      user: { id: 'user-owner', aiCredits: 200 } as never,
+      allowOriginalFallback: true,
+      deps: { loadImage: loadSpy, extractShell: extractSpy },
+    })
+    expect(okRes.status).toBe(200)
+    expect(okRes.body.ok).toBe(true)
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+    expect(extractSpy).toHaveBeenCalledTimes(1)
+    expect(state.balance).toBe(170)
+  })
 })

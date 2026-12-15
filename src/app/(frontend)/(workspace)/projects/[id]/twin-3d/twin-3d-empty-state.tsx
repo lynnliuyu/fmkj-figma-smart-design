@@ -24,6 +24,7 @@ export function Twin3dEmptyState({
   generating,
   onOpenStandardize,
   onOpenGenerate,
+  onSkipStandardizeGenerate,
   floorSwitcher,
   modals,
 }: {
@@ -41,6 +42,7 @@ export function Twin3dEmptyState({
   generating: boolean
   onOpenStandardize: () => void
   onOpenGenerate: () => void
+  onSkipStandardizeGenerate?: () => void
   floorSwitcher?: React.ReactNode
   modals: React.ReactNode
 }) {
@@ -166,6 +168,16 @@ export function Twin3dEmptyState({
                     icon={<Lock />}
                     label={`生成 3D 空间（需先完成规范复刻）`}
                   />
+                  {onSkipStandardizeGenerate ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      data-slot="twin3d-skip-standardize-fallback"
+                      isDisabled={readOnly || generating || standardizing || !preview.hasSheet}
+                      onClick={onSkipStandardizeGenerate}
+                      label={`跳过规范复刻，直接基于原图继续（${generateCost} 积分）`}
+                    />
+                  ) : null}
                 </>
               ) : (
                 <>

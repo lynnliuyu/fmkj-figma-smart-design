@@ -40,6 +40,7 @@ const {
 const { attachContextMenu } = require('./context-menu')
 const { setupDownloads } = require('./downloads')
 const { createUpdater } = require('./updater')
+const { configureDomesticDirectProxy } = require('./proxy')
 const { hardenSession, openExternal } = require('./security')
 const {
   deepLinkToUrl,
@@ -511,6 +512,7 @@ function applyServerUrl(input) {
   } catch {
     return { ok: false, message: '请输入有效的服务器地址，例如 https://fmkj.top' }
   }
+  void configureDomesticDirectProxy(session.defaultSession, { serverUrl, resetFirst: true })
   for (const win of appWindows) {
     failedUrls.delete(win.webContents)
     retryCounts.delete(win.webContents)
@@ -900,7 +902,7 @@ function registerProtocol() {
   }
 }
 
-function onReady() {
+async function onReady() {
   if (process.platform === 'win32') app.setAppUserModelId(config.appConfig.appId)
   // 让网站能识别桌面客户端（例如下载页显示当前版本）
   app.userAgentFallback = `${app.userAgentFallback} FanmengSpaceDesktop/${app.getVersion()}`
@@ -924,6 +926,7 @@ function onReady() {
   })
 
   hardenSession(session.defaultSession, () => config.getServerUrl())
+  await configureDomesticDirectProxy(session.defaultSession, { serverUrl: config.getServerUrl() })
   setupDownloads(session.defaultSession, () => focusedAppWindow())
   registerIpc()
   refreshMenu()

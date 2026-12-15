@@ -448,7 +448,7 @@ it('MCP 上传方图后保存并列出内容框，按原图坐标导入点位与
 describe('底图规范复刻前置门禁：AI 点位生成拦截 vs 人工手动改点放行', () => {
   it('未规范复刻时 plan_points_with_vision 与 add_floor_sheet AI 导入均拦截且 0 调视觉模型；人工 edit_point_map 不受限', async () => {
     const projectId = 'proj-ai-gate'
-    let scene: StoredScene = {
+    const initialScene: StoredScene = {
       elements: buildSheetElements({
         index: 0,
         name: '一层原图',
@@ -459,6 +459,7 @@ describe('底图规范复刻前置门禁：AI 点位生成拦截 vs 人工手动
         'sh-raw': { id: 'sh-raw', dataURL: '/api/media/file/raw.png', mimeType: 'image/png' },
       },
     }
+    let scene: StoredScene = structuredClone(initialScene)
     const rawSheet = analyzeScene(scene).sheets[0]!
     const rawSheetId = rawSheet.id
     mocks.findByID.mockImplementation(async () => ({
@@ -479,14 +480,38 @@ describe('底图规范复刻前置门禁：AI 点位生成拦截 vs 人工手动
       visionModels: [{ id: 'mock-vision', name: 'MockVision', cost: 0 }] as never,
     }
 
-    // 1. plan_points_with_vision 对未规范复刻底图直接返回 FLOORPLAN_NOT_STANDARDIZED，不调用视觉模型
+    // 1. plan_points_with_vision 对未规范复刻底图直接返回 FLOORPLAN_NOT_STANDARDIZED 且暴露原图兜底标记，不调用视觉模型
     const blockedVision = await coreToolHandlers.plan_points_with_vision({}, visionCtx)
     expect(blockedVision.result).toMatchObject({
       ok: false,
       code: 'FLOORPLAN_NOT_STANDARDIZED',
+      canFallbackWithOriginal: true,
     })
     expect(mocks.callVision).not.toHaveBeenCalled()
     expect(analyzeScene(scene).points).toHaveLength(0)
+
+    // 1b. Issue #681 P0-2：显式 allowOriginalFallback=true 时允许直接基于原图执行视觉布点
+    mocks.callVision.mockResolvedValueOnce({
+      text: JSON.stringify({
+        drawingType: 'pure_floor_plan',
+        placements: [{ deviceType: 'gateway', x: 0.35, y: 0.45, room: '客厅', reason: '原图兜底' }],
+        notes: 'fallback ok',
+      }),
+      model: 'mock-vision',
+    })
+    const fallbackVision = await coreToolHandlers.plan_points_with_vision(
+      { allowOriginalFallback: true },
+      visionCtx,
+    )
+    expect(fallbackVision.result).toMatchObject({ created: 1 })
+    expect(mocks.loadImageDataUrlForVision).toHaveBeenCalledWith(
+      expect.objectContaining({ url: '/api/media/file/raw.png' }),
+      2048,
+    )
+    mocks.callVision.mockClear()
+    mocks.loadImageDataUrlForVision.mockClear()
+    mocks.update.mockClear()
+    scene = structuredClone(initialScene)
 
     // 2. add_floor_sheet 对已有未规范图纸执行 AI 点位导入同样拦截，0 改库
     const blockedAdd = await coreToolHandlers.add_floor_sheet(
@@ -501,6 +526,7 @@ describe('底图规范复刻前置门禁：AI 点位生成拦截 vs 人工手动
     expect(blockedAdd.result).toMatchObject({
       ok: false,
       code: 'FLOORPLAN_NOT_STANDARDIZED',
+      canFallbackWithOriginal: true,
     })
     expect(mocks.update).not.toHaveBeenCalled()
 

@@ -26,6 +26,83 @@ import { SHEET } from '@/lib/sheet-spec'
 import { resolveTwin3dShellForSheet } from '@/lib/twin3d-store'
 
 const MEDIA_FILE_PREFIX = '/api/media/file/'
+const DEMO_PLANS_PREFIX = '/demo-plans/'
+
+function getTrustedSameSiteHostnames(): Set<string> {
+  const hosts = new Set<string>(['fmkj.top', 'localhost', '127.0.0.1', '::1', '[::1]'])
+  for (const envUrl of [
+    process.env.PUBLIC_URL,
+    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.FIGMA_PUBLIC_URL,
+  ]) {
+    if (!envUrl) continue
+    try {
+      const parsed = new URL(envUrl)
+      if (parsed.hostname) hosts.add(parsed.hostname.toLowerCase())
+    } catch {
+      // 忽略无效环境变量
+    }
+  }
+  return hosts
+}
+
+function normalizeTrustedOverviewPath(rawUrl: string): string | null {
+  if (rawUrl.startsWith(DEMO_PLANS_PREFIX) || rawUrl.startsWith(MEDIA_FILE_PREFIX)) {
+    return rawUrl
+  }
+  if (!/^https?:\/\//i.test(rawUrl)) return null
+  try {
+    const parsed = new URL(rawUrl)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    const host = parsed.hostname.toLowerCase()
+    const trustedHosts = getTrustedSameSiteHostnames()
+    const isTrustedHost = trustedHosts.has(host) || host.endsWith('.fmkj.top')
+    if (!isTrustedHost) return null
+    const normalizedPath = parsed.pathname.replace(/\/{2,}/g, '/')
+    if (
+      normalizedPath.startsWith(DEMO_PLANS_PREFIX) ||
+      normalizedPath.startsWith(MEDIA_FILE_PREFIX)
+    ) {
+      return normalizedPath
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function extractSafeDemoPlanPath(rawUrl: string): string | null {
+  const pathname = rawUrl.split(/[?#]/, 1)[0] ?? ''
+  if (!pathname.startsWith(DEMO_PLANS_PREFIX)) return null
+  const rel = pathname.slice(DEMO_PLANS_PREFIX.length)
+  if (!rel) return null
+  const rawSegments = rel.split('/')
+  const safeSegments: string[] = []
+  for (const seg of rawSegments) {
+    if (!seg) return null
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(seg)
+    } catch {
+      return null
+    }
+    if (
+      !decoded ||
+      decoded.includes('%') ||
+      decoded.includes('/') ||
+      decoded.includes('\\') ||
+      decoded.includes('\0') ||
+      /[\u0000-\u001f\u007f]/.test(decoded) ||
+      decoded === '.' ||
+      decoded === '..' ||
+      decoded.includes('..')
+    ) {
+      return null
+    }
+    safeSegments.push(seg)
+  }
+  return `${DEMO_PLANS_PREFIX}${safeSegments.join('/')}`
+}
 
 function extractSafeMediaFilename(rawUrl: string): string | null {
   const pathname = rawUrl.split(/[?#]/, 1)[0] ?? ''
@@ -194,8 +271,8 @@ function floorTagFromSheetName(name: string, index: number): string {
 
 /**
  * 严格校验概览底图预览 URL，杜绝跨项目私有 `mcp-floor-*` 越权与非法协议：
- * - 允许内置 `/demo-plans/...` 与受权同源 `/api/media/file/...`（私有 `mcp-floor-*` 必须归属当前项目）；
- * - 允许合法 `data:image/...` 历史内联图；其余一律阻断返回 `null`。
+ * - 允许内置 `/demo-plans/...` 与受权同源 `/api/media/file/...`（兼容生产 `PUBLIC_URL` 绝对地址，自动规整为相对同源路径；私有 `mcp-floor-*` 必须归属当前项目）；
+ * - 允许合法光栅 `data:image/...` 历史内联图（拦截 `svg+xml`）；其余一律阻断返回 `null`。
  */
 export function sanitizeOverviewSheetUrl(
   rawUrl: string | null | undefined,
@@ -204,21 +281,24 @@ export function sanitizeOverviewSheetUrl(
   if (typeof rawUrl !== 'string') return null
   const trimmed = rawUrl.trim()
   if (!trimmed || trimmed === BLANK_SHEET_URL) return null
-  if (trimmed.startsWith('/demo-plans/')) {
-    return trimmed.includes('..') ? null : trimmed
-  }
-  if (trimmed.startsWith(MEDIA_FILE_PREFIX)) {
-    const filename = extractSafeMediaFilename(trimmed)
-    if (!filename) return null
-    if (
-      filename.toLowerCase().startsWith(MCP_FLOOR_PREFIX) &&
-      !isMcpFloorMediaOwnedByProject(filename, projectId)
-    ) {
-      return null
+  const safePath = normalizeTrustedOverviewPath(trimmed)
+  if (safePath) {
+    if (safePath.startsWith(DEMO_PLANS_PREFIX)) {
+      return extractSafeDemoPlanPath(safePath)
     }
-    return trimmed
+    if (safePath.startsWith(MEDIA_FILE_PREFIX)) {
+      const filename = extractSafeMediaFilename(safePath)
+      if (!filename) return null
+      if (
+        filename.toLowerCase().startsWith(MCP_FLOOR_PREFIX) &&
+        !isMcpFloorMediaOwnedByProject(filename, projectId)
+      ) {
+        return null
+      }
+      return safePath
+    }
   }
-  if (/^data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(trimmed)) {
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)) {
     return trimmed
   }
   return null
@@ -419,7 +499,9 @@ export function buildProjectVisualOverview(input: {
           ? backdrop.originalImageUrl
           : sheet.url
 
-    const safeUrl = sanitizeOverviewSheetUrl(preferredUrl, projectId)
+    const safeUrl =
+      sanitizeOverviewSheetUrl(preferredUrl, projectId) ??
+      sanitizeOverviewSheetUrl(sheet.url, projectId)
     const sheetAreas = allAreas.filter((a) => a.sheetId === sheet.id)
     const sheetPoints = allPoints.filter((p) => p.sheetId === sheet.id)
 

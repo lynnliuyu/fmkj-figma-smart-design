@@ -138,8 +138,9 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
         )
       : false
 
-    // AI 智能导入/识别前强制校验：已有未规范复刻底图时直接拦截（0 修改、0 调视觉、0 点位写入）
-    if (!skipRecognition && sameSheet && !targetBackdropStandardized) {
+    const allowOriginalFallback = args.allowOriginalFallback === true
+    // AI 智能导入/识别前强制校验：已有未规范复刻底图时默认拦截（0 修改、0 调视觉、0 点位写入）；显式 allowOriginalFallback=true 时降级基于原图继续
+    if (!skipRecognition && sameSheet && !targetBackdropStandardized && !allowOriginalFallback) {
       return unstandardizedBackdropResult(projectId, {
         sheetId: sameSheet.id,
         sheetName: sameSheet.name,
@@ -199,8 +200,8 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
       analyzed.sheets.find((s) => s.fileId === fileId || (s.url && s.url === url)) ??
       analyzed.sheets[analyzed.sheets.length - 1]
 
-    // 新上传的未规范复刻底图：若未指定 importMode: 'none'，仅挂载干净底图，绝不运行 AI 点位生成
-    if (!skipRecognition && !targetBackdropStandardized) {
+    // 新上传的未规范复刻底图：若未指定 importMode: 'none' 且未显式跳过规范复刻，仅挂载干净底图，绝不运行 AI 点位生成
+    if (!skipRecognition && !targetBackdropStandardized && !allowOriginalFallback) {
       await savePointMapAndRefresh(
         payload,
         ctx,
@@ -426,6 +427,7 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
     )
     if (!parsed.ok) return toolError(parsed.error, `导入失败：${parsed.error}`)
 
+    const allowOriginalFallback = args.allowOriginalFallback === true
     const unstandardizedTargets = parsed.plan.sheets.filter(({ sheet }) => {
       if (!sheet.fileId || sheet.fileId === BLANK_SHEET_FILE_ID || sheet.url === BLANK_SHEET_URL)
         return true
@@ -436,7 +438,7 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
       })
       return !isSheetBackdropStandardized(meta, sheetEl?.customData?.standardizedFileId)
     })
-    if (unstandardizedTargets.length) {
+    if (unstandardizedTargets.length && !allowOriginalFallback) {
       return unstandardizedBackdropResult(projectId, {
         sheetNames: unstandardizedTargets.map(({ sheet }) => sheet.name),
       })
@@ -654,15 +656,21 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
         ] as const
       }),
     )
+    const allowOriginalFallback = args.allowOriginalFallback === true
     const unstandardizedSheets = sheets.filter((s) => !sheetMetaMap.get(s.id)?.standardized)
     const standardizedSheets = sheets.filter((s) => sheetMetaMap.get(s.id)?.standardized)
-    if (unstandardizedSheets.length && (sheetFilter || !standardizedSheets.length)) {
+    if (
+      !allowOriginalFallback &&
+      unstandardizedSheets.length &&
+      (sheetFilter || !standardizedSheets.length)
+    ) {
       return unstandardizedBackdropResult(
         projectId,
         { sheetNames: unstandardizedSheets.map((s) => s.name) },
-        '请先在点位图完成底图「规范复刻（2 积分）」后再使用视觉智能布点',
+        '请先在点位图完成底图「规范复刻（2 积分）」后再使用视觉智能布点（若复刻不可用，可传 allowOriginalFallback: true 直接基于原图继续）',
       )
     }
+    const targetSheets = allowOriginalFallback ? sheets : standardizedSheets
 
     const requested = Array.isArray(args.deviceTypes)
       ? args.deviceTypes.map((t) => resolveKnownDeviceType(t)).filter(Boolean)
@@ -683,7 +691,7 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
     const requirements = trimStr(args.requirements, 500)
 
     if (args.replacePlanned !== false) {
-      const sheetIds = new Set(standardizedSheets.map((s) => s.id))
+      const sheetIds = new Set(targetSheets.map((s) => s.id))
       const plannedGroups = new Set<string>()
       for (const p of analyzed.points) {
         if (!p.sheetId || !sheetIds.has(p.sheetId)) continue
@@ -700,18 +708,21 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
     const typeName = (t: string) => deviceTypeOf(t)?.name ?? t
     const usedCodes = new Set(analyzed.points.map((p) => p.code).filter(Boolean))
     const created: { deviceType: string; room: string; reason: string; sheet: string }[] = []
-    const notes: string[] = unstandardizedSheets.map(
-      (s) => `「${s.name}」尚未完成底图规范复刻，已跳过 AI 视觉布点`,
-    )
+    const notes: string[] = allowOriginalFallback
+      ? unstandardizedSheets.map(
+          (s) => `「${s.name}」已跳过规范复刻，直接基于原图执行视觉智能布点（原图完整保留）`,
+        )
+      : unstandardizedSheets.map((s) => `「${s.name}」尚未完成底图规范复刻，已跳过 AI 视觉布点`)
     const cameraCap = /摄像|监控/.test(requirements) ? 8 : CAMERA_PER_FLOOR
     const speakerAnywhere = /音箱|音响|背景音乐/.test(requirements)
 
-    for (const sheet of standardizedSheets) {
+    for (const sheet of targetSheets) {
       ctx.notify?.(`视觉模型正在看图规划「${sheet.name}」的智能设备点位…`)
-      const { standardizedImageUrl: standardizedUrl, standardizedMediaId } = sheetMetaMap.get(
-        sheet.id,
-      )!.backdrop
+      const metaEntry = sheetMetaMap.get(sheet.id)!
+      const { standardizedImageUrl: standardizedUrl, standardizedMediaId } = metaEntry.backdrop
+      const targetUrl = standardizedUrl || sheet.url!
       const standardizedFileId =
+        standardizedUrl &&
         standardizedMediaId &&
         /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(standardizedMediaId)
           ? `sheet-${standardizedMediaId}`
@@ -719,9 +730,9 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
       const source = ctx.mcp
         ? await resolveMcpSheet(
             { payload, user: ctx.user, projectId },
-            { ...sheet, url: standardizedUrl!, fileId: standardizedFileId },
+            { ...sheet, url: targetUrl, fileId: standardizedFileId },
           )
-        : { url: standardizedUrl! }
+        : { url: targetUrl }
       const dataUrl = source
         ? await loadImageDataUrlForVision(
             { ...source, authorizedMedia: ctx.mcp, mediaAuthorization: ctx.mcpMediaAuthorization },

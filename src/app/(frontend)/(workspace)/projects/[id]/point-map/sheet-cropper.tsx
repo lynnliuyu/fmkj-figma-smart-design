@@ -32,6 +32,27 @@ const HANDLES: { h: Handle; className: string }[] = [
 ]
 const MIN = 60
 
+/** 户型图上传单次超时（45s），防止开启本机系统代理时挂起数百秒无响应 */
+export const SHEET_UPLOAD_TIMEOUT_MS = 45_000
+
+/** 将浏览器底层网络异常（含英文 Failed to fetch / 超时中止）转换为清晰中文排障提示 */
+export function formatUploadNetworkError(error: unknown, timedOut = false): string {
+  if (timedOut || (error instanceof Error && error.name === 'AbortError')) {
+    return '图纸上传超时（超过 45 秒），请检查网络连接或关闭本机系统代理后重试'
+  }
+  if (error instanceof Error) {
+    const msg = error.message || ''
+    if (
+      error.name === 'TypeError' ||
+      /failed to fetch|networkerror|load failed|fetch failed|net::err/i.test(msg)
+    ) {
+      return '图纸上传连接中断，请检查网络或尝试关闭系统代理后重试'
+    }
+    if (msg.trim()) return msg
+  }
+  return '图片上传失败，请稍后重试'
+}
+
 /** 裁切旋转读数：向左转一次显示「向左旋转 90°」而非反直觉的「已旋转 270°」，实际角度 turns 保持不变。 */
 export function formatCropRotationLabel(turns: QuarterTurns): string {
   switch (turns) {
@@ -114,6 +135,20 @@ function renderSheet(
   )
 }
 
+export const SHEET_EXPORT_MIME = 'image/jpeg'
+export const SHEET_EXPORT_QUALITY = 0.92
+
+/** 将裁切画布导出为高质量 JPEG（0.92，体积仅为无损 PNG 的 ~10%），不支持时依次回退 WebP / PNG。 */
+export async function exportSheetBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  const toBlob = (type: string, quality?: number) =>
+    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality))
+  return (
+    (await toBlob(SHEET_EXPORT_MIME, SHEET_EXPORT_QUALITY)) ??
+    (await toBlob('image/webp', SHEET_EXPORT_QUALITY)) ??
+    (await toBlob('image/png'))
+  )
+}
+
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   const tag = target.tagName
@@ -137,6 +172,7 @@ export function SheetCropper({
   const [crop, setCrop] = useState<Rect | null>(null)
   const [name, setName] = useState(() => sheetNameFromFile(file.name))
   const [busy, setBusy] = useState(false)
+  const [uploadElapsedSec, setUploadElapsedSec] = useState(0)
   const [box, setBox] = useState({ w: 0, h: 0 })
   const stage = useRef<HTMLDivElement>(null)
   const stageCanvas = useRef<HTMLCanvasElement>(null)
@@ -291,6 +327,18 @@ export function SheetCropper({
     drag.current = null
   }
 
+  useEffect(() => {
+    if (!busy) {
+      setUploadElapsedSec(0)
+      return
+    }
+    const started = Date.now()
+    const timer = setInterval(() => {
+      setUploadElapsedSec(Math.max(0, Math.floor((Date.now() - started) / 1000)))
+    }, 500)
+    return () => clearInterval(timer)
+  }, [busy])
+
   const confirm = async () => {
     if (!rotatedCanvas || !crop || busy) return
     if (!name.trim()) return showToast({ body: '请填写图纸名称', type: 'error' })
@@ -298,12 +346,17 @@ export function SheetCropper({
     try {
       const canvas = document.createElement('canvas')
       renderSheet(rotatedCanvas, crop, canvas, sheetDims.pixelWidth, sheetDims.pixelHeight)
-      const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-      if (!png) throw new Error('图纸生成失败，请重试')
-      await onConfirm(png, name.trim())
+      const exported = await exportSheetBlob(canvas)
+      if (!exported) throw new Error('图纸生成失败，请重试')
+      await onConfirm(exported, name.trim())
     } catch (error) {
+      const rawMsg = error instanceof Error ? error.message : ''
+      const friendly =
+        !rawMsg || /failed to fetch|networkerror|load failed|fetch failed/i.test(rawMsg)
+          ? '图纸上传失败，请检查网络连接或尝试关闭系统代理后重试'
+          : rawMsg
       showToast({
-        body: error instanceof Error ? error.message : '图纸生成失败，请重试',
+        body: friendly,
         type: 'error',
       })
       setBusy(false)
@@ -494,10 +547,34 @@ export function SheetCropper({
               </dd>
               <dt className="text-muted-foreground">输出</dt>
               <dd data-slot="crop-output-size" className="tabular-nums">
-                {sheetDims.pixelWidth} × {sheetDims.pixelHeight} PNG
+                {sheetDims.pixelWidth} × {sheetDims.pixelHeight} JPEG
                 {sheetDims.orientation === 'portrait' ? '（竖幅）' : ''}
               </dd>
             </dl>
+          ) : null}
+          {busy ? (
+            <div
+              data-slot="crop-upload-progress"
+              role="status"
+              aria-live="polite"
+              className="space-y-1.5 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2.5 text-xs text-foreground"
+            >
+              <div className="flex items-center justify-between gap-2 font-medium">
+                <span className="inline-flex items-center gap-1.5">
+                  <Loader2 className="size-3.5 animate-spin text-primary" />
+                  <span>正在压缩并上传图纸…</span>
+                </span>
+                <span className="tabular-nums text-muted-foreground">{uploadElapsedSec}s</span>
+              </div>
+              <div className="h-1 w-full overflow-hidden rounded-full bg-primary/15">
+                <div className="h-full w-2/3 animate-pulse rounded-full bg-primary" />
+              </div>
+              {uploadElapsedSec >= 8 ? (
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  上传耗时较长，如已开启本机系统代理，建议检查代理分流规则或关闭代理后重试。
+                </p>
+              ) : null}
+            </div>
           ) : null}
         </div>
         <div className="mt-auto flex gap-2 border-t p-4">
@@ -510,10 +587,11 @@ export function SheetCropper({
           />
           <Button
             className="flex-1"
+            data-slot="crop-confirm-button"
             isDisabled={!crop || busy}
             isLoading={busy}
             onClick={() => void confirm()}
-            label="确认并添加"
+            label={busy ? '上传中…' : '确认并添加'}
           />
         </div>
       </aside>

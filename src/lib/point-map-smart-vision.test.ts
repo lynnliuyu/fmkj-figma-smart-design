@@ -1125,4 +1125,63 @@ describe('point-map-smart-vision 真视觉识图布点、几何钳制、用户�
     expect(preserveOnlyPlan.placements).toHaveLength(1)
     expect(preserveOnlyPlan.annotationSummary.supplementedCount).toBe(0)
   })
+
+  it('Issue #681 P0-2：未规范复刻底图传入 allowOriginalFallback=true 时放行并基于原图布点且保留原图；默认仍返回 400', async () => {
+    const user = makeUser('u-fallback', 20)
+    const unstdScene = makeProjectScene({ standardized: false })
+    state.projects.set('p-unstd-fb', {
+      id: 'p-unstd-fb',
+      name: '原图兜底布点项目',
+      status: 'active',
+      owner: user.id,
+      collaborators: [],
+      pointMap: unstdScene,
+    })
+
+    // 默认未传 allowOriginalFallback 时维持 400 门禁
+    const blocked = await smartGenerateProjectPoints({ projectId: 'p-unstd-fb', user })
+    expect(blocked.status).toBe(400)
+    expect(blocked.body.ok).toBe(false)
+    if (!blocked.body.ok) expect(blocked.body.code).toBe('FLOORPLAN_NOT_STANDARDIZED')
+
+    // 显式 allowOriginalFallback: true 放行，直接读取原图并完成扣费与布点，原图 URL 完整保留
+    const png = await makePngBuffer()
+    const loadSpy = vi.fn(async (_arg: { sheet: { imageUrl?: string } }) => ({
+      buffer: png,
+      sourceWidth: 360,
+      sourceHeight: 240,
+    }))
+    const visionSpy = vi.fn(async ({ models: ms }: { models: AiModelConfig[] }) => ({
+      text: VALID_LARGE_FLAT_VISION_JSON,
+      usage: null,
+      model: ms[0]!,
+      durationMs: 800,
+    }))
+    const allowed = await smartGenerateProjectPoints({
+      projectId: 'p-unstd-fb',
+      user,
+      allowOriginalFallback: true,
+      deps: {
+        getModels: async () => [makeModel('gemini-4-neon')],
+        loadImage: loadSpy,
+        encodeImage: async () => 'data:image/png;base64,AA==',
+        callVisionFn: visionSpy as never,
+      },
+    })
+
+    expect(allowed.status).toBe(200)
+    expect(allowed.body.ok).toBe(true)
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+    expect(loadSpy.mock.calls[0]?.[0]?.sheet).toMatchObject({
+      imageUrl: '/api/media/file/orig-plan.png',
+    })
+    expect(state.balance).toBe(18)
+    // 原图文件 URL 未被覆盖
+    const savedPointMap = state.projects.get('p-unstd-fb')?.pointMap as {
+      files: Record<string, { dataURL?: string }>
+    }
+    expect(
+      Object.values(savedPointMap.files).some((f) => f.dataURL === '/api/media/file/orig-plan.png'),
+    ).toBe(true)
+  })
 })

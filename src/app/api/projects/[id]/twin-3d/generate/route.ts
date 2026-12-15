@@ -9,6 +9,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (user instanceof Response) return user
 
   let sheetId: string | undefined
+  let allowOriginalFallback = false
   const contentType = request.headers.get('content-type') ?? ''
   if (contentType.includes('application/json')) {
     const rawBody = await request.json().catch(() => null)
@@ -20,6 +21,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         }
         sheetId = rawSheetId.trim() || undefined
       }
+      allowOriginalFallback =
+        (rawBody as { allowOriginalFallback?: unknown }).allowOriginalFallback === true
     }
   }
 
@@ -28,6 +31,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     projectId: id,
     user,
     sheetId,
+    allowOriginalFallback,
     mediaAuthorization: request.headers.get('authorization') ?? undefined,
   })
   return jsonNoStore(res.body, res.status)

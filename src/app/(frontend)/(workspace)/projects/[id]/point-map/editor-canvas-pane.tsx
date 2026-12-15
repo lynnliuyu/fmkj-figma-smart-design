@@ -65,6 +65,7 @@ type Props = {
   activeBackdrop: SheetBackdropMeta | null
   standardizeCost: number
   openStandardizeConfirm: (sheetId: string) => void
+  onSkipStandardizeToAutoGen?: () => void
   setStandardizeBannerSheet: Dispatch<SetStateAction<{ sheetId: string; name: string } | null>>
   ctxMenu: CanvasContextMenuTarget | null
   updatePointType: (pointId: string, newType: string) => void
@@ -126,6 +127,7 @@ export function PointMapCanvasPane({
   activeBackdrop,
   standardizeCost,
   openStandardizeConfirm,
+  onSkipStandardizeToAutoGen,
   setStandardizeBannerSheet,
   ctxMenu,
   updatePointType,
@@ -276,6 +278,15 @@ export function PointMapCanvasPane({
                   onClick={() => openStandardizeConfirm(standardizeBannerSheet.sheetId)}
                   label={`立即复刻（${standardizeCost} 积分）`}
                 />
+                {onSkipStandardizeToAutoGen ? (
+                  <Button
+                    data-slot="point-map-banner-skip-standardize"
+                    size="sm"
+                    variant="secondary"
+                    onClick={onSkipStandardizeToAutoGen}
+                    label="跳过，直接用原图布点"
+                  />
+                ) : null}
                 <Button
                   size="sm"
                   variant="ghost"

@@ -889,4 +889,81 @@ describe('Twin3dWorkspace 交互与 30 积分规则', () => {
       vi.useRealTimers()
     }
   })
+
+  it('Issue #681 P0-2：未规范复刻时可点击「跳过规范复刻，直接基于原图继续（30 积分）」并以 allowOriginalFallback=true 生成 3D', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          charged: 30,
+          balanceAfter: 170,
+          project: SAMPLE_SHELL_PAYLOAD,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    act(() => {
+      root.render(
+        React.createElement(Twin3dWorkspace, {
+          projectId: 'proj-fb-3d',
+          projectName: '原图兜底 3D 测试',
+          readOnly: false,
+          archived: false,
+          pluginEnabled: true,
+          initialPayload: null,
+          sheetPreview: {
+            hasSheet: true,
+            isStandardized: false,
+            sheetId: 'sh-raw',
+            sheetName: '原始户型图',
+            imageUrl: '/api/media/file/raw-160.jpg',
+            areaCount: 0,
+            pointCount: 0,
+            areaNames: [],
+          },
+          generateCost: 30,
+          standardizeCost: 2,
+          initialCredits: 200,
+        }),
+      )
+    })
+
+    // 默认「开始生成 3D」按钮保持需先复刻提示，但旁边提供显式兜底按钮
+    const fallbackBtn = host.querySelector<HTMLButtonElement>(
+      '[data-slot="twin3d-skip-standardize-fallback"]',
+    )
+    expect(fallbackBtn).not.toBeNull()
+    expect(fallbackBtn?.textContent).toContain('跳过规范复刻')
+
+    act(() => {
+      fallbackBtn!.click()
+    })
+
+    // 确认弹窗仅展示 1 份原图兜底提示条（绝不重复渲染），且副标题动态显示「（基于原图直建）」而非「（已规范复刻）」
+    const openDialog = document.body.querySelector('dialog[open]')!
+    expect(
+      openDialog.querySelectorAll('[data-slot="twin3d-original-fallback-notice"]'),
+    ).toHaveLength(1)
+    expect(openDialog.textContent).toContain('（基于原图直建）')
+    expect(openDialog.textContent).not.toContain('（已规范复刻）')
+    const confirmBtn = document.body.querySelector<HTMLButtonElement>(
+      'dialog[open] [data-slot="twin3d-confirm-generate"]',
+    )!
+    await act(async () => {
+      confirmBtn.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(String(url)).toContain('/api/projects/proj-fb-3d/twin-3d/generate')
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({
+      sheetId: 'sh-raw',
+      allowOriginalFallback: true,
+    })
+    expect(host.querySelector('[data-slot="twin3d-fullscreen-shell"]')).not.toBeNull()
+  })
 })

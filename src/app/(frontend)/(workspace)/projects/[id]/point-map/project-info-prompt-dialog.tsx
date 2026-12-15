@@ -82,10 +82,12 @@ export function ProjectInfoPromptDialog({
   const [saving, setSaving] = useState(false)
 
   const resolverRef = useRef<((allow: boolean) => void) | null>(null)
+  const targetHrefRef = useRef<string | null>(null)
 
   const resolvePending = useCallback((allow: boolean) => {
     const resolve = resolverRef.current
     resolverRef.current = null
+    targetHrefRef.current = null
     setOpen(false)
     setNameError('')
     setSubmitError('')
@@ -119,6 +121,10 @@ export function ProjectInfoPromptDialog({
         if (isSamePointMapHref(projectId, targetHref)) return true
         return new Promise<boolean>((resolve) => {
           resolverRef.current = resolve
+          targetHrefRef.current = targetHref ?? null
+          if (targetHref) {
+            router.prefetch?.(targetHref)
+          }
           setNameError('')
           setSubmitError('')
           setOpen(true)
@@ -126,7 +132,7 @@ export function ProjectInfoPromptDialog({
       },
       { priority: 'prompt' },
     )
-  }, [projectId, readOnly, completed, skipped])
+  }, [projectId, readOnly, completed, skipped, router])
 
   useEffect(() => {
     return () => {
@@ -145,52 +151,66 @@ export function ProjectInfoPromptDialog({
     resolvePending(true)
   }, [projectId, resolvePending, saving])
 
-  const handleSave = useCallback(async () => {
-    if (saving) return
-    const trimmedName = name.trim()
-    if (!trimmedName) {
-      setNameError('请先填写项目名称，或点「暂不填写，直接离开」')
-      document.getElementById(nameInputId)?.focus()
-      return
-    }
-    setSaving(true)
-    setNameError('')
-    setSubmitError('')
-    try {
-      const res = await saveQuickProjectInfo({
-        id: projectId,
-        name: trimmedName,
-        customerName: customerName.trim(),
-        community: community.trim(),
-      })
-      if (!res.ok) {
-        if (res.fieldErrors?.name) {
-          setNameError(res.fieldErrors.name)
-        } else {
-          setSubmitError(res.error || '保存失败，请稍后重试')
-        }
+  const handleSave = useCallback(
+    async (mode: 'continue' | 'stay' = 'continue') => {
+      if (saving) return
+      const trimmedName = name.trim()
+      if (!trimmedName) {
+        setNameError('请先填写项目名称，或点「暂不填写，直接离开」')
+        document.getElementById(nameInputId)?.focus()
         return
       }
-      setCompleted(true)
-      setProjectChrome((prev) =>
-        prev && prev.projectId === projectId ? { ...prev, name: res.name } : prev,
-      )
-      router.refresh()
-      resolvePending(true)
-    } finally {
-      setSaving(false)
-    }
-  }, [
-    community,
-    customerName,
-    name,
-    nameInputId,
-    projectId,
-    resolvePending,
-    router,
-    saving,
-    setProjectChrome,
-  ])
+      setSaving(true)
+      setNameError('')
+      setSubmitError('')
+      try {
+        const res = await saveQuickProjectInfo({
+          id: projectId,
+          name: trimmedName,
+          customerName: customerName.trim(),
+          community: community.trim(),
+        })
+        if (!res.ok) {
+          if (res.fieldErrors?.name) {
+            setNameError(res.fieldErrors.name)
+          } else {
+            setSubmitError(res.error || '保存失败，请稍后重试')
+          }
+          return
+        }
+        setCompleted(true)
+        setProjectChrome((prev) =>
+          prev && prev.projectId === projectId ? { ...prev, name: res.name } : prev,
+        )
+        const pendingTarget = targetHrefRef.current
+        if (mode === 'stay') {
+          // 明确留在点位图：只刷新当前页与侧栏缓存，取消本次离开跳转，彻底杜绝后续延迟跳页打断操作
+          router.refresh()
+          resolvePending(false)
+          return
+        }
+        // 前往目标页时由 saveQuickProjectInfo 的 revalidatePath 同步缓存，
+        // 不再在 router.push(targetHref) 前并发触发 router.refresh() 导致 2 秒后才跳页的竞态。
+        resolvePending(true)
+        if (!pendingTarget) {
+          router.refresh()
+        }
+      } finally {
+        setSaving(false)
+      }
+    },
+    [
+      community,
+      customerName,
+      name,
+      nameInputId,
+      projectId,
+      resolvePending,
+      router,
+      saving,
+      setProjectChrome,
+    ],
+  )
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
@@ -278,14 +298,24 @@ export function ProjectInfoPromptDialog({
                   label="暂不填写，直接离开"
                   onClick={handleSkip}
                 />
-                <Button
-                  variant="primary"
-                  size="sm"
-                  isDisabled={saving}
-                  isLoading={saving}
-                  label="保存并继续"
-                  onClick={() => void handleSave()}
-                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    data-slot="project-info-save-stay"
+                    isDisabled={saving}
+                    label="保存并留在点位图"
+                    onClick={() => void handleSave('stay')}
+                  />
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    isDisabled={saving}
+                    isLoading={saving}
+                    label="保存并继续"
+                    onClick={() => void handleSave('continue')}
+                  />
+                </div>
               </div>
             </LayoutFooter>
           }

@@ -173,7 +173,79 @@ describe('Issue #619 项目总览页极简三块布局（overview-summary & Proj
     )
     expect(sanitizeOverviewSheetUrl(BLANK_SHEET_URL, pid)).toBeNull()
     expect(sanitizeOverviewSheetUrl('https://evil.example.com/leak.png', pid)).toBeNull()
+    expect(
+      sanitizeOverviewSheetUrl('https://evil.example.com/api/media/file/leak.png', pid),
+    ).toBeNull()
     expect(sanitizeOverviewSheetUrl('javascript:alert(1)', pid)).toBeNull()
+    expect(sanitizeOverviewSheetUrl('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=', pid)).toBeNull()
+
+    // Issue #681 P2-1：生产 PUBLIC_URL 绝对同源地址（如 https://fmkj.top/api/media/file/...）自动规整为相对安全路径，
+    // 防止总览页把已上传的 1 楼层图纸误判为空态；跨项目 mcp-floor-* 绝对路径仍严格拦截。
+    expect(sanitizeOverviewSheetUrl('https://fmkj.top/api/media/file/mr-wang-160.jpg', pid)).toBe(
+      '/api/media/file/mr-wang-160.jpg',
+    )
+    expect(
+      sanitizeOverviewSheetUrl('http://127.0.0.1:3681/api/media/file/local-sheet.jpg', pid),
+    ).toBe('/api/media/file/local-sheet.jpg')
+    expect(
+      sanitizeOverviewSheetUrl(`https://fmkj.top/api/media/file/mcp-floor-${pid}-plan.png`, pid),
+    ).toBe(`/api/media/file/mcp-floor-${pid}-plan.png`)
+    expect(
+      sanitizeOverviewSheetUrl(
+        `https://fmkj.top/api/media/file/mcp-floor-${otherPid}-plan.png`,
+        pid,
+      ),
+    ).toBeNull()
+    // PR #683 r2 安全加固：/demo-plans/ 分支同样解码后分段校验，拦截 %2e%2e / 双重编码 / 反斜杠 / 空字节路径穿越
+    expect(sanitizeOverviewSheetUrl('https://fmkj.top/demo-plans/gy-1f-light.png', pid)).toBe(
+      '/demo-plans/gy-1f-light.png',
+    )
+    expect(
+      sanitizeOverviewSheetUrl(
+        `/demo-plans/%2e%2e/api/media/file/mcp-floor-${otherPid}-plan.png`,
+        pid,
+      ),
+    ).toBeNull()
+    expect(
+      sanitizeOverviewSheetUrl(
+        `https://fmkj.top/demo-plans/%2e%2e/api/media/file/mcp-floor-${otherPid}-plan.png`,
+        pid,
+      ),
+    ).toBeNull()
+    expect(sanitizeOverviewSheetUrl('/demo-plans/.%2e/secret.png', pid)).toBeNull()
+    expect(sanitizeOverviewSheetUrl('/demo-plans/%252e%252e/secret.png', pid)).toBeNull()
+    expect(sanitizeOverviewSheetUrl('/demo-plans/foo%5cbar.png', pid)).toBeNull()
+    expect(sanitizeOverviewSheetUrl('/demo-plans/foo%00.png', pid)).toBeNull()
+    expect(sanitizeOverviewSheetUrl('/demo-plans/%E0%A4%A.png', pid)).toBeNull()
+
+    // 单楼层生产绝对地址写入 scene 后，总览 2D 舞台必须解析出真实相对底图路径，绝不回落「尚未上传户型底图」
+    const absScene = {
+      elements: buildSheetElements({
+        index: 0,
+        name: '一层',
+        fileId: 'sh-abs',
+        sheetId: 'sheet-abs-1',
+      }),
+      files: {
+        'sh-abs': {
+          id: 'sh-abs',
+          dataURL: 'https://fmkj.top/api/media/file/mr-wang-160.jpg',
+          mimeType: 'image/jpeg',
+        },
+      },
+    }
+    const overview = buildProjectVisualOverview({
+      projectId: pid,
+      projectName: '实测-160平大横厅改造',
+      pointMap: absScene,
+      twin3d: null,
+      twin3dEnabled: true,
+      quotes: [],
+      share: buildShareOverviewState({ enabled: true, token: 'share-token-abcdef123456' }),
+    })
+    expect(overview.floors).toHaveLength(1)
+    expect(overview.floors[0]?.url).toBe('/api/media/file/mr-wang-160.jpg')
+    expect(overview.share.active).toBe(true)
   })
 
   it('countPendingQuoteItems 严格遵循 #526 pricePending 口径，区分待报价与 0 元赠品', () => {

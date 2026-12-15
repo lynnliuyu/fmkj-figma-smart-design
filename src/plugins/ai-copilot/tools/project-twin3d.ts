@@ -11,19 +11,27 @@ import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
 import { refreshContextProject, type AiToolHandler } from './context'
 import { findUserProject, toolError } from './tool-helpers'
 
-function validArgs(args: Record<string, unknown>, allowSheetId = false) {
+function validArgs(
+  args: Record<string, unknown>,
+  opts: { allowSheetId?: boolean; allowOriginalFallback?: boolean } = {},
+) {
   return (
     args &&
     !Array.isArray(args) &&
     typeof args === 'object' &&
-    Object.keys(args).every(
-      (key) =>
-        allowSheetId &&
-        key === 'sheetId' &&
-        typeof args.sheetId === 'string' &&
-        args.sheetId.trim().length > 0 &&
-        args.sheetId.length <= 128,
-    )
+    Object.keys(args).every((key) => {
+      if (opts.allowSheetId && key === 'sheetId') {
+        return (
+          typeof args.sheetId === 'string' &&
+          args.sheetId.trim().length > 0 &&
+          args.sheetId.length <= 128
+        )
+      }
+      if (opts.allowOriginalFallback && key === 'allowOriginalFallback') {
+        return typeof args.allowOriginalFallback === 'boolean'
+      }
+      return false
+    })
   )
 }
 
@@ -32,7 +40,7 @@ const noProject = { result: { error: '当前尚未关联项目' }, summary: '未
 
 export const projectTwin3dToolHandlers = {
   async standardize_floorplan(args, ctx) {
-    if (!validArgs(args, true)) return invalidArgs
+    if (!validArgs(args, { allowSheetId: true })) return invalidArgs
     const projectId = ctx.projectId
     if (!projectId) return noProject
     ctx.notify?.('正在标准化项目户型底图…')
@@ -75,15 +83,17 @@ export const projectTwin3dToolHandlers = {
     }
   },
   async generate_twin_3d(args, ctx) {
-    if (!validArgs(args, true)) return invalidArgs
+    if (!validArgs(args, { allowSheetId: true, allowOriginalFallback: true })) return invalidArgs
     const projectId = ctx.projectId
     if (!projectId) return noProject
     const sheetId = typeof args.sheetId === 'string' ? args.sheetId.trim() : undefined
+    const allowOriginalFallback = args.allowOriginalFallback === true
     ctx.notify?.('正在生成项目 3D 空间…')
     const { body } = await generateProjectTwin3d({
       projectId,
       user: ctx.user,
       sheetId,
+      ...(allowOriginalFallback ? { allowOriginalFallback: true } : {}),
       mediaAuthorization: ctx.mcpMediaAuthorization,
     })
     if (!body.ok) return { result: body, summary: body.error }
@@ -102,7 +112,7 @@ export const projectTwin3dToolHandlers = {
     }
   },
   async generate_project_automation_scripts(args, ctx) {
-    if (!validArgs(args, true)) return invalidArgs
+    if (!validArgs(args, { allowSheetId: true })) return invalidArgs
     const projectId = ctx.projectId
     if (!projectId) return noProject
     const sheetId = typeof args.sheetId === 'string' ? args.sheetId.trim() : undefined

@@ -1,5 +1,6 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
 import { appAuth } from '@/lib/app-auth'
@@ -125,6 +126,12 @@ export async function saveQuickProjectInfo(input: {
       depth: 0,
       select: { name: true, customerName: true, community: true },
     })
+    try {
+      revalidatePath('/projects')
+      revalidatePath(`/projects/${id}`, 'layout')
+    } catch {
+      // 单测环境无 Next.js 请求上下文时安全降级
+    }
     return {
       ok: true,
       id: String(doc.id),

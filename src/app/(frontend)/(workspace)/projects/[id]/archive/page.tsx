@@ -27,6 +27,7 @@ import {
   resolveProposalTemplate,
 } from '@/plugins/proposal/templates'
 import { getPluginFlags } from '@/plugins/state'
+import { cn } from '@/lib/utils'
 
 import { getProject, getProjectDeals } from '../project-data'
 import { AfterSalesSummary } from './after-sales-summary'
@@ -312,7 +313,7 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
         .join(' · ')
 
   return (
-    <div className={WORKBENCH_PAGE_CLASS}>
+    <div data-slot="archive-page-root" className={cn(WORKBENCH_PAGE_CLASS, 'pb-24')}>
       {/* 1. 单行极简页头 */}
       <header
         data-slot="archive-minimal-header"
@@ -470,7 +471,7 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
           {role !== 'read' ? (
             <div
               data-slot="archive-lifecycle-row"
-              className="flex flex-wrap items-center justify-between gap-3 bg-subtle/30 px-6 py-4"
+              className="flex flex-col items-start gap-3 bg-subtle/30 px-6 py-4"
             >
               <div className="min-w-0">
                 <p className="text-sm font-medium text-foreground">

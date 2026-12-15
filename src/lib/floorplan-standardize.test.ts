@@ -483,7 +483,7 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
     { status: 400, code: 'UPSTREAM_HTTP_ERROR', expectedCalls: 3 },
     { status: 429, code: 'UPSTREAM_HTTP_ERROR', expectedCalls: 2 },
     { status: 500, code: 'UPSTREAM_HTTP_ERROR', expectedCalls: 2 },
-    { status: undefined, code: 'UPSTREAM_TIMEOUT', expectedCalls: 1 },
+    { status: undefined, code: 'UPSTREAM_TIMEOUT', expectedCalls: 2 },
   ])(
     '脱敏上游失败 ($status, $code) 有界重试零泄露并全额退款',
     async ({ status, code, expectedCalls }) => {
@@ -1127,5 +1127,85 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
     expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain(
       '楼梯间、电梯井、储藏间、杂物设备间等辅助空间须完整保留原墙体隔断与准确中文标签',
     )
+  })
+
+  it('Issue #681 P0-1：2348×2400 超大竖图上传前自动缩放至 ≤1536px 并优选更小载荷，显著降低上游超时率', async () => {
+    process.env.AI_APIKEY_FAN_KEY = 'test-image-key'
+    // 合成带平滑渐变与建筑墙线的 2348×2400 照片风格竖图（PNG 无损体积达数 MB，缩放 + mozjpeg@92 体积骤降 90%+）
+    const w = 2348
+    const h = 2400
+    const raw = Buffer.alloc(w * h * 3)
+    for (let y = 0; y < h; y++) {
+      const rowOff = y * w * 3
+      const bgR = Math.round(230 + 18 * Math.sin(y / 90))
+      const bgG = Math.round(228 + 18 * Math.cos(y / 110))
+      for (let x = 0; x < w; x++) {
+        const idx = rowOff + x * 3
+        const wall = x % 380 < 10 || y % 420 < 10 || Math.abs(x - y) < 8
+        if (wall) {
+          raw[idx] = 32
+          raw[idx + 1] = 36
+          raw[idx + 2] = 42
+        } else {
+          raw[idx] = (bgR + ((x * 3 + y * 5) % 13)) & 255
+          raw[idx + 1] = (bgG + ((x * 5 + y * 7) % 11)) & 255
+          raw[idx + 2] = (232 + ((x * 7 + y * 3) % 15)) & 255
+        }
+      }
+    }
+    const largePng = await sharp(raw, { raw: { width: w, height: h, channels: 3 } })
+      .png({ compressionLevel: 6 })
+      .toBuffer()
+    const replyPng = await makePngBuffer(1024, 1536)
+
+    let uploadedBlob: Blob | null = null
+    const fetchFn = vi.fn<typeof fetch>(async (_input, init) => {
+      const form = init?.body as FormData
+      uploadedBlob = (form.get('image[]') ?? form.get('image')) as Blob | null
+      return Response.json({ data: [{ b64_json: replyPng.toString('base64') }] })
+    })
+
+    await runStandardizeFloorplanImageEdit({
+      sourceBuffer: largePng,
+      targetWidth: w,
+      targetHeight: h,
+      fetchFn,
+      retryBackoffMs: 1,
+    })
+
+    expect(uploadedBlob).not.toBeNull()
+    const uploadedBuf = Buffer.from(await uploadedBlob!.arrayBuffer())
+    const uploadedMeta = await sharp(uploadedBuf).metadata()
+    expect(Math.max(uploadedMeta.width ?? 0, uploadedMeta.height ?? 0)).toBeLessThanOrEqual(1536)
+    expect(uploadedBuf.length).toBeLessThan(largePng.length / 2)
+  })
+
+  it('Issue #681 P0-1：主模型网络异常或超时（fetch throw）自动退避切备用模型 gpt-image-2.6-flare 并成功', async () => {
+    process.env.AI_APIKEY_FAN_KEY = 'test-image-key'
+    const png = await makePngBuffer(240, 160)
+
+    for (const thrown of [
+      new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+      new TypeError('fetch failed: ECONNRESET'),
+    ]) {
+      const models: string[] = []
+      const fetchFn = vi.fn<typeof fetch>(async (_input, init) => {
+        const form = init?.body as FormData
+        models.push(String(form.get('model')))
+        if (models.length === 1) throw thrown
+        return Response.json({ data: [{ b64_json: png.toString('base64') }] })
+      })
+
+      const res = await runStandardizeFloorplanImageEdit({
+        sourceBuffer: png,
+        targetWidth: 240,
+        targetHeight: 160,
+        fetchFn,
+        retryBackoffMs: 1,
+      })
+
+      expect(models).toEqual(['gpt-image-2.5-flare', 'gpt-image-2.6-flare'])
+      expect(res.model).toBe('gpt-image-2.6-flare')
+    }
   })
 })
