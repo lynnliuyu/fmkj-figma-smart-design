@@ -134,19 +134,20 @@ export async function loadProjectFloorplanImage(opts: {
 const TWIN3D_VISION_SYSTEM =
   '你是资深住宅建筑 CAD 空间建模工程师与全屋智能设计师。请严格根据真实户型图纸抽取与原图几何一致的建筑墙体、门窗洞口、房间轮廓与纯白模家具，严格只输出一个 JSON 对象，不附带 Markdown 说明，不编造图上不存在的商品价格、SKU 或智能开关点位。'
 
-/** 单次 3D 识图总超时上限（270s，低于路由 maxDuration=300s，留出解析落库与失败退款安全余量）。 */
-export const TWIN3D_VISION_TIMEOUT_MS = 270_000
-/** 多候选时主模型（候选 0）单次硬超时上限（120s），超时即硬切备用模型避免独占全部 270s 预算。 */
-export const TWIN3D_VISION_PRIMARY_TIMEOUT_MS = 120_000
+/** 单次 3D 识图总超时上限（320s，低于路由 maxDuration=360s，保证主候选 170s + 备选 150s 充裕预算）。 */
+export const TWIN3D_VISION_TIMEOUT_MS = 320_000
+/** 多候选时主模型（候选 0）单次硬超时上限（170s），兼顾 160㎡–350㎡ 大户型重思考完整吐字，同时为备选保留 150s 预算。 */
+export const TWIN3D_VISION_PRIMARY_TIMEOUT_MS = 170_000
 /** 切换备用候选模型所需的最小剩余总预算（20s），不足时不再发起注定超时的回退调用。 */
 export const TWIN3D_VISION_MIN_FALLBACK_BUDGET_MS = 20_000
-/** @deprecated 保留导出兼容历史引用；现改由主候选 120s 硬切 + 最小剩余预算 20s 控制回退。 */
+/** @deprecated 保留导出兼容历史引用；现改由主候选 170s 硬切 + 最小剩余预算 20s 控制回退。 */
 export const TWIN3D_VISION_RETRY_CUTOFF_MS = Math.floor(TWIN3D_VISION_TIMEOUT_MS / 2)
 
 export type Twin3dVisionAttemptRecord = {
   modelId: string
   durationMs: number
   ok: boolean
+  parseError?: string
 }
 
 export type ExtractTwin3dResult = {
@@ -213,7 +214,9 @@ export async function extractTwin3dShellFromFloorplan(opts: {
   )
 
   const attempts: Twin3dVisionAttemptRecord[] = []
-  let response: Awaited<ReturnType<typeof callVision>> = null
+  let winningResponse: Awaited<ReturnType<typeof callVision>> = null
+  let winningShell: Twin3dShell | null = null
+  let lastParseError: unknown = null
   let usedFallback = false
   try {
     for (let i = 0; i < candidates.length; i++) {
@@ -259,13 +262,14 @@ export async function extractTwin3dShellFromFloorplan(opts: {
       }
 
       const attemptStartedAt = Date.now()
+      let response: Awaited<ReturnType<typeof callVision>> = null
       try {
         response = await callVision({
           images: [encoded],
           system: TWIN3D_VISION_SYSTEM,
           prompt,
           models: [candidate],
-          maxTokens: isHeavyThinkingVisionModel(candidate) ? 24_000 : 8192,
+          maxTokens: isHeavyThinkingVisionModel(candidate) ? 32_768 : 8192,
           temperature: 0.1,
           timeoutMs: attemptTimeoutMs,
           maxAttempts: 1,
@@ -276,33 +280,75 @@ export async function extractTwin3dShellFromFloorplan(opts: {
       }
 
       const attemptDurationMs = Math.max(0, response?.durationMs ?? Date.now() - attemptStartedAt)
-      const ok = Boolean(response?.text)
-      attempts.push({
-        modelId: response?.model.id ?? candidate.id,
-        durationMs: attemptDurationMs,
-        ok,
-      })
-      if (ok) break
-
       const nextRemainingMs = totalTimeoutMs - (Date.now() - startedAt)
       const willFallback =
         i + 1 < candidates.length &&
         !totalAbortCtrl.signal.aborted &&
         nextRemainingMs >= minFallbackBudgetMs
-      console.warn('[twin3d-vision] candidate failed', {
-        attempt: i + 1,
-        totalCandidates: candidates.length,
-        modelId: candidate.id,
-        durationMs: attemptDurationMs,
-        primaryTimedOut: Boolean(attemptAbortCtrl?.signal.aborted),
-        willFallback,
-      })
+
+      if (!response?.text) {
+        attempts.push({
+          modelId: response?.model.id ?? candidate.id,
+          durationMs: attemptDurationMs,
+          ok: false,
+        })
+        console.warn('[twin3d-vision] candidate failed', {
+          attempt: i + 1,
+          totalCandidates: candidates.length,
+          modelId: candidate.id,
+          durationMs: attemptDurationMs,
+          primaryTimedOut: Boolean(attemptAbortCtrl?.signal.aborted),
+          willFallback,
+        })
+        continue
+      }
+
+      try {
+        const shell = parseAndAlignTwin3dVisionResult(response.text, {
+          imageUrl: opts.backdropImageUrl,
+          sourceWidth: opts.sourceWidth,
+          sourceHeight: opts.sourceHeight,
+          areas: opts.areas,
+          scaleSource: opts.sheet.scaleSource ?? null,
+        })
+        attempts.push({
+          modelId: response.model.id,
+          durationMs: attemptDurationMs,
+          ok: true,
+        })
+        winningResponse = response
+        winningShell = shell
+        break
+      } catch (err) {
+        lastParseError = err
+        const reason = err instanceof Error ? err.message : String(err)
+        attempts.push({
+          modelId: response.model.id,
+          durationMs: attemptDurationMs,
+          ok: false,
+          parseError: reason,
+        })
+        const parsedTop = extractJson<Record<string, unknown>>(response.text)
+        const topLevelKeys =
+          parsedTop && typeof parsedTop === 'object' && !Array.isArray(parsedTop)
+            ? Object.keys(parsedTop).slice(0, 20)
+            : []
+        console.warn('[twin3d-vision] parse failed', {
+          modelId: response.model.id,
+          durationMs: attemptDurationMs,
+          reason,
+          responseChars: response.text.length,
+          topLevelKeys,
+          willFallback,
+        })
+      }
     }
   } finally {
     clearTimeout(totalTimer)
   }
 
-  if (!response?.text) {
+  if (!winningShell || !winningResponse) {
+    if (lastParseError) throw lastParseError
     console.warn('[twin3d-vision] empty response', {
       models: candidates.map((m) => m.id),
       durationMs: Date.now() - startedAt,
@@ -316,48 +362,23 @@ export async function extractTwin3dShellFromFloorplan(opts: {
     )
   }
 
-  let shell: Twin3dShell
-  try {
-    shell = parseAndAlignTwin3dVisionResult(response.text, {
-      imageUrl: opts.backdropImageUrl,
-      sourceWidth: opts.sourceWidth,
-      sourceHeight: opts.sourceHeight,
-      areas: opts.areas,
-      scaleSource: opts.sheet.scaleSource ?? null,
-    })
-  } catch (err) {
-    const parsedTop = extractJson<Record<string, unknown>>(response.text)
-    const topLevelKeys =
-      parsedTop && typeof parsedTop === 'object' && !Array.isArray(parsedTop)
-        ? Object.keys(parsedTop).slice(0, 20)
-        : []
-    console.warn('[twin3d-vision] parse failed', {
-      modelId: response.model.id,
-      durationMs: response.durationMs,
-      reason: err instanceof Error ? err.message : String(err),
-      responseChars: response.text.length,
-      topLevelKeys,
-    })
-    throw err
-  }
-
   console.info('[twin3d-vision] ok', {
-    modelId: response.model.id,
-    durationMs: response.durationMs,
+    modelId: winningResponse.model.id,
+    durationMs: winningResponse.durationMs,
     usedFallback,
     attempts,
-    walls: shell.walls.length,
-    openings: shell.openings.length,
-    rooms: shell.rooms?.length ?? 0,
-    furniture: shell.furniture?.length ?? 0,
+    walls: winningShell.walls.length,
+    openings: winningShell.openings.length,
+    rooms: winningShell.rooms?.length ?? 0,
+    furniture: winningShell.furniture?.length ?? 0,
     sourceWidth: opts.sourceWidth,
     sourceHeight: opts.sourceHeight,
   })
 
   return {
-    shell,
-    modelId: response.model.id,
-    durationMs: response.durationMs,
+    shell: winningShell,
+    modelId: winningResponse.model.id,
+    durationMs: winningResponse.durationMs,
     usedFallback,
     attempts,
   }

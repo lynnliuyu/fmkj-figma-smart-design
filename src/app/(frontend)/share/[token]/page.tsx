@@ -9,6 +9,7 @@ import { clientVisibleQuoteIds, mainQuoteId } from '@/lib/client-feedback'
 import { categoryOfType } from '@/lib/device-types'
 import type { LandingShowcase, ShowcaseQuote } from '@/lib/landing-showcase'
 import { getPayloadClient } from '@/lib/payload'
+import { parseDefaults, resolvePoint } from '@/lib/point-map-items'
 import { normalizeScene, planAreaOf, sceneAreas, scenePoints, sceneSheets } from '@/lib/point-scene'
 import type { ShareLinkState } from '@/lib/project-access'
 import { isDemoProjectName, projectDisplayName, quoteShortTitle } from '@/lib/project-name'
@@ -69,7 +70,8 @@ async function loadSharedShowcase(token: string) {
   const allSheets = sceneSheets(scene.elements, scene.files)
   const areas = sceneAreas(scene.elements, allSheets)
   const points = scenePoints(scene.elements, allSheets, areas)
-  const areaName = new Map(areas.map((a) => [a.id, a.name]))
+  const areaById = new Map(areas.map((a) => [a.id, a]))
+  const projectDefaults = parseDefaults(project.defaultProducts)
 
   const sheets = allSheets.flatMap((s, i) => {
     if (!s.url) return []
@@ -86,17 +88,32 @@ async function loadSharedShowcase(token: string) {
         ...(s.mmPerUnit ? { mmPerUnit: s.mmPerUnit, scaleSource: s.scaleSource ?? null } : {}),
         points: points
           .filter((p) => p.sheetId === s.id && p.rx != null && p.ry != null)
-          .map((p) => ({
-            id: p.id,
-            type: p.deviceType,
-            code: p.code,
-            rx: p.rx!,
-            ry: p.ry!,
-            room: p.areaId ? (areaName.get(p.areaId) ?? null) : null,
-            ...(typeof p.angle === 'number' && Number.isFinite(p.angle) ? { angle: p.angle } : {}),
-            ...(p.stripPath ? { stripPath: p.stripPath } : {}),
-            ...(p.stripLengthMm !== undefined ? { stripLengthMm: p.stripLengthMm } : {}),
-          })),
+          .map((p) => {
+            const area = p.areaId ? areaById.get(p.areaId) : undefined
+            const resolved = resolvePoint(
+              {
+                deviceType: p.deviceType,
+                productId: p.productId,
+                room: area ? { areaType: area.areaType, name: area.name } : undefined,
+              },
+              catalogById,
+              projectDefaults,
+            )
+            return {
+              id: p.id,
+              type: p.deviceType,
+              code: p.code,
+              rx: p.rx!,
+              ry: p.ry!,
+              room: area?.name ?? null,
+              ...(resolved.productId ? { productId: resolved.productId } : {}),
+              ...(typeof p.angle === 'number' && Number.isFinite(p.angle)
+                ? { angle: p.angle }
+                : {}),
+              ...(p.stripPath ? { stripPath: p.stripPath } : {}),
+              ...(p.stripLengthMm !== undefined ? { stripLengthMm: p.stripLengthMm } : {}),
+            }
+          }),
         areas: areas.filter((a) => a.sheetId === s.id).map((a) => planAreaOf(a, s)),
       },
     ]
@@ -140,6 +157,7 @@ async function loadSharedShowcase(token: string) {
           sku: text(item.sku) || product?.sku || '',
           unit: text(item.unit) || product?.unit || '个',
           quantity: num(item.quantity),
+          productId: productId || null,
         })
         continue
       }

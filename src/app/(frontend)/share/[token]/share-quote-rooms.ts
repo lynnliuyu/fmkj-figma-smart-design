@@ -6,6 +6,7 @@ import {
   type Twin3dStudioTheme,
   type Twin3dWeatherType,
 } from '@/lib/twin3d-payload'
+import { isCompatibleDeviceType } from '@/plugins/smart-select/auto-select'
 
 export interface ShareWeatherOption {
   id: Twin3dWeatherType
@@ -157,9 +158,9 @@ export function groupShareQuoteByRoom(data: LandingShowcase): ShareQuoteRoomGrou
     buildRow: (roomName: string, qty: number, idx: number) => ShareQuoteRoomRow,
   ) => {
     let remaining = Math.max(0, totalQty)
-    const quotas = remainingQuota.get(type)
     let sliceIdx = 0
-    if (quotas && quotas.length > 0 && remaining > 0) {
+    const consumeQuotas = (quotas: Array<{ roomName: string; count: number }> | undefined) => {
+      if (!quotas || quotas.length === 0 || remaining <= 0) return
       for (const slot of quotas) {
         if (remaining <= 0) break
         if (slot.count <= 0) continue
@@ -167,6 +168,14 @@ export function groupShareQuoteByRoom(data: LandingShowcase): ShareQuoteRoomGrou
         slot.count -= take
         remaining -= take
         pushRow(slot.roomName, buildRow(slot.roomName, take, sliceIdx++))
+      }
+    }
+    consumeQuotas(remainingQuota.get(type))
+    if (remaining > 0) {
+      for (const [pointType, quotas] of remainingQuota.entries()) {
+        if (pointType === type || !isCompatibleDeviceType(type, pointType)) continue
+        consumeQuotas(quotas)
+        if (remaining <= 0) break
       }
     }
     if (remaining > 0 || (totalQty === 0 && sliceIdx === 0)) {
@@ -213,7 +222,7 @@ export function groupShareQuoteByRoom(data: LandingShowcase): ShareQuoteRoomGrou
       price: null,
       subtotal: null,
       pendingPrice: true,
-      productId: null,
+      productId: pending.productId ?? null,
       hasJdLink: false,
     }))
   })

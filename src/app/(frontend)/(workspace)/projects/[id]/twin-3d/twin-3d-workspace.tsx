@@ -708,7 +708,7 @@ export function Twin3dWorkspace({
                     label="前往积分与账单充值"
                   />
                 ) : null}
-                {!readOnly ? (
+                {!readOnly && !(standardizeError && !standardizeAuthExpired) ? (
                   <Button
                     variant="ghost"
                     size="sm"

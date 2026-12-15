@@ -1,7 +1,7 @@
 import { failJson, jsonNoStore, requireApiUser } from '@/app/api/_shared/route-helpers'
 import { generateProjectTwin3d } from '@/lib/twin3d-generate'
 
-export const maxDuration = 300
+export const maxDuration = 360
 
 /** 从项目真实户型图生成指定楼层（或默认首层）3D 空间壳 */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {

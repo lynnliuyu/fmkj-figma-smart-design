@@ -116,6 +116,48 @@ const SMALL_OR_UTILITY_AREA_TYPES = new Set([
 const SMALL_OR_UTILITY_ROOM_NAME_RE =
   /洗衣|洗烘|家政|储藏|杂物|设备间|锅炉|卫生间|主卫|客卫|公卫|洗手间|浴室|阳台|过道|走廊|走道|玄关|门厅|衣帽间|衣柜间|更衣|门廊|楼梯|lavander[ií]a|lavadero|despensa|ba[nñ]o|vestidor/iu
 const LIVING_ROOM_NAME_RE = /客厅|客餐厅|起居|会客|living/i
+const OUTDOOR_AREA_TYPES = new Set([
+  'courtyard',
+  'yard',
+  'garden',
+  'terrace',
+  'patio',
+  'outdoor',
+  'exterior',
+  'driveway',
+  'pool',
+])
+const OUTDOOR_ROOM_NAME_RE =
+  /庭院|院子|花园|露台|室外|户外|门外|入户外|外墙|大门外|车库外|车位外|露天|泳池|围墙|院落|天井|patio|terrace|garden|yard|courtyard|outdoor|exterior/iu
+
+/** 判断空间是否属于室外区域（庭院、露台、门外、室外、车库外等）。 */
+export function isOutdoorRoom(room?: RoomContext | null): boolean {
+  if (!room) return false
+  const areaType = (room.areaType ?? '').trim().toLowerCase()
+  const name = (room.name ?? '').trim()
+  if (areaType && OUTDOOR_AREA_TYPES.has(areaType)) return true
+  return Boolean(name && OUTDOOR_ROOM_NAME_RE.test(name))
+}
+
+const OUTDOOR_CAMERA_RE = /室外|户外|枪机|outdoor/i
+const INDOOR_CAMERA_PREFERRED_RE = /室内|云台|画屏|看护|宝宝|宠物|全景|360/i
+
+/** 判断监控 SKU 是否为室外机型（名称或 SKU 含室外/户外/枪机）。 */
+export function isOutdoorCameraProduct(
+  product: Pick<SelectableProduct, 'name'> & { sku?: string | null },
+): boolean {
+  const text = `${product.name ?? ''} ${product.sku ?? ''}`.trim()
+  return Boolean(text && OUTDOOR_CAMERA_RE.test(text))
+}
+
+/** 判断监控 SKU 是否为优先推荐的室内机型（云台/画屏/看护/室内等非室外款）。 */
+export function isIndoorPreferredCameraProduct(
+  product: Pick<SelectableProduct, 'name'> & { sku?: string | null },
+): boolean {
+  if (isOutdoorCameraProduct(product)) return false
+  const name = (product.name ?? '').trim()
+  return Boolean(name && INDOOR_CAMERA_PREFERRED_RE.test(name))
+}
 
 /** 判断空间是否属于小空间/功能间（洗衣房、储藏间、家政间、卫生间、阳台、过道、玄关、衣帽间等）。 */
 export function isSmallOrUtilityRoom(room?: RoomContext | null): boolean {
@@ -164,9 +206,13 @@ const LIGHT_STRIP_ACCESSORY_RE = /电源|驱动|变压器|控制器|盒|模块|�
 const CEILING_LIGHT_FAN_RE = /扇灯|风扇|吊扇|循环扇/
 
 export function isAutoSelectMismatchedProduct(
-  product: Pick<SelectableProduct, 'name'> & { deviceType?: string | null },
+  product: Pick<SelectableProduct, 'name'> & { deviceType?: string | null; sku?: string | null },
   targetDeviceType?: string | null,
-  opts?: { room?: RoomContext | null; excludeHighPowerLivingCeilingLight?: boolean },
+  opts?: {
+    room?: RoomContext | null
+    excludeHighPowerLivingCeilingLight?: boolean
+    excludeOutdoorCamera?: boolean
+  },
 ): boolean {
   const name = (product.name ?? '').trim()
   if (!name) return false
@@ -183,6 +229,14 @@ export function isAutoSelectMismatchedProduct(
     if (
       (opts?.excludeHighPowerLivingCeilingLight || isSmallOrUtilityRoom(opts?.room)) &&
       isHighPowerLivingCeilingLight(product)
+    ) {
+      return true
+    }
+  }
+  if (deviceType === 'camera' || deviceType === '监控' || deviceType === '摄像头') {
+    if (
+      (opts?.excludeOutdoorCamera || (opts?.room && !isOutdoorRoom(opts.room))) &&
+      isOutdoorCameraProduct(product)
     ) {
       return true
     }
@@ -234,11 +288,18 @@ function candidates(
       ),
     )
 
+  const isCamera = deviceType === 'camera'
+  const onlyOutdoorCameraRooms =
+    isCamera &&
+    Boolean(roomContexts && roomContexts.length > 0 && roomContexts.every((r) => isOutdoorRoom(r)))
+  const excludeOutdoorCamera = isCamera && !onlyOutdoorCameraRooms
+
   const baseFilter = (p: SelectableProduct) =>
     (p.status ?? 'active') === 'active' &&
     !isMultiUnitBundleProduct(p) &&
     !isAutoSelectMismatchedProduct(p, deviceType, {
       excludeHighPowerLivingCeilingLight: onlySmallRooms,
+      excludeOutdoorCamera,
     })
 
   let pool = all.filter((p) => p.deviceType === deviceType && baseFilter(p))
@@ -266,12 +327,21 @@ function candidates(
   if (priced.length) pool = priced
   const withImage = pool.filter((p) => !!p.image)
   if (withImage.length) pool = withImage
+  const narrowCameraPool = (items: SelectableProduct[]) => {
+    if (!isCamera || items.length <= 1) return items
+    if (onlyOutdoorCameraRooms) {
+      const outdoorOnly = items.filter((p) => isOutdoorCameraProduct(p))
+      return outdoorOnly.length ? outdoorOnly : items
+    }
+    const indoorPreferred = items.filter((p) => isIndoorPreferredCameraProduct(p))
+    return indoorPreferred.length ? indoorPreferred : items
+  }
   const prefs = (platform && PLATFORM_PREFS[platform]) || []
   for (const [level, pref] of prefs.entries()) {
     const hit = pool.filter((p) => matches(p, pref))
-    if (hit.length) return { pool: hit, level }
+    if (hit.length) return { pool: narrowCameraPool(hit), level }
   }
-  return { pool, level: prefs.length }
+  return { pool: narrowCameraPool(pool), level: prefs.length }
 }
 
 const pickAt = (pool: SelectableProduct[], percentile: number) => {

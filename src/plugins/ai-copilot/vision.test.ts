@@ -218,7 +218,7 @@ it.each(['json', 'sse'])('Neon 给足思考预算并正确读取 %s 正文和真
     })
     expect(isHeavyThinkingVisionModel(neon)).toBe(true)
     expect(JSON.parse(String(fetch.mock.calls[0][1].body)).max_tokens).toBeGreaterThanOrEqual(
-      16_384,
+      32_768,
     )
     expect(timer.mock.calls.some(([, delay]) => delay === 120_000)).toBe(true)
     expect(extractJson(result?.text)).toEqual({ drawingType: 'lighting_plan' })
@@ -259,7 +259,7 @@ it('Issue #669: gpt-6.3-astra 省略 temperature、留足 max_tokens，且外部
     >
     expect(sentBody.stream).toBe(true)
     expect(sentBody.stream_options).toEqual({ include_usage: true })
-    expect(Number(sentBody.max_tokens)).toBeGreaterThanOrEqual(16_384)
+    expect(Number(sentBody.max_tokens)).toBeGreaterThanOrEqual(32_768)
     expect('temperature' in sentBody).toBe(false)
     expect(res?.text).toBe('{"ok":true}')
 

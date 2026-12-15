@@ -67,6 +67,7 @@ import { compactScene, type StoredScene } from '@/lib/point-scene'
 
 import { PointMapStatusBar } from './editor-status-bar'
 import { PointMapCanvasPane } from './editor-canvas-pane'
+import { PointMapDialogs } from './editor-dialogs'
 import { PointMapEditor } from './point-map-editor'
 
 function buildTestScene(): StoredScene {
@@ -1224,5 +1225,83 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
     expect(closeStd?.getAttribute('aria-label')).toBe('关闭提示')
     await click(closeStd!)
     expect(setStandardizeBannerSheet).toHaveBeenCalledWith(null)
+  })
+
+  it('Issue #691 P3: 规范复刻弹窗在正常态与报错态均仅渲染 1 个「跳过规范复刻，直接基于原图继续」按钮', async () => {
+    const onSkip = vi.fn()
+    const baseDialogProps = {
+      projectId: 'p1',
+      renaming: null,
+      setRenaming: vi.fn(),
+      renameSheet: vi.fn(),
+      confirmDelete: null,
+      setConfirmDelete: vi.fn(),
+      snap: { elements: [], sheets: [], areas: [], points: [] },
+      deleteSheet: vi.fn(),
+      calib: null,
+      setCalib: vi.fn(),
+      applyCalibration: vi.fn(),
+      quotePickerOpen: false,
+      setQuotePickerOpen: vi.fn(),
+      scope: 'all' as const,
+      quotes: [],
+      activeQuote: null,
+      syncingQuote: false,
+      syncQuote: vi.fn(async () => {}),
+      autoGenOpen: false,
+      setAutoGenOpen: vi.fn(),
+      autoGenScope: 'current' as const,
+      setAutoGenScope: vi.fn(),
+      activeSheet: null,
+      autoGenIncludeLighting: true,
+      setAutoGenIncludeLighting: vi.fn(),
+      autoGenAnnotationMode: 'preserve_and_supplement' as const,
+      setAutoGenAnnotationMode: vi.fn(),
+      activeSheetId: 'sheet-1',
+      smartPointsCost: 2,
+      smartGenerating: false,
+      smartGenStage: null,
+      smartGenError: null,
+      runAutoGeneratePoints: vi.fn(async () => {}),
+      standardizeConfirmSheetId: 'sheet-1',
+      standardizing: false,
+      setStandardizeConfirmSheetId: vi.fn(),
+      standardizeCost: 2,
+      standardizeError: null as string | null,
+      standardizeAuthExpired: false,
+      runStandardize: vi.fn(async () => {}),
+      onSkipStandardizeToAutoGen: onSkip,
+      aiStyleOpen: false,
+      setAiStyleOpen: vi.fn(),
+      aiStyleSource: null,
+      aiCopilot: false,
+    }
+
+    const countSkipButtons = () =>
+      [...document.querySelectorAll('button')].filter((b) =>
+        b.textContent?.includes('跳过规范复刻，直接基于原图继续'),
+      )
+
+    // 正常态：仅底栏展示 1 枚按钮
+    await mount(<PointMapDialogs {...baseDialogProps} />)
+    expect(countSkipButtons()).toHaveLength(1)
+    expect(document.querySelector('[data-slot="point-map-footer-skip-standardize"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="point-map-skip-standardize-fallback"]')).toBeNull()
+
+    // 报错态（如 502 UPSTREAM_TIMEOUT）：仅错误引导区展示 1 枚按钮，底栏不再重复渲染
+    await mount(
+      <PointMapDialogs
+        {...baseDialogProps}
+        standardizeError="规范复刻服务暂时不可用，请稍后重试（本次扣除的 2 积分已全额退还）"
+      />,
+    )
+    const errorSkipBtns = countSkipButtons()
+    expect(errorSkipBtns).toHaveLength(1)
+    expect(
+      document.querySelector('[data-slot="point-map-skip-standardize-fallback"]'),
+    ).not.toBeNull()
+    expect(document.querySelector('[data-slot="point-map-footer-skip-standardize"]')).toBeNull()
+    await click(errorSkipBtns[0]!)
+    expect(onSkip).toHaveBeenCalledTimes(1)
   })
 })
