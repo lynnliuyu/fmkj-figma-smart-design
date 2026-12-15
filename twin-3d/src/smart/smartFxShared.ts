@@ -165,6 +165,19 @@ export function resolveRoomShadowBudget(
   return { tier: 'balanced', maxShadowLights: 2, shadowMapSize: 256 };
 }
 
+export interface SmartEffectsMorphOptions {
+  /**
+   * 2D 平面图或 2D→3D 早段暗态：隐藏全部视觉光晕/特效网格并将点光源强度归零，
+   * 但保持所有 PointLight 的 .visible 与 .castShadow 不变，杜绝 NUM_POINT_LIGHTS 变动触发 130ms 全场景着色器重编译（#665）
+   */
+  holdDark?: boolean;
+  /**
+   * 2D⇄3D 连续升维/降维动画期冻结 PointLight 立方体阴影贴图更新（保持 castShadow 不变），
+   * 防止中段每帧执行 6 面立方体阴影重绘引发 33ms 掉帧，动画落稳后自动恢复重烘（#665）
+   */
+  freezePointLightShadows?: boolean;
+}
+
 export interface SmartEffectsController {
   root: THREE.Group;
   update: (
@@ -175,7 +188,8 @@ export interface SmartEffectsController {
     cutWallIds: Set<string>,
     solar?: SolarBeamContext,
     wifiCoverageVisible?: boolean,
-    qualityTier?: RoomShadowQualityTier
+    qualityTier?: RoomShadowQualityTier,
+    morphOpts?: SmartEffectsMorphOptions
   ) => void;
   /** 返回所有可在 3D 视口直接点击交互的智能设备实体（窗帘 / 摄像头 / 智能门锁 / 门窗磁 / 烟感水浸 / 暗藏灯带 / 无主灯具） */
   getInteractivePickables: () => THREE.Object3D[];

@@ -105,6 +105,7 @@ export interface ArchLightingFxSubsystemDeps {
 
 export interface ArchLightingFxSubsystem {
   archStripsGroup: THREE.Group;
+  accentLightsGroup: THREE.Group;
   noMainLightingGroup: THREE.Group;
   mergeStaticMeshes: () => void;
   update: (params: {
@@ -158,6 +159,8 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
   // =========================================================================
   const archStripsGroup = new THREE.Group();
   archStripsGroup.name = 'fx_arch_light_strips';
+  const accentLightsGroup = new THREE.Group();
+  accentLightsGroup.name = 'fx_arch_accent_lights';
 
   const archStripRigs = new Map<string, ArchLightStripRig>();
   const archChannelMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x353941, roughness: 0.42, metalness: 0.58 }));
@@ -188,11 +191,13 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
     decay = 1.75
   ): void => {
     if (heroMode) return;
+    parent.updateMatrix();
+    const worldPos = new THREE.Vector3(pos[0], pos[1], pos[2]).applyMatrix4(parent.matrix);
     const pt = new THREE.PointLight(rig.currentColor.getHex(), 0, distance, decay);
     pt.castShadow = false;
-    pt.position.set(pos[0], pos[1], pos[2]);
+    pt.position.copy(worldPos);
     pt.visible = false;
-    parent.add(pt);
+    accentLightsGroup.add(pt);
     rig.accentLights.push({ light: pt, baseIntensity, segGroup: parent });
   };
 
@@ -1052,11 +1057,13 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
     noMainLightRigs.clear();
     stripStateById.clear();
     archStripsGroup.clear();
+    accentLightsGroup.clear();
     noMainLightingGroup.clear();
   };
 
   return {
     archStripsGroup,
+    accentLightsGroup,
     noMainLightingGroup,
     mergeStaticMeshes,
     update,

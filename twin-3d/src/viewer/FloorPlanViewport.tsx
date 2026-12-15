@@ -52,6 +52,10 @@ import {
   shouldAllowScenePrecompile,
   shouldWarmupBeforeClientMorph,
 } from './client3dBootPolicy';
+import {
+  isAnyTransitionMorphActive,
+  prewarmMorphScene,
+} from './morphPrewarm';
 import { createAnnotationsOverlayController } from './viewportAnnotationsOverlay';
 import {
   buildDarkMorphState,
@@ -390,7 +394,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
   const precompileCurrentScene = useCallback((options?: { force?: boolean }) => {
     if (!rendererRef.current || !sceneRef.current || !cameraRef.current) return;
-    const morphActive = Boolean(blueprintMorphRef.current?.isActive());
+    const cur = stateRef.current;
+    const liveHeroP = heroExternalProgressRef.current?.current ?? cur.heroProgress;
+    const isHeroScrub = cur.embedHero && liveHeroP !== null;
+    const heroMidMorph = isHeroScrub && smoothedHeroProgressRef.current > 0.02 && smoothedHeroProgressRef.current < 0.985;
+    const morphActive = Boolean(blueprintMorphRef.current?.isActive()) || heroMidMorph;
     const decision = shouldAllowScenePrecompile({
       morphActive, warmingUp: morphWarmupActiveRef.current, force: options?.force,
     });
@@ -398,9 +406,46 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       if (decision.deferUntilAfterMorph) deferredPrecompileAfterMorphRef.current = true;
       return;
     }
-    const t0 = performance.now();
-    try { rendererRef.current.compile(sceneRef.current, cameraRef.current); } catch { /* headless */ }
-    precompileMsRef.current = Number((performance.now() - t0).toFixed(1));
+    const solar = computePhysicalSolarLighting(cur.solarHour, cur.weather);
+    const solarBeamCtx: SolarBeamContext = {
+      sunDir: solar.sunDir.clone(),
+      elevationDeg: solar.elevationDeg,
+      colorHex: solar.beamColorHex,
+      intensity: solar.beamIntensity,
+      weatherFactor: solar.weatherFactor,
+    };
+    const restoreHero2dPose = isHeroScrub && smoothedHeroProgressRef.current < 0.18;
+    const holdDarkNow =
+      restoreHero2dPose ||
+      (isHeroScrub && smoothedHeroProgressRef.current < 0.72) ||
+      (!isHeroScrub && viewDimensionRef.current === '2d');
+    const res = prewarmMorphScene({
+      renderer: rendererRef.current,
+      scene: sceneRef.current,
+      camera: cameraRef.current,
+      compiled: cur.compiled,
+      built: builtRef.current,
+      blueprintMorph: blueprintMorphRef.current,
+      materials: materialsRef.current,
+      pedestal: pedestalRef.current,
+      studioBackdrop: studioBackdropRef.current,
+      smartFx: smartEffectsRef.current,
+      poweredResidenceFx: poweredResidenceFxRef.current,
+      carHomeFx: carHomeFxRef.current,
+      weatherFx: weatherRef.current,
+      litSmartState: cur.smartState,
+      darkSmartState: darkMorphSmartStateRef.current,
+      theme: cur.theme,
+      cutWallIds: cutWallIdsRef.current,
+      solarBeamCtx,
+      showWifiCoverage: cur.showWifiCoverage,
+      holdDarkNow,
+      restoreHero2dPose,
+      targetTranslucentMode: cur.translucentMode,
+      curTranslucentFactor: curTranslucentFactorRef.current,
+      isHeroBlend: cur.embedHero,
+    });
+    precompileMsRef.current = res.compileMs;
     precompileCountRef.current += 1;
     if (morphActive) precompileCountDuringMorphRef.current += 1;
     hasTailGlbSwappedAfterPrecompileRef.current = false;
@@ -1229,6 +1274,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       solarBeamCtx.intensity = solar.beamIntensity;
       solarBeamCtx.weatherFactor = solar.weatherFactor;
 
+      const curPForShadow = isHeroScrub ? smoothedHeroProgressRef.current : 1;
+      const heroMorphChanged = isHeroScrub && curPForShadow >= 0.18 && Math.abs(curPForShadow - prevSmoothedHeroP) > 0.0005;
+      const isAnyMorphChanging = isAnyTransitionMorphActive(morphActiveNow, heroMorphChanged);
       const smartFx = smartEffectsRef.current;
       const syncBuiltLive = (st: SmartHomeState) => {
         built?.syncFixtureLights(st.lights, curState.theme, curState.mepHighlight);
@@ -1237,9 +1285,15 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       };
       if (smartFx) {
         const holdDark = activeViewMode === '2d' || ((isMorphRunning || isHeroScrub) && morphSmartIgnition < 0.02);
-        smartFx.root.visible = !holdDark;
+        // Keep smartFx.root visible always so PointLight pool never drops to 0 and never triggers
+        // 130ms full-scene PBR shader recompilation during 2D<->3D transitions (#665).
+        if (!smartFx.root.visible) smartFx.root.visible = true;
         const effectiveSmartState = holdDark && darkMorphSmartStateRef.current ? darkMorphSmartStateRef.current : curState.smartState;
-        smartFx.update(effectiveSmartState, dt, elapsed, curState.theme, cutWallIdsRef.current, solarBeamCtx, curState.showWifiCoverage);
+        smartFx.update(
+          effectiveSmartState, dt, elapsed, curState.theme, cutWallIdsRef.current,
+          solarBeamCtx, curState.showWifiCoverage, undefined,
+          { holdDark, freezePointLightShadows: isMorphRunning }
+        );
         syncBuiltLive(effectiveSmartState);
         const allowLateFx = !holdDark && (!isHeroScrub || smoothedHeroProgressRef.current >= 0.88);
         const pRes = poweredResidenceFxRef.current;
@@ -1252,8 +1306,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
       if (interactionFx.update(dt, elapsed)) needsRenderRef.current = true;
 
-      const curPForShadow = isHeroScrub ? smoothedHeroProgressRef.current : 1;
-      const heroMorphChanged = isHeroScrub && curPForShadow >= 0.18 && Math.abs(curPForShadow - prevSmoothedHeroP) > 0.0005;
       if (heroMorphChanged) { prevSmoothedHeroP = curPForShadow; shadowsDirtyRef.current = true; }
       if (Math.abs(curSolarHourRef.current - prevSolarForShadow) > 0.02) {
         prevSolarForShadow = curSolarHourRef.current;
@@ -1264,8 +1316,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       shadowBakeInput.shadowsDirty = shadowsDirtyRef.current;
       shadowBakeInput.isContinuousChange = heroMorphChanged || solarMoving || morphActiveNow;
       shadowBakeInput.skipInPure2D = (curPForShadow < 0.18 && isHeroScrub) || (morphActiveNow && (morph?.getStatus().progress ?? 1) < 0.12);
-      shadowBakeInput.minIntervalMs = morphActiveNow ? MORPH_SHADOW_THROTTLE_MS : undefined;
-      shadowBakeInput.minFramesBetweenContinuousBakes = isSoftwareRendererRef.current || ewmaRenderMs > 16 ? 3 : morphActiveNow ? 2 : 1;
+      shadowBakeInput.minIntervalMs = isAnyMorphChanging ? MORPH_SHADOW_THROTTLE_MS : undefined;
+      shadowBakeInput.minFramesBetweenContinuousBakes = isSoftwareRendererRef.current || ewmaRenderMs > 16 ? 3 : isAnyMorphChanging ? 2 : 1;
       const bakeDecision = evaluateShadowBakeThrottle(shadowThrottleRef.current, shadowBakeInput);
       let willBakeShadow = false;
       if (bakeDecision.shouldBake) {
@@ -1591,10 +1643,16 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       if (!directorLockedRef.current) controls.update();
       const smartFx = smartEffectsRef.current;
       const { smartState: sState, theme: sTheme, showWifiCoverage: sWifi } = stateRef.current;
+      if (curView === '2d' || shouldPlayMorph) blueprintMorph.skip(builtRef.current, '3d');
       smartFx?.update(sState, 0, 0, sTheme, cutWallIdsRef.current, undefined, sWifi);
       precompileCurrentScene({ force: true });
-      if (smartFx) smartFx.root.visible = !shouldPlayMorph && curView === '3d';
-      if (shouldPlayMorph) blueprintMorph.skip(builtRef.current, '2d');
+      if (smartFx) {
+        smartFx.root.visible = true;
+        if (shouldPlayMorph || curView !== '3d') {
+          smartFx.update(darkMorphSmartStateRef.current ?? sState, 0, 0, sTheme, cutWallIdsRef.current, undefined, sWifi, undefined, { holdDark: true });
+        }
+      }
+      if (curView === '2d' || shouldPlayMorph) blueprintMorph.skip(builtRef.current, '2d');
       if (rendererRef.current && sceneRef.current && cameraRef.current) {
         try {
           rendererRef.current.shadowMap.needsUpdate = true;
@@ -1646,7 +1704,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
             if (snap.done) {
               if (!heavySubsystemsReady) glbAlreadyDoneDuringInit = true;
               else if (morphWarmupActiveRef.current) finishWarmupAndLaunchMorph();
-              else if (hasTailGlbSwappedAfterPrecompileRef.current) precompileCurrentScene();
+              else precompileCurrentScene({ force: isHero && smoothedHeroProgressRef.current < 0.05 });
             }
             onLoadingProgressRef.current?.(snap);
           },
@@ -1723,7 +1781,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         sceneRef.current!.add(inst.root);
         ref.current = inst;
       };
-      mountFx(smartEffectsRef, () => createSmartEffectsController(compiled, { heroMode: isHero, qualityTier: qualityCfgRef.current.tier }), 0.72);
+      mountFx(smartEffectsRef, () => createSmartEffectsController(compiled, { heroMode: isHero, qualityTier: qualityCfgRef.current.tier }), 0);
       if (builtRef.current) {
         mountFx(poweredResidenceFxRef, () => createPoweredResidenceFxController(compiled, builtRef.current!, smartEffectsRef.current?.root), 0.88);
         mountFx(carHomeFxRef, () => createCarHomeFxController(compiled, builtRef.current!), 0.88);
@@ -1848,18 +1906,24 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     markNeedsRender(800);
   }, [itemColorOverrides, compiled, markNeedsRender]);
 
+  const prevThemeEffectRef = useRef<StudioTheme | null>(null);
   useEffect(() => {
+    const changed = prevThemeEffectRef.current !== null && prevThemeEffectRef.current !== theme;
+    prevThemeEffectRef.current = theme;
     materialsRef.current?.setTheme(theme);
-    builtRef.current?.invalidateSettledBatch?.();
+    if (changed) builtRef.current?.invalidateSettledBatch?.();
     markShadowsDirty(); markNeedsRender(heroBurstMs(1800));
   }, [theme, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
+  const prevTranslucentEffectRef = useRef<boolean | null>(null);
   useEffect(() => {
+    const changed = prevTranslucentEffectRef.current !== null && prevTranslucentEffectRef.current !== translucentMode;
+    prevTranslucentEffectRef.current = translucentMode;
     if (!stateRef.current.embedHero) {
       curTranslucentFactorRef.current = translucentMode ? 1 : 0;
       materialsRef.current?.setTranslucentMode(translucentMode);
     }
-    builtRef.current?.invalidateSettledBatch?.();
+    if (changed) builtRef.current?.invalidateSettledBatch?.();
     markShadowsDirty(); markNeedsRender(heroBurstMs(900));
   }, [translucentMode, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
