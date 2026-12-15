@@ -140,6 +140,20 @@ describe('3D Copilot tools', () => {
       expect.objectContaining({ projectId: ctx.projectId, user: ctx.user }),
     )
     expect(ctx.mutated).toBe(true)
+
+    // Issue #681 P0-2：显式传入 allowOriginalFallback=true 时透传给底层 3D 生成服务
+    generate.mockResolvedValueOnce({
+      status: 200,
+      body: { ok: true, charged: 30, balanceAfter: 70, shell: createDemoTwin3dShell() },
+    })
+    await handlers.generate_twin_3d({ allowOriginalFallback: true }, ctx)
+    expect(generate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        projectId: ctx.projectId,
+        user: ctx.user,
+        allowOriginalFallback: true,
+      }),
+    )
   })
 
   it('uses the caller’s read access and returns scripts without mutating the project', async () => {

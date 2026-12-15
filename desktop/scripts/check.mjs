@@ -307,6 +307,7 @@ const chromeTests = [
   'test-export-files.mjs',
   'test-asar-updater-deps.mjs',
   'test-updater.mjs',
+  'test-proxy.mjs',
 ]
 for (const name of chromeTests) {
   check(`桌面壳 ${name}`, () => {

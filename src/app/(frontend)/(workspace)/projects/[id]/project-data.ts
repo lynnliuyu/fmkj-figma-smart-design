@@ -9,7 +9,7 @@ import { getPayloadClient } from '@/lib/payload'
 import { countScenePoints } from '@/lib/point-count'
 import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import { normalizeScene, sceneSheets, type StoredScene } from '@/lib/point-scene'
-import { getProjectRole, type CollaboratorItem } from '@/lib/project-access'
+import { getProjectRole, parseShareConfig, type CollaboratorItem } from '@/lib/project-access'
 import {
   buildEeveeProjectTwinPayload,
   resolveTwin3dShellForSheet,
@@ -293,11 +293,25 @@ export const getProjectOverviewVisuals = cache(async (id: string) => {
   }
 
   const rawShare = (shareDoc as { shareConfig?: unknown } | null)?.shareConfig
+  // 与 /archive 页面严格同源：首次访问若尚未落库 shareConfig（缺少 token），
+  // 按默认策略惰性生成并持久化，避免「总览显示未开启、点进方案交付页却显示已开启」状态撕裂。
+  const shareConfig = parseShareConfig(rawShare)
+  if (!rawShare || typeof (rawShare as { token?: unknown })?.token !== 'string') {
+    await payload
+      .update({
+        collection: 'projects',
+        id: project.id,
+        data: { shareConfig } as never,
+        overrideAccess: true,
+        depth: 0,
+      })
+      .catch(() => null)
+  }
   return {
     pointMap,
     twin3d,
     twinPayloadsBySheetId,
     quoteItemsById,
-    share: buildShareOverviewState(rawShare),
+    share: buildShareOverviewState(shareConfig),
   }
 })

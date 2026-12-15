@@ -201,8 +201,8 @@ describe('P1-5 & P1-6 工作台侧栏真实计数、刷新、空项目报价与�
     expect(routerMocks.prefetch).toHaveBeenCalledWith('/capabilities/templates')
   })
 
-  it('ProjectInfoPromptDialog 补填项目名称保存成功后立刻触发 router.refresh() 刷新侧栏最近项目', async () => {
-    actionMocks.saveQuickProjectInfo.mockResolvedValueOnce({
+  it('Issue #681 P2-3：ProjectInfoPromptDialog 弹开即预取目标路由，「保存并继续」不再与 router.refresh() 竞态延迟跳页，且支持「保存并留在点位图」', async () => {
+    actionMocks.saveQuickProjectInfo.mockResolvedValue({
       ok: true,
       id: 'p-rename',
       name: '西班牙泳池别墅',
@@ -227,6 +227,8 @@ describe('P1-5 & P1-6 工作台侧栏真实计数、刷新、空项目报价与�
     await act(async () => {
       guardResult = runLeaveGuard('/projects/p-rename/quotes')
     })
+    // 弹窗打开即预取目标路由，消除点击「保存并继续」后的 2 秒延迟跳页
+    expect(routerMocks.prefetch).toHaveBeenCalledWith('/projects/p-rename/quotes')
 
     const nameInput = document.body.querySelector<HTMLInputElement>(
       'dialog[open] input[name="name"]',
@@ -248,6 +250,52 @@ describe('P1-5 & P1-6 工作台侧栏真实计数、刷新、空项目报价与�
     })
 
     expect(await guardResult).toBe(true)
+    // 有明确 targetHref 时由 saveQuickProjectInfo 的 revalidatePath 同步缓存，不再并发 router.refresh() 阻塞跳页
+    expect(routerMocks.refresh).not.toHaveBeenCalled()
+
+    // 另测「保存并留在点位图」：保存并刷新侧栏，同时取消离页跳转（resolve false）
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    routerMocks.refresh.mockClear()
+    routerMocks.prefetch.mockClear()
+
+    act(() => {
+      root.render(
+        React.createElement(
+          WorkspaceChromeProvider,
+          null,
+          React.createElement(ProjectInfoPromptDialog, {
+            projectId: 'p-rename-stay',
+            initialName: '未命名项目 12月15日',
+          }),
+        ),
+      )
+    })
+
+    let stayGuardResult: Promise<boolean> | null = null
+    await act(async () => {
+      stayGuardResult = runLeaveGuard('/projects/p-rename-stay')
+    })
+    const stayInput = document.body.querySelector<HTMLInputElement>(
+      'dialog[open] input[name="name"]',
+    )!
+    await act(async () => {
+      setter?.call(stayInput, '实测-160平大横厅改造')
+      stayInput.dispatchEvent(new Event('input', { bubbles: true }))
+      stayInput.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+
+    const stayBtn = document.body.querySelector<HTMLButtonElement>(
+      'dialog[open] [data-slot="project-info-save-stay"]',
+    )!
+    expect(stayBtn).not.toBeNull()
+    await act(async () => {
+      stayBtn.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(await stayGuardResult).toBe(false)
     expect(routerMocks.refresh).toHaveBeenCalledTimes(1)
   })
 

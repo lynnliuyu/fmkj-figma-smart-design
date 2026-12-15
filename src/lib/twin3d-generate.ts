@@ -69,6 +69,8 @@ export async function generateProjectTwin3d(opts: {
   projectId: string
   user: User
   sheetId?: string | null
+  /** 规范复刻失败或用户显式跳过时，允许直接基于原图重建 3D 空间（仍保留原图不覆盖，积分扣退契约不变）。 */
+  allowOriginalFallback?: boolean
   mediaAuthorization?: string
   deps?: GenerateTwin3dDeps
 }): Promise<GenerateTwin3dResponse> {
@@ -136,7 +138,7 @@ export async function generateProjectTwin3d(opts: {
       },
     }
   }
-  if (!inspected.isStandardized) {
+  if (!inspected.isStandardized && !opts.allowOriginalFallback) {
     return {
       status: 400,
       body: {

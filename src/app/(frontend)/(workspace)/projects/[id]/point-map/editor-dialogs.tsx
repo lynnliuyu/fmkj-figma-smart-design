@@ -37,6 +37,7 @@ type Props = {
   syncQuote: (quoteId: string | null) => Promise<unknown>
   autoGenOpen: boolean
   setAutoGenOpen: Dispatch<SetStateAction<boolean>>
+  allowOriginalFallback?: boolean
   autoGenScope: 'all' | 'current'
   setAutoGenScope: Dispatch<SetStateAction<'all' | 'current'>>
   activeSheet: SheetObj | null
@@ -58,6 +59,7 @@ type Props = {
   standardizeError: string | null
   standardizeAuthExpired?: boolean
   runStandardize: () => Promise<void>
+  onSkipStandardizeToAutoGen?: () => void
   aiStyleOpen: boolean
   setAiStyleOpen: Dispatch<SetStateAction<boolean>>
   aiStyleSource: StyleTransferHandoff | null
@@ -85,6 +87,7 @@ export const PointMapDialogs = memo(function PointMapDialogs({
   syncQuote,
   autoGenOpen,
   setAutoGenOpen,
+  allowOriginalFallback = false,
   autoGenScope,
   setAutoGenScope,
   activeSheet,
@@ -106,6 +109,7 @@ export const PointMapDialogs = memo(function PointMapDialogs({
   standardizeError,
   standardizeAuthExpired = false,
   runStandardize,
+  onSkipStandardizeToAutoGen,
   aiStyleOpen,
   setAiStyleOpen,
   aiStyleSource,
@@ -318,6 +322,15 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                   detailNote={smartGenStage}
                   className="rounded-lg px-3 py-2.5"
                 />
+
+                {allowOriginalFallback ? (
+                  <div
+                    data-slot="point-map-original-fallback-notice"
+                    className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-foreground"
+                  >
+                    当前已选择跳过规范复刻，将直接基于原始户型图进行视觉智能布点；原图完整保留不覆盖，稍后仍可随时补充规范复刻。
+                  </div>
+                ) : null}
 
                 {snap.sheets.length > 1 ? (
                   <div className="space-y-1.5">
@@ -557,32 +570,63 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                 />
 
                 {standardizeError ? (
-                  <ModalErrorAlert
-                    dataSlot="point-map-standardize-error"
-                    message={standardizeError}
-                    requiresRelogin={standardizeAuthExpired}
-                    fallbackPath={`/projects/${projectId}/point-map`}
-                  />
+                  <div className="space-y-2.5">
+                    <ModalErrorAlert
+                      dataSlot="point-map-standardize-error"
+                      message={standardizeError}
+                      requiresRelogin={standardizeAuthExpired}
+                      fallbackPath={`/projects/${projectId}/point-map`}
+                    />
+                    {onSkipStandardizeToAutoGen && !standardizeAuthExpired ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-foreground">
+                        <span>复刻服务暂时波动，也可先跳过复刻直接基于原图智能布点：</span>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          data-slot="point-map-skip-standardize-fallback"
+                          isDisabled={standardizing}
+                          onClick={onSkipStandardizeToAutoGen}
+                          label="跳过规范复刻，直接基于原图继续"
+                        />
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
             </LayoutContent>
           }
           footer={
             <LayoutFooter hasDivider>
-              <div className="flex w-full justify-end gap-2">
-                <Button
-                  variant="secondary"
-                  isDisabled={standardizing}
-                  onClick={() => setStandardizeConfirmSheetId(null)}
-                  label="取消"
-                />
-                <Button
-                  data-slot="point-map-confirm-standardize"
-                  isDisabled={standardizing}
-                  onClick={() => void runStandardize()}
-                  icon={standardizing ? <Loader2 className="animate-spin" /> : <Wand2 />}
-                  label={standardizing ? '正在复刻…' : `确认规范复刻（扣 ${standardizeCost} 积分）`}
-                />
+              <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                {onSkipStandardizeToAutoGen ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-slot="point-map-footer-skip-standardize"
+                    isDisabled={standardizing}
+                    onClick={onSkipStandardizeToAutoGen}
+                    label="跳过规范复刻，直接基于原图继续"
+                  />
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    isDisabled={standardizing}
+                    onClick={() => setStandardizeConfirmSheetId(null)}
+                    label="取消"
+                  />
+                  <Button
+                    data-slot="point-map-confirm-standardize"
+                    isDisabled={standardizing}
+                    onClick={() => void runStandardize()}
+                    icon={standardizing ? <Loader2 className="animate-spin" /> : <Wand2 />}
+                    label={
+                      standardizing ? '正在复刻…' : `确认规范复刻（扣 ${standardizeCost} 积分）`
+                    }
+                  />
+                </div>
               </div>
             </LayoutFooter>
           }

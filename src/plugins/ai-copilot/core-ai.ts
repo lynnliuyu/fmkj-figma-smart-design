@@ -85,12 +85,21 @@ export const coreAiSpec: PluginAiSpec = {
       name: 'generate_twin_3d',
       title: '生成项目 3D 空间',
       description:
-        '从当前项目已标准化的户型底图生成并保存 3D 空间。服务检查余额、预扣积分（默认 30 积分）、阻止重复生成并在失败时全额退还。',
+        '从当前项目已标准化的户型底图生成并保存 3D 空间；当规范复刻不可用或用户明确跳过复刻时，可传 allowOriginalFallback=true 直接基于原图生成。服务检查余额、预扣积分（默认 30 积分）、阻止重复生成并在失败时全额退还。',
       permissions: ['projects:write', 'point-map:read'],
       creditCost: 0,
       scope: 'project',
       mutates: true,
-      parameters: EMPTY_STRICT,
+      parameters: obj(
+        {
+          sheetId: str('指定当前项目的一张图纸，可省略'),
+          allowOriginalFallback: bool(
+            '当规范复刻失败或用户明确要求跳过复刻时设为 true，直接基于原图生成 3D 空间（默认 false）',
+          ),
+        },
+        undefined,
+        { additionalProperties: false },
+      ),
     },
     {
       name: 'generate_project_automation_scripts',
@@ -189,6 +198,9 @@ export const coreAiSpec: PluginAiSpec = {
         ),
         replaceExisting: bool(
           '是否清空该图纸上的旧点位与旧区域后重新生成（当用户要求「重新生成 / 重新识别 / 切换为全部导入」时设为 true，默认对同一张图纸自动原地替换）',
+        ),
+        allowOriginalFallback: bool(
+          '当规范复刻失败或用户明确要求跳过复刻时设为 true，直接基于原图执行识别与布点（默认 false）',
         ),
         redetect: bool(
           '仅当用户明确要求重新识别时设为 true。普通添加图纸或切换导入范围直接使用已完成的识别结果。',
@@ -466,6 +478,9 @@ export const coreAiSpec: PluginAiSpec = {
         sheetName: str('多张图纸时指定图纸名称（留空 = 全部已上传图纸，最多 3 张）'),
         requirements: str('客户的额外要求，如「老人房加人体传感器」「全屋 AP 用吸顶款」'),
         replacePlanned: bool('是否先移除本工具之前规划的点位再重新规划（默认 true）'),
+        allowOriginalFallback: bool(
+          '当规范复刻失败或用户明确要求跳过复刻时设为 true，直接基于原图进行视觉智能布点（默认 false）',
+        ),
       }),
     },
     {

@@ -42,6 +42,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     annotationMode: isSmartPointAnnotationMode(rawMode)
       ? rawMode
       : DEFAULT_SMART_POINT_ANNOTATION_MODE,
+    allowOriginalFallback: body?.allowOriginalFallback === true,
     mediaAuthorization: request.headers.get('authorization') ?? undefined,
   })
   return jsonNoStore(res.body, res.status)

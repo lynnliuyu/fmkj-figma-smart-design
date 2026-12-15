@@ -512,6 +512,8 @@ export async function smartGenerateProjectPoints(opts: {
   sheetId?: string | null
   includeLighting?: boolean
   annotationMode?: unknown
+  /** 规范复刻不可用或用户显式跳过时，允许直接基于原图执行视觉智能布点（不覆盖原图）。 */
+  allowOriginalFallback?: boolean
   allowedDeviceTypes?: string[]
   filterDeviceType?: (deviceType: string) => boolean
   mediaAuthorization?: string
@@ -557,7 +559,7 @@ export async function smartGenerateProjectPoints(opts: {
       },
     }
   }
-  if (resolved.unstandardized.length) {
+  if (resolved.unstandardized.length && !opts.allowOriginalFallback) {
     return {
       status: 400,
       body: {

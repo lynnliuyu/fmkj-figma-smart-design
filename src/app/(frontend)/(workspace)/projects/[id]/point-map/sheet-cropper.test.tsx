@@ -9,7 +9,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const stableToast = vi.hoisted(() => vi.fn())
 vi.mock('@astryxdesign/core/Toast', () => ({ useToast: () => stableToast }))
 
-import { formatCropRotationLabel, formatCropRotationShort, SheetCropper } from './sheet-cropper'
+import {
+  exportSheetBlob,
+  formatCropRotationLabel,
+  formatCropRotationShort,
+  formatUploadNetworkError,
+  SHEET_EXPORT_MIME,
+  SHEET_EXPORT_QUALITY,
+  SheetCropper,
+} from './sheet-cropper'
 
 let container: HTMLDivElement
 let root: Root
@@ -157,5 +165,83 @@ describe('SheetCropper 逆时针 / 顺时针 90° 旋转交互', () => {
     expect(dialog?.getAttribute('data-slot')).toBe('sheet-cropper')
     expect(dialog?.getAttribute('aria-label')).toBe('裁切图纸')
     expect(dialog?.className).toContain('z-50')
+  })
+
+  it('Issue #681 P1：裁切默认导出高质量 JPEG(0.92)，上传态显示实时进度，且将 Failed to fetch / 超时转为中文代理排查引导', async () => {
+    // 1. exportSheetBlob 默认调用 toBlob('image/jpeg', 0.92)
+    const toBlobCalls: Array<{ mime?: string; quality?: number }> = []
+    const fakeCanvas = {
+      toBlob(cb: BlobCallback, mime?: string, quality?: number) {
+        toBlobCalls.push({ mime, quality })
+        cb(new Blob(['jpeg-bytes'], { type: mime || 'image/jpeg' }))
+      },
+    } as unknown as HTMLCanvasElement
+    const exported = await exportSheetBlob(fakeCanvas)
+    expect(exported).not.toBeNull()
+    expect(exported!.type).toBe('image/jpeg')
+    expect(toBlobCalls).toEqual([{ mime: SHEET_EXPORT_MIME, quality: SHEET_EXPORT_QUALITY }])
+
+    // 2. formatUploadNetworkError 对 AbortError 与 Failed to fetch 均输出中文提示且零英文技术栈泄漏
+    const abortMsg = formatUploadNetworkError(new DOMException('aborted', 'AbortError'))
+    expect(abortMsg).toContain('45 秒')
+    expect(abortMsg).toContain('代理')
+    expect(abortMsg).not.toContain('AbortError')
+
+    const fetchFailMsg = formatUploadNetworkError(new TypeError('Failed to fetch'))
+    expect(fetchFailMsg).toContain('图纸上传')
+    expect(fetchFailMsg).toContain('代理')
+    expect(fetchFailMsg).not.toContain('Failed to fetch')
+
+    // 3. SheetCropper UI 展示 JPEG 压缩提示，点击确认后展示上传进度条，并将原始 Failed to fetch 转为中文错误
+    const origToBlob = HTMLCanvasElement.prototype.toBlob
+    HTMLCanvasElement.prototype.toBlob = function (cb, mime) {
+      cb(new Blob(['jpeg-bytes'], { type: mime || 'image/jpeg' }))
+    }
+    try {
+      let rejectUpload!: (err: Error) => void
+      const onConfirm = vi.fn(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectUpload = reject
+          }),
+      )
+      const file = new File(['dummy'], '大平层原始户型.png', { type: 'image/png' })
+      await act(async () => {
+        root.render(<SheetCropper file={file} onCancel={vi.fn()} onConfirm={onConfirm} />)
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      expect(container.textContent).toContain('JPEG')
+
+      const confirmBtn = container.querySelector<HTMLButtonElement>(
+        '[data-slot="crop-confirm-button"]',
+      )!
+      expect(confirmBtn).toBeTruthy()
+
+      await act(async () => {
+        confirmBtn.click()
+        await Promise.resolve()
+      })
+      expect(container.querySelector('[data-slot="crop-upload-progress"]')).not.toBeNull()
+
+      await act(async () => {
+        rejectUpload(new TypeError('Failed to fetch'))
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(stableToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          body: expect.stringContaining('代理'),
+        }),
+      )
+      const lastToastBody = String(
+        (stableToast.mock.calls.at(-1)?.[0] as { body?: string } | undefined)?.body ?? '',
+      )
+      expect(lastToastBody).not.toContain('Failed to fetch')
+    } finally {
+      HTMLCanvasElement.prototype.toBlob = origToBlob
+    }
   })
 })

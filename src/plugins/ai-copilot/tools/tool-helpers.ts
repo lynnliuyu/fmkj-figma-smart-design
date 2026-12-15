@@ -61,13 +61,16 @@ export function parseFeesArg(
 export function unstandardizedBackdropResult(
   projectId: string,
   extra: Record<string, unknown>,
-  summary = '请先在点位图完成底图「规范复刻（2 积分）」后再使用 AI 点位生成',
+  summary = '请先在点位图完成底图「规范复刻（2 积分）」后再使用 AI 点位生成（若复刻服务暂不可用，可明确跳过复刻直接基于原图继续）',
 ): ToolRunResult {
   return {
     result: {
       ok: false,
       code: FLOORPLAN_NOT_STANDARDIZED_CODE,
       error: FLOORPLAN_STANDARDIZE_REQUIRED_FOR_AI_ERROR,
+      canFallbackWithOriginal: true,
+      fallbackHint:
+        '若规范复刻服务暂时不可用或用户明确要求跳过复刻，请再次调用并传 allowOriginalFallback: true，直接基于原图继续。',
       ...extra,
     },
     summary,

@@ -130,6 +130,7 @@ export function Twin3dWorkspace({
   const [credits, setCredits] = useState<number>(initialCredits)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [confirmMode, setConfirmMode] = useState<'create' | 'regenerate'>('create')
+  const [allowOriginalFallback, setAllowOriginalFallback] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [generateError, setGenerateError] = useState<string | null>(null)
   const [generateAuthExpired, setGenerateAuthExpired] = useState(false)
@@ -326,6 +327,18 @@ export function Twin3dWorkspace({
       openStandardizeConfirm()
       return
     }
+    setAllowOriginalFallback(false)
+    setConfirmMode(mode)
+    setGenerateError(null)
+    setGenerateAuthExpired(false)
+    setConfirmOpen(true)
+  }
+
+  /** 规范复刻失败或用户显式选择跳过时，直接打开基于原图的 3D 生成确认弹窗（原图保留不覆盖，30 积分扣退契约不变）。 */
+  const openGenerateWithOriginalFallback = (mode: 'create' | 'regenerate' = 'create') => {
+    if (readOnly || generating || standardizing || !preview.hasSheet) return
+    setStandardizeOpen(false)
+    setAllowOriginalFallback(true)
     setConfirmMode(mode)
     setGenerateError(null)
     setGenerateAuthExpired(false)
@@ -334,7 +347,7 @@ export function Twin3dWorkspace({
 
   const handleConfirmGenerate = async () => {
     if (readOnly || generatingRef.current || !preview.hasSheet) return
-    if (needsStandardize) {
+    if (needsStandardize && !allowOriginalFallback) {
       setConfirmOpen(false)
       openStandardizeConfirm()
       return
@@ -344,10 +357,13 @@ export function Twin3dWorkspace({
     setGenerateError(null)
     setGenerateAuthExpired(false)
     try {
+      const reqPayload: Record<string, unknown> = {}
+      if (activeSheetId) reqPayload.sheetId = activeSheetId
+      if (allowOriginalFallback && !isStandardized) reqPayload.allowOriginalFallback = true
       const res = await fetch(`/api/projects/${projectId}/twin-3d/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(activeSheetId ? { sheetId: activeSheetId } : {}),
+        body: JSON.stringify(reqPayload),
       })
       const json = (await res.json().catch(() => null)) as {
         ok?: boolean
@@ -520,6 +536,19 @@ export function Twin3dWorkspace({
                 </div>
               </div>
 
+              {allowOriginalFallback && !isStandardized ? (
+                <div
+                  data-slot="twin3d-original-fallback-notice"
+                  className="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs text-foreground"
+                >
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+                  <span>
+                    已选择跳过规范复刻，将直接基于原图重建 3D
+                    空间；原图保留不覆盖，生成失败仍将全额退还 {generateCost} 积分。
+                  </span>
+                </div>
+              ) : null}
+
               {credits < generateCost ? (
                 <div
                   data-slot="twin3d-insufficient-credits-warning"
@@ -555,6 +584,19 @@ export function Twin3dWorkspace({
               />
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                {allowOriginalFallback && !isStandardized ? (
+                  <div
+                    data-slot="twin3d-original-fallback-notice"
+                    className="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs text-foreground"
+                  >
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+                    <span>
+                      已选择跳过规范复刻，将直接基于原图重建 3D
+                      空间；原图保留不覆盖，生成失败仍将全额退还 {generateCost} 积分。
+                    </span>
+                  </div>
+                ) : null}
+
                 {credits < generateCost ? (
                   <Button
                     variant="secondary"
@@ -636,14 +678,31 @@ export function Twin3dWorkspace({
               </div>
 
               {standardizeError ? (
-                <ModalErrorAlert
-                  dataSlot="twin3d-standardize-error"
-                  message={standardizeError}
-                  requiresRelogin={standardizeAuthExpired}
-                  fallbackPath={`/projects/${projectId}/twin-3d`}
-                  showIcon
-                  className="border-destructive/40 bg-destructive/10"
-                />
+                <div className="space-y-2.5">
+                  <ModalErrorAlert
+                    dataSlot="twin3d-standardize-error"
+                    message={standardizeError}
+                    requiresRelogin={standardizeAuthExpired}
+                    fallbackPath={`/projects/${projectId}/twin-3d`}
+                    showIcon
+                    className="border-destructive/40 bg-destructive/10"
+                  />
+                  {!standardizeAuthExpired && !readOnly ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3.5 py-2.5 text-xs text-foreground">
+                      <span>复刻服务暂时波动？也可跳过复刻直接基于原图生成 3D：</span>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        data-slot="twin3d-modal-skip-standardize-fallback"
+                        isDisabled={standardizing || generating}
+                        onClick={() =>
+                          openGenerateWithOriginalFallback(payload ? 'regenerate' : 'create')
+                        }
+                        label={`跳过规范复刻，直接基于原图继续`}
+                      />
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
 
               <AiTaskProgressCard
@@ -660,6 +719,18 @@ export function Twin3dWorkspace({
                     size="sm"
                     href="/membership"
                     label="前往积分与账单充值"
+                  />
+                ) : null}
+                {!readOnly ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-slot="twin3d-modal-footer-skip-standardize"
+                    isDisabled={standardizing || generating}
+                    onClick={() =>
+                      openGenerateWithOriginalFallback(payload ? 'regenerate' : 'create')
+                    }
+                    label="跳过规范复刻，直接基于原图继续"
                   />
                 ) : null}
                 <Button
@@ -711,6 +782,7 @@ export function Twin3dWorkspace({
         generating={generating}
         onOpenStandardize={openStandardizeConfirm}
         onOpenGenerate={() => openGenerateConfirm('create')}
+        onSkipStandardizeGenerate={() => openGenerateWithOriginalFallback('create')}
         floorSwitcher={
           <Twin3dFloorSwitcher
             floors={floorList}

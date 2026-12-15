@@ -326,12 +326,13 @@ function PointMapEditorInner({
   )
 
   const addSheet = useCallback(
-    async (png: Blob, name: string) => {
-      const { url, mediaId, width, height } = await uploadImage(png, name, 'sheet')
+    async (imageBlob: Blob, name: string) => {
+      const { url, mediaId, width, height } = await uploadImage(imageBlob, name, 'sheet')
       const fileId = `sheet-${mediaId ?? Date.now().toString(36)}`
+      const mimeType = imageBlob.type || 'image/jpeg'
       setFiles((f) => ({
         ...f,
-        [fileId]: { id: fileId, dataURL: url, mimeType: 'image/png', created: Date.now() },
+        [fileId]: { id: fileId, dataURL: url, mimeType, created: Date.now() },
       }))
       const dims = sceneDimensionsFromPixels(width, height)
       const r = createSheet(board.current.current.doc, {
@@ -813,6 +814,7 @@ function PointMapEditorInner({
           activeBackdrop={session.activeBackdrop}
           standardizeCost={standardizeCost}
           openStandardizeConfirm={session.openStandardizeConfirm}
+          onSkipStandardizeToAutoGen={session.skipStandardizeAndOpenAutoGen}
           setStandardizeBannerSheet={session.setStandardizeBannerSheet}
           ctxMenu={ctxMenu}
           updatePointType={updatePointType}
@@ -917,6 +919,7 @@ function PointMapEditorInner({
         syncQuote={session.syncQuote}
         autoGenOpen={session.autoGenOpen}
         setAutoGenOpen={session.setAutoGenOpen}
+        allowOriginalFallback={session.allowOriginalFallback}
         autoGenScope={session.autoGenScope}
         setAutoGenScope={session.setAutoGenScope}
         activeSheet={vp.activeSheet}
@@ -938,6 +941,7 @@ function PointMapEditorInner({
         standardizeError={session.standardizeError}
         standardizeAuthExpired={session.standardizeAuthExpired}
         runStandardize={session.runStandardize}
+        onSkipStandardizeToAutoGen={session.skipStandardizeAndOpenAutoGen}
         aiStyleOpen={session.aiStyleOpen}
         setAiStyleOpen={session.setAiStyleOpen}
         aiStyleSource={session.aiStyleSource}
