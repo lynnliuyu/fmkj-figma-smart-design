@@ -92,47 +92,42 @@ export type DeckZone = {
 export type PayNode = { name: string; percent: number; amount: number }
 export type SceneItem = { name: string; action: string }
 
-const PHOTO_OF: Record<string, string> = {
-  entrance: 'entrance',
-  living: 'living',
-  dining: 'dining',
-  corridor: 'stairs',
-  stairs: 'stairs',
-  bedroom: 'bedroom',
-  kids: 'kids',
-  closet: 'storage',
-  kitchen: 'kitchen',
-  bathroom: 'bathroom',
-  balcony: 'home',
-  utility: 'storage',
-  garage: 'storage',
-  study: 'study',
-  theater: 'leisure',
-  leisure: 'leisure',
-  other: 'home',
+const pushBucket = <K, V>(map: Map<K, V[]>, key: K, item: V) => {
+  const list = map.get(key)
+  if (list) list.push(item)
+  else map.set(key, [item])
 }
+const expandGroups = <V extends string>(groups: Record<V, readonly string[]>): Record<string, V> =>
+  Object.fromEntries(
+    Object.entries(groups).flatMap(([val, keys]) =>
+      (keys as readonly string[]).map((k) => [k, val as V]),
+    ),
+  )
+
+const PHOTO_OF = expandGroups({
+  entrance: ['entrance'],
+  living: ['living'],
+  dining: ['dining'],
+  stairs: ['corridor', 'stairs'],
+  bedroom: ['bedroom'],
+  kids: ['kids'],
+  storage: ['closet', 'utility', 'garage'],
+  kitchen: ['kitchen'],
+  bathroom: ['bathroom'],
+  home: ['balcony', 'other'],
+  study: ['study'],
+  leisure: ['theater', 'leisure'],
+})
 /** 空间照片：氛围意向图（Unsplash 授权图片，存放在 public/proposal/photos），按房间类型选择 */
 export const photoOf = (areaType: string) => `/proposal/photos/${PHOTO_OF[areaType] ?? 'home'}.webp`
 
 /** 房间类型 → 场景章节：进门（玄关客餐厅）、休息（卧室）、看护（厨卫阳台）、专注（书房影音） */
-const ZONE_OF: Record<string, ZoneKey> = {
-  entrance: 'arrive',
-  living: 'arrive',
-  dining: 'arrive',
-  corridor: 'arrive',
-  stairs: 'arrive',
-  bedroom: 'rest',
-  kids: 'rest',
-  closet: 'rest',
-  kitchen: 'care',
-  bathroom: 'care',
-  balcony: 'care',
-  utility: 'care',
-  garage: 'care',
-  study: 'focus',
-  theater: 'focus',
-  leisure: 'focus',
-}
+const ZONE_OF: Record<string, ZoneKey> = expandGroups<ZoneKey>({
+  arrive: ['entrance', 'living', 'dining', 'corridor', 'stairs'],
+  rest: ['bedroom', 'kids', 'closet'],
+  care: ['kitchen', 'bathroom', 'balcony', 'utility', 'garage'],
+  focus: ['study', 'theater', 'leisure'],
+})
 const ZONE_ORDER: ZoneKey[] = ['arrive', 'rest', 'care', 'focus']
 /** 每个场景章节最多展开的房间数，其余房间进入「其余空间」页 */
 const ZONE_ROOMS = 2
@@ -237,14 +232,7 @@ export function buildDeck(d: ProjectDocsData) {
   for (const p of d.points) {
     presentTypes.add(p.deviceType)
     if (!waterRoom && p.deviceType === 'water-sensor') waterRoom = p
-    if (p.sheetId) {
-      let sp = pointsBySheet.get(p.sheetId)
-      if (!sp) {
-        sp = []
-        pointsBySheet.set(p.sheetId, sp)
-      }
-      sp.push(p)
-    }
+    if (p.sheetId) pushBucket(pointsBySheet, p.sheetId, p)
     if (d.quote) {
       if (p.productId) {
         const key = `${p.deviceType}\0${p.productId}`
@@ -256,19 +244,9 @@ export function buildDeck(d: ProjectDocsData) {
         entry.list.push(p)
       }
     } else if (p.productId) {
-      let list = pointsByProductId.get(p.productId)
-      if (!list) {
-        list = []
-        pointsByProductId.set(p.productId, list)
-      }
-      list.push(p)
+      pushBucket(pointsByProductId, p.productId, p)
     } else {
-      let list = unassignedByType.get(p.deviceType)
-      if (!list) {
-        list = []
-        unassignedByType.set(p.deviceType, list)
-      }
-      list.push(p)
+      pushBucket(unassignedByType, p.deviceType, p)
     }
   }
   const has = (...types: string[]) => types.some((t) => presentTypes.has(t))
@@ -379,15 +357,7 @@ export function buildDeck(d: ProjectDocsData) {
         : (refOfPending.get(p.deviceType) ?? null)
 
   const areasBySheet = new Map<string, AreaInfo[]>()
-  for (const a of d.areas) {
-    if (!a.sheetId) continue
-    let list = areasBySheet.get(a.sheetId)
-    if (!list) {
-      list = []
-      areasBySheet.set(a.sheetId, list)
-    }
-    list.push(a)
-  }
+  for (const a of d.areas) if (a.sheetId) pushBucket(areasBySheet, a.sheetId, a)
   const floorBySheetId = new Map<string, string>()
   for (const f of d.floors) {
     if (!floorBySheetId.has(f.sheetId)) floorBySheetId.set(f.sheetId, f.floorName)
@@ -400,15 +370,7 @@ export function buildDeck(d: ProjectDocsData) {
     const pts = pointsBySheet.get(s.id) ?? []
     if (!pts.length && d.scope !== 'all') continue
     const buckets = new Map<string, DocPoint[]>()
-    for (const p of pts) {
-      const k = p.areaId && areaById.has(p.areaId) ? p.areaId : '_'
-      let list = buckets.get(k)
-      if (!list) {
-        list = []
-        buckets.set(k, list)
-      }
-      list.push(p)
-    }
+    for (const p of pts) pushBucket(buckets, p.areaId && areaById.has(p.areaId) ? p.areaId : '_', p)
     const keys = [...buckets.keys()].sort((a, b) => {
       if (a === '_') return 1
       if (b === '_') return -1
@@ -469,16 +431,8 @@ export function buildDeck(d: ProjectDocsData) {
     roomCountByType.set(r.areaType, (roomCountByType.get(r.areaType) ?? 0) + 1)
     if (r.total <= 0) continue
     const zk = ZONE_OF[r.areaType]
-    if (!zk) {
-      unmappedZoneRooms.push(r)
-    } else {
-      let list = roomsByZone.get(zk)
-      if (!list) {
-        list = []
-        roomsByZone.set(zk, list)
-      }
-      list.push(r)
-    }
+    if (!zk) unmappedZoneRooms.push(r)
+    else pushBucket(roomsByZone, zk, r)
   }
   const zones: DeckZone[] = []
   const restRooms: Room[] = []

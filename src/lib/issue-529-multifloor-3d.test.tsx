@@ -201,7 +201,7 @@ import {
   type Twin3dFloorSummary,
   type Twin3dShell,
 } from '@/lib/twin3d-payload'
-import { TWIN_3D_GENERATE_DEFAULT_COST } from '@/lib/twin3d-credits'
+import { makeSimpleFloorShell, ONE_PIXEL_PNG } from '@/test-utils/twin3d-fixtures'
 import { listProjectTwin3dFloors } from '@/lib/twin3d-vision-core'
 
 const PROJ_UUID = '11111111-2222-4333-8444-555555555529'
@@ -211,63 +211,23 @@ const F2_FILE = `mcp-floor-${PROJ_UUID}-2f.png`
 const OTHER_FILE = `mcp-floor-${OTHER_UUID}-secret.png`
 const SHARE_TOKEN = 'share-villa-529-multifloor'
 
-function makeShell(tag: string, imageUrl: string, widthMm = 10000): Twin3dShell {
-  return {
-    backdrop2d: { imageUrl, sourceWidth: 1200, sourceHeight: 800 },
-    walls: [
-      { id: `${tag}_W1`, start: [0, 0], end: [widthMm, 0], type: 'exterior', thickness: 240 },
-      {
-        id: `${tag}_W2`,
-        start: [widthMm, 0],
-        end: [widthMm, 6000],
-        type: 'exterior',
-        thickness: 240,
-      },
-      { id: `${tag}_W3`, start: [widthMm, 6000], end: [0, 6000], type: 'exterior', thickness: 240 },
-      { id: `${tag}_W4`, start: [0, 6000], end: [0, 0], type: 'exterior', thickness: 240 },
-    ],
-    openings: [{ id: `${tag}_D1`, wallId: `${tag}_W1`, type: 'entry_door', offsetAlongWall: 2000 }],
-    rooms: [
-      {
-        id: `${tag}_R1`,
-        name: tag === '1F' ? '一层客厅' : '二层主卧',
-        type: tag === '1F' ? 'living' : 'master_bedroom',
-        polygon: [
-          [240, 240],
-          [widthMm - 240, 240],
-          [widthMm - 240, 5760],
-          [240, 5760],
-        ],
-      },
-    ],
-  }
-}
+const makeShell = makeSimpleFloorShell
 
 function buildTwoFloorVillaScene(opts: { standardize2F?: boolean } = {}) {
   const r1 = createSheet({ objects: [] }, { name: '1F 客餐厅', fileId: 'f1' })
   let doc = r1.doc
   const sheet1Id = r1.obj.sheetId
   doc = createArea(doc, { x: 80, y: 80, w: 500, h: 360 }, 'living', '客餐厅').doc
-  doc = createPoint(
-    doc,
-    {
-      symbolId: 'downlight',
-      sizeCm: null,
-      real: false,
-      data: { deviceType: 'downlight', code: 'L1' },
-    },
-    { x: 260, y: 200 },
-  ).doc
-  doc = createPoint(
-    doc,
-    {
-      symbolId: 'switch-2',
-      sizeCm: null,
-      real: false,
-      data: { deviceType: 'switch-2', code: 'K1' },
-    },
-    { x: 160, y: 260 },
-  ).doc
+  for (const [symbolId, code, x, y] of [
+    ['downlight', 'L1', 260, 200],
+    ['switch-2', 'K1', 160, 260],
+  ] as const) {
+    doc = createPoint(
+      doc,
+      { symbolId, sizeCm: null, real: false, data: { deviceType: symbolId, code } },
+      { x, y },
+    ).doc
+  }
 
   const r2 = createSheet(doc, { name: '2F 主卧', fileId: 'f2' })
   doc = r2.doc
@@ -289,46 +249,38 @@ function buildTwoFloorVillaScene(opts: { standardize2F?: boolean } = {}) {
     f1: { id: 'f1', dataURL: `/api/media/file/${F1_FILE}`, mimeType: 'image/png' },
     f2: { id: 'f2', dataURL: `/api/media/file/${F2_FILE}`, mimeType: 'image/png' },
   }
-
-  const upd1 = applyBackdropUpdateToBoard({
-    doc,
-    files,
-    sheetId: sheet1Id,
-    mode: 'standardized',
-    url: `/api/media/file/${F1_FILE}`,
-    mediaId: 'm-1f',
-    originalImageUrl: `/api/media/file/${F1_FILE}`,
-    originalMediaId: 'm-1f',
-    standardizedImageUrl: `/api/media/file/${F1_FILE}`,
-    standardizedMediaId: 'm-1f',
-  })!
-  doc = upd1.doc
-  files = upd1.files
-
-  if (opts.standardize2F !== false) {
-    const upd2 = applyBackdropUpdateToBoard({
+  const stdFloor = (sheetId: string, file: string, mediaId: string) => {
+    const url = `/api/media/file/${file}`
+    const upd = applyBackdropUpdateToBoard({
       doc,
       files,
-      sheetId: sheet2Id,
+      sheetId,
       mode: 'standardized',
-      url: `/api/media/file/${F2_FILE}`,
-      mediaId: 'm-2f',
-      originalImageUrl: `/api/media/file/${F2_FILE}`,
-      originalMediaId: 'm-2f',
-      standardizedImageUrl: `/api/media/file/${F2_FILE}`,
-      standardizedMediaId: 'm-2f',
+      url,
+      mediaId,
+      originalImageUrl: url,
+      originalMediaId: mediaId,
+      standardizedImageUrl: url,
+      standardizedMediaId: mediaId,
     })!
-    doc = upd2.doc
-    files = upd2.files
+    doc = upd.doc
+    files = upd.files
   }
+  stdFloor(sheet1Id, F1_FILE, 'm-1f')
+  if (opts.standardize2F !== false) stdFloor(sheet2Id, F2_FILE, 'm-2f')
 
   return { doc, files, scene: compactScene(encodeDoc(doc), files), sheet1Id, sheet2Id }
 }
 
-const ONE_PIXEL_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-  'base64',
-)
+const putTwin3dReq = (body: Record<string, unknown>) =>
+  putProjectTwin3dData(
+    new Request(`http://127.0.0.1:3000/api/projects/${PROJ_UUID}/twin-3d/data`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+    { params: Promise.resolve({ id: PROJ_UUID }) },
+  )
 
 let host: HTMLDivElement
 let root: Root
@@ -613,70 +565,44 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
       sheetId: sheet2Id,
     })!
 
+    const renderWs = (projectName: string, floors: Twin3dFloorSummary[]) =>
+      act(() => {
+        root.render(
+          React.createElement(
+            WorkspaceChromeProvider,
+            null,
+            React.createElement(Twin3dWorkspace, {
+              projectId: PROJ_UUID,
+              projectName,
+              readOnly: false,
+              archived: false,
+              pluginEnabled: true,
+              initialPayload: payload1F,
+              floors,
+              initialSheetId: sheet1Id,
+              sheetPreview: {
+                hasSheet: true,
+                isStandardized: true,
+                sheetId: sheet1Id,
+                sheetName: '1F 客餐厅',
+                imageUrl: `/api/media/file/${F1_FILE}`,
+                areaCount: 1,
+                pointCount: 2,
+                areaNames: ['客餐厅'],
+              },
+              generateCost: 30,
+              initialCredits: 200,
+            }),
+          ),
+        )
+      })
+
     // 1. 单层项目：绝不渲染楼层切换器
-    act(() => {
-      root.render(
-        React.createElement(
-          WorkspaceChromeProvider,
-          null,
-          React.createElement(Twin3dWorkspace, {
-            projectId: PROJ_UUID,
-            projectName: '单层平层',
-            readOnly: false,
-            archived: false,
-            pluginEnabled: true,
-            initialPayload: payload1F,
-            floors: [floorMeta.floors[0]!],
-            initialSheetId: sheet1Id,
-            sheetPreview: {
-              hasSheet: true,
-              isStandardized: true,
-              sheetId: sheet1Id,
-              sheetName: '1F 客餐厅',
-              imageUrl: `/api/media/file/${F1_FILE}`,
-              areaCount: 1,
-              pointCount: 2,
-              areaNames: ['客餐厅'],
-            },
-            generateCost: TWIN_3D_GENERATE_DEFAULT_COST,
-            initialCredits: 200,
-          }),
-        ),
-      )
-    })
+    renderWs('单层平层', [floorMeta.floors[0]!])
     expect(host.querySelector('[data-slot="twin3d-floor-switcher"]')).toBeNull()
 
     // 2. 多楼层工作台（1F 已生成、2F 待生成）：渲染顶栏切换器，切到 2F 显示待生成空态，切回 1F 立刻恢复 1F 视口
-    act(() => {
-      root.render(
-        React.createElement(
-          WorkspaceChromeProvider,
-          null,
-          React.createElement(Twin3dWorkspace, {
-            projectId: PROJ_UUID,
-            projectName: '湖山独栋别墅',
-            readOnly: false,
-            archived: false,
-            pluginEnabled: true,
-            initialPayload: payload1F,
-            floors: floorMeta.floors,
-            initialSheetId: sheet1Id,
-            sheetPreview: {
-              hasSheet: true,
-              isStandardized: true,
-              sheetId: sheet1Id,
-              sheetName: '1F 客餐厅',
-              imageUrl: `/api/media/file/${F1_FILE}`,
-              areaCount: 1,
-              pointCount: 2,
-              areaNames: ['客餐厅'],
-            },
-            generateCost: TWIN_3D_GENERATE_DEFAULT_COST,
-            initialCredits: 200,
-          }),
-        ),
-      )
-    })
+    renderWs('湖山独栋别墅', floorMeta.floors)
     const switcher = host.querySelector('[data-slot="twin3d-floor-switcher"]')
     expect(switcher).not.toBeNull()
     expect(
@@ -724,22 +650,8 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
     const shell1Next = makeShell('1F_NEXT', `/api/media/file/${F1_FILE}`, 10200)
     const shell2Next = makeShell('2F_NEXT', `/api/media/file/${F2_FILE}`, 8800)
     const [put1, put2] = await Promise.all([
-      putProjectTwin3dData(
-        new Request(`http://127.0.0.1:3000/api/projects/${PROJ_UUID}/twin-3d/data`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sheetId: sheet1Id, shell: shell1Next }),
-        }),
-        { params: Promise.resolve({ id: PROJ_UUID }) },
-      ),
-      putProjectTwin3dData(
-        new Request(`http://127.0.0.1:3000/api/projects/${PROJ_UUID}/twin-3d/data`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sheetId: sheet2Id, shell: shell2Next }),
-        }),
-        { params: Promise.resolve({ id: PROJ_UUID }) },
-      ),
+      putTwin3dReq({ sheetId: sheet1Id, shell: shell1Next }),
+      putTwin3dReq({ sheetId: sheet2Id, shell: shell2Next }),
     ])
     expect(put1.status).toBe(200)
     expect(put2.status).toBe(200)
@@ -784,14 +696,7 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
     })
 
     // 在 1F 视觉识别尚未返回时并发保存 2F
-    const midPutRes = await putProjectTwin3dData(
-      new Request(`http://127.0.0.1:3000/api/projects/${PROJ_UUID}/twin-3d/data`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sheetId: sheet2Id, shell: shell2Mid }),
-      }),
-      { params: Promise.resolve({ id: PROJ_UUID }) },
-    )
+    const midPutRes = await putTwin3dReq({ sheetId: sheet2Id, shell: shell2Mid })
     expect(midPutRes.status).toBe(200)
 
     // 放行 1F 生成落库
@@ -850,14 +755,7 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
       shareConfig: { enabled: false },
     })
 
-    const res1 = await putProjectTwin3dData(
-      new Request(`http://127.0.0.1:3000/api/projects/${PROJ_UUID}/twin-3d/data`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ shell: null }),
-      }),
-      { params: Promise.resolve({ id: PROJ_UUID }) },
-    )
+    const res1 = await putTwin3dReq({ shell: null })
     expect(res1.status).toBe(200)
     const body1 = (await res1.json()) as { ok: boolean; hasShell: boolean; sheetId?: string }
     expect(body1.ok).toBe(true)
@@ -873,14 +771,7 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
     }
 
     // 再清一次剩余默认 2F 后整栋变空，此时才落库 null
-    const res2 = await putProjectTwin3dData(
-      new Request(`http://127.0.0.1:3000/api/projects/${PROJ_UUID}/twin-3d/data`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ shell: null }),
-      }),
-      { params: Promise.resolve({ id: PROJ_UUID }) },
-    )
+    const res2 = await putTwin3dReq({ shell: null })
     expect(res2.status).toBe(200)
     const body2 = (await res2.json()) as { ok: boolean; hasShell: boolean; sheetId?: string }
     expect(body2.ok).toBe(true)

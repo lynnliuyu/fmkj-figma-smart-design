@@ -8,6 +8,8 @@ import type {
   WiringScene,
 } from './wiring-planner'
 
+const round2 = (n: number) => Math.round(n * 100) / 100
+
 /**
  * 按底图真实像素宽高动态计算 SVG 画布尺寸（长边锚定 longEdge，严禁硬性钳制导致比例失真留白）。
  */
@@ -19,15 +21,9 @@ export function computeBackdropCanvasSize(
   const safeW = Number.isFinite(imageWidth) && imageWidth > 0 ? imageWidth : 1200
   const safeH = Number.isFinite(imageHeight) && imageHeight > 0 ? imageHeight : 900
   if (safeW >= safeH) {
-    return {
-      width: longEdge,
-      height: Math.max(120, Math.round((longEdge * safeH) / safeW)),
-    }
+    return { width: longEdge, height: Math.max(120, Math.round((longEdge * safeH) / safeW)) }
   }
-  return {
-    width: Math.max(120, Math.round((longEdge * safeW) / safeH)),
-    height: longEdge,
-  }
+  return { width: Math.max(120, Math.round((longEdge * safeW) / safeH)), height: longEdge }
 }
 
 /**
@@ -44,11 +40,11 @@ export function computeImageFitRect(
     return { x: 0, y: 0, width: canvasWidth, height: canvasHeight }
   }
   const scale = Math.min(canvasWidth / imageWidth, canvasHeight / imageHeight)
-  const width = Math.round(imageWidth * scale * 100) / 100
-  const height = Math.round(imageHeight * scale * 100) / 100
+  const width = round2(imageWidth * scale)
+  const height = round2(imageHeight * scale)
   return {
-    x: Math.round(((canvasWidth - width) / 2) * 100) / 100,
-    y: Math.round(((canvasHeight - height) / 2) * 100) / 100,
+    x: round2((canvasWidth - width) / 2),
+    y: round2((canvasHeight - height) / 2),
     width,
     height,
   }
@@ -63,8 +59,8 @@ export function mapNormalizedPointToBackdrop(
   const clampedRx = Math.max(0, Math.min(1, rx))
   const clampedRy = Math.max(0, Math.min(1, ry))
   return [
-    Math.round((imageRect.x + clampedRx * imageRect.width) * 100) / 100,
-    Math.round((imageRect.y + clampedRy * imageRect.height) * 100) / 100,
+    round2(imageRect.x + clampedRx * imageRect.width),
+    round2(imageRect.y + clampedRy * imageRect.height),
   ]
 }
 
@@ -117,16 +113,40 @@ function inferWallSide(
 ): WallSide {
   if (deviceType && CEILING_DEVICE_TYPES.has(deviceType)) return 'center'
   const box = area ?? { rx0: 0.05, ry0: 0.05, rx1: 0.95, ry1: 0.95 }
-  const dTop = Math.abs(ry - box.ry0)
-  const dBottom = Math.abs(box.ry1 - ry)
-  const dLeft = Math.abs(rx - box.rx0)
-  const dRight = Math.abs(box.rx1 - rx)
-  const min = Math.min(dTop, dBottom, dLeft, dRight)
-  if (min === dTop) return 'top'
-  if (min === dBottom) return 'bottom'
-  if (min === dLeft) return 'left'
-  return 'right'
+  const dists: [WallSide, number][] = [
+    ['top', Math.abs(ry - box.ry0)],
+    ['bottom', Math.abs(box.ry1 - ry)],
+    ['left', Math.abs(rx - box.rx0)],
+    ['right', Math.abs(box.rx1 - rx)],
+  ]
+  return dists.reduce((best, cur) => (cur[1] < best[1] ? cur : best))[0]
 }
+
+function initBackdrop(width: number, height: number, defaultHeight: number) {
+  const srcW = width > 0 ? width : 1200
+  const srcH = height > 0 ? height : defaultHeight
+  const { width: canvasW, height: canvasH } = computeBackdropCanvasSize(srcW, srcH)
+  return { srcW, canvasW, canvasH, imageRect: computeImageFitRect(canvasW, canvasH, srcW, srcH) }
+}
+
+const PANEL_SPECS = [
+  ['panel-strong', 'strong', '强电箱'],
+  ['panel-weak', 'weak', '弱电箱'],
+] as const
+
+const buildPanels = (strong: Vec2, weak: Vec2): WiringScene['panels'] =>
+  [strong, weak].map(([x, y], i) => {
+    const [id, system, label] = PANEL_SPECS[i]!
+    return { id, system, label, x: Math.round(x), y: Math.round(y), side: 'right' }
+  })
+
+const buildTrunk = (pts: readonly [label: string, x: number, y: number][]): TrunkWaypoint[] =>
+  pts.map(([label, x, y], idx) => ({
+    id: `trunk-${idx + 1}`,
+    label,
+    x: Math.round(x),
+    y: Math.round(y),
+  }))
 
 /**
  * 将 Eevee 既有项目的图纸与点位一键转换为水电布线图场景（纯只读映射，不写库）：
@@ -136,14 +156,11 @@ function inferWallSide(
  * - 自动将强弱电箱置于玄关（若无玄关则放在底图右下角入户位）并生成走廊主干脊柱。
  */
 export function buildSceneFromEeveeProject(sheet: WiringProjectImportSheet): WiringScene {
-  const srcW = sheet.width > 0 ? sheet.width : 1200
-  const srcH = sheet.height > 0 ? sheet.height : 800
-  const { width: canvasW, height: canvasH } = computeBackdropCanvasSize(srcW, srcH)
-  const imageRect = computeImageFitRect(canvasW, canvasH, srcW, srcH)
+  const { srcW, canvasW, canvasH, imageRect } = initBackdrop(sheet.width, sheet.height, 800)
   // 若图纸已标定 mmPerUnit（基于 sheet.width），换算到 imageRect.width 比例尺；否则默认 11.5 mm/px
   const mmPerPx =
     sheet.mmPerUnit && sheet.mmPerUnit > 0 && srcW > 0
-      ? Math.round(((sheet.mmPerUnit * srcW) / imageRect.width) * 100) / 100
+      ? round2((sheet.mmPerUnit * srcW) / imageRect.width)
       : 11.5
 
   const areaById = new Map(sheet.areas.map((a) => [a.id, a]))
@@ -160,16 +177,6 @@ export function buildSceneFromEeveeProject(sheet: WiringProjectImportSheet): Wir
 
   const [centerX, trunkMidY] = mapNormalizedPointToBackdrop(0.5, 0.56, imageRect)
   const [, trunkTopY] = mapNormalizedPointToBackdrop(0.5, 0.28, imageRect)
-  const trunk: TrunkWaypoint[] = [
-    {
-      id: 'trunk-1',
-      label: '玄关汇流',
-      x: Math.round(panelX * 0.65 + centerX * 0.35),
-      y: Math.round(panelY * 0.82 + imageRect.y + imageRect.height * 0.1),
-    },
-    { id: 'trunk-2', label: '走廊中段', x: Math.round(centerX), y: Math.round(trunkMidY) },
-    { id: 'trunk-3', label: '走廊深处', x: Math.round(centerX), y: Math.round(trunkTopY) },
-  ]
 
   // 每个房间独立计数强电分桶，避免跨房分桶错位
   const strongCountByRoom = new Map<string, number>()
@@ -207,28 +214,27 @@ export function buildSceneFromEeveeProject(sheet: WiringProjectImportSheet): Wir
     floorplanKind: 'project',
     backgroundUrl: sheet.url,
     backgroundOpacity: 0.92,
-    panels: [
-      {
-        id: 'panel-strong',
-        system: 'strong',
-        label: '强电箱',
-        x: Math.round(panelX),
-        y: Math.round(panelY),
-        side: 'right',
-      },
-      {
-        id: 'panel-weak',
-        system: 'weak',
-        label: '弱电箱',
-        x: Math.round(panelX),
-        y: Math.max(Math.round(imageRect.y + 40), Math.round(panelY - 48)),
-        side: 'right',
-      },
-    ],
-    trunk,
+    panels: buildPanels(
+      [panelX, panelY],
+      [panelX, Math.max(Math.round(imageRect.y + 40), Math.round(panelY - 48))],
+    ),
+    trunk: buildTrunk([
+      [
+        '玄关汇流',
+        panelX * 0.65 + centerX * 0.35,
+        panelY * 0.82 + imageRect.y + imageRect.height * 0.1,
+      ],
+      ['走廊中段', centerX, trunkMidY],
+      ['走廊深处', centerX, trunkTopY],
+    ]),
     nodes,
   }
 }
+
+const UPLOADED_SAMPLE_NODES = [
+  ['u-s1', 'strong', 'socket', '主卧强电点', '主卧', 0.24, 0.24, 'top'],
+  ['u-w1', 'weak', 'network', '客厅弱电网口', '客厅', 0.36, 0.76, 'bottom'],
+] as const
 
 /** 基于用户本地上传的户型底图创建干净可编辑水电画布（严格锁定底图真实宽高比，零留白偏移） */
 export function buildSceneFromUploadedImage(opts: {
@@ -238,74 +244,28 @@ export function buildSceneFromUploadedImage(opts: {
   imageHeight: number
   referenceWidthMeters?: number
 }): WiringScene {
-  const srcW = opts.imageWidth > 0 ? opts.imageWidth : 1200
-  const srcH = opts.imageHeight > 0 ? opts.imageHeight : 900
-  const { width: canvasW, height: canvasH } = computeBackdropCanvasSize(srcW, srcH)
-  const imageRect = computeImageFitRect(canvasW, canvasH, srcW, srcH)
+  const { canvasW, canvasH, imageRect } = initBackdrop(opts.imageWidth, opts.imageHeight, 900)
   const widthMeters = Math.max(4, Math.min(40, opts.referenceWidthMeters ?? 11.5))
-  const mmPerPx = Math.round(((widthMeters * 1000) / imageRect.width) * 100) / 100
-
-  const [strongPanelX, strongPanelY] = mapNormalizedPointToBackdrop(0.86, 0.84, imageRect)
-  const [weakPanelX, weakPanelY] = mapNormalizedPointToBackdrop(0.86, 0.77, imageRect)
-  const [t1x, t1y] = mapNormalizedPointToBackdrop(0.72, 0.72, imageRect)
-  const [t2x, t2y] = mapNormalizedPointToBackdrop(0.52, 0.52, imageRect)
-  const [t3x, t3y] = mapNormalizedPointToBackdrop(0.5, 0.25, imageRect)
-  const [s1x, s1y] = mapNormalizedPointToBackdrop(0.24, 0.24, imageRect)
-  const [w1x, w1y] = mapNormalizedPointToBackdrop(0.36, 0.76, imageRect)
+  const mapPt = (rx: number, ry: number) => mapNormalizedPointToBackdrop(rx, ry, imageRect)
 
   return {
     title: opts.name.replace(/\.[^.]+$/, '') || '自定义户型水电布线图',
     width: canvasW,
     height: canvasH,
     imageRect,
-    mmPerPx,
+    mmPerPx: round2((widthMeters * 1000) / imageRect.width),
     floorplanKind: 'upload',
     backgroundUrl: opts.dataUrl,
     backgroundOpacity: 0.92,
-    panels: [
-      {
-        id: 'panel-strong',
-        system: 'strong',
-        label: '强电箱',
-        x: Math.round(strongPanelX),
-        y: Math.round(strongPanelY),
-        side: 'right',
-      },
-      {
-        id: 'panel-weak',
-        system: 'weak',
-        label: '弱电箱',
-        x: Math.round(weakPanelX),
-        y: Math.round(weakPanelY),
-        side: 'right',
-      },
-    ],
-    trunk: [
-      { id: 'trunk-1', label: '玄关汇流', x: Math.round(t1x), y: Math.round(t1y) },
-      { id: 'trunk-2', label: '走廊中段', x: Math.round(t2x), y: Math.round(t2y) },
-      { id: 'trunk-3', label: '走廊远端', x: Math.round(t3x), y: Math.round(t3y) },
-    ],
-    nodes: [
-      {
-        id: 'u-s1',
-        system: 'strong',
-        kind: 'socket',
-        label: '主卧强电点',
-        room: '主卧',
-        x: s1x,
-        y: s1y,
-        side: 'top',
-      },
-      {
-        id: 'u-w1',
-        system: 'weak',
-        kind: 'network',
-        label: '客厅弱电网口',
-        room: '客厅',
-        x: w1x,
-        y: w1y,
-        side: 'bottom',
-      },
-    ],
+    panels: buildPanels(mapPt(0.86, 0.84), mapPt(0.86, 0.77)),
+    trunk: buildTrunk([
+      ['玄关汇流', ...mapPt(0.72, 0.72)],
+      ['走廊中段', ...mapPt(0.52, 0.52)],
+      ['走廊远端', ...mapPt(0.5, 0.25)],
+    ]),
+    nodes: UPLOADED_SAMPLE_NODES.map(([id, system, kind, label, room, rx, ry, side]) => {
+      const [x, y] = mapPt(rx, ry)
+      return { id, system, kind, label, room, x, y, side }
+    }),
   }
 }

@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { encodeDoc } from '@/board/packs/smart-home/codec'
-import { createArea, createPoint, createSheet } from '@/board/packs/smart-home/ops'
 import { DEVICE_TYPES } from '@/lib/device-types'
 import { countScenePoints } from '@/lib/point-count'
 import { EEVEE_DEVICE_TYPE_VALUES } from '../../twin-3d/src/eevee/deviceSpec'
 import { isPointData, summarizePoints, type PointCustomData } from '@/lib/point-map-items'
-import { compactScene, normalizeScene, type StoredScene } from '@/lib/point-scene'
+import { normalizeScene } from '@/lib/point-scene'
 import { createDemoTwin3dShell } from '@/plugins/twin-3d'
+import { buildBoardSceneFixture, rectPoly } from '@/test-utils/twin3d-fixtures'
 
 import {
   buildEeveeProjectTwinPayload,
@@ -20,49 +19,15 @@ import {
   type Twin3dCatalogProduct,
 } from './twin3d-payload'
 
-function makeSampleScene(): StoredScene {
-  const s = createSheet(
-    { objects: [] },
-    {
-      name: '一层平面',
-      fileId: 'sheet-file-1',
-    },
-  )
-  const a = createArea(s.doc, { x: 100, y: 100, w: 600, h: 420 }, 'living', '客厅')
-  const p1 = createPoint(
-    a.doc,
-    {
-      symbolId: 'switch-2',
-      sizeCm: null,
-      real: false,
-      data: { deviceType: 'switch-2', productId: 'prod-sw-1' },
-    },
-    { x: 260, y: 220 },
-  )
-  const p2 = createPoint(
-    p1.doc,
-    {
-      symbolId: 'ceiling-light',
-      sizeCm: null,
-      real: false,
-      data: { deviceType: 'ceiling-light' },
-    },
-    { x: 420, y: 310 },
-  )
-  const raw = compactScene(encodeDoc(p2.doc), {
-    'sheet-file-1': {
-      id: 'sheet-file-1',
-      dataURL: '/api/media/file/demo-floor-plan.png',
-      mimeType: 'image/png',
-    },
+const makeSampleScene = () =>
+  buildBoardSceneFixture({
+    mmPerUnit: 10,
+    areas: [{ x: 100, y: 100, w: 600, h: 420, type: 'living', name: '客厅' }],
+    points: [
+      { symbolId: 'switch-2', x: 260, y: 220, data: { productId: 'prod-sw-1' } },
+      { symbolId: 'ceiling-light', x: 420, y: 310 },
+    ],
   })
-  // 在图纸元素上附加比例标定 mmPerUnit
-  const sheetEl = raw.elements.find((e) => e.customData?.kind === 'sheet')
-  if (sheetEl?.customData) {
-    sheetEl.customData.mmPerUnit = 10
-  }
-  return raw
-}
 
 const SAMPLE_PRODUCTS: (Twin3dCatalogProduct & { cost?: number })[] = [
   {
@@ -408,34 +373,12 @@ describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏�
   })
 
   it('报价单与 3D 联动物料映射及定稿阶段锁定（草稿可切换 vs 定稿锁定 + 分享严格脱敏）', () => {
-    const s = createSheet({ objects: [] }, { name: '一层平面', fileId: 'sheet-file-1' })
-    const a = createArea(s.doc, { x: 100, y: 100, w: 600, h: 420 }, 'living', '客厅')
-    const p1 = createPoint(
-      a.doc,
-      {
-        symbolId: 'downlight',
-        sizeCm: null,
-        real: false,
-        data: { deviceType: 'downlight', productId: 'prod-dl-1' },
-      },
-      { x: 260, y: 220 },
-    )
-    const p2 = createPoint(
-      p1.doc,
-      {
-        symbolId: 'ac-wall',
-        sizeCm: null,
-        real: false,
-        data: { deviceType: 'vrf-controller' },
-      },
-      { x: 380, y: 280 },
-    )
-    const pointMap = compactScene(encodeDoc(p2.doc), {
-      'sheet-file-1': {
-        id: 'sheet-file-1',
-        dataURL: '/api/media/file/demo-floor-plan.png',
-        mimeType: 'image/png',
-      },
+    const pointMap = buildBoardSceneFixture({
+      areas: [{ x: 100, y: 100, w: 600, h: 420, type: 'living', name: '客厅' }],
+      points: [
+        { symbolId: 'downlight', x: 260, y: 220, data: { productId: 'prod-dl-1' } },
+        { symbolId: 'ac-wall', x: 380, y: 280, data: { deviceType: 'vrf-controller' } },
+      ],
     })
 
     const shell = createDemoTwin3dShell()
@@ -930,17 +873,7 @@ describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏�
           walls: [{ id: 'w1', start: [0, 0], end: [6000, 0], type: 'load_bearing' }],
           openings: [{ id: 'o1', wallId: 'w1', type: 'door', offsetAlongWall: 1200 }],
           rooms: [
-            {
-              id: 'r1',
-              name: '客厅',
-              type: 'living_room',
-              polygon: [
-                [0, 0],
-                [6000, 0],
-                [6000, 4000],
-                [0, 4000],
-              ],
-            },
+            { id: 'r1', name: '客厅', type: 'living_room', polygon: rectPoly(0, 0, 6000, 4000) },
           ],
         },
       },

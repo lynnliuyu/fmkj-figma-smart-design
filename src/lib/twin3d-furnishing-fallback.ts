@@ -1,5 +1,10 @@
 import type { SupportedTwin3dFurnitureAssetId, Twin3dBedAssetId } from '@/lib/twin3d-assets'
-import { getDefaultFurnitureFootprint, scoreWallBackedPose } from '@/lib/twin3d-furniture-fit'
+import {
+  computeCenteredObbCorners,
+  getDefaultFurnitureFootprint,
+  scoreWallBackedPose,
+} from '@/lib/twin3d-furniture-fit'
+import { buildOpeningSpans, polygonAreaMm2, polygonBounds } from '@/lib/twin3d-geometry'
 import type {
   Twin3dFurnitureSpec,
   Twin3dRoomSpec,
@@ -137,25 +142,10 @@ type Footprint = {
   depth: number
 }
 
-const rectangle = ({ center: [x, y], rotationDeg, width, depth }: Footprint, padding = 0) => {
-  const radians = (rotationDeg * Math.PI) / 180
-  const u = Math.cos(radians)
-  const v = Math.sin(radians)
-  const halfWidth = width / 2 + padding
-  const halfDepth = depth / 2 + padding
-  const corner = (along: number, across: number): Twin3dVec2Mm => [
-    x + u * along + v * across,
-    y - v * along + u * across,
-  ]
-  return [
-    corner(-halfWidth, -halfDepth),
-    corner(halfWidth, -halfDepth),
-    corner(halfWidth, halfDepth),
-    corner(-halfWidth, halfDepth),
-  ]
-}
+const rectangle = ({ center: [x, y], rotationDeg, width, depth }: Footprint, padding = 0) =>
+  computeCenteredObbCorners(x, y, width, depth, rotationDeg, padding)
 
-function intersects(first: Twin3dVec2Mm[], second: Twin3dVec2Mm[]) {
+function intersects(first: readonly Twin3dVec2Mm[], second: readonly Twin3dVec2Mm[]) {
   return [first, second].every((polygon) =>
     polygon.every(([x, y], index) => {
       const [nextX, nextY] = polygon[(index + 1) % polygon.length]
@@ -167,27 +157,15 @@ function intersects(first: Twin3dVec2Mm[], second: Twin3dVec2Mm[]) {
   )
 }
 
-function polygonArea(polygon: readonly Twin3dVec2Mm[]) {
-  return (
-    Math.abs(
-      polygon.reduce((sum, [x, y], index) => {
-        const [nextX, nextY] = polygon[(index + 1) % polygon.length]
-        return sum + x * nextY - y * nextX
-      }, 0),
-    ) / 2
-  )
-}
-
 function polygonMinSpan(polygon: readonly Twin3dVec2Mm[]) {
   if (polygon.length < 3) return 0
-  const xs = polygon.map(([x]) => x)
-  const ys = polygon.map(([, y]) => y)
-  return Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys))
+  const { spanX, spanY } = polygonBounds(polygon)
+  return Math.min(spanX, spanY)
 }
 
 function isSmallOrNarrowBedroom(room: Pick<Twin3dRoomSpec, 'name' | 'polygon'>) {
   return (
-    polygonArea(room.polygon) < SMALL_BEDROOM_AREA_MM2 ||
+    polygonAreaMm2(room.polygon) < SMALL_BEDROOM_AREA_MM2 ||
     polygonMinSpan(room.polygon) < NARROW_BEDROOM_SPAN_MM ||
     SMALL_OR_KIDS_ROOM_RE.test(room.name)
   )
@@ -205,7 +183,7 @@ export function selectBedroomBedAsset(
   regularBedroomIndex = 0,
 ): Twin3dBedAssetId {
   if (room.type === 'master_bedroom') {
-    const area = polygonArea(room.polygon)
+    const area = polygonAreaMm2(room.polygon)
     const minSpan = polygonMinSpan(room.polygon)
     if (area >= SMALL_BEDROOM_AREA_MM2 && minSpan >= MASTER_KING_MIN_SPAN_MM) {
       return 'bed_master_king'
@@ -265,7 +243,7 @@ function resolveFallbackFurnishingsForRoom(
   }
   if (
     room.type === 'closet' &&
-    polygonArea(room.polygon) >= WALK_IN_CLOSET_ISLAND_MIN_AREA_MM2 &&
+    polygonAreaMm2(room.polygon) >= WALK_IN_CLOSET_ISLAND_MIN_AREA_MM2 &&
     polygonMinSpan(room.polygon) >= WALK_IN_CLOSET_ISLAND_MIN_SPAN_MM
   ) {
     return [['closet_island', 1500, 760]]
@@ -287,23 +265,22 @@ function buildMirrorCabinetAboveVanity(
   let id = baseId
   for (let suffix = 2; usedIds.has(id); suffix += 1) id = `${baseId}_${suffix}`
 
-  if (vanity.placement.mode === 'wall_attach') {
+  const mirrorSize = {
+    width: mirrorW,
+    depth: MIRROR_CABINET_DEPTH_MM,
+    height: MIRROR_CABINET_HEIGHT_MM,
+  }
+  const makeMirror = (placement: Twin3dFurnitureSpec['placement']): Twin3dFurnitureSpec => {
     usedIds.add(id)
-    return {
-      id,
-      assetId: 'mirror_cabinet',
-      roomId: room.id,
-      placement: {
-        ...vanity.placement,
-        roomId: vanity.placement.roomId ?? room.id,
-        elevation: MIRROR_CABINET_ELEVATION_MM,
-      },
-      size: {
-        width: mirrorW,
-        depth: MIRROR_CABINET_DEPTH_MM,
-        height: MIRROR_CABINET_HEIGHT_MM,
-      },
-    }
+    return { id, assetId: 'mirror_cabinet', roomId: room.id, placement, size: mirrorSize }
+  }
+
+  if (vanity.placement.mode === 'wall_attach') {
+    return makeMirror({
+      ...vanity.placement,
+      roomId: vanity.placement.roomId ?? room.id,
+      elevation: MIRROR_CABINET_ELEVATION_MM,
+    })
   }
 
   if (vanity.placement.mode !== 'world') return null
@@ -356,49 +333,28 @@ function buildMirrorCabinetAboveVanity(
     }
   }
 
-  usedIds.add(id)
   if (bestWall) {
-    return {
-      id,
-      assetId: 'mirror_cabinet',
+    return makeMirror({
+      mode: 'wall_attach',
+      wallId: bestWall.wallId,
+      side: bestWall.side,
       roomId: room.id,
-      placement: {
-        mode: 'wall_attach',
-        wallId: bestWall.wallId,
-        side: bestWall.side,
-        roomId: room.id,
-        anchor: 'start',
-        offsetAlongWall: bestWall.offsetAlongWall,
-        elevation: MIRROR_CABINET_ELEVATION_MM,
-      },
-      size: {
-        width: mirrorW,
-        depth: MIRROR_CABINET_DEPTH_MM,
-        height: MIRROR_CABINET_HEIGHT_MM,
-      },
-    }
+      anchor: 'start',
+      offsetAlongWall: bestWall.offsetAlongWall,
+      elevation: MIRROR_CABINET_ELEVATION_MM,
+    })
   }
 
   // 退化兜底（无对应墙段记录时）：在台盆背板正上方居中对齐，保证贴齐台盆后背与同朝向
-  return {
-    id,
-    assetId: 'mirror_cabinet',
-    roomId: room.id,
-    placement: {
-      mode: 'world',
-      position: [
-        Math.round(backX + fwdX * (MIRROR_CABINET_DEPTH_MM * 0.5)),
-        Math.round(backY + fwdY * (MIRROR_CABINET_DEPTH_MM * 0.5)),
-      ],
-      ...(rotDeg ? { rotationDeg: rotDeg } : {}),
-      elevation: MIRROR_CABINET_ELEVATION_MM,
-    },
-    size: {
-      width: mirrorW,
-      depth: MIRROR_CABINET_DEPTH_MM,
-      height: MIRROR_CABINET_HEIGHT_MM,
-    },
-  }
+  return makeMirror({
+    mode: 'world',
+    position: [
+      Math.round(backX + fwdX * (MIRROR_CABINET_DEPTH_MM * 0.5)),
+      Math.round(backY + fwdY * (MIRROR_CABINET_DEPTH_MM * 0.5)),
+    ],
+    ...(rotDeg ? { rotationDeg: rotDeg } : {}),
+    elevation: MIRROR_CABINET_ELEVATION_MM,
+  })
 }
 
 export function furnishEmptyTwin3dRooms(
@@ -481,6 +437,7 @@ export function furnishEmptyTwin3dRooms(
       size: { width, depth },
     })
   }
+  const allOpeningSpans = buildOpeningSpans(walls, openings)
   let regularBedroomIndex = 0
   for (const room of rooms) {
     const isRegularBedroom =
@@ -494,12 +451,7 @@ export function furnishEmptyTwin3dRooms(
     if ((!options.length && !special.length && room.type !== 'garage') || room.polygon.length < 3) {
       continue
     }
-    const xs = room.polygon.map(([x]) => x)
-    const ys = room.polygon.map(([, y]) => y)
-    const minX = Math.min(...xs)
-    const minY = Math.min(...ys)
-    const spanX = Math.max(...xs) - minX
-    const spanY = Math.max(...ys) - minY
+    const { minX, minY, spanX, spanY } = polygonBounds(room.polygon)
     const columns = Math.min(24, Math.max(4, Math.ceil(spanX / 220)))
     const rows = Math.min(24, Math.max(4, Math.ceil(spanY / 220)))
     const candidates = Array.from({ length: columns * rows }, (_, index): Twin3dVec2Mm => [
@@ -589,7 +541,7 @@ export function furnishEmptyTwin3dRooms(
     }
 
     for (const [assetId, width, depth] of special) {
-      if (assetId === 'bathtub' && polygonArea(room.polygon) <= 7_000_000) continue
+      if (assetId === 'bathtub' && polygonAreaMm2(room.polygon) <= 7_000_000) continue
       if (
         furniture.some((item) => item.assetId === assetId && isFurnitureInTwin3dRoom(item, room))
       ) {
@@ -604,26 +556,7 @@ export function furnishEmptyTwin3dRooms(
       if (candidate) save(room, assetId, candidate, assetId === 'wall_boiler' ? 1400 : undefined)
     }
 
-    const openingSpansForRoom = openings.flatMap((op) => {
-      const wall = wallsById.get(op.wallId)
-      if (!wall) return []
-      const dx = wall.end[0] - wall.start[0]
-      const dy = wall.end[1] - wall.start[1]
-      const len = Math.hypot(dx, dy)
-      if (!len) return []
-      const opW = op.width ?? (op.type.includes('window') ? 1500 : 900)
-      const t0 = Math.max(0, op.offsetAlongWall - opW * 0.5) / len
-      const t1 = Math.min(len, op.offsetAlongWall + opW * 0.5) / len
-      return [
-        {
-          type: op.type,
-          isDoor: !op.type.includes('window'),
-          wallId: op.wallId,
-          start: [wall.start[0] + dx * t0, wall.start[1] + dy * t0] as Twin3dVec2Mm,
-          end: [wall.start[0] + dx * t1, wall.start[1] + dy * t1] as Twin3dVec2Mm,
-        },
-      ]
-    })
+    const openingSpansForRoom = allOpeningSpans
 
     /**
      * 0°/90°/180°/270° 四向 OBB 靠实墙避门窗摆位求解（替代固定 0° 外接圆），

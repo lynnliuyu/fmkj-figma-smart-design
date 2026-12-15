@@ -6,38 +6,6 @@
  * 类别 slug 与「产品分类」集合中的文档一一对应，不要随意修改。
  */
 
-export type SymbolKey =
-  | 'switch'
-  | 'socket'
-  | 'socket-double'
-  | 'socket-usb'
-  | 'downlight'
-  | 'spotlight'
-  | 'track-light'
-  | 'ceiling-light'
-  | 'pendant-light'
-  | 'wall-light'
-  | 'panel-light'
-  | 'light-strip'
-  | 'other-light'
-  | 'touch-panel'
-  | 'contact-sensor'
-  | 'motion-sensor'
-  | 'smoke-sensor'
-  | 'water-sensor'
-  | 'temp-sensor'
-  | 'lock'
-  | 'doorbell'
-  | 'camera'
-  | 'curtain'
-  | 'hub'
-  | 'speaker'
-  | 'router'
-  | 'mesh'
-  | 'data'
-  | 'ac-wall'
-  | 'other'
-
 export type DeviceCategory = {
   slug: string
   name: string
@@ -63,11 +31,11 @@ export const DEVICE_CATEGORIES = [
 
 export type CategorySlug = (typeof DEVICE_CATEGORIES)[number]['slug']
 
-export type DeviceType = {
+type DeviceTypeBase<S extends string = string> = {
   value: string
   name: string
   category: CategorySlug
-  symbol: SymbolKey
+  symbol: S
   code?: string
   /** 开关键数；只有开关类有 */
   keys?: number
@@ -75,67 +43,66 @@ export type DeviceType = {
   keywords: RegExp
 }
 
-function dt<const V extends string>(
+function dt<const V extends string, const S extends string = V>(
   value: V,
   name: string,
   category: CategorySlug,
-  symbol: SymbolKey,
   keywords: RegExp,
-  extra?: { code?: string; keys?: number },
-): DeviceType & { readonly value: V } {
-  return extra
-    ? { value, name, category, symbol, ...extra, keywords }
-    : { value, name, category, symbol, keywords }
+  extra?: { symbol?: S; code?: string; keys?: number },
+): DeviceTypeBase<S> & { readonly value: V; readonly symbol: S } {
+  const { symbol, ...rest } = extra ?? {}
+  return { value, name, category, symbol: (symbol ?? value) as S, ...rest, keywords }
 }
 
 export const DEVICE_TYPES = [
-  dt('ev-charger', '电动汽车充电桩', 'other', 'other', /充电桩|家充|wallbox|evse|ev charger/i, {
+  dt('ev-charger', '电动汽车充电桩', 'other', /充电桩|家充|wallbox|evse|ev charger/i, {
+    symbol: 'other',
     code: 'EV',
   }),
-  dt('garage-door-ctrl', '车库门控制器', 'other', 'other', /车库门|车库卷帘|garage[ _-]door/i),
-  dt('switch-4', '四开', 'switch', 'switch', /四开|四键|4键|4开/, { keys: 4 }),
-  dt('switch-3', '三开', 'switch', 'switch', /三开|三键|3键|3开/, { keys: 3 }),
-  dt('switch-2', '双开', 'switch', 'switch', /双开|双键|二开|2键|2开/, { keys: 2 }),
-  dt('switch-1', '单开', 'switch', 'switch', /单开|单键|一开|1键|1开|开关/, { keys: 1 }),
-  dt('socket-usb', 'USB 插座', 'socket', 'socket-usb', /usb.*插座|插座.*usb/i),
-  dt('socket-double', '双插', 'socket', 'socket-double', /双插|双联插座/),
-  dt('socket', '五孔', 'socket', 'socket', /五孔|插座/),
-  dt('spotlight', '射灯', 'lighting', 'spotlight', /射灯|格栅/),
-  dt('track-light', '轨道灯', 'lighting', 'track-light', /轨道灯|磁吸/),
-  dt('downlight', '筒灯', 'lighting', 'downlight', /筒灯/),
-  dt('ceiling-light', '吸顶灯', 'lighting', 'ceiling-light', /吸顶灯/),
-  dt('pendant-light', '吊灯', 'lighting', 'pendant-light', /吊灯/),
-  dt('wall-light', '壁灯', 'lighting', 'wall-light', /壁灯/),
-  dt('panel-light', '面板灯', 'lighting', 'panel-light', /面板灯|平板灯/),
-  dt('light-strip', '灯带', 'lighting', 'light-strip', /灯带|灯条|线性灯/),
-  dt('other-light', '其他灯具', 'lighting', 'other-light', /青空灯|灯泡|灯管|tube/i),
-  dt('motion-sensor', '人体', 'sensor', 'motion-sensor', /人体|人在|存在|移动/),
-  dt('smoke-sensor', '烟雾', 'sensor', 'smoke-sensor', /烟雾|烟感/),
-  dt('water-sensor', '水浸', 'sensor', 'water-sensor', /水浸|漏水/),
-  dt('temp-sensor', '温湿度', 'sensor', 'temp-sensor', /温湿度|温度/),
-  dt('contact-sensor', '门磁', 'sensor', 'contact-sensor', /门窗传感|门磁|窗磁/),
-  dt('smart-lock', '智能门锁', 'lock', 'lock', /门锁|指纹锁|智能锁/),
-  dt('doorbell', '门铃', 'lock', 'doorbell', /门铃|猫眼/),
-  dt('camera', '摄像头', 'security', 'camera', /摄像|监控|云台/),
-  dt('curtain-track', '窗帘电轨', 'curtain', 'curtain', /窗帘|电轨|开合帘/),
-  dt('speaker', '智能音箱', 'gateway', 'speaker', /音箱|音响/),
-  dt(
-    'touch-panel',
-    '中控屏',
-    'gateway',
-    'touch-panel',
-    /中控屏|妙控屏|智能面板|缤纷面板|触控屏|智能屏/,
-  ),
-  dt('gateway', '智能网关', 'gateway', 'hub', /网关|中控/),
-  dt('ac-router', 'AC 路由', 'network', 'router', /路由|AC控制器|ac 路由/i),
-  dt('ceiling-ap', '吸顶AP', 'network', 'mesh', /吸顶 ?AP|吸顶式 ?AP|天花 ?AP/i),
-  dt('ap-node', 'AP 节点', 'network', 'mesh', /\bAP\b|mesh|面板 ?AP/i),
-  dt('network-panel', '网络面板', 'network', 'data', /网络面板|网口|信息面板/),
-  dt('vrf-controller', 'VRF 控制器', 'vrf', 'ac-wall', /vrf|空调网关|多联机|中央空调/i),
-  dt('other', '其他设备', 'other', 'other', /$^/),
-] as const satisfies readonly DeviceType[]
+  dt('garage-door-ctrl', '车库门控制器', 'other', /车库门|车库卷帘|garage[ _-]door/i, {
+    symbol: 'other',
+  }),
+  dt('switch-4', '四开', 'switch', /四开|四键|4键|4开/, { symbol: 'switch', keys: 4 }),
+  dt('switch-3', '三开', 'switch', /三开|三键|3键|3开/, { symbol: 'switch', keys: 3 }),
+  dt('switch-2', '双开', 'switch', /双开|双键|二开|2键|2开/, { symbol: 'switch', keys: 2 }),
+  dt('switch-1', '单开', 'switch', /单开|单键|一开|1键|1开|开关/, { symbol: 'switch', keys: 1 }),
+  dt('socket-usb', 'USB 插座', 'socket', /usb.*插座|插座.*usb/i),
+  dt('socket-double', '双插', 'socket', /双插|双联插座/),
+  dt('socket', '五孔', 'socket', /五孔|插座/),
+  dt('spotlight', '射灯', 'lighting', /射灯|格栅/),
+  dt('track-light', '轨道灯', 'lighting', /轨道灯|磁吸/),
+  dt('downlight', '筒灯', 'lighting', /筒灯/),
+  dt('ceiling-light', '吸顶灯', 'lighting', /吸顶灯/),
+  dt('pendant-light', '吊灯', 'lighting', /吊灯/),
+  dt('wall-light', '壁灯', 'lighting', /壁灯/),
+  dt('panel-light', '面板灯', 'lighting', /面板灯|平板灯/),
+  dt('light-strip', '灯带', 'lighting', /灯带|灯条|线性灯/),
+  dt('other-light', '其他灯具', 'lighting', /青空灯|灯泡|灯管|tube/i),
+  dt('motion-sensor', '人体', 'sensor', /人体|人在|存在|移动/),
+  dt('smoke-sensor', '烟雾', 'sensor', /烟雾|烟感/),
+  dt('water-sensor', '水浸', 'sensor', /水浸|漏水/),
+  dt('temp-sensor', '温湿度', 'sensor', /温湿度|温度/),
+  dt('contact-sensor', '门磁', 'sensor', /门窗传感|门磁|窗磁/),
+  dt('smart-lock', '智能门锁', 'lock', /门锁|指纹锁|智能锁/, { symbol: 'lock' }),
+  dt('doorbell', '门铃', 'lock', /门铃|猫眼/),
+  dt('camera', '摄像头', 'security', /摄像|监控|云台/),
+  dt('curtain-track', '窗帘电轨', 'curtain', /窗帘|电轨|开合帘/, { symbol: 'curtain' }),
+  dt('speaker', '智能音箱', 'gateway', /音箱|音响/),
+  dt('touch-panel', '中控屏', 'gateway', /中控屏|妙控屏|智能面板|缤纷面板|触控屏|智能屏/),
+  dt('gateway', '智能网关', 'gateway', /网关|中控/, { symbol: 'hub' }),
+  dt('ac-router', 'AC 路由', 'network', /路由|AC控制器|ac 路由/i, { symbol: 'router' }),
+  dt('ceiling-ap', '吸顶AP', 'network', /吸顶 ?AP|吸顶式 ?AP|天花 ?AP/i, { symbol: 'mesh' }),
+  dt('ap-node', 'AP 节点', 'network', /\bAP\b|mesh|面板 ?AP/i, { symbol: 'mesh' }),
+  dt('network-panel', '网络面板', 'network', /网络面板|网口|信息面板/, { symbol: 'data' }),
+  dt('vrf-controller', 'VRF 控制器', 'vrf', /vrf|空调网关|多联机|中央空调/i, {
+    symbol: 'ac-wall',
+  }),
+  dt('other', '其他设备', 'other', /$^/),
+] as const satisfies readonly DeviceTypeBase[]
 
 export type DeviceTypeValue = (typeof DEVICE_TYPES)[number]['value']
+export type SymbolKey = (typeof DEVICE_TYPES)[number]['symbol']
+export type DeviceType = DeviceTypeBase<SymbolKey>
 
 const typeByValue = new Map<string, DeviceType>(DEVICE_TYPES.map((t) => [t.value, t]))
 const categoryBySlug = new Map<string, DeviceCategory>(DEVICE_CATEGORIES.map((c) => [c.slug, c]))

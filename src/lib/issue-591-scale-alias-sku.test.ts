@@ -41,6 +41,15 @@ import {
   isMultiUnitBundleProduct,
   type SelectableProduct,
 } from '@/plugins/smart-select/auto-select'
+import {
+  makeInspectedSheet,
+  openingRows,
+  openingSpec,
+  rectPoly,
+  rectRoomRows,
+  rectWalls,
+  worldFurnRows,
+} from '@/test-utils/twin3d-fixtures'
 
 /**
  * 复现 2026-12-13 真实压测样本「无文字手绘泳池双车库独栋别墅」：
@@ -255,61 +264,29 @@ describe('Issue #591 · 1) 自动比例尺建筑本体物理锚点校正器（�
     const toMm = (u: number) => Math.round(u * scale)
     const shrunk3dJson = JSON.stringify({
       outerBoundsNorm: { west: 0.1, east: 0.89, north: 0.21, south: 0.72 },
-      walls: [
-        { id: 'W1', start: [0, 0], end: [11600, 0], type: 'exterior', thickness: 240 },
-        { id: 'W2', start: [11600, 0], end: [11600, 9360], type: 'exterior', thickness: 240 },
-        { id: 'W3', start: [11600, 9360], end: [0, 9360], type: 'exterior', thickness: 240 },
-        { id: 'W4', start: [0, 9360], end: [0, 0], type: 'exterior', thickness: 240 },
-      ],
-      openings: [
-        {
-          id: 'OP_G',
-          wallId: 'W3',
-          type: 'garage_door_double',
-          offsetAlongWall: 9600,
-          width: 2900,
-        },
-        { id: 'OP_D1', wallId: 'W1', type: 'interior_door', offsetAlongWall: 3000, width: 440 },
-        { id: 'OP_D2', wallId: 'W2', type: 'interior_door', offsetAlongWall: 4000, width: 450 },
-      ],
+      walls: rectWalls(11600, 9360, { thickness: 240 }),
+      openings: openingRows(`
+        OP_G W3 garage_door_double 9600 2900
+        OP_D1 W1 interior_door 3000 440
+        OP_D2 W2 interior_door 4000 450
+      `),
       rooms: VILLA_15_INDOOR_ROOMS.map((r) => {
-        const x0 = toMm((r.bbox[0] - 0.1) * VILLA_SHEET_W)
-        const y0 = toMm((r.bbox[1] - 0.28) * VILLA_SHEET_H)
-        const x1 = toMm((r.bbox[2] - 0.1) * VILLA_SHEET_W)
-        const y1 = toMm((r.bbox[3] - 0.28) * VILLA_SHEET_H)
+        const x0 = Math.max(0, toMm((r.bbox[0] - 0.1) * VILLA_SHEET_W))
+        const y0 = Math.max(0, toMm((r.bbox[1] - 0.28) * VILLA_SHEET_H))
+        const x1 = Math.max(100, toMm((r.bbox[2] - 0.1) * VILLA_SHEET_W))
+        const y1 = Math.max(100, toMm((r.bbox[3] - 0.28) * VILLA_SHEET_H))
         return {
           id: r.id,
           name: r.name,
           type: r.id === 'r-master' ? 'master_bedroom' : r.areaType,
-          polygon: [
-            [Math.max(0, x0), Math.max(0, y0)],
-            [Math.max(100, x1), Math.max(0, y0)],
-            [Math.max(100, x1), Math.max(100, y1)],
-            [Math.max(0, x0), Math.max(100, y1)],
-          ],
+          polygon: rectPoly(x0, y0, x1, y1),
         }
       }),
-      furniture: [
-        {
-          id: 'F_BED',
-          assetId: 'bed_master_king',
-          label: '主卧大床',
-          roomId: 'r-master',
-          placement: { mode: 'world', position: [900, 1800], rotationDeg: 0 },
-        },
-        {
-          id: 'F_CAR1',
-          assetId: 'car_sedan',
-          roomId: 'r-garage',
-          placement: { mode: 'world', position: [1200, 6200], rotationDeg: 0 },
-        },
-        {
-          id: 'F_CAR2',
-          assetId: 'car_sedan',
-          roomId: 'r-garage',
-          placement: { mode: 'world', position: [2600, 6200], rotationDeg: 0 },
-        },
-      ],
+      furniture: worldFurnRows(`
+        F_BED|bed_master_king|r-master|主卧大床|900 1800|0
+        F_CAR1|car_sedan|r-garage||1200 6200|0
+        F_CAR2|car_sedan|r-garage||2600 6200|0
+      `),
     })
 
     // auto 模式：触发等比放大，wallBoundsPx 保持锁定、wallBoundsMm 同步放大
@@ -411,22 +388,15 @@ describe('Issue #591 · 2) 家具 assetId 智能归一化 + 9 款庭院独栋资
 
   it('3D 识图提示词覆盖双盆主卫、泳池、双车库门、户外餐区、客厅与庭院优先资产清单', () => {
     const prompt = buildTwin3dVisionPrompt({
-      sheet: {
-        id: 'sh-1',
-        name: '一层平面图',
+      sheet: makeInspectedSheet({
         imageUrl: '/villa.png',
-        fileId: 'f-1',
-        mediaId: null,
-        x: 0,
-        y: 0,
         width: VILLA_SHEET_W,
         height: VILLA_SHEET_H,
         mmPerUnit: 29.1,
         scaleSource: 'auto',
         sourceWidth: VILLA_SHEET_W,
         sourceHeight: VILLA_SHEET_H,
-        contentBox: null,
-      },
+      }),
       areas: [],
       sourceWidth: VILLA_SHEET_W,
       sourceHeight: VILLA_SHEET_H,
@@ -455,93 +425,21 @@ describe('Issue #591 · 2) 家具 assetId 智能归一化 + 9 款庭院独栋资
 
   it('3D 解析端保留 AI 别名家具（双盆台盆/户外餐桌椅/泳池/遮阳伞/主卧大床），0 静默丢失', () => {
     const raw3d = JSON.stringify({
-      walls: [
-        { id: 'W1', start: [0, 0], end: [16000, 0], type: 'exterior', thickness: 240 },
-        { id: 'W2', start: [16000, 0], end: [16000, 14000], type: 'exterior', thickness: 240 },
-        { id: 'W3', start: [16000, 14000], end: [0, 14000], type: 'exterior', thickness: 240 },
-        { id: 'W4', start: [0, 14000], end: [0, 0], type: 'exterior', thickness: 240 },
-      ],
-      openings: [
-        { id: 'OP1', wallId: 'W3', type: 'entry_door', offsetAlongWall: 8000, width: 1000 },
-      ],
-      rooms: [
-        {
-          id: 'R_MASTER',
-          name: '主卧',
-          type: 'master_bedroom',
-          polygon: [
-            [240, 240],
-            [5200, 240],
-            [5200, 4800],
-            [240, 4800],
-          ],
-        },
-        {
-          id: 'R_MBATH',
-          name: '主卫',
-          type: 'bathroom',
-          polygon: [
-            [5200, 240],
-            [8200, 240],
-            [8200, 3200],
-            [5200, 3200],
-          ],
-        },
-        {
-          id: 'R_TERRACE',
-          name: '庭院露台',
-          type: 'terrace',
-          polygon: [
-            [8200, 240],
-            [15600, 240],
-            [15600, 5600],
-            [8200, 5600],
-          ],
-        },
-      ],
-      furniture: [
-        {
-          id: 'F1',
-          assetId: 'king_bed',
-          label: '主卧大床',
-          roomId: 'R_MASTER',
-          placement: { mode: 'world', position: [2600, 2200], rotationDeg: 0 },
-        },
-        {
-          id: 'F2',
-          assetId: 'double_sink',
-          label: '双盆主卫台盆',
-          roomId: 'R_MBATH',
-          placement: { mode: 'world', position: [6600, 700], rotationDeg: 0 },
-        },
-        {
-          id: 'F3',
-          assetId: 'outdoor_table',
-          label: '露台餐桌',
-          roomId: 'R_TERRACE',
-          placement: { mode: 'world', position: [11500, 2600], rotationDeg: 0 },
-        },
-        {
-          id: 'F4',
-          assetId: 'patio_chair',
-          label: '露台餐椅',
-          roomId: 'R_TERRACE',
-          placement: { mode: 'world', position: [10500, 2600], rotationDeg: 90 },
-        },
-        {
-          id: 'F5',
-          assetId: 'sun_umbrella',
-          label: '庭院遮阳伞',
-          roomId: 'R_TERRACE',
-          placement: { mode: 'world', position: [13200, 2600], rotationDeg: 0 },
-        },
-        {
-          id: 'F6',
-          assetId: 'pool',
-          label: '后院泳池',
-          placement: { mode: 'world', position: [12000, -2500], rotationDeg: 0 },
-        },
-      ],
+      walls: rectWalls(16000, 14000, { thickness: 240 }),
+      openings: [openingSpec('OP1', 'W3', 'entry_door', 8000, 1000)],
+      rooms: rectRoomRows(`
+        R_MASTER|主卧|master_bedroom|240 240 5200 4800
+        R_MBATH|主卫|bathroom|5200 240 8200 3200
+        R_TERRACE|庭院露台|terrace|8200 240 15600 5600
+      `),
+      furniture: worldFurnRows(`
+        F1|king_bed|R_MASTER|主卧大床|2600 2200|0
+        F2|double_sink|R_MBATH|双盆主卫台盆|6600 700|0
+        F3|outdoor_table|R_TERRACE|露台餐桌|11500 2600|0
+        F4|patio_chair|R_TERRACE|露台餐椅|10500 2600|90
+        F5|sun_umbrella|R_TERRACE|庭院遮阳伞|13200 2600|0
+        F6|pool||后院泳池|12000 -2500|0
+      `),
     })
 
     const shell = parseAndAlignTwin3dVisionResult(raw3d, {

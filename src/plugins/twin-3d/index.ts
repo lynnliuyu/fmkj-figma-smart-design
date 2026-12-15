@@ -7,13 +7,6 @@ import type { AppPlugin } from '@/plugins/types'
  * 严格遵循黄金数据边界——仅含建筑墙体、门窗洞口、房间区域、白模软装与光影参数，
  * 不含任何智能开关/灯光/传感器实体与商品 SKU、报价，真实设备由 Eevee `pointMap` 单源投影。
  */
-const rectPoly = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [
-  [x0, y0],
-  [x1, y0],
-  [x1, y1],
-  [x0, y1],
-]
-
 type DemoOpening = Twin3dShell['openings'][number]
 type DemoFurniture = NonNullable<Twin3dShell['furniture']>[number]
 
@@ -38,23 +31,55 @@ const win = (
   height: number,
 ): DemoOpening => ({ id, wallId, type, offsetAlongWall, width, sillHeight, height })
 
-const wallFurn = (
-  id: string,
-  assetId: string,
-  label: string,
-  roomId: string,
-  wallId: string,
-  anchor: 'start' | 'center' | 'end',
-  offsetAlongWall: number,
-  size?: DemoFurniture['size'],
-): DemoFurniture => ({
-  id,
-  assetId,
-  label,
-  roomId,
-  ...(size ? { size } : {}),
-  placement: { mode: 'wall_attach', wallId, roomId, anchor, offsetAlongWall },
-})
+const DEMO_ROOMS = [
+  ['living_dining', '客餐厅 · 开放厨房', 'living_dining', [120, 120, 4640, 6080]],
+  ['master_bedroom', '主卧', 'master_bedroom', [4760, 120, 8080, 3840]],
+  ['bathroom', '卫生间', 'bathroom', [4760, 3960, 8080, 6080], true],
+] as const
+
+const DEMO_FURNITURE = [
+  ['sofa', 'sofa_3seat', '客厅三人沙发', 'living_dining', ['W_W', 'center', 900]],
+  ['coffee_table', 'coffee_table_rect', '客厅茶几', 'living_dining', ['rel', 'demo_sofa', 550]],
+  ['tv_console', 'tv_console', '客厅电视柜', 'living_dining', ['W_MID_V', 'start', 2200]],
+  [
+    'entry_cab',
+    'entry_cabinet',
+    '入户玄关柜',
+    'living_dining',
+    ['W_S', 'start', 4200],
+    [1200, 360, 2350],
+  ],
+  [
+    'dining_table',
+    'dining_table',
+    '餐厅餐桌',
+    'living_dining',
+    ['world', 3300, 4450],
+    [1400, 800, 750],
+  ],
+  ['bed_master', 'bed_double', '主卧双人床', 'master_bedroom', ['W_N', 'center', 0]],
+  ['wardrobe_master', 'wardrobe', '主卧衣柜', 'master_bedroom', ['W_BATH_N', 'center', 0]],
+  ['bath_vanity', 'bathroom_vanity', '浴室柜', 'bathroom', ['W_BATH_N', 'end', 900]],
+] as const
+
+function buildFurniture(row: (typeof DEMO_FURNITURE)[number]): DemoFurniture {
+  const [id, assetId, name, roomId, p] = row
+  const size = row.length === 6 ? row[5] : undefined
+  const placement: DemoFurniture['placement'] =
+    p[0] === 'rel'
+      ? { mode: 'relative_to', targetItemId: p[1], relation: 'front', gap: p[2] }
+      : p[0] === 'world'
+        ? { mode: 'world', position: [p[1], p[2]], rotationDeg: 0 }
+        : { mode: 'wall_attach', wallId: p[0], roomId, anchor: p[1], offsetAlongWall: p[2] }
+  return {
+    id: `demo_${id}`,
+    assetId,
+    label: `${name}（白模）`,
+    roomId,
+    ...(size ? { size: { width: size[0], depth: size[1], height: size[2] } } : {}),
+    placement,
+  }
+}
 
 export function createDemoTwin3dShell(): Twin3dShell {
   return {
@@ -76,103 +101,22 @@ export function createDemoTwin3dShell(): Twin3dShell {
       win('WIN_BED', 'W_E', 'bay_window', 1950, 1800, 500, 1800),
       win('WIN_BATH', 'W_E', 'standard_window', 5050, 900, 1150, 1100),
     ],
-    rooms: [
-      {
-        id: 'living_dining',
-        name: '客餐厅 · 开放厨房',
-        type: 'living_dining',
-        polygon: rectPoly(120, 120, 4640, 6080),
-      },
-      {
-        id: 'master_bedroom',
-        name: '主卧',
-        type: 'master_bedroom',
-        polygon: rectPoly(4760, 120, 8080, 3840),
-      },
-      {
-        id: 'bathroom',
-        name: '卫生间',
-        type: 'bathroom',
-        isWetArea: true,
-        polygon: rectPoly(4760, 3960, 8080, 6080),
-      },
-    ],
-    furniture: [
-      wallFurn(
-        'demo_sofa',
-        'sofa_3seat',
-        '客厅三人沙发（白模）',
-        'living_dining',
-        'W_W',
-        'center',
-        900,
-      ),
-      {
-        id: 'demo_coffee_table',
-        assetId: 'coffee_table_rect',
-        label: '客厅茶几（白模）',
-        roomId: 'living_dining',
-        placement: { mode: 'relative_to', targetItemId: 'demo_sofa', relation: 'front', gap: 550 },
-      },
-      wallFurn(
-        'demo_tv_console',
-        'tv_console',
-        '客厅电视柜（白模）',
-        'living_dining',
-        'W_MID_V',
-        'start',
-        2200,
-      ),
-      wallFurn(
-        'demo_entry_cab',
-        'entry_cabinet',
-        '入户玄关柜（白模）',
-        'living_dining',
-        'W_S',
-        'start',
-        4200,
-        {
-          width: 1200,
-          depth: 360,
-          height: 2350,
-        },
-      ),
-      {
-        id: 'demo_dining_table',
-        assetId: 'dining_table',
-        label: '餐厅餐桌（白模）',
-        roomId: 'living_dining',
-        size: { width: 1400, depth: 800, height: 750 },
-        placement: { mode: 'world', position: [3300, 4450], rotationDeg: 0 },
-      },
-      wallFurn(
-        'demo_bed_master',
-        'bed_double',
-        '主卧双人床（白模）',
-        'master_bedroom',
-        'W_N',
-        'center',
-        0,
-      ),
-      wallFurn(
-        'demo_wardrobe_master',
-        'wardrobe',
-        '主卧衣柜（白模）',
-        'master_bedroom',
-        'W_BATH_N',
-        'center',
-        0,
-      ),
-      wallFurn(
-        'demo_bath_vanity',
-        'bathroom_vanity',
-        '浴室柜（白模）',
-        'bathroom',
-        'W_BATH_N',
-        'end',
-        900,
-      ),
-    ],
+    rooms: DEMO_ROOMS.map((row) => {
+      const [id, name, type, [x0, y0, x1, y1]] = row
+      return {
+        id,
+        name,
+        type,
+        ...(row.length === 5 ? { isWetArea: row[4] } : {}),
+        polygon: [
+          [x0, y0],
+          [x1, y0],
+          [x1, y1],
+          [x0, y1],
+        ],
+      }
+    }),
+    furniture: DEMO_FURNITURE.map(buildFurniture),
   }
 }
 

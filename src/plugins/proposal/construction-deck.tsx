@@ -335,20 +335,19 @@ function Overview({ ctx, no }: { ctx: Ctx; no: number }) {
   )
 }
 
+const pushBucket = <K, V>(map: Map<K, V[]>, key: K, item: V) => {
+  const list = map.get(key)
+  if (list) list.push(item)
+  else map.set(key, [item])
+}
+
 function PlanPage({ ctx, no, sheetId }: { ctx: Ctx; no: number; sheetId: string }) {
   const { d, markers, idx } = ctx
   const sheet = idx.sheetById.get(sheetId)!
   const pts = idx.pointsBySheet.get(sheetId) ?? []
   const areas = (idx.areasBySheet.get(sheetId) ?? []).map((a) => planAreaOf(a, sheet))
   const byType = new Map<string, ProposalData['points']>()
-  for (const p of pts) {
-    let list = byType.get(p.deviceType)
-    if (!list) {
-      list = []
-      byType.set(p.deviceType, list)
-    }
-    list.push(p)
-  }
+  for (const p of pts) pushBucket(byType, p.deviceType, p)
   const types = DEVICE_TYPE_ORDER.filter((t) => byType.has(t))
   return (
     <Page
@@ -654,25 +653,10 @@ export function constructionDeckPages(
   const areasBySheet = new Map<string, ProposalData['areas']>()
   for (const a of d.areas) {
     areaNameById.set(a.id, a.name)
-    if (a.sheetId) {
-      let list = areasBySheet.get(a.sheetId)
-      if (!list) {
-        list = []
-        areasBySheet.set(a.sheetId, list)
-      }
-      list.push(a)
-    }
+    if (a.sheetId) pushBucket(areasBySheet, a.sheetId, a)
   }
   const pointsBySheet = new Map<string, ProposalData['points']>()
-  for (const p of d.points) {
-    if (!p.sheetId) continue
-    let list = pointsBySheet.get(p.sheetId)
-    if (!list) {
-      list = []
-      pointsBySheet.set(p.sheetId, list)
-    }
-    list.push(p)
-  }
+  for (const p of d.points) if (p.sheetId) pushBucket(pointsBySheet, p.sheetId, p)
   const ctx: Ctx = {
     d,
     markers,

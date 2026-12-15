@@ -26,6 +26,7 @@ import {
   TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS,
 } from '@/lib/twin3d-assets'
 import { pointInTwin3dPolygon } from '@/lib/twin3d-furnishing-fallback'
+import { polygonBounds, signedPolygonArea2, type Vec2Num } from '@/lib/twin3d-geometry'
 import { resolveTwin3dShellForSheet } from '@/lib/twin3d-store'
 import type { Twin3dFloorSummary, Twin3dRoomSpec, Twin3dVec2Mm } from '@/lib/twin3d-types'
 
@@ -97,6 +98,29 @@ const DIRECT_INFERRED_TYPES = new Set([
   'closet',
 ])
 
+const ROOM_HINT_RULES: ReadonlyArray<readonly [RegExp, Twin3dRoomSpec['type']]> = [
+  [/living.*dining|客餐|кухн\p{L}*[-\s–]+гостин/iu, 'living_dining'],
+  [/vestidor|衣帽间/iu, 'closet'],
+  [/lavander[ií]a|lavadero|洗衣房?/iu, 'laundry'],
+  [/despensa|pantry|储藏间?|储物间?|家政间?|杂物间?|设备间/iu, 'utility'],
+  [/parqueo|garaje|cochera|车库/iu, 'garage'],
+  [/churrasquera|terraza|露台/iu, 'terrace'],
+  [/porche|galer[ií]a|门廊/iu, 'porch'],
+  [/piscina|游泳池|泳池|\bpool\b/iu, 'pool'],
+  [/ba[nñ]o|aseo/iu, 'bathroom'],
+  [/cocina/iu, 'kitchen'],
+]
+const LOWER_ROOM_ALIASES: Record<string, Twin3dRoomSpec['type']> = {
+  entrance: 'entry',
+  foyer: 'entry',
+  corridor: 'hallway',
+  stairs: 'hallway',
+  study: 'study',
+  theater: 'study',
+  leisure: 'study',
+  kids: 'bedroom',
+}
+
 /** Maps Eevee area types or alternative vision room type labels to Twin3D `RoomType`. */
 export function mapEeveeAreaTypeToTwinRoomType(
   areaType: string,
@@ -104,30 +128,18 @@ export function mapEeveeAreaTypeToTwinRoomType(
 ): Twin3dRoomSpec['type'] {
   const lower = areaType.trim().toLowerCase()
   const hint = `${lower} ${roomName}`.trim()
-  if (/living.*dining|客餐|кухн\p{L}*[-\s–]+гостин/iu.test(hint)) return 'living_dining'
-  if (/vestidor|衣帽间/iu.test(hint)) return 'closet'
-  if (/lavander[ií]a|lavadero|洗衣房?/iu.test(hint)) return 'laundry'
-  if (/despensa|pantry|储藏间?|储物间?|家政间?|杂物间?|设备间/iu.test(hint)) return 'utility'
-  if (/parqueo|garaje|cochera|车库/iu.test(hint)) return 'garage'
-  if (/churrasquera|terraza|露台/iu.test(hint)) return 'terrace'
-  if (/porche|galer[ií]a|门廊/iu.test(hint)) return 'porch'
-  if (/piscina|游泳池|泳池|\bpool\b/iu.test(hint)) return 'pool'
-  if (/ba[nñ]o|aseo/iu.test(hint)) return 'bathroom'
-  if (/cocina/iu.test(hint)) return 'kitchen'
+  for (const [re, type] of ROOM_HINT_RULES) if (re.test(hint)) return type
   const inferred = inferAreaType(hint)
   if (DIRECT_INFERRED_TYPES.has(inferred)) return inferred as Twin3dRoomSpec['type']
-  if (lower === 'bedroom' || inferred === 'bedroom') {
-    if (/主卧|套房|\bmaster\b|(?:главн|хозяйск)\p{L}*\s+спальн/iu.test(hint)) {
-      return 'master_bedroom'
-    }
+  if (
+    (lower === 'bedroom' || inferred === 'bedroom') &&
+    /主卧|套房|\bmaster\b|(?:главн|хозяйск)\p{L}*\s+спальн/iu.test(hint)
+  ) {
+    return 'master_bedroom'
   }
-  if (ALLOWED_ROOM_TYPES.has(lower as Twin3dRoomSpec['type'])) {
+  if (ALLOWED_ROOM_TYPES.has(lower as Twin3dRoomSpec['type']))
     return lower as Twin3dRoomSpec['type']
-  }
-  if (lower === 'entrance' || lower === 'foyer') return 'entry'
-  if (lower === 'corridor' || lower === 'stairs') return 'hallway'
-  if (lower === 'study' || lower === 'theater' || lower === 'leisure') return 'study'
-  if (lower === 'kids') return 'bedroom'
+  if (Object.hasOwn(LOWER_ROOM_ALIASES, lower)) return LOWER_ROOM_ALIASES[lower]
   if (inferred === 'entrance' || /entry|foyer/i.test(hint)) return 'entry'
   if (
     inferred === 'corridor' ||
@@ -135,15 +147,13 @@ export function mapEeveeAreaTypeToTwinRoomType(
     /corridor|hallway|aisle|stair|elevator|lift|楼梯|电梯/iu.test(hint)
   )
     return 'hallway'
-  if (ALLOWED_ROOM_TYPES.has(inferred as Twin3dRoomSpec['type'])) {
+  if (ALLOWED_ROOM_TYPES.has(inferred as Twin3dRoomSpec['type']))
     return inferred as Twin3dRoomSpec['type']
-  }
   if (/bath|toilet|\bwc\b/i.test(hint)) return 'bathroom'
   if (/kitchen|厨/i.test(hint)) return 'kitchen'
   for (const word of hint.split(/[_ -]+/)) {
-    if (ALLOWED_ROOM_TYPES.has(word as Twin3dRoomSpec['type'])) {
+    if (ALLOWED_ROOM_TYPES.has(word as Twin3dRoomSpec['type']))
       return word as Twin3dRoomSpec['type']
-    }
   }
   if (/dining|餐/i.test(hint)) return 'dining'
   if (/study|书房|办公|多功能|活动室|家庭活动|工作间|工作室/iu.test(hint)) return 'study'
@@ -447,8 +457,6 @@ export function buildTwin3dVisionPrompt(opts: {
   return lines.join('\n')
 }
 
-type Vec2Num = readonly [number, number]
-
 const GENERIC_ROOM_NAME_RE =
   /^(?:(?:room|area|space|zone|other|unknown|unnamed|untitled)[_\s#-]*\d*|(?:未命名(?:空间|房间|区域)?|未知(?:空间|房间|区域)?|其他(?:空间|区域)?|(?:房间|空间|区域)\s*\d*))$/iu
 
@@ -487,16 +495,6 @@ function roomNameSimilarity(areaName: string, visionName: string): number {
 const cross2 = (a: Vec2Num, b: Vec2Num, p: Vec2Num): number =>
   (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
 
-function signedPolygonArea2(poly: readonly Vec2Num[]): number {
-  let sum = 0
-  for (let i = 0; i < poly.length; i++) {
-    const [x1, y1] = poly[i]
-    const [x2, y2] = poly[(i + 1) % poly.length]
-    sum += x1 * y2 - y1 * x2
-  }
-  return sum
-}
-
 function polygonCentroid(poly: readonly Vec2Num[]): Vec2Num {
   let area2 = 0
   let cx = 0
@@ -512,20 +510,6 @@ function polygonCentroid(poly: readonly Vec2Num[]): Vec2Num {
   if (Math.abs(area2) > 1e-6) return [cx / (3 * area2), cy / (3 * area2)]
   const n = Math.max(1, poly.length)
   return [poly.reduce((s, p) => s + p[0], 0) / n, poly.reduce((s, p) => s + p[1], 0) / n]
-}
-
-function polygonBbox(poly: readonly Vec2Num[]) {
-  let minX = Infinity
-  let maxX = -Infinity
-  let minY = Infinity
-  let maxY = -Infinity
-  for (const [x, y] of poly) {
-    if (x < minX) minX = x
-    if (x > maxX) maxX = x
-    if (y < minY) minY = y
-    if (y > maxY) maxY = y
-  }
-  return { minX, maxX, minY, maxY }
 }
 
 function normalizeCcwPolygon(poly: readonly Vec2Num[]): Vec2Num[] {
@@ -640,8 +624,8 @@ export function computeTwin3dPolygonIntersectionArea(
   polyA: readonly Twin3dVec2Mm[],
   polyB: readonly Twin3dVec2Mm[],
 ): number {
-  const bA = polygonBbox(polyA)
-  const bB = polygonBbox(polyB)
+  const bA = polygonBounds(polyA)
+  const bB = polygonBounds(polyB)
   const ix0 = Math.max(bA.minX, bB.minX)
   const ix1 = Math.min(bA.maxX, bB.maxX)
   const iy0 = Math.max(bA.minY, bB.minY)
@@ -659,9 +643,9 @@ export function computeTwin3dPolygonIntersectionArea(
   if (trisA && trisB) {
     let total = 0
     for (const tA of trisA) {
-      const tbA = polygonBbox(tA)
+      const tbA = polygonBounds(tA)
       for (const tB of trisB) {
-        const tbB = polygonBbox(tB)
+        const tbB = polygonBounds(tB)
         if (
           tbA.maxX <= tbB.minX ||
           tbB.maxX <= tbA.minX ||
