@@ -64,7 +64,9 @@ import {
   shouldWarmupBeforeClientMorph,
 } from './client3dBootPolicy';
 import {
+  computeAdaptiveFirstPersonFov,
   FirstPersonTourRuntime,
+  publishGlobalFirstPersonTourState,
   type FirstPersonTourControlPayload,
   type FirstPersonTourRuntimeCallbacks,
 } from './firstPersonTourController';
@@ -230,6 +232,8 @@ export interface FloorPlanViewportProps {
   onFirstPersonTourHudChange?: (hud: FirstPersonTourHudSnapshot) => void;
   onFirstPersonTourActTrigger?: (actKey: FirstPersonTourSmartCueKey, actIndex: number) => void;
   onFirstPersonTourModeChange?: (active: boolean) => void;
+  /** ?fpClean=1 纯享录片模式：第一人称期间彻底隐藏 HUD、雷达小地图、标签与提示 */
+  fpClean?: boolean;
 }
 
 export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
@@ -245,7 +249,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   standby = false, warmupBeforeMorph = false, onIntroCurtainChange, onMorphActiveChange,
   onGarageDoorPhysicalOpenChange, onVehicleDoorwayStatusesChange,
   onRegisterFirstPersonTour, onFirstPersonTourHudChange, onFirstPersonTourActTrigger,
-  onFirstPersonTourModeChange,
+  onFirstPersonTourModeChange, fpClean = false,
 }) => {
   const effectiveSolarHour = solarHour ?? defaultSolarHourForTheme(theme);
 
@@ -306,6 +310,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const luxuryStageRef = useRef<FirstPersonLuxuryStageController | null>(null);
   const firstPersonTourRef = useRef<FirstPersonTourRuntime | null>(null);
   const firstPersonActiveRef = useRef(false);
+  const fpCleanRef = useRef(fpClean);
+  fpCleanRef.current = fpClean;
   const radarRef = useRef<FirstPersonRadarHandle | null>(null);
   const [fpRadarVisible, setFpRadarVisible] = useState(false);
   const [glbSwapSeq, setGlbSwapSeq] = useState(0);
@@ -1137,14 +1143,20 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
 
       if (tourPoseNow) {
+        const adaptedFov = computeAdaptiveFirstPersonFov(tourPoseNow.fov, viewportAspect);
         tourPosVec.set(tourPoseNow.position[0], tourPoseNow.position[1], tourPoseNow.position[2]);
         tourTargetVec.set(tourPoseNow.target[0], tourPoseNow.target[1], tourPoseNow.target[2]);
-        snapCameraPose(camera, controls, tourPosVec, tourTargetVec, tourPoseNow.fov, true);
-        const yawRad = Math.atan2(
-          tourPoseNow.target[0] - tourPoseNow.position[0],
-          -(tourPoseNow.target[2] - tourPoseNow.position[2]),
-        );
-        radarRef.current?.updatePose(tourPoseNow.position[0], tourPoseNow.position[2], yawRad, tourPoseNow.fov);
+        snapCameraPose(camera, controls, tourPosVec, tourTargetVec, adaptedFov, true);
+        if (!fpCleanRef.current) {
+          const yawRad = Math.atan2(
+            tourPoseNow.target[0] - tourPoseNow.position[0],
+            -(tourPoseNow.target[2] - tourPoseNow.position[2]),
+          );
+          radarRef.current?.updatePose(tourPoseNow.position[0], tourPoseNow.position[2], yawRad, adaptedFov);
+        }
+        if (tourRuntime) {
+          publishGlobalFirstPersonTourState(tourRuntime.getTelemetryState(fpCleanRef.current));
+        }
       } else if ((!isMorphRunning || camAnimIsDirectorRef.current) && camAnimRef.current.active) {
         const anim = camAnimRef.current;
         const minDur = camAnimIsDirectorRef.current ? 16 : 120;
@@ -1668,17 +1680,20 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const cbs = makeCallbacks();
       const applyPoseNow = (snapDoors: boolean) => {
         const pose = tour.getLatestPose();
+        const aspect = cam.aspect || 1.6;
+        const adaptedFov = computeAdaptiveFirstPersonFov(pose.fov, aspect);
         snapCameraPose(
           cam,
           ctrl,
           new THREE.Vector3(...pose.position),
           new THREE.Vector3(...pose.target),
-          pose.fov,
+          adaptedFov,
           true,
         );
         if (snapDoors && builtRef.current) {
           builtRef.current.syncOpeningStates(pose.doorOverrides, 1);
         }
+        publishGlobalFirstPersonTourState(tour.getTelemetryState(fpCleanRef.current));
       };
 
       if (cmd.action === 'start') {
@@ -1705,6 +1720,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
       if (cmd.action === 'stop') {
         const saved = tour.stop(cbs);
+        publishGlobalFirstPersonTourState(tour.getTelemetryState(fpCleanRef.current));
         const restoredHeroP = heroExternalProgressRef.current?.current ?? stateRef.current.heroProgress;
         if (restoredHeroP === null || restoredHeroP >= 0.985) {
           smoothedHeroProgressRef.current = restoredHeroP ?? 1;
@@ -1742,12 +1758,15 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         applyPoseNow(false);
       }
       const pNow = tour.getLatestPose();
-      radarRef.current?.updatePose(
-        pNow.position[0],
-        pNow.position[2],
-        Math.atan2(pNow.target[0] - pNow.position[0], -(pNow.target[2] - pNow.position[2])),
-        pNow.fov,
-      );
+      if (!fpCleanRef.current) {
+        radarRef.current?.updatePose(
+          pNow.position[0],
+          pNow.position[2],
+          Math.atan2(pNow.target[0] - pNow.position[0], -(pNow.target[2] - pNow.position[2])),
+          pNow.fov,
+        );
+      }
+      publishGlobalFirstPersonTourState(tour.getTelemetryState(fpCleanRef.current));
       markShadowsDirty();
       markNeedsRender(1600);
     };
@@ -2424,16 +2443,30 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       onWheel={embedHero && onHeroWheel ? (e) => { if (!heroFreeExploreRef.current && !firstPersonActiveRef.current) onHeroWheel(e.deltaY); } : undefined}
     >
       <div ref={containerRef} className="viewport-canvas" />
-      <div ref={hoverTipRef} className="powered-hover-tip" role="tooltip" style={{ opacity: 0, visibility: 'hidden' }}>
+      <div
+        ref={hoverTipRef}
+        className="powered-hover-tip"
+        role="tooltip"
+        style={{ opacity: 0, visibility: 'hidden', display: fpClean && fpRadarVisible ? 'none' : undefined }}
+      >
         <span data-role="title" className="powered-hover-tip-title" />
         <span data-role="hint" className="powered-hover-tip-hint" />
       </div>
-      <svg ref={svgOverlayRef} className="callout-svg" />
-      <div ref={labelsContainerRef} className="callout-layer" onClick={handleOverlayClick} />
+      <svg
+        ref={svgOverlayRef}
+        className="callout-svg"
+        style={fpClean && fpRadarVisible ? { display: 'none' } : undefined}
+      />
+      <div
+        ref={labelsContainerRef}
+        className="callout-layer"
+        onClick={handleOverlayClick}
+        style={fpClean && fpRadarVisible ? { display: 'none' } : undefined}
+      />
       <FirstPersonRadarMinimap
         ref={radarRef}
         compiled={compiled}
-        visible={fpRadarVisible}
+        visible={fpRadarVisible && !fpClean}
         roomJumps={resolveFreeWalkRoomJumps(compiled)}
         onSelectRoom={(roomId: FirstPersonRoomJumpId) => {
           const tour = firstPersonTourRef.current;
@@ -2447,7 +2480,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           markNeedsRender(1600);
         }}
       />
-      {!embedHero && morphHud.active && (
+      {!embedHero && !fpClean && morphHud.active && (
         <div className="morph-stage-hud glass-pill" role="status" aria-live="polite">
           <span className="morph-stage-dot" />
           <span className="morph-stage-badge">{morphHud.direction === 'to_2d' ? '3D → 2D' : '2D → 3D'}</span>

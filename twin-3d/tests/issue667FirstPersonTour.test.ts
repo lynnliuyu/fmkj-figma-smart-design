@@ -177,7 +177,8 @@ describe('Issue #667: First-Person 6-Act Smart Living Tour', () => {
     expect(ceiling180.root.visible).toBe(false);
     expect(ceiling180.isActive()).toBe(false);
     expect(ceiling180.root.children.length).toBeGreaterThanOrEqual(1);
-    expect(ceiling180.root.children.length).toBeLessThanOrEqual(2);
+    // Issue #677 建筑级贴墙边吊 + 内凹客餐/主卧灯槽 + 黑框深杯防眩筒灯与 8mm 阴影缝（合批 <= 6 FP-only DCs，俯视 0 DC）
+    expect(ceiling180.root.children.length).toBeLessThanOrEqual(6);
 
     const mesh = ceiling180.root.children[0] as THREE.Mesh;
     expect(mesh).toBeInstanceOf(THREE.Mesh);

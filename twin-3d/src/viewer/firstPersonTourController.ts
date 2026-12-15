@@ -49,6 +49,43 @@ export interface FirstPersonTourRuntimeCallbacks {
   onExitTour: () => void;
 }
 
+/** 供 4080 高帧率直录脚本轮询的只读第一人称漫游状态快照（window.__EEVEE_FP_TOUR_STATE__） */
+export interface EeveeFirstPersonTourGlobalState {
+  active: boolean;
+  actIndex: number;
+  progress: number;
+  done: boolean;
+  elapsedSec: number;
+  durationSec: number;
+  status: FirstPersonTourStatus;
+  mode: FirstPersonTourMode;
+  fpClean: boolean;
+}
+
+/**
+ * 16:9 横屏与 9:16 竖屏自适应垂直 FOV：
+ * - 横屏（aspect >= 1.1）完全保持原始设计 FOV 零改动；
+ * - 竖屏（如 9:16 = 0.5625）适度扩宽垂直 FOV（上限 78°），保证室内空间宽敞不挤、无鱼眼畸变。
+ */
+export function computeAdaptiveFirstPersonFov(baseFovDeg: number, viewportAspect: number): number {
+  if (!Number.isFinite(viewportAspect) || viewportAspect <= 0 || viewportAspect >= 1.1) {
+    return baseFovDeg;
+  }
+  const safeAspect = Math.max(0.45, viewportAspect);
+  const baseRad = (baseFovDeg * Math.PI) / 180;
+  const targetHalfHorizTan = Math.tan(baseRad * 0.5) * 1.15;
+  const adaptedRad = 2 * Math.atan(targetHalfHorizTan / safeAspect);
+  const adaptedDeg = (adaptedRad * 180) / Math.PI;
+  return Math.max(baseFovDeg, Math.min(78, Number(adaptedDeg.toFixed(2))));
+}
+
+/** 同步只读状态到 window.__EEVEE_FP_TOUR_STATE__（无副作用、SSR 安全） */
+export function publishGlobalFirstPersonTourState(state: EeveeFirstPersonTourGlobalState): void {
+  if (typeof window === 'undefined') return;
+  (window as Window & { __EEVEE_FP_TOUR_STATE__?: EeveeFirstPersonTourGlobalState }).__EEVEE_FP_TOUR_STATE__ =
+    Object.freeze({ ...state });
+}
+
 interface SmartCueScheduleItem {
   triggerSec: number;
   cueKey: FirstPersonTourSmartCueKey;
@@ -139,6 +176,26 @@ export class FirstPersonTourRuntime {
 
   getLatestPose(): FirstPersonTourPose {
     return this.latestPose;
+  }
+
+  /** 返回供 window.__EEVEE_FP_TOUR_STATE__ 暴露的实时只读遥测快照 */
+  getTelemetryState(fpClean = false): EeveeFirstPersonTourGlobalState {
+    const durationSec = Math.max(0.001, this.script.durationSec);
+    const progress =
+      this.status === 'completed'
+        ? 1
+        : Math.max(0, Math.min(1, Number((this.elapsedSec / durationSec).toFixed(4))));
+    return {
+      active: this.status !== 'idle',
+      actIndex: this.latestPose.actIndex,
+      progress,
+      done: this.status === 'completed',
+      elapsedSec: Number(this.elapsedSec.toFixed(3)),
+      durationSec: this.script.durationSec,
+      status: this.status,
+      mode: this.mode,
+      fpClean,
+    };
   }
 
   getSavedCamera(): SavedCameraSnapshot | null {

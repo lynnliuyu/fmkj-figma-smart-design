@@ -496,8 +496,8 @@ export function createResidentialCurtainSubsystem(
 
     const floorElevMm = interiorRoom?.floorElevationMm ?? 0;
     const ceilingMm = getRoomCeilingHeightMm(interiorRoom, compiled);
-    // 现代精装顶装双轨紧贴吊顶窗帘盒位置
-    const rodYmm = Math.min(ceilingMm - 45, Math.max(dim.sillHeight + dim.height + 95, ceilingMm - 95));
+    // 现代精装顶装双轨紧贴 2665mm 贴墙边吊窗帘盒底面（绝不穿出吊顶）
+    const rodYmm = Math.min(2660, ceilingMm - 45, Math.max(dim.sillHeight + dim.height + 95, ceilingMm - 95));
     const bottomYmm = dim.sillHeight > 300 ? dim.sillHeight + 28 : floorElevMm + 18;
     const fullHeightMm = Math.max(240, rodYmm - bottomYmm);
 

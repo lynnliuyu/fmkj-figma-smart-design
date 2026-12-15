@@ -101,6 +101,8 @@ let cachedWalnutFluted: LuxuryPbrTextureSet | null | undefined;
 let cachedLinenWeave: LuxuryPbrTextureSet | null | undefined;
 let cachedContactShadow: THREE.CanvasTexture | null | undefined;
 let cachedTwilightSky: THREE.CanvasTexture | null | undefined;
+let cachedCofferWash: THREE.CanvasTexture | null | undefined;
+let cachedGypsumPlaster: THREE.CanvasTexture | null | undefined;
 const cachedArtworks = new Map<number, THREE.CanvasTexture | null>();
 
 /**
@@ -683,5 +685,100 @@ export function getBlueHourTwilightTexture(): THREE.CanvasTexture | null {
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   cachedTwilightSky = tex;
+  return tex;
+}
+
+/**
+ * 9. 内凹圆角回字形灯槽柔和洗顶反射贴图（256px，同时用于 map 与 emissiveMap）：
+ * 沿圆角边缘形成真实 2700K 隐形反光灯槽余晖渐变，中心过渡至净润通透的哑光暖白石膏肌理，
+ * 彻底消除向下法线在夜间发棕发脏的问题，且 0 GPU 后处理开销。
+ */
+export function getRecessedCofferWashTexture(): THREE.CanvasTexture | null {
+  if (cachedCofferWash !== undefined) return cachedCofferWash;
+  const size = 256;
+  const res = createCanvas2D(size, size);
+  if (!res) {
+    cachedCofferWash = null;
+    return null;
+  }
+  const { canvas, ctx } = res;
+  const img = ctx.createImageData(size, size);
+  const grid = buildNoiseGrid(24, 67701);
+
+  for (let y = 0; y < size; y++) {
+    const v = (y + 0.5) / size;
+    const py = Math.abs(v - 0.5);
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size;
+      const px = Math.abs(u - 0.5);
+
+      // 圆角矩形内距离（r = 0.12），让 2700K 洗顶亮带严格沿圆角灯槽四周柔顺包覆
+      const cr = 0.12;
+      const bx = 0.5 - cr;
+      const by = 0.5 - cr;
+      const qx = px - bx;
+      const qy = py - by;
+      const signedDist =
+        Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - cr;
+      const inset = Math.max(0, -signedDist);
+
+      // 外沿 0..0.26 为灯槽向上漫射洗顶高光带，平滑余弦衰减至净白中心石膏
+      const rimGlow = Math.exp(-inset * 8.8);
+      const midBounce = Math.exp(-inset * 2.6) * 0.34;
+      const grain = (fbmTile(grid, 24, u * 10, v * 10, 3) - 0.5) * 6.5;
+
+      // 中心净润暖白石膏 (#e9e4dc) → 槽边柔暖 2700K 反光 (#fff2d8)
+      const r = Math.min(255, Math.max(0, Math.round(226 + midBounce * 18 + rimGlow * 29 + grain)));
+      const g = Math.min(255, Math.max(0, Math.round(220 + midBounce * 15 + rimGlow * 21 + grain * 0.96)));
+      const b = Math.min(255, Math.max(0, Math.round(211 + midBounce * 9 + rimGlow * 5 + grain * 0.9)));
+
+      const idx = (y * size + x) * 4;
+      img.data[idx] = r;
+      img.data[idx + 1] = g;
+      img.data[idx + 2] = b;
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = finalizeTexture(canvas, 1, 1, true);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  cachedCofferWash = tex;
+  return tex;
+}
+
+/**
+ * 10. 一体化边吊与平顶专用细腻哑光暖白石膏漆肌理（256px，无脏斑、通透克制）
+ */
+export function getGypsumPlasterCeilingTexture(): THREE.CanvasTexture | null {
+  if (cachedGypsumPlaster !== undefined) return cachedGypsumPlaster;
+  const size = 256;
+  const res = createCanvas2D(size, size);
+  if (!res) {
+    cachedGypsumPlaster = null;
+    return null;
+  }
+  const { canvas, ctx } = res;
+  const img = ctx.createImageData(size, size);
+  const grid = buildNoiseGrid(32, 67709);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const n = fbmTile(grid, 32, u * 12, v * 12, 3);
+      const delta = (n - 0.5) * 9;
+      const idx = (y * size + x) * 4;
+      img.data[idx] = Math.min(255, Math.max(0, Math.round(240 + delta)));
+      img.data[idx + 1] = Math.min(255, Math.max(0, Math.round(236 + delta * 0.96)));
+      img.data[idx + 2] = Math.min(255, Math.max(0, Math.round(230 + delta * 0.9)));
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = finalizeTexture(canvas, 3.2, 3.2, true);
+  cachedGypsumPlaster = tex;
   return tex;
 }

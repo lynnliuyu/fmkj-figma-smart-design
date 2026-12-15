@@ -19,7 +19,12 @@ import {
   type FirstPersonTourSmartCueKey,
 } from './smart/firstPersonTour';
 import type { FirstPersonRoomJumpId } from './viewer/firstPersonFreeWalk';
-import type { FirstPersonTourControlPayload, FirstPersonTourMode } from './viewer/firstPersonTourController';
+import {
+  publishGlobalFirstPersonTourState,
+  type EeveeFirstPersonTourGlobalState,
+  type FirstPersonTourControlPayload,
+  type FirstPersonTourMode,
+} from './viewer/firstPersonTourController';
 import type { SelectedSmartDevice } from './smart/smartEffects3D';
 import type { AcMode, SecurityArmMode, SmartHomeState } from './smart/smartHomeTypes';
 import { buildItemFocusTargetMm } from './viewer/deviceFocusCamera';
@@ -87,6 +92,7 @@ declare global {
       setFirstPersonMode: (mode: FirstPersonTourMode) => void;
       jumpFirstPersonRoom: (roomId: FirstPersonRoomJumpId) => void;
     };
+    __EEVEE_FP_TOUR_STATE__?: EeveeFirstPersonTourGlobalState;
   }
 }
 
@@ -133,6 +139,7 @@ function parseInitialUrlConfig() {
       autoPlayMorph: true, syncParam: null as string | null, syncMode: 'optimistic_confirmed' as EngineSyncMode,
       sandboxMode: false, rawSearch: '',
       hudMode: 'default' as HudChromeMode, hideAllUi: false,
+      fpClean: false, autoTour: false,
       wsUrl: null as string | null, embed: null as string | null,
       embedMode: 'standalone' as EeveeEmbedMode, originParam: null as string | null, initialAssetLab: false,
     };
@@ -143,7 +150,9 @@ function parseInitialUrlConfig() {
     ? (embedRaw as EeveeEmbedMode) : embedRaw === 'iframe' || embedRaw === 'postmessage' ? 'design' : 'standalone';
   const shareMode: ShareViewMode = resolveShareViewMode(p, embedMode);
   const hudMode: HudChromeMode = resolveHudChromeMode(p);
-  const hideAllUi = shouldHideAllUiControls(p);
+  const fpClean = p.get('fpClean') === '1' || p.get('fpClean') === 'true';
+  const autoTour = p.get('autoTour') === '1' || p.get('autoTour') === 'true';
+  const hideAllUi = shouldHideAllUiControls(p) || (fpClean && autoTour);
   const initialAssetLab = p.get('mode') === 'asset-lab';
   const bootPlan = resolveInitialBootPlan(p, embedMode, DEMO_FLOOR_PLANS, initialAssetLab);
   const themeParam = p.get('theme');
@@ -155,27 +164,34 @@ function parseInitialUrlConfig() {
   const syncParam = p.get('sync');
   const wsUrl = p.get('ws');
   const viewParam = p.get('view');
-  const initialViewDimension: ViewDimensionMode = viewParam === '2d' || viewParam === '3d' ? viewParam : embedMode === 'hero' ? '2d' : '3d';
+  const initialViewDimension: ViewDimensionMode = autoTour
+    ? '3d'
+    : viewParam === '2d' || viewParam === '3d'
+      ? viewParam
+      : embedMode === 'hero'
+        ? '2d'
+        : '3d';
   const directorFlags = resolveInitialUrlDirectorFlags(p, embedMode);
   const syncMode: EngineSyncMode = resolveEngineSyncMode({ syncParam, embedMode, wsUrl, shareMode });
   const sandboxMode = isSandboxZeroWritebackMode({ embedMode, shareMode, wsUrl });
-  const initialWifiCoverageVisible = !shouldHideWifiCoverageByDefault({ embedMode, shareMode });
+  const initialWifiCoverageVisible = autoTour ? false : !shouldHideWifiCoverageByDefault({ embedMode, shareMode });
 
   return {
     shareMode, shareTitle: p.get('title') ?? undefined,
     initialPlan: bootPlan.initialPlan, awaitHostProject: bootPlan.awaitHostProject,
-    initialTheme: (themeParam && THEMES.has(themeParam) ? themeParam : embedMode === 'hero' ? 'sunny' : 'night') as StudioTheme,
+    initialTheme: (themeParam && THEMES.has(themeParam) ? themeParam : autoTour ? 'night' : embedMode === 'hero' ? 'sunny' : 'night') as StudioTheme,
     initialWeather: (weatherParam && WEATHERS.has(weatherParam) ? weatherParam : 'clear') as WeatherType,
-    initialSolarHour: Number.isFinite(parsedHour) && parsedHour >= 0 && parsedHour <= 24 ? parsedHour : undefined,
+    initialSolarHour: Number.isFinite(parsedHour) && parsedHour >= 0 && parsedHour <= 24 ? parsedHour : autoTour ? 21.3 : undefined,
     ...directorFlags,
+    initialShowAnnotations: autoTour || fpClean ? false : directorFlags.initialShowAnnotations,
     initialWifiCoverageVisible,
     initialLightingDesignMode: (lightingParam === 'no_main_light' || lightingParam === 'main_light' ? lightingParam : undefined) as LightingDesignMode | undefined,
     initialAcDesignMode: (acParam === 'central' || acParam === 'wall_split' ? acParam : undefined) as AcDesignMode | undefined,
     initialQuality: (perfParam && PERF_PROFILES.has(perfParam) ? perfParam : 'auto') as RenderQualityProfile,
     initialViewDimension,
-    autoPlayMorph: initialViewDimension === '3d' && p.get('intro') !== '0' && p.get('intro') !== 'false',
+    autoPlayMorph: !autoTour && initialViewDimension === '3d' && p.get('intro') !== '0' && p.get('intro') !== 'false',
     syncParam, syncMode, sandboxMode, rawSearch: window.location.search,
-    hudMode, hideAllUi,
+    hudMode, hideAllUi, fpClean, autoTour,
     wsUrl, embed: embedRaw, embedMode, originParam: p.get('origin'), initialAssetLab,
   };
 }
@@ -247,6 +263,8 @@ export const App: React.FC = () => {
   const pendingDirectorPoseRef = useRef<NormalizedDirectorCameraPose | null | undefined>(undefined);
   const firstPersonTourHandlerRef = useRef<((cmd: FirstPersonTourControlPayload) => void) | null>(null);
   const pendingFirstPersonCmdRef = useRef<FirstPersonTourControlPayload | null>(null);
+  const autoTourStartedRef = useRef(false);
+  const [glbReadyForAutoTour, setGlbReadyForAutoTour] = useState(false);
   const lastTourReqSeqRef = useRef(0);
   const [tourHud, setTourHud] = useState<FirstPersonTourHudSnapshot | null>(null);
   const tourPreSnapshotRef = useRef<{
@@ -838,7 +856,43 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleLoadingProgress = useCallback((progress: GlbLoadingProgressSnapshot) => engine.emitLoadingProgress(progress), [engine]);
+  // 挂载即暴露初始只读 window.__EEVEE_FP_TOUR_STATE__，供 4080 录制脚本从 t=0 精准轮询
+  useEffect(() => {
+    publishGlobalFirstPersonTourState({
+      active: false,
+      actIndex: 0,
+      progress: 0,
+      done: false,
+      elapsedSec: 0,
+      durationSec: 32,
+      status: 'idle',
+      mode: 'story',
+      fpClean: urlConfig.fpClean,
+    });
+  }, [urlConfig.fpClean]);
+
+  // ?autoTour=1 纯享录片模式：场景与 GLB 预热就绪后自动切入夜晚 21:18 第 1→6 幕平滑播放并定格
+  useEffect(() => {
+    if (!urlConfig.autoTour || autoTourStartedRef.current) return;
+    const triggerStart = () => {
+      if (autoTourStartedRef.current) return;
+      autoTourStartedRef.current = true;
+      dispatchTourControl({ action: 'start' });
+    };
+    const delayMs = glbReadyForAutoTour ? 320 : 1200;
+    const timer = window.setTimeout(triggerStart, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [urlConfig.autoTour, glbReadyForAutoTour, dispatchTourControl]);
+
+  const handleLoadingProgress = useCallback(
+    (progress: GlbLoadingProgressSnapshot) => {
+      engine.emitLoadingProgress(progress);
+      if (progress.percent >= 100) {
+        setGlbReadyForAutoTour(true);
+      }
+    },
+    [engine],
+  );
   const handleRegisterHeroWake = useCallback((wakeFn: (() => void) | null) => { heroWakeRef.current = wakeFn; }, []);
   const handleRegisterExportPng = useCallback((fn: (() => void) | null) => { exportRenderRef.current = fn; }, []);
   const handleRegisterCaptureSnapshot = useCallback((fn: ((maxWidth?: number) => SnapshotCaptureResult | null) | null) => { captureSnapshotRef.current = fn; }, []);
@@ -964,8 +1018,10 @@ export const App: React.FC = () => {
   } : undefined;
 
   const isFirstPersonTourActive = Boolean(tourHud?.active);
+  const suppressUiForFpClean = urlConfig.fpClean && (isFirstPersonTourActive || urlConfig.autoTour);
   const renderSmartPanel =
     !isFirstPersonTourActive &&
+    !suppressUiForFpClean &&
     shouldRenderSmartControlPanel({
       embedMode: effectiveEmbedMode,
       awaitHostProject: isAwaitingHostPlan,
@@ -973,6 +1029,7 @@ export const App: React.FC = () => {
     });
   const renderLegacyHud =
     !isFirstPersonTourActive &&
+    !suppressUiForFpClean &&
     shouldRenderLegacyHudOverlay({
       embedMode: effectiveEmbedMode,
       hudMode: effectiveHudMode,
@@ -1063,6 +1120,7 @@ export const App: React.FC = () => {
         onFirstPersonTourHudChange={handleFirstPersonTourHudChange}
         onFirstPersonTourActTrigger={handleFirstPersonTourActTrigger}
         onFirstPersonTourModeChange={handleFirstPersonTourModeChange}
+        fpClean={urlConfig.fpClean}
       />
       {mountBootCurtain && (
         <div className={`client-3d-boot-curtain${showBootCurtain ? ' is-visible' : ' is-hidden'}`} data-stage={isAwaitingHostPlan ? 'awaiting-project' : 'warming-up'} aria-live="polite">
@@ -1224,7 +1282,7 @@ export const App: React.FC = () => {
           />
         </Suspense>
       )}
-      {tourHud && tourHud.active && (
+      {tourHud && tourHud.active && !urlConfig.fpClean && (
         <FirstPersonTourHud
           hud={tourHud}
           isHeroEmbed={isHeroEmbed}

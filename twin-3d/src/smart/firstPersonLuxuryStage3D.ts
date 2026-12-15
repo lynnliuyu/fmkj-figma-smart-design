@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { clamp, mm } from '../core/geometryUtils';
 import { facingToRotationY, getOpeningDimensions, getWallGeometry } from '../core/placementSolver';
 import type { CompiledFloorPlan, ResolvedItem, RoomSpec, RoomType, StudioTheme } from '../core/types';
+import { getFirstPersonCeilingHeightAtM } from './firstPersonCeiling3D';
 import {
   getBlueHourTwilightTexture,
   getContactShadowTexture,
@@ -363,20 +364,24 @@ export function createFirstPersonLuxuryStageController(
       pushTransformed(bedStyleParts, pillow, [cx, 0.68, cz], masterBed.rotationRad + px * 0.16, false, -0.24);
     }
 
-    // 主卧床头左右双球玻璃吊灯（FP 专属，对标参考 1 frame-05 双球吊灯！）
+    // 主卧床头左右双球玻璃吊灯（FP 专属，对标参考 1 frame-05 双球吊灯！吊杆垂直精准穿入真实吊顶零悬浮）
     const pendantOffsetX = bedW * 0.5 + 0.31;
     const pendantForwardZ = -bedD * 0.5 + 0.34;
     for (const side of [-1, 1] as const) {
       const [px, pz] = localToWorldXZ(masterBed, side * pendantOffsetX, pendantForwardZ);
-      // 顶盘 + 极细拉丝香槟金吊杆
-      const canopy = new THREE.CylinderGeometry(0.045, 0.045, 0.018, 12);
-      pushTransformed(brassFixtureParts, canopy, [px, 2.665, pz], 0, false);
-      const rodLen = 1.06;
+      const ceilY = getFirstPersonCeilingHeightAtM(compiled, px, pz);
+      // 紧贴吊顶底面的香槟金吸顶灯盘 + 垂直精准穿顶极细吊杆
+      const canopy = new THREE.CylinderGeometry(0.048, 0.048, 0.018, 14);
+      pushTransformed(brassFixtureParts, canopy, [px, ceilY - 0.008, pz], 0, false);
+      const ringCenterY = 1.48;
+      const rodBottomY = ringCenterY + 0.112;
+      const rodTopY = ceilY + 0.004;
+      const rodLen = Math.max(0.2, rodTopY - rodBottomY);
       const rod = new THREE.CylinderGeometry(0.0045, 0.0045, rodLen, 8);
-      pushTransformed(brassFixtureParts, rod, [px, 2.66 - rodLen * 0.5, pz], 0, false);
-      // 精致椭圆金属灯环（双柱细边 + 上下弧环近似）
+      pushTransformed(brassFixtureParts, rod, [px, rodBottomY + rodLen * 0.5, pz], 0, false);
+      // 精致椭圆金属灯环
       const ring = new THREE.TorusGeometry(0.115, 0.0055, 8, 22);
-      pushTransformed(brassFixtureParts, ring, [px, 1.48, pz], masterBed.rotationRad, false);
+      pushTransformed(brassFixtureParts, ring, [px, ringCenterY, pz], masterBed.rotationRad, false);
       // 双颗发光奶白磨砂玻璃圆球（上下叠放）
       const gTop = new THREE.SphereGeometry(0.068, 14, 12);
       pushTransformed(globeFixtureParts, gTop, [px, 1.545, pz], 0, false);
@@ -507,11 +512,14 @@ export function createFirstPersonLuxuryStageController(
     const bowl = new THREE.CylinderGeometry(0.095, 0.062, 0.12, 14);
     pushTransformed(propsDarkParts, bowl, [dx, tableTopY + 0.06, dz], 0, false);
 
-    // 餐桌上方高定香槟金飞碟暖光吊灯（FP 专属，对标参考 1 frame-07；双面旋压香槟金碟罩内含暖反光）
+    // 餐桌上方高定香槟金飞碟暖光吊灯（FP 专属，吊杆垂直精准穿入内凹主顶并带香槟金吸顶灯盘）
     const pendantY = 2.1;
-    const rodH = 2.66 - pendantY;
+    const diningCeilY = getFirstPersonCeilingHeightAtM(compiled, dx, dz);
+    const diningCanopy = new THREE.CylinderGeometry(0.052, 0.052, 0.018, 14);
+    pushTransformed(brassFixtureParts, diningCanopy, [dx, diningCeilY - 0.008, dz], 0, false);
+    const rodH = Math.max(0.24, diningCeilY + 0.004 - (pendantY + 0.072));
     const rod = new THREE.CylinderGeometry(0.0045, 0.0045, rodH, 8);
-    pushTransformed(brassFixtureParts, rod, [dx, pendantY + rodH * 0.5, dz], 0, false);
+    pushTransformed(brassFixtureParts, rod, [dx, pendantY + 0.072 + rodH * 0.5, dz], 0, false);
     const saucer = new THREE.ConeGeometry(0.24, 0.058, 24, 1, true);
     pushTransformed(brassFixtureParts, saucer, [dx, pendantY + 0.042, dz], 0, false);
     const saucerCap = new THREE.CylinderGeometry(0.032, 0.044, 0.024, 14);
