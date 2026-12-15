@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Check, Clock, Coins, Copy, Gift, HeartHandshake, History } from 'lucide-react'
 
@@ -100,6 +100,16 @@ export function MembershipClient({
   const [pending, startTransition] = useTransition()
   const [claimingTaskId, setClaimingTaskId] = useState<string | null>(null)
   const [copiedRemark, setCopiedRemark] = useState(false)
+  const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyResetTimerRef.current !== null) {
+        clearTimeout(copyResetTimerRef.current)
+        copyResetTimerRef.current = null
+      }
+    }
+  }, [])
 
   const accountRemark = initial.accountRemark?.trim() || ''
   const twin3dCost = initial.twin3dGenerateCost ?? TWIN_3D_GENERATE_DEFAULT_COST
@@ -125,7 +135,13 @@ export function MembershipClient({
       }
       setCopiedRemark(true)
       showToast({ body: `已复制账号备注「${accountRemark}」，转账时直接粘贴即可` })
-      window.setTimeout(() => setCopiedRemark(false), 2200)
+      if (copyResetTimerRef.current !== null) {
+        clearTimeout(copyResetTimerRef.current)
+      }
+      copyResetTimerRef.current = setTimeout(() => {
+        copyResetTimerRef.current = null
+        setCopiedRemark(false)
+      }, 2200)
     } catch {
       showToast({ body: `复制失败，请手动填写：${accountRemark}`, type: 'error' })
     }

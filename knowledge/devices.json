@@ -80,6 +80,24 @@
   ],
   "deviceTypes": [
     {
+      "value": "ev-charger",
+      "name": "电动汽车充电桩",
+      "category": "other",
+      "symbol": "other",
+      "symbolSvg": "/point-symbols/other.svg",
+      "keys": null,
+      "keywordPattern": "充电桩|家充|wallbox|evse|ev charger"
+    },
+    {
+      "value": "garage-door-ctrl",
+      "name": "车库门控制器",
+      "category": "other",
+      "symbol": "other",
+      "symbolSvg": "/point-symbols/other.svg",
+      "keys": null,
+      "keywordPattern": "车库门|车库卷帘|garage[ _-]door"
+    },
+    {
       "value": "switch-4",
       "name": "四开",
       "category": "switch",
@@ -390,27 +408,27 @@
     {
       "value": "entrance",
       "label": "玄关",
-      "keywordPattern": "玄关|门厅|入户"
+      "keywordPattern": "玄关|门厅|入户|прихож"
     },
     {
       "value": "living",
       "label": "客厅",
-      "keywordPattern": "客厅|起居|会客"
+      "keywordPattern": "客厅|起居|会客|гостин"
     },
     {
       "value": "dining",
       "label": "餐厅",
-      "keywordPattern": "餐厅|餐"
+      "keywordPattern": "餐厅|餐|столов"
     },
     {
       "value": "kitchen",
       "label": "厨房",
-      "keywordPattern": "厨房|厨|西厨|中厨"
+      "keywordPattern": "厨房|厨|кухн"
     },
     {
       "value": "bedroom",
       "label": "卧室",
-      "keywordPattern": "卧|客房|房间|老人房"
+      "keywordPattern": "卧|客房|房间|老人房|спальн"
     },
     {
       "value": "kids",
@@ -425,17 +443,32 @@
     {
       "value": "bathroom",
       "label": "卫生间",
-      "keywordPattern": "卫|洗手间|浴室|厕|淋浴"
+      "keywordPattern": "卫|洗手间|浴室|厕|淋浴|ванн|сануз"
     },
     {
       "value": "balcony",
       "label": "阳台",
-      "keywordPattern": "阳台|露台|花园|晾晒"
+      "keywordPattern": "阳台|花园|晾晒|балкон"
+    },
+    {
+      "value": "terrace",
+      "label": "露台",
+      "keywordPattern": "露台|веранд|террас"
+    },
+    {
+      "value": "porch",
+      "label": "门廊",
+      "keywordPattern": "门廊|外廊|крыльц|крылец"
+    },
+    {
+      "value": "laundry",
+      "label": "洗衣房",
+      "keywordPattern": "洗衣|洗烘|постироч|прачеч"
     },
     {
       "value": "corridor",
       "label": "过道",
-      "keywordPattern": "过道|走廊|走道|廊"
+      "keywordPattern": "过道|走廊|走道|过厅|廊|холл|коридор"
     },
     {
       "value": "stairs",
@@ -445,7 +478,7 @@
     {
       "value": "closet",
       "label": "衣帽间",
-      "keywordPattern": "衣帽|衣柜间|更衣"
+      "keywordPattern": "衣帽|衣柜间|更衣|гардероб"
     },
     {
       "value": "theater",
@@ -460,12 +493,12 @@
     {
       "value": "garage",
       "label": "车库",
-      "keywordPattern": "车库"
+      "keywordPattern": "车库|гараж"
     },
     {
       "value": "utility",
       "label": "设备间",
-      "keywordPattern": "设备|储藏|杂物|洗衣|家政"
+      "keywordPattern": "设备|锅炉|功能间|储藏|杂物|家政|котельн"
     },
     {
       "value": "other",

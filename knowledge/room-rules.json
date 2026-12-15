@@ -20,6 +20,99 @@
     "cameraPerFloor": 2
   },
   "rooms": {
+    "terrace": {
+      "areaType": "terrace",
+      "label": "露台",
+      "needs": [
+        {
+          "label": "照明",
+          "level": "core",
+          "levelLabel": "必备",
+          "reason": "露台夜间照明",
+          "matchingDevices": [
+            "spotlight",
+            "track-light",
+            "downlight",
+            "ceiling-light",
+            "pendant-light",
+            "wall-light",
+            "panel-light",
+            "light-strip",
+            "other-light"
+          ]
+        },
+        {
+          "label": "智能开关 / 面板",
+          "level": "core",
+          "levelLabel": "必备",
+          "reason": "灯光可本地控制，也能接入场景",
+          "matchingDevices": ["switch-1", "switch-2", "switch-3", "switch-4", "touch-panel"]
+        }
+      ],
+      "scenes": ["露台用餐：开启餐桌和通道照明"]
+    },
+    "porch": {
+      "areaType": "porch",
+      "label": "门廊",
+      "needs": [
+        {
+          "label": "照明",
+          "level": "core",
+          "levelLabel": "必备",
+          "reason": "照亮入户台阶和门口",
+          "matchingDevices": [
+            "spotlight",
+            "track-light",
+            "downlight",
+            "ceiling-light",
+            "pendant-light",
+            "wall-light",
+            "panel-light",
+            "light-strip",
+            "other-light"
+          ]
+        },
+        {
+          "label": "智能开关 / 面板",
+          "level": "core",
+          "levelLabel": "必备",
+          "reason": "灯光可本地控制，也能接入场景",
+          "matchingDevices": ["switch-1", "switch-2", "switch-3", "switch-4", "touch-panel"]
+        }
+      ],
+      "scenes": ["门廊迎宾：访客到达后点亮门口照明"]
+    },
+    "laundry": {
+      "areaType": "laundry",
+      "label": "洗衣房",
+      "needs": [
+        {
+          "label": "照明",
+          "level": "core",
+          "levelLabel": "必备",
+          "reason": "洗烘和整理衣物时的操作照明",
+          "matchingDevices": [
+            "spotlight",
+            "track-light",
+            "downlight",
+            "ceiling-light",
+            "pendant-light",
+            "wall-light",
+            "panel-light",
+            "light-strip",
+            "other-light"
+          ]
+        },
+        {
+          "label": "水浸传感器",
+          "level": "recommended",
+          "levelLabel": "推荐",
+          "reason": "洗衣机或排水口漏水及时告警",
+          "matchingDevices": ["water-sensor"]
+        }
+      ],
+      "scenes": ["洗衣防漏：检测到积水时推送告警"]
+    },
     "entrance": {
       "areaType": "entrance",
       "label": "玄关",

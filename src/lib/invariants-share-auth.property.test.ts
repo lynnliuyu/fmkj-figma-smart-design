@@ -284,7 +284,12 @@ describe('Share & Auth 性质测试：脱敏零泄露、鉴权阻断、HMAC 无�
       'vbscript:msgbox(1)',
       'data:text/html,<script>alert(1)</script>',
       'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==',
+      'data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9ImFsZXJ0KDEpIi8+',
+      'data:image/svg+xml;utf8,<svg onload="alert(1)"/>',
       '//evil.attacker.com/xss.png',
+      '//api/media/file/public-plan.png',
+      `//api/media/file/mcp-floor-${ownProjectId}-1700000001.png`,
+      '//demo-plans/gy-1f-light.png',
       'file:///etc/passwd',
       '/etc/passwd',
       '../secret.png',
@@ -306,7 +311,9 @@ describe('Share & Auth 性质测试：脱敏零泄露、鉴权阻断、HMAC 无�
       '/demo-plans/a%0d%0ab.png',
       '/demo-plans/sub/plan.png',
       'https://evil.com/api/media/file/%2e%2e/secret.png',
-      'https://evil.com/demo-plans/%2e%2e/secret.png',
+      'https://evil.com//api/media/file/%2e%2e/secret.png',
+      'https://evil.com//demo-plans/%2e%2e/secret.png',
+      'https://evil.com//demo-plans/sub/plan.png',
     ]
 
     for (const url of adversarialUrls) {
@@ -315,9 +322,17 @@ describe('Share & Auth 性质测试：脱敏零泄露、鉴权阻断、HMAC 无�
       expect(toShareBackdropUrl(token, url, ownProjectId), `backdrop 应拒绝: ${url}`).toBeNull()
     }
 
-    // 跨项目私有图纸：语法上可提取文件名，但 toShareBackdropUrl 必须因归属不匹配返回 null 严格拦截
-    const crossProjectUrl = `/api/media/file/mcp-floor-${otherProjectId}-1700000000.png`
-    expect(toShareBackdropUrl(token, crossProjectUrl, ownProjectId)).toBeNull()
+    // 跨项目私有图纸（含绝对 URL 双斜杠/多斜杠与大小写变体）：必须全部归一校验并拦截返回 null (#673)
+    const crossProjectVariants = [
+      `/api/media/file/mcp-floor-${otherProjectId}-1700000000.png`,
+      `/api//media/file/mcp-floor-${otherProjectId}-1700000000.png`,
+      `https://fmkj.top//api/media/file/mcp-floor-${otherProjectId}-1700000000.png`,
+      `https://fmkj.top///api//media///file/mcp-floor-${otherProjectId}-1700000000.png`,
+      `HTTPS://fmkj.top//API/MEDIA/FILE/mcp-floor-${otherProjectId}-1700000000.png`,
+    ]
+    for (const url of crossProjectVariants) {
+      expect(toShareBackdropUrl(token, url, ownProjectId), `跨项目私图应拦截: ${url}`).toBeNull()
+    }
 
     // 250 组随机编码路径穿越与控制字符 fuzzing
     const badFragments = ['..', '%2e%2e', '%2E%2e', '%2f', '%5c', '%00', '%0d', '%0a', '/', '\\']
@@ -330,19 +345,36 @@ describe('Share & Auth 性质测试：脱敏零泄露、鉴权阻断、HMAC 无�
       expect(toShareBackdropUrl(token, fuzzed, ownProjectId)).toBeNull()
     }
 
-    // 合法本项目的私有图纸必须正确改写为代理路由；公开媒体与合法 demo-plan 放行
+    // 合法本项目的私有图纸（含绝对 URL //api/media/file/ 归一）必须正确改写为代理路由；公开媒体与合法 demo-plan 归一放行
     const ownFile = `mcp-floor-${ownProjectId}-1700000001.png`
+    const expectedProxy = `/api/share/${token}/twin-3d/backdrop?file=${encodeURIComponent(ownFile)}`
     expect(toShareBackdropUrl(token, `/api/media/file/${ownFile}`, ownProjectId)).toBe(
-      `/api/share/${token}/twin-3d/backdrop?file=${encodeURIComponent(ownFile)}`,
+      expectedProxy,
     )
+    expect(
+      toShareBackdropUrl(token, `https://fmkj.top//api/media/file/${ownFile}`, ownProjectId),
+    ).toBe(expectedProxy)
     expect(toShareBackdropUrl('   ', `/api/media/file/${ownFile}`, ownProjectId)).toBeNull()
     expect(toShareBackdropUrl(token, '/api/media/file/public-plan.webp', ownProjectId)).toBe(
       '/api/media/file/public-plan.webp',
     )
+    expect(
+      toShareBackdropUrl(
+        token,
+        'https://fmkj.top//api/media/file/public-plan.webp?width=1200',
+        ownProjectId,
+      ),
+    ).toBe('https://fmkj.top/api/media/file/public-plan.webp?width=1200')
+    expect(
+      toShareBackdropUrl(token, 'https://fmkj.top//demo-plans/gy-1f-light.png', ownProjectId),
+    ).toBe('https://fmkj.top/demo-plans/gy-1f-light.png')
     expect(toShareBackdropUrl(token, '/demo-plans/gy-1f-light.png', ownProjectId)).toBe(
       '/demo-plans/gy-1f-light.png',
     )
     expect(toShareBackdropUrl(token, '/blank-sheet.svg', ownProjectId)).toBe('/blank-sheet.svg')
+    expect(
+      toShareBackdropUrl(token, 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', ownProjectId),
+    ).toBe('data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==')
   })
 
   it('性质 5（≥250 组）：collectProjectBackdropAllowlist 面对任意畸形/损坏 pointMap & twin3d 永不崩溃，且跨项目 mcp-floor-* 零混入', () => {

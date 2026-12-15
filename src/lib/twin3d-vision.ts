@@ -143,10 +143,18 @@ export const TWIN3D_VISION_MIN_FALLBACK_BUDGET_MS = 20_000
 /** @deprecated 保留导出兼容历史引用；现改由主候选 120s 硬切 + 最小剩余预算 20s 控制回退。 */
 export const TWIN3D_VISION_RETRY_CUTOFF_MS = Math.floor(TWIN3D_VISION_TIMEOUT_MS / 2)
 
+export type Twin3dVisionAttemptRecord = {
+  modelId: string
+  durationMs: number
+  ok: boolean
+}
+
 export type ExtractTwin3dResult = {
   shell: Twin3dShell
   modelId: string
   durationMs: number
+  usedFallback: boolean
+  attempts: Twin3dVisionAttemptRecord[]
 }
 
 /** Runs the configured vision model on the project floorplan and returns a normalized `Twin3dShell`. */
@@ -204,8 +212,9 @@ export async function extractTwin3dShellFromFloorplan(opts: {
     totalTimeoutMs,
   )
 
+  const attempts: Twin3dVisionAttemptRecord[] = []
   let response: Awaited<ReturnType<typeof callVision>> = null
-  let fallbackTriggered = false
+  let usedFallback = false
   try {
     for (let i = 0; i < candidates.length; i++) {
       const elapsedMs = Date.now() - startedAt
@@ -217,17 +226,17 @@ export async function extractTwin3dShellFromFloorplan(opts: {
             modelId: candidate.id,
             remainingMs: Math.max(0, remainingMs),
             minFallbackBudgetMs,
-            fallbackTriggered: false,
+            usedFallback: false,
           })
           break
         }
-        fallbackTriggered = true
+        usedFallback = true
         console.info('[twin3d-vision] fallback switch', {
           fromModelId: candidates[i - 1]?.id ?? null,
           toModelId: candidate.id,
           attempt: i + 1,
           remainingMs,
-          fallbackTriggered: true,
+          usedFallback: true,
         })
       }
 
@@ -266,8 +275,14 @@ export async function extractTwin3dShellFromFloorplan(opts: {
         if (attemptTimer) clearTimeout(attemptTimer)
       }
 
-      const attemptDurationMs = response?.durationMs ?? Date.now() - attemptStartedAt
-      if (response?.text) break
+      const attemptDurationMs = Math.max(0, response?.durationMs ?? Date.now() - attemptStartedAt)
+      const ok = Boolean(response?.text)
+      attempts.push({
+        modelId: response?.model.id ?? candidate.id,
+        durationMs: attemptDurationMs,
+        ok,
+      })
+      if (ok) break
 
       const nextRemainingMs = totalTimeoutMs - (Date.now() - startedAt)
       const willFallback =
@@ -291,7 +306,8 @@ export async function extractTwin3dShellFromFloorplan(opts: {
     console.warn('[twin3d-vision] empty response', {
       models: candidates.map((m) => m.id),
       durationMs: Date.now() - startedAt,
-      fallbackTriggered,
+      usedFallback,
+      attempts,
     })
     throw new Twin3dGenerateError(
       `视觉模型识别超时或暂不可用，本次扣除的 ${getTwin3dGenerateCost()} 积分已全额退还，请稍后重试`,
@@ -328,7 +344,8 @@ export async function extractTwin3dShellFromFloorplan(opts: {
   console.info('[twin3d-vision] ok', {
     modelId: response.model.id,
     durationMs: response.durationMs,
-    fallbackTriggered,
+    usedFallback,
+    attempts,
     walls: shell.walls.length,
     openings: shell.openings.length,
     rooms: shell.rooms?.length ?? 0,
@@ -341,5 +358,7 @@ export async function extractTwin3dShellFromFloorplan(opts: {
     shell,
     modelId: response.model.id,
     durationMs: response.durationMs,
+    usedFallback,
+    attempts,
   }
 }

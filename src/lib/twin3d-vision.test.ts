@@ -1102,10 +1102,13 @@ describe('twin3d-credits & twin3d-vision', () => {
       models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true } as never],
     })
     expect(okResult.durationMs).toBe(188_400)
+    expect(okResult.usedFallback).toBe(false)
+    expect(okResult.attempts).toEqual([{ modelId: 'gemini-4-neon', durationMs: 188_400, ok: true }])
     expect(infoSpy).toHaveBeenCalledWith('[twin3d-vision] ok', {
       modelId: 'gemini-4-neon',
       durationMs: 188_400,
-      fallbackTriggered: false,
+      usedFallback: false,
+      attempts: [{ modelId: 'gemini-4-neon', durationMs: 188_400, ok: true }],
       walls: 4,
       openings: 1,
       rooms: 1,
@@ -1115,14 +1118,15 @@ describe('twin3d-credits & twin3d-vision', () => {
     })
     const loggedObj = infoSpy.mock.calls[0]?.[1] as Record<string, unknown>
     expect(Object.keys(loggedObj).sort()).toEqual([
+      'attempts',
       'durationMs',
-      'fallbackTriggered',
       'furniture',
       'modelId',
       'openings',
       'rooms',
       'sourceHeight',
       'sourceWidth',
+      'usedFallback',
       'walls',
     ])
 
@@ -1157,6 +1161,11 @@ describe('twin3d-credits & twin3d-vision', () => {
       models: twoModels,
     })
     expect(fallbackRes.modelId).toBe('model-backup')
+    expect(fallbackRes.usedFallback).toBe(true)
+    expect(fallbackRes.attempts).toEqual([
+      { modelId: 'model-primary', durationMs: 2_000, ok: false },
+      { modelId: 'model-backup', durationMs: 15_000, ok: true },
+    ])
     expect(callVisionMock).toHaveBeenCalledTimes(2)
     expect(callVisionMock.mock.calls[0]?.[0]).toMatchObject({
       timeoutMs: TWIN3D_VISION_PRIMARY_TIMEOUT_MS,
@@ -1281,6 +1290,11 @@ describe('twin3d-credits & twin3d-vision', () => {
         maxAttempts: 1,
       })
       expect(res.modelId).toBe('gpt-6.3-astra')
+      expect(res.usedFallback).toBe(true)
+      expect(res.attempts).toEqual([
+        { modelId: 'gemini-4-neon', durationMs: 120_000, ok: false },
+        { modelId: 'gpt-6.3-astra', durationMs: 6_200, ok: true },
+      ])
       expect(res.shell.walls).toHaveLength(4)
       expect(res.shell.rooms).toHaveLength(1)
 
@@ -1297,14 +1311,18 @@ describe('twin3d-credits & twin3d-vision', () => {
         toModelId: 'gpt-6.3-astra',
         attempt: 2,
         remainingMs: 150_000,
-        fallbackTriggered: true,
+        usedFallback: true,
       })
       expect(infoSpy).toHaveBeenCalledWith(
         '[twin3d-vision] ok',
         expect.objectContaining({
           modelId: 'gpt-6.3-astra',
           durationMs: 6_200,
-          fallbackTriggered: true,
+          usedFallback: true,
+          attempts: [
+            { modelId: 'gemini-4-neon', durationMs: 120_000, ok: false },
+            { modelId: 'gpt-6.3-astra', durationMs: 6_200, ok: true },
+          ],
         }),
       )
       // 严禁在结构化日志中输出图片 base64 或密钥字段
@@ -1346,6 +1364,10 @@ describe('twin3d-credits & twin3d-vision', () => {
       await vi.advanceTimersByTimeAsync(60_000)
       const singleRes = await singleTask
       expect(singleRes.modelId).toBe('gemini-4-neon')
+      expect(singleRes.usedFallback).toBe(false)
+      expect(singleRes.attempts).toEqual([
+        { modelId: 'gemini-4-neon', durationMs: 180_000, ok: true },
+      ])
       expect(callVisionMock.mock.calls[0]?.[0]).toMatchObject({ timeoutMs: 270_000 })
     } finally {
       vi.useRealTimers()
@@ -1414,6 +1436,11 @@ describe('twin3d-credits & twin3d-vision', () => {
         minFallbackBudgetMs: 20,
       })
       expect(res.modelId).toBe('gpt-6.3-astra')
+      expect(res.usedFallback).toBe(true)
+      expect(res.attempts).toHaveLength(2)
+      expect(res.attempts[0]).toMatchObject({ modelId: 'gemini-4-neon', ok: false })
+      expect(res.attempts[0]!.durationMs).toBeGreaterThanOrEqual(20)
+      expect(res.attempts[1]).toEqual({ modelId: 'gpt-6.3-astra', durationMs: 12, ok: true })
       expect(callVisionMock).toHaveBeenCalledTimes(2)
     } finally {
       infoSpy.mockRestore()

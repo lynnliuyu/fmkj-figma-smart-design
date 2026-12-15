@@ -234,6 +234,8 @@ const makeExtractor =
       }),
       modelId: 'gemini-4-neon',
       durationMs: 420,
+      usedFallback: false,
+      attempts: [{ modelId: 'gemini-4-neon', durationMs: 420, ok: true }],
     }
   }
 
