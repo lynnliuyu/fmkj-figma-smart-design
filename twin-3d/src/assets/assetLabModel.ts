@@ -5,13 +5,20 @@ import { GLB_ASSET_OVERRIDES, loadNormalizedGlbAsset } from '../core/glbAdapter'
 
 export type ModelSource = 'glb' | 'procedural' | 'fallback' | 'loading';
 
-function release(group: THREE.Group) {
-  // The GLB adapter owns cached meshes and shared PBR textures. Only per-instance
-  // materials (e.g. automotive paint) and procedural geometry belong to the lab.
+export function releaseLabModelGroup(group: THREE.Group) {
   if (!group.userData.isGlbAsset) disposeObjectGeometries(group);
-  for (const material of group.userData.ownedMaterials ?? []) material.dispose();
-  for (const texture of group.userData.ownedTextures ?? []) texture.dispose();
+  const geos = new Set<THREE.BufferGeometry>(group.userData.ownedGeometries as THREE.BufferGeometry[] | undefined);
+  const spGeo = (group.userData.shadowProxyMesh as THREE.Mesh | undefined)?.geometry;
+  if (spGeo) geos.add(spGeo);
+  const srGeo = (group.userData.statusRingMesh as THREE.Mesh | undefined)?.geometry;
+  if (srGeo) geos.add(srGeo);
+  for (const g of geos) g.dispose();
+  for (const material of (group.userData.ownedMaterials as THREE.Material[] | undefined) ?? []) {
+    if (material && !material.userData?.sharedCachedMaterial) material.dispose();
+  }
+  for (const texture of (group.userData.ownedTextures as THREE.Texture[] | undefined) ?? []) texture.dispose();
 }
+const release = releaseLabModelGroup;
 
 export function mountLabModel(
   host: THREE.Group,
@@ -19,12 +26,7 @@ export function mountLabModel(
   materials: WhiteModelMaterials,
   onReady?: (source: ModelSource) => void
 ) {
-  let current = asset.build({
-    size: asset.defaultSize,
-    materials,
-    showEdges: false,
-    params: { assetLabDetail: true },
-  });
+  let current = asset.build({ size: asset.defaultSize, materials, showEdges: false, params: { assetLabDetail: true } });
   let disposed = false;
   host.add(current);
   const mapping = GLB_ASSET_OVERRIDES[asset.id];
@@ -35,31 +37,21 @@ export function mountLabModel(
       itemParams: asset.id === 'car_sedan' ? { bodyColor: '#e4e0d8', chargePortSide: 'left' } : undefined,
     }).then(
       (model) => {
-        if (disposed) {
-          release(model);
-          return;
-        }
+        if (disposed) { release(model); return; }
         host.remove(current);
         release(current);
         current = model;
         host.add(model);
         onReady?.('glb');
       },
-      () => {
-        if (!disposed) onReady?.('fallback');
-      }
+      () => { if (!disposed) onReady?.('fallback'); }
     );
   } else {
     onReady?.('procedural');
   }
-  return () => {
-    disposed = true;
-    host.remove(current);
-    release(current);
-  };
+  return () => { disposed = true; host.remove(current); release(current); };
 }
 
-/** The extractor's soft wash needs a solid receiver just below the projected light. */
 export function createCooktop() {
   const slab = new THREE.Mesh(
     new THREE.BoxGeometry(1.1, 0.032, 0.57),

@@ -1,210 +1,87 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { clamp, mm } from '../core/geometryUtils';
+import { buildNonDestructiveMergedBatch } from '../core/meshMerge';
 import type { CompiledFloorPlan, StudioTheme, WeatherType } from '../core/types';
-import {
-  createAtmosphereBackdrop,
-  type StudioBackdropController,
-} from './atmosphereBackdrop3D';
+import { createAtmosphereBackdrop, type StudioBackdropController } from './atmosphereBackdrop3D';
 
 export { createAtmosphereBackdrop as createStudioBackdrop, type StudioBackdropController };
 
 export interface SandboxPedestalController {
-  root: THREE.Group;
-  pedestalTopY: number;
-  pedestalBottomY: number;
+  root: THREE.Group; pedestalTopY: number; pedestalBottomY: number;
   update: (theme: StudioTheme, weather: WeatherType, elapsedSec: number) => void;
   dispose: () => void;
 }
 
-// 严丝合缝托住 55mm 厚户型楼板（楼板底面在 -0.055m，展台顶面在 -0.052m，正咬合 3mm 杜绝穿插与悬空缝隙）
 const PEDESTAL_TOP_Y = -0.052;
-// 升级为 32.8cm 博物馆级雕塑哑光石材展台（原 16.8cm 偏薄贴底 → 现多层微倒角+暗影收腰+厚实下台座）
 export const PEDESTAL_BOTTOM_Y = -0.38;
-
-const DECK_HEIGHT = 0.124; // -0.052m -> -0.176m
-const DECK_CENTER_Y = PEDESTAL_TOP_Y - DECK_HEIGHT / 2; // -0.114m
 export const PEDESTAL_DECK_MARGIN_M = 0.9;
-const DECK_CORNER_RADIUS = 0.078;
-
-const COLLAR_HEIGHT = 0.068; // -0.176m -> -0.244m（深邃暗影收腰槽，塑造上台面悬挑雕塑感）
-const SHADOW_COLLAR_Y = PEDESTAL_TOP_Y - DECK_HEIGHT - COLLAR_HEIGHT / 2; // -0.210m
-const COLLAR_INSET = 0.23;
-
-const RIM_STRIP_Y = PEDESTAL_TOP_Y - DECK_HEIGHT - 0.018; // -0.194m（贴近上台面底沿内嵌香槟微光暗槽）
-
-const LOWER_INSET = 0.15; // 下层石材底座略宽于收腰槽，形成阶梯建筑台座体量
-const LOWER_HEIGHT = 0.136; // -0.244m -> -0.380m
-const LOWER_CENTER_Y = PEDESTAL_BOTTOM_Y + LOWER_HEIGHT / 2; // -0.312m
-
+const DECK_H = 0.124, DECK_Y = PEDESTAL_TOP_Y - DECK_H / 2, DECK_R = 0.078;
+const COLLAR_H = 0.068, COLLAR_Y = PEDESTAL_TOP_Y - DECK_H - COLLAR_H / 2, COLLAR_INSET = 0.23;
+const RIM_Y = PEDESTAL_TOP_Y - DECK_H - 0.018;
+const LOWER_INSET = 0.15, LOWER_H = 0.136, LOWER_Y = PEDESTAL_BOTTOM_Y + LOWER_H / 2;
 const TOP_MARKINGS_Y = -0.0505;
 
 interface PedestalThemeStyle {
-  deckColor: number;
-  lowerColor: number;
-  collarColor: number;
-  rimColor: number;
-  rimBaseOpacity: number;
-  rimPulseAmp: number;
-  lineColor: number;
-  lineOpacity: number;
-  compassColor: number;
-  compassOpacity: number;
-  plaqueTint: number;
-  edgeVignetteStrength: number;
+  deckColor: number; lowerColor: number; collarColor: number; rimColor: number;
+  rimBaseOpacity: number; rimPulseAmp: number; lineColor: number; lineOpacity: number;
+  compassColor: number; compassOpacity: number; plaqueTint: number; edgeVignetteStrength: number;
 }
 
-// 建筑美术馆级哑光石灰岩 / 深玄武岩沙盘配色（告别死板蓝灰与泥棕，突出温润石材质感与香槟微光暗槽）
 const PEDESTAL_THEME_STYLES: Record<StudioTheme, PedestalThemeStyle> = {
-  night: {
-    deckColor: 0x2d333e,
-    lowerColor: 0x191d26,
-    collarColor: 0x090b10,
-    rimColor: 0xf6d89e,
-    rimBaseOpacity: 0.64,
-    rimPulseAmp: 0.08,
-    lineColor: 0xb4bcc8,
-    lineOpacity: 0.24,
-    compassColor: 0xebe6dc,
-    compassOpacity: 0.64,
-    plaqueTint: 0xf2ece0,
-    edgeVignetteStrength: 0.28,
-  },
-  mist: {
-    deckColor: 0x8c929a,
-    lowerColor: 0x646a73,
-    collarColor: 0x2d323a,
-    rimColor: 0xf4e8d6,
-    rimBaseOpacity: 0.28,
-    rimPulseAmp: 0.08,
-    lineColor: 0xf0efeb,
-    lineOpacity: 0.34,
-    compassColor: 0xfaf9f5,
-    compassOpacity: 0.68,
-    plaqueTint: 0xf7f5f0,
-    edgeVignetteStrength: 0.16,
-  },
-  sunny: {
-    deckColor: 0xcac6bd,
-    lowerColor: 0x918c83,
-    collarColor: 0x42403c,
-    rimColor: 0xfaf5eb,
-    rimBaseOpacity: 0.22,
-    rimPulseAmp: 0.06,
-    lineColor: 0xf7f5f0,
-    lineOpacity: 0.38,
-    compassColor: 0xffffff,
-    compassOpacity: 0.72,
-    plaqueTint: 0xffffff,
-    edgeVignetteStrength: 0.14,
-  },
-  sunset: {
-    deckColor: 0x6b5c50,
-    lowerColor: 0x443931,
-    collarColor: 0x1a1410,
-    rimColor: 0xf6c37d,
-    rimBaseOpacity: 0.62,
-    rimPulseAmp: 0.14,
-    lineColor: 0xf5dcba,
-    lineOpacity: 0.32,
-    compassColor: 0xfae7ca,
-    compassOpacity: 0.72,
-    plaqueTint: 0xfcf2e0,
-    edgeVignetteStrength: 0.22,
-  },
+  night: { deckColor: 0x2d333e, lowerColor: 0x191d26, collarColor: 0x090b10, rimColor: 0xf6d89e, rimBaseOpacity: 0.64, rimPulseAmp: 0.08, lineColor: 0xb4bcc8, lineOpacity: 0.24, compassColor: 0xebe6dc, compassOpacity: 0.64, plaqueTint: 0xf2ece0, edgeVignetteStrength: 0.28 },
+  mist: { deckColor: 0x8c929a, lowerColor: 0x646a73, collarColor: 0x2d323a, rimColor: 0xf4e8d6, rimBaseOpacity: 0.28, rimPulseAmp: 0.08, lineColor: 0xf0efeb, lineOpacity: 0.34, compassColor: 0xfaf9f5, compassOpacity: 0.68, plaqueTint: 0xf7f5f0, edgeVignetteStrength: 0.16 },
+  sunny: { deckColor: 0xcac6bd, lowerColor: 0x918c83, collarColor: 0x42403c, rimColor: 0xfaf5eb, rimBaseOpacity: 0.22, rimPulseAmp: 0.06, lineColor: 0xf7f5f0, lineOpacity: 0.38, compassColor: 0xffffff, compassOpacity: 0.72, plaqueTint: 0xffffff, edgeVignetteStrength: 0.14 },
+  sunset: { deckColor: 0x6b5c50, lowerColor: 0x443931, collarColor: 0x1a1410, rimColor: 0xf6c37d, rimBaseOpacity: 0.62, rimPulseAmp: 0.14, lineColor: 0xf5dcba, lineOpacity: 0.32, compassColor: 0xfae7ca, compassOpacity: 0.72, plaqueTint: 0xfcf2e0, edgeVignetteStrength: 0.22 },
 };
 
 const FROST_TINT = new THREE.Color(0xeceff4);
 
-/**
- * 为展台哑光石材顶面注入轻量程序化微石纹与柔和台面受光过渡（零外部贴图、零额外 Draw Call）：
- * - 台面中心承托户型处微柔和受光，靠近展台倒角外缘自然微妙收暗；
- * - 极克制微米级哑光石灰岩颗粒起伏，彻底消除单色塑料感。
- */
-function applySculptedStoneDeckShader(
-  material: THREE.MeshStandardMaterial,
-  deckHalfW: number,
-  deckHalfD: number
-): { uEdgeVignette: { value: number } } {
+function applySculptedStoneDeckShader(mat: THREE.MeshStandardMaterial, halfW: number, halfD: number) {
   const uniforms = {
-    uDeckHalfSize: { value: new THREE.Vector2(Math.max(1, deckHalfW), Math.max(1, deckHalfD)) },
+    uDeckHalfSize: { value: new THREE.Vector2(Math.max(1, halfW), Math.max(1, halfD)) },
     uEdgeVignette: { value: PEDESTAL_THEME_STYLES.night.edgeVignetteStrength },
   };
-  material.customProgramCacheKey = () => 'eevee_sculpted_stone_plinth_v1';
-  material.onBeforeCompile = (shader) => {
+  mat.customProgramCacheKey = () => 'eevee_sculpted_stone_plinth_v1';
+  mat.onBeforeCompile = (shader) => {
     shader.uniforms.uDeckHalfSize = uniforms.uDeckHalfSize;
     shader.uniforms.uEdgeVignette = uniforms.uEdgeVignette;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vPlinthLocalPos;\nvarying vec3 vPlinthLocalNorm;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vPlinthLocalPos = position;
-        vPlinthLocalNorm = normal;`
-      );
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlinthLocalPos = position;\nvPlinthLocalNorm = normal;');
     shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        varying vec3 vPlinthLocalPos;
-        varying vec3 vPlinthLocalNorm;
-        uniform vec2 uDeckHalfSize;
-        uniform float uEdgeVignette;`
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPlinthLocalPos;\nvarying vec3 vPlinthLocalNorm;\nuniform vec2 uDeckHalfSize;\nuniform float uEdgeVignette;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 plinthNormXZ = vPlinthLocalPos.xz / max(uDeckHalfSize, vec2(0.5));
         float edgeDist = length(max(abs(plinthNormXZ) - vec2(0.76), vec2(0.0))) / 0.34;
         float topMask = smoothstep(0.55, 0.92, vPlinthLocalNorm.y);
-        float sideBevel = 1.0 - topMask;
-        // 细微哑光石材微粒肌理（低对比高频，无重复格纹）
         vec2 gp = vPlinthLocalPos.xz * 7.5;
         float grain = fract(sin(dot(floor(gp * 6.0), vec2(127.1, 311.7))) * 43758.5453) * 0.5
                     + fract(sin(dot(floor(gp * 2.2), vec2(269.5, 183.3))) * 43758.5453) * 0.5;
-        float stoneMod = 0.975 + grain * 0.048;
-        // 台面柔和受光过渡 + 侧立面微垂直渐变增强雕塑厚重感
         float topGrad = mix(1.03, 1.0 - uEdgeVignette, clamp(edgeDist * edgeDist, 0.0, 1.0));
         float sideGrad = mix(0.84, 1.04, clamp((vPlinthLocalPos.y + 0.07) / 0.14, 0.0, 1.0));
-        diffuseColor.rgb *= stoneMod * mix(sideGrad, topGrad, topMask) * (1.0 - 0.03 * sideBevel);`
-      );
+        diffuseColor.rgb *= (0.975 + grain * 0.048) * mix(sideGrad, topGrad, topMask) * (1.0 - 0.03 * (1.0 - topMask));`);
   };
-  material.needsUpdate = true;
+  mat.needsUpdate = true;
   return uniforms;
 }
 
-/**
- * 展台底周柔和弥散落地接触阴影（Contact AO Shadow + 方向投射柔和融合，仅 1 Draw Call）
- */
 export function createPedestalShadow() {
-  const material = new THREE.ShadowMaterial({ opacity: 0.56, depthWrite: false });
-  material.customProgramCacheKey = () => 'eevee_pedestal_contact_ao_v2';
-  material.onBeforeCompile = (shader) => {
+  const mat = new THREE.ShadowMaterial({ opacity: 0.56, depthWrite: false });
+  mat.customProgramCacheKey = () => 'eevee_pedestal_contact_ao_v2';
+  mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec4 vDeck;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vec2 extent = vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz));
-        vDeck = vec4(position.xy * extent, 0.5 * extent - 2.65);`
-      );
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec2 extent = vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz));\nvDeck = vec4(position.xy * extent, 0.5 * extent - 2.65);');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec4 vDeck;')
-      .replace(
-        '#include <tonemapping_fragment>',
-        `vec2 q = abs(vDeck.xy) - vDeck.zw;
+      .replace('#include <tonemapping_fragment>', `vec2 q = abs(vDeck.xy) - vDeck.zw;
         float dist = length(max(q, vec2(0.0)));
-        // 三层解析落地接触暗影：紧致压缝暗影 + 展台悬挑中距柔影 + 博物馆桌面大半径弥散空气 AO
-        float tightCrease = 0.62 * exp(-dist * 7.5);
-        float midPenumbra = 0.34 * exp(-dist * dist * 1.15);
-        float wideSkirt = 0.16 * exp(-dist * dist * 0.24);
-        float ambient = clamp(tightCrease + midPenumbra + wideSkirt, 0.0, 0.96);
-        float directionalFade = exp(-dist * 1.45);
-        gl_FragColor.a = clamp(opacity * ambient + gl_FragColor.a * 0.26 * directionalFade, 0.0, 0.92);
-        #include <tonemapping_fragment>`
-      );
+        float ambient = clamp(0.62 * exp(-dist * 7.5) + 0.34 * exp(-dist * dist * 1.15) + 0.16 * exp(-dist * dist * 0.24), 0.0, 0.96);
+        gl_FragColor.a = clamp(opacity * ambient + gl_FragColor.a * 0.26 * exp(-dist * 1.45), 0.0, 0.92);
+        #include <tonemapping_fragment>`);
   };
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   ground.visible = false;
@@ -212,450 +89,212 @@ export function createPedestalShadow() {
 }
 
 export function fitPedestalShadow(ground: THREE.Mesh, compiled: CompiledFloorPlan) {
-  const bounds = compiled.boundsMm;
-  const margin = PEDESTAL_DECK_MARGIN_M + 5.2;
-  ground.position.set(mm(bounds.centerX), PEDESTAL_BOTTOM_Y - 0.003, mm(bounds.centerY));
-  ground.scale.set(mm(bounds.width) + margin, mm(bounds.depth) + margin, 1);
+  const b = compiled.boundsMm, margin = PEDESTAL_DECK_MARGIN_M + 5.2;
+  ground.position.set(mm(b.centerX), PEDESTAL_BOTTOM_Y - 0.003, mm(b.centerY));
+  ground.scale.set(mm(b.width) + margin, mm(b.depth) + margin, 1);
 }
 
-/**
- * Builds a RoundedBoxGeometry with a true XZ corner radius even when height < 2 * cornerRadius.
- * Scaling along Y preserves exact XZ corner curvature while Three.js updates vertex normals cleanly.
- */
-function createBeveledDeckGeometry(
-  width: number,
-  height: number,
-  depth: number,
-  cornerRadius: number,
-  segments = 4
-): THREE.BufferGeometry {
-  const safeRadius = Math.min(cornerRadius, width * 0.4, depth * 0.4);
-  const refHeight = Math.max(height, safeRadius * 2);
-  const geo = new RoundedBoxGeometry(width, refHeight, depth, segments, safeRadius);
-  if (refHeight > height) {
-    geo.scale(1, height / refHeight, 1);
-  }
+function createBeveledDeckGeometry(w: number, h: number, d: number, r: number, segs = 4): THREE.BufferGeometry {
+  const safeR = Math.min(r, w * 0.4, d * 0.4), refH = Math.max(h, safeR * 2);
+  const geo = new RoundedBoxGeometry(w, refH, d, segs, safeR);
+  if (refH > h) geo.scale(1, h / refH, 1);
   return geo;
 }
 
-function createScaleMarkingsGeometry(
-  houseHalfW: number,
-  houseHalfD: number,
-  frameHalfW: number,
-  frameHalfD: number,
-  y: number
-): THREE.BufferGeometry {
-  const verts: number[] = [];
-  const pushSeg = (x1: number, z1: number, x2: number, z2: number) => {
-    verts.push(x1, y, z1, x2, y, z2);
-  };
-
-  // Outer hairline framing rectangle
-  pushSeg(-frameHalfW, -frameHalfD, frameHalfW, -frameHalfD);
-  pushSeg(frameHalfW, -frameHalfD, frameHalfW, frameHalfD);
-  pushSeg(frameHalfW, frameHalfD, -frameHalfW, frameHalfD);
-  pushSeg(-frameHalfW, frameHalfD, -frameHalfW, -frameHalfD);
-
-  // Subtle corner L-brackets framing the inner house footprint
-  const bracketPad = 0.12;
-  const bx = Math.min(houseHalfW + bracketPad, frameHalfW - 0.08);
-  const bz = Math.min(houseHalfD + bracketPad, frameHalfD - 0.08);
-  const arm = 0.18;
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      const cx = sx * bx;
-      const cz = sz * bz;
-      pushSeg(cx, cz, cx - sx * arm, cz);
-      pushSeg(cx, cz, cx, cz - sz * arm);
-    }
-  }
-
-  // 1m architectural scale tick notches along the outer rim
-  const xTickCount = Math.floor(frameHalfW);
-  for (let i = -xTickCount; i <= xTickCount; i++) {
-    const tickLen = i === 0 ? 0.12 : 0.075;
-    pushSeg(i, -frameHalfD, i, -frameHalfD + tickLen);
-    pushSeg(i, frameHalfD, i, frameHalfD - tickLen);
-  }
-  const zTickCount = Math.floor(frameHalfD);
-  for (let i = -zTickCount; i <= zTickCount; i++) {
-    const tickLen = i === 0 ? 0.12 : 0.075;
-    pushSeg(-frameHalfW, i, -frameHalfW + tickLen, i);
-    pushSeg(frameHalfW, i, frameHalfW - tickLen, i);
-  }
-
+function makeLinesGeo(verts: number[]): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
   return geo;
+}
+
+function createScaleMarkingsGeometry(hW: number, hD: number, fW: number, fD: number, y: number): THREE.BufferGeometry {
+  const v: number[] = [];
+  const seg = (x1: number, z1: number, x2: number, z2: number) => { v.push(x1, y, z1, x2, y, z2); };
+  seg(-fW, -fD, fW, -fD); seg(fW, -fD, fW, fD); seg(fW, fD, -fW, fD); seg(-fW, fD, -fW, -fD);
+  const bx = Math.min(hW + 0.12, fW - 0.08), bz = Math.min(hD + 0.12, fD - 0.08);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    seg(sx * bx, sz * bz, sx * bx - sx * 0.18, sz * bz);
+    seg(sx * bx, sz * bz, sx * bx, sz * bz - sz * 0.18);
+  }
+  for (let i = -Math.floor(fW); i <= Math.floor(fW); i++) { const l = i === 0 ? 0.12 : 0.075; seg(i, -fD, i, -fD + l); seg(i, fD, i, fD - l); }
+  for (let i = -Math.floor(fD); i <= Math.floor(fD); i++) { const l = i === 0 ? 0.12 : 0.075; seg(-fW, i, -fW + l, i); seg(fW, i, fW - l, i); }
+  return makeLinesGeo(v);
 }
 
 function createNorthCompassGeometry(cx: number, y: number, cz: number): THREE.BufferGeometry {
-  const verts: number[] = [];
-  const pushSeg = (x1: number, z1: number, x2: number, z2: number) => {
-    verts.push(cx + x1, y, cz + z1, cx + x2, y, cz + z2);
-  };
-
-  // Subtle octagonal compass ring
-  const ringSegs = 12;
-  const ringR = 0.086;
-  for (let i = 0; i < ringSegs; i++) {
-    const a0 = (i / ringSegs) * Math.PI * 2;
-    const a1 = ((i + 1) / ringSegs) * Math.PI * 2;
-    pushSeg(Math.cos(a0) * ringR, Math.sin(a0) * ringR, Math.cos(a1) * ringR, Math.sin(a1) * ringR);
+  const v: number[] = [];
+  const seg = (x1: number, z1: number, x2: number, z2: number) => { v.push(cx + x1, y, cz + z1, cx + x2, y, cz + z2); };
+  for (let i = 0; i < 12; i++) {
+    const a0 = (i / 12) * Math.PI * 2, a1 = ((i + 1) / 12) * Math.PI * 2;
+    seg(Math.cos(a0) * 0.086, Math.sin(a0) * 0.086, Math.cos(a1) * 0.086, Math.sin(a1) * 0.086);
   }
-
-  // Crisp North chevron pointing toward -Z
-  pushSeg(0, -0.112, -0.048, 0.012);
-  pushSeg(0, -0.112, 0.048, 0.012);
-  pushSeg(-0.048, 0.012, 0, -0.02);
-  pushSeg(0.048, 0.012, 0, -0.02);
-
-  // Geometric 'N' glyph positioned just south of the chevron
-  const nTop = 0.028;
-  const nBot = 0.074;
-  const nHalfW = 0.019;
-  pushSeg(-nHalfW, nBot, -nHalfW, nTop);
-  pushSeg(-nHalfW, nTop, nHalfW, nBot);
-  pushSeg(nHalfW, nBot, nHalfW, nTop);
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-  return geo;
+  seg(0, -0.112, -0.048, 0.012); seg(0, -0.112, 0.048, 0.012); seg(-0.048, 0.012, 0, -0.02); seg(0.048, 0.012, 0, -0.02);
+  seg(-0.019, 0.074, -0.019, 0.028); seg(-0.019, 0.028, 0.019, 0.074); seg(0.019, 0.074, 0.019, 0.028);
+  return makeLinesGeo(v);
 }
 
 function createNameplateTexture(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = 768;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-  // Subtle architectural frame & hairline brackets
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(18, 18, canvas.width - 36, canvas.height - 36);
-
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-  ctx.font = '600 32px "JetBrains Mono", "SF Mono", "Consolas", "Inter", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('EEVEE 3D TWIN \u00B7 1:50', canvas.width / 2, canvas.height / 2 + 1);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
+  const c = document.createElement('canvas'); c.width = 768; c.height = 128;
+  const ctx = c.getContext('2d'); if (!ctx) return null;
+  ctx.clearRect(0, 0, 768, 128);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)'; ctx.lineWidth = 3; ctx.strokeRect(18, 18, 732, 92);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)'; ctx.font = '600 32px "JetBrains Mono", "SF Mono", "Consolas", "Inter", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('EEVEE 3D TWIN \u00B7 1:50', 384, 65);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
   return tex;
 }
 
 export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedestalController {
-  const trackedGeos: THREE.BufferGeometry[] = [];
-  const trackedMats: THREE.Material[] = [];
-  const trackedTexs: THREE.Texture[] = [];
+  const trackedGeos: THREE.BufferGeometry[] = [], trackedMats: THREE.Material[] = [], trackedTexs: THREE.Texture[] = [];
+  const tGeo = <T extends THREE.BufferGeometry>(g: T) => { trackedGeos.push(g); return g; };
+  const tMat = <T extends THREE.Material>(m: T) => { trackedMats.push(m); return m; };
+  const tTex = <T extends THREE.Texture | null>(t: T) => { if (t) trackedTexs.push(t); return t; };
 
-  const trackGeo = <T extends THREE.BufferGeometry>(geo: T): T => {
-    trackedGeos.push(geo);
-    return geo;
-  };
-  const trackMat = <T extends THREE.Material>(mat: T): T => {
-    trackedMats.push(mat);
-    return mat;
-  };
-  const trackTex = <T extends THREE.Texture | null>(tex: T): T => {
-    if (tex) trackedTexs.push(tex);
-    return tex;
-  };
-
-  const bounds = compiled.boundsMm;
-  const cxM = mm(bounds.centerX);
-  const czM = mm(bounds.centerY);
-  const houseW = mm(bounds.width);
-  const houseD = mm(bounds.depth);
-  const houseHalfW = houseW / 2;
-  const houseHalfD = houseD / 2;
-
-  const deckW = houseW + PEDESTAL_DECK_MARGIN_M;
-  const deckD = houseD + PEDESTAL_DECK_MARGIN_M;
-
+  const b = compiled.boundsMm, houseW = mm(b.width), houseD = mm(b.depth);
+  const deckW = houseW + PEDESTAL_DECK_MARGIN_M, deckD = houseD + PEDESTAL_DECK_MARGIN_M;
   const root = new THREE.Group();
   root.name = 'sandbox_pedestal_root';
-  root.position.set(cxM, 0, czM);
+  root.position.set(mm(b.centerX), 0, mm(b.centerY));
 
-  // 1. Upper Sculpted Matte Stone Deck (12.4cm 厚微倒角哑光石材台面，严丝合缝托住楼板底面 -0.052m)
-  const deckGeo = trackGeo(
-    createBeveledDeckGeometry(deckW, DECK_HEIGHT, deckD, DECK_CORNER_RADIUS, 3)
-  );
-  const deckMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: PEDESTAL_THEME_STYLES.night.deckColor,
-      roughness: 0.8,
-      metalness: 0.04,
-    })
-  );
+  const addTier = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material, y: number, shadow = false) => {
+    const mesh = new THREE.Mesh(tGeo(geo), tMat(mat));
+    mesh.name = name; mesh.position.y = y;
+    if (shadow) { mesh.castShadow = true; mesh.receiveShadow = true; }
+    root.add(mesh);
+    return mesh;
+  };
+
+  const night = PEDESTAL_THEME_STYLES.night;
+  const deckMat = new THREE.MeshStandardMaterial({ color: night.deckColor, roughness: 0.8, metalness: 0.04 });
   const deckShaderUniforms = applySculptedStoneDeckShader(deckMat, deckW * 0.5, deckD * 0.5);
-  const deckMesh = new THREE.Mesh(deckGeo, deckMat);
-  deckMesh.name = 'pedestal_upper_deck';
-  deckMesh.position.y = DECK_CENTER_Y;
-  deckMesh.castShadow = true;
-  deckMesh.receiveShadow = true;
-  root.add(deckMesh);
+  addTier('pedestal_upper_deck', createBeveledDeckGeometry(deckW, DECK_H, deckD, DECK_R, 3), deckMat, DECK_Y, true);
 
-  // 2a. Deep Recessed Shadow Reveal Collar（深邃暗影收腰槽，凸显上台面建筑悬挑感）
-  const collarW = Math.max(0.5, deckW - COLLAR_INSET);
-  const collarD = Math.max(0.5, deckD - COLLAR_INSET);
-  const collarGeo = trackGeo(
-    createBeveledDeckGeometry(collarW, COLLAR_HEIGHT, collarD, 0.048, 2)
-  );
-  const collarMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: PEDESTAL_THEME_STYLES.night.collarColor,
-      roughness: 0.9,
-      metalness: 0.06,
-    })
-  );
-  const collarMesh = new THREE.Mesh(collarGeo, collarMat);
-  collarMesh.name = 'pedestal_shadow_collar';
-  collarMesh.position.y = SHADOW_COLLAR_Y;
-  root.add(collarMesh);
+  const collarMat = new THREE.MeshStandardMaterial({ color: night.collarColor, roughness: 0.9, metalness: 0.06 });
+  const collarMesh = addTier('pedestal_shadow_collar', createBeveledDeckGeometry(Math.max(0.5, deckW - COLLAR_INSET), COLLAR_H, Math.max(0.5, deckD - COLLAR_INSET), 0.048, 2), collarMat, COLLAR_Y);
 
-  // 2b. Warm Champagne Recessed Cove Glow Strip（内嵌香槟金微光暗槽，俯视与低角均可清晰感知层次）
-  const rimW = Math.max(0.5, deckW - 0.105);
-  const rimD = Math.max(0.5, deckD - 0.105);
-  const rimGeo = trackGeo(
-    createBeveledDeckGeometry(rimW, 0.015, rimD, 0.056, 2)
-  );
-  const rimMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: PEDESTAL_THEME_STYLES.night.rimColor,
-      transparent: true,
-      opacity: PEDESTAL_THEME_STYLES.night.rimBaseOpacity,
-      depthWrite: false,
-    })
-  );
-  const rimMesh = new THREE.Mesh(rimGeo, rimMat);
-  rimMesh.name = 'pedestal_luminous_rim';
-  rimMesh.position.y = RIM_STRIP_Y;
-  root.add(rimMesh);
+  const rimMat = new THREE.MeshBasicMaterial({ color: night.rimColor, transparent: true, opacity: night.rimBaseOpacity, depthWrite: false });
+  addTier('pedestal_luminous_rim', createBeveledDeckGeometry(Math.max(0.5, deckW - 0.105), 0.015, Math.max(0.5, deckD - 0.105), 0.056, 2), rimMat, RIM_Y);
 
-  // 2c. Chamfered Lower Architectural Stone Plinth（13.6cm 厚实哑光下层石材基座，与收腰形成建筑展馆阶梯层次）
-  const lowerW = Math.max(0.5, deckW - LOWER_INSET);
-  const lowerD = Math.max(0.5, deckD - LOWER_INSET);
-  const lowerGeo = trackGeo(
-    createBeveledDeckGeometry(lowerW, LOWER_HEIGHT, lowerD, Math.max(0.065, DECK_CORNER_RADIUS - 0.015), 2)
-  );
-  const lowerMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: PEDESTAL_THEME_STYLES.night.lowerColor,
-      roughness: 0.84,
-      metalness: 0.05,
-    })
-  );
-  const lowerMesh = new THREE.Mesh(lowerGeo, lowerMat);
-  lowerMesh.name = 'pedestal_lower_tier';
-  lowerMesh.position.y = LOWER_CENTER_Y;
-  lowerMesh.castShadow = true;
-  lowerMesh.receiveShadow = true;
-  root.add(lowerMesh);
+  const lowerMat = new THREE.MeshStandardMaterial({ color: night.lowerColor, roughness: 0.84, metalness: 0.05 });
+  const lowerMesh = addTier('pedestal_lower_tier', createBeveledDeckGeometry(Math.max(0.5, deckW - LOWER_INSET), LOWER_H, Math.max(0.5, deckD - LOWER_INSET), Math.max(0.065, DECK_R - 0.015), 2), lowerMat, LOWER_Y, false);
 
-  // 3a. Architectural Scale Ticks & Framing Lines (single LineSegments draw call)
-  const frameHalfW = houseHalfW + 0.34;
-  const frameHalfD = houseHalfD + 0.34;
-  const markingsGeo = trackGeo(
-    createScaleMarkingsGeometry(houseHalfW, houseHalfD, frameHalfW, frameHalfD, TOP_MARKINGS_Y)
-  );
-  const markingsMat = trackMat(
-    new THREE.LineBasicMaterial({
-      color: PEDESTAL_THEME_STYLES.night.lineColor,
-      transparent: true,
-      opacity: PEDESTAL_THEME_STYLES.night.lineOpacity,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    })
-  );
+  const mkLineMat = (color: number, opacity: number, po: number, vc = false) =>
+    tMat(new THREE.LineBasicMaterial({ color, vertexColors: vc, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: po, polygonOffsetUnits: po }));
+
+  const markingsGeo = tGeo(createScaleMarkingsGeometry(houseW / 2, houseD / 2, houseW / 2 + 0.34, houseD / 2 + 0.34, TOP_MARKINGS_Y));
+  const markingsMat = mkLineMat(night.lineColor, night.lineOpacity, -2);
   const markingsLines = new THREE.LineSegments(markingsGeo, markingsMat);
-  markingsLines.name = 'pedestal_scale_markings';
-  markingsLines.renderOrder = 2;
-  root.add(markingsLines);
+  markingsLines.name = 'pedestal_scale_markings'; markingsLines.renderOrder = 2; root.add(markingsLines);
 
-  // 3b. North Compass Chevron at NW corner
-  const compassGeo = trackGeo(
-    createNorthCompassGeometry(-houseHalfW - 0.22, TOP_MARKINGS_Y, -houseHalfD - 0.22)
-  );
-  const compassMat = trackMat(
-    new THREE.LineBasicMaterial({
-      color: PEDESTAL_THEME_STYLES.night.compassColor,
-      transparent: true,
-      opacity: PEDESTAL_THEME_STYLES.night.compassOpacity,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
-    })
-  );
+  const compassGeo = tGeo(createNorthCompassGeometry(-houseW / 2 - 0.22, TOP_MARKINGS_Y, -houseD / 2 - 0.22));
+  const compassMat = mkLineMat(night.compassColor, night.compassOpacity, -3);
   const compassLines = new THREE.LineSegments(compassGeo, compassMat);
-  compassLines.name = 'pedestal_north_compass';
-  compassLines.renderOrder = 2;
-  root.add(compassLines);
+  compassLines.name = 'pedestal_north_compass'; compassLines.renderOrder = 2; root.add(compassLines);
 
-  // 3c. Optional Architectural Nameplate on front-south upper stone fascia (DOM-guarded)
-  const nameplateTex = trackTex(createNameplateTexture());
+  const nameplateTex = tTex(createNameplateTexture());
   let nameplateMat: THREE.MeshBasicMaterial | null = null;
   let nameplateBezelMat: THREE.MeshStandardMaterial | null = null;
+  let bezelMeshRef: THREE.Mesh | null = null;
   if (nameplateTex) {
-    const plaqueW = clamp(deckW * 0.22, 0.96, 1.54);
-    const plaqueH = Math.min(DECK_HEIGHT * 0.62, plaqueW * 0.088);
-    const bezelD = 0.02;
-
-    const bezelGeo = trackGeo(new THREE.BoxGeometry(plaqueW + 0.024, plaqueH + 0.014, bezelD));
-    nameplateBezelMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x0f1218,
-        roughness: 0.42,
-        metalness: 0.35,
-      })
-    );
-    const bezelMesh = new THREE.Mesh(bezelGeo, nameplateBezelMat);
-    bezelMesh.name = 'pedestal_nameplate_bezel';
-    const plaqueY = DECK_CENTER_Y;
-    bezelMesh.position.set(0, plaqueY, deckD / 2 - bezelD * 0.2);
-    root.add(bezelMesh);
-
-    const plaqueGeo = trackGeo(new THREE.PlaneGeometry(plaqueW, plaqueH));
-    nameplateMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        map: nameplateTex,
-        color: PEDESTAL_THEME_STYLES.night.plaqueTint,
-        transparent: true,
-        opacity: 0.92,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-      })
-    );
-    const plaqueMesh = new THREE.Mesh(plaqueGeo, nameplateMat);
-    plaqueMesh.name = 'pedestal_nameplate';
-    plaqueMesh.position.set(0, plaqueY, deckD / 2 + bezelD * 0.3 + 0.001);
-    plaqueMesh.renderOrder = 3;
-    root.add(plaqueMesh);
+    const pW = clamp(deckW * 0.22, 0.96, 1.54), pH = Math.min(DECK_H * 0.62, pW * 0.088), bD = 0.02;
+    nameplateBezelMat = tMat(new THREE.MeshStandardMaterial({ color: 0x0f1218, roughness: 0.42, metalness: 0.35 }));
+    bezelMeshRef = new THREE.Mesh(tGeo(new THREE.BoxGeometry(pW + 0.024, pH + 0.014, bD)), nameplateBezelMat);
+    bezelMeshRef.name = 'pedestal_nameplate_bezel'; bezelMeshRef.position.set(0, DECK_Y, deckD / 2 - bD * 0.2); root.add(bezelMeshRef);
+    nameplateMat = tMat(new THREE.MeshBasicMaterial({ map: nameplateTex, color: night.plaqueTint, transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    const plaque = new THREE.Mesh(tGeo(new THREE.PlaneGeometry(pW, pH)), nameplateMat);
+    plaque.name = 'pedestal_nameplate'; plaque.position.set(0, DECK_Y, deckD / 2 + bD * 0.3 + 0.001); plaque.renderOrder = 3; root.add(plaque);
   }
 
-  // Pre-allocated scratch colors to prevent per-frame heap allocations
-  const targetDeckColor = new THREE.Color();
-  const targetLowerColor = new THREE.Color();
-  const targetCollarColor = new THREE.Color();
-  const targetRimColor = new THREE.Color();
-  const targetLineColor = new THREE.Color();
-  const targetCompassColor = new THREE.Color();
-
-  let initialized = false;
-  let prevElapsedSec = 0;
-
-  const update = (theme: StudioTheme, weather: WeatherType, elapsedSec: number): void => {
-    const style = PEDESTAL_THEME_STYLES[theme];
-
-    const safeElapsed = Number.isFinite(elapsedSec) ? elapsedSec : 0;
-    const rawDt = safeElapsed - prevElapsedSec;
-    prevElapsedSec = safeElapsed;
-
-    // Snap on first call, time resets, or large discrete jumps; smooth exponential lerp in animation loops
-    const alpha =
-      !initialized || rawDt < 0 || rawDt >= 0.4
-        ? 1
-        : 1 - Math.exp(-8 * rawDt);
-    initialized = true;
-
-    targetDeckColor.setHex(style.deckColor);
-    targetLowerColor.setHex(style.lowerColor);
-    targetCollarColor.setHex(style.collarColor);
-    targetRimColor.setHex(style.rimColor);
-    targetLineColor.setHex(style.lineColor);
-    targetCompassColor.setHex(style.compassColor);
-
-    let targetDeckRoughness = 0.8;
-    let targetDeckMetalness = 0.04;
-    let targetLowerRoughness = 0.84;
-    let targetLowerMetalness = 0.05;
-
-    if (weather === 'rain') {
-      targetDeckRoughness = 0.24;
-      targetDeckMetalness = 0.2;
-      targetLowerRoughness = 0.28;
-      targetLowerMetalness = 0.16;
-      targetDeckColor.multiplyScalar(0.86);
-      targetLowerColor.multiplyScalar(0.86);
-    } else if (weather === 'snow') {
-      targetDeckColor.lerp(FROST_TINT, 0.22);
-      targetLowerColor.lerp(FROST_TINT, 0.16);
-      targetDeckRoughness = 0.68;
-      targetDeckMetalness = 0.06;
-    }
-
-    if (alpha >= 1) {
-      deckMat.color.copy(targetDeckColor);
-      lowerMat.color.copy(targetLowerColor);
-      collarMat.color.copy(targetCollarColor);
-      deckMat.roughness = targetDeckRoughness;
-      deckMat.metalness = targetDeckMetalness;
-      lowerMat.roughness = targetLowerRoughness;
-      lowerMat.metalness = targetLowerMetalness;
-      deckShaderUniforms.uEdgeVignette.value = style.edgeVignetteStrength;
+  // 非破坏性展台合批（保留所有命名源网格于 Layer 2 兼容单测）
+  const baseBatchSources: THREE.Mesh[] = bezelMeshRef ? [lowerMesh, collarMesh, bezelMeshRef] : [lowerMesh, collarMesh];
+  let baseBatchGroup: THREE.Group | null = null, baseBatchGeos: THREE.BufferGeometry[] = [], lastBaseBatchSig = '';
+  const syncPedestalBaseBatch = (sig: string) => {
+    if (baseBatchSources.length < 2 || sig === lastBaseBatchSig) return;
+    lastBaseBatchSig = sig;
+    if (baseBatchGroup) { root.remove(baseBatchGroup); baseBatchGroup = null; }
+    for (const g of baseBatchGeos) g.dispose();
+    baseBatchGeos = [];
+    for (const m of baseBatchSources) m.layers.set(0);
+    const built = buildNonDestructiveMergedBatch(baseBatchSources, root, { enableOpaquePbrUberBatch: true, unifyOpaqueReceiveShadow: true });
+    if (built.batchedSources.length >= 2) {
+      baseBatchGroup = built.group; baseBatchGroup.name = 'pedestal_base_batch'; baseBatchGeos = built.createdGeometries;
+      root.add(baseBatchGroup); baseBatchGroup.updateMatrixWorld(true);
+      baseBatchGroup.traverse((o) => { o.matrixAutoUpdate = false; });
+      for (const m of built.batchedSources) m.layers.set(2);
     } else {
-      deckMat.color.lerp(targetDeckColor, alpha);
-      lowerMat.color.lerp(targetLowerColor, alpha);
-      collarMat.color.lerp(targetCollarColor, alpha);
-      deckMat.roughness += (targetDeckRoughness - deckMat.roughness) * alpha;
-      deckMat.metalness += (targetDeckMetalness - deckMat.metalness) * alpha;
-      lowerMat.roughness += (targetLowerRoughness - lowerMat.roughness) * alpha;
-      lowerMat.metalness += (targetLowerMetalness - lowerMat.metalness) * alpha;
-      deckShaderUniforms.uEdgeVignette.value +=
-        (style.edgeVignetteStrength - deckShaderUniforms.uEdgeVignette.value) * alpha;
-    }
-
-    const breathe = 0.5 + 0.5 * Math.sin(safeElapsed * 1.45);
-    const weatherGlowBoost = weather === 'rain' ? 0.08 : 0;
-    rimMat.color.copy(targetRimColor);
-    rimMat.opacity = clamp(
-      style.rimBaseOpacity + style.rimPulseAmp * breathe + weatherGlowBoost,
-      0.1,
-      0.96
-    );
-
-    markingsMat.color.copy(targetLineColor);
-    markingsMat.opacity = style.lineOpacity;
-    compassMat.color.copy(targetCompassColor);
-    compassMat.opacity = style.compassOpacity;
-
-    if (nameplateMat) {
-      nameplateMat.color.setHex(style.plaqueTint);
-    }
-    if (nameplateBezelMat) {
-      nameplateBezelMat.color.copy(targetCollarColor);
+      for (const g of built.createdGeometries) g.dispose();
     }
   };
 
-  let disposed = false;
+  // 合批刻度线 + 指北针为单个顶点色 LineSegments
+  const mPos = markingsGeo.getAttribute('position').array as Float32Array;
+  const cPos = compassGeo.getAttribute('position').array as Float32Array;
+  const mVerts = mPos.length / 3, cVerts = cPos.length / 3;
+  const linesPos = new Float32Array(mPos.length + cPos.length);
+  linesPos.set(mPos, 0); linesPos.set(cPos, mPos.length);
+  const linesColors = new Float32Array((mVerts + cVerts) * 4);
+  const linesBatchGeo = tGeo(new THREE.BufferGeometry());
+  linesBatchGeo.setAttribute('position', new THREE.BufferAttribute(linesPos, 3));
+  const linesColorAttr = new THREE.BufferAttribute(linesColors, 4);
+  linesBatchGeo.setAttribute('color', linesColorAttr);
+  const linesBatch = new THREE.LineSegments(linesBatchGeo, mkLineMat(0xffffff, 1, -3, true));
+  linesBatch.name = 'pedestal_lines_batch'; linesBatch.renderOrder = 2; linesBatch.matrixAutoUpdate = false;
+  root.add(linesBatch);
+  markingsLines.layers.set(2); compassLines.layers.set(2);
+
+  let lastLinesTheme: StudioTheme | null = null, initialized = false, prevElapsedSec = 0, disposed = false;
+  const tDeck = new THREE.Color(), tLower = new THREE.Color(), tCollar = new THREE.Color(), tLine = new THREE.Color(), tComp = new THREE.Color();
+
+  const update = (theme: StudioTheme, weather: WeatherType, elapsedSec: number): void => {
+    const st = PEDESTAL_THEME_STYLES[theme];
+    const safeT = Number.isFinite(elapsedSec) ? elapsedSec : 0;
+    const rawDt = safeT - prevElapsedSec; prevElapsedSec = safeT;
+    const alpha = !initialized || rawDt < 0 || rawDt >= 0.4 ? 1 : 1 - Math.exp(-8 * rawDt);
+    initialized = true;
+
+    tDeck.setHex(st.deckColor); tLower.setHex(st.lowerColor); tCollar.setHex(st.collarColor);
+    tLine.setHex(st.lineColor); tComp.setHex(st.compassColor);
+    let dR = 0.8, dM = 0.04, lR = 0.84, lM = 0.05;
+    if (weather === 'rain') { dR = 0.24; dM = 0.2; lR = 0.28; lM = 0.16; tDeck.multiplyScalar(0.86); tLower.multiplyScalar(0.86); }
+    else if (weather === 'snow') { tDeck.lerp(FROST_TINT, 0.22); tLower.lerp(FROST_TINT, 0.16); dR = 0.68; dM = 0.06; }
+
+    const bCol = (dst: THREE.Color, src: THREE.Color) => (alpha >= 1 ? dst.copy(src) : dst.lerp(src, alpha));
+    const bNum = (cur: number, tgt: number) => (alpha >= 1 ? tgt : cur + (tgt - cur) * alpha);
+    bCol(deckMat.color, tDeck); bCol(lowerMat.color, tLower); bCol(collarMat.color, tCollar);
+    deckMat.roughness = bNum(deckMat.roughness, dR); deckMat.metalness = bNum(deckMat.metalness, dM);
+    lowerMat.roughness = bNum(lowerMat.roughness, lR); lowerMat.metalness = bNum(lowerMat.metalness, lM);
+    deckShaderUniforms.uEdgeVignette.value = bNum(deckShaderUniforms.uEdgeVignette.value, st.edgeVignetteStrength);
+
+    rimMat.color.setHex(st.rimColor);
+    rimMat.opacity = clamp(st.rimBaseOpacity + st.rimPulseAmp * (0.5 + 0.5 * Math.sin(safeT * 1.45)) + (weather === 'rain' ? 0.08 : 0), 0.1, 0.96);
+    markingsMat.color.copy(tLine); markingsMat.opacity = st.lineOpacity;
+    compassMat.color.copy(tComp); compassMat.opacity = st.compassOpacity;
+    if (nameplateMat) nameplateMat.color.setHex(st.plaqueTint);
+    if (nameplateBezelMat) nameplateBezelMat.color.copy(tCollar);
+    syncPedestalBaseBatch(`${theme}|${weather}|${collarMat.color.getHex()}|${lowerMat.color.getHex()}|${Math.round(lowerMat.roughness * 20)}`);
+
+    if (lastLinesTheme !== theme) {
+      lastLinesTheme = theme;
+      const fillRgba = (start: number, count: number, c: THREE.Color, a: number) => {
+        for (let i = 0; i < count; i++) { const o = (start + i) * 4; linesColors[o] = c.r; linesColors[o + 1] = c.g; linesColors[o + 2] = c.b; linesColors[o + 3] = a; }
+      };
+      fillRgba(0, mVerts, tLine, st.lineOpacity);
+      fillRgba(mVerts, cVerts, tComp, st.compassOpacity);
+      linesColorAttr.needsUpdate = true;
+    }
+  };
+
   const dispose = (): void => {
-    if (disposed) return;
-    disposed = true;
-    for (const geo of trackedGeos) geo.dispose();
-    for (const mat of trackedMats) mat.dispose();
-    for (const tex of trackedTexs) tex.dispose();
-    trackedGeos.length = 0;
-    trackedMats.length = 0;
-    trackedTexs.length = 0;
+    if (disposed) return; disposed = true;
+    for (const g of baseBatchGeos) g.dispose(); baseBatchGeos = [];
+    for (const g of trackedGeos) g.dispose();
+    for (const m of trackedMats) m.dispose();
+    for (const t of trackedTexs) t.dispose();
+    trackedGeos.length = trackedMats.length = trackedTexs.length = 0;
     root.clear();
   };
 
-  return {
-    root,
-    pedestalTopY: PEDESTAL_TOP_Y,
-    pedestalBottomY: PEDESTAL_BOTTOM_Y,
-    update,
-    dispose,
-  };
+  return { root, pedestalTopY: PEDESTAL_TOP_Y, pedestalBottomY: PEDESTAL_BOTTOM_Y, update, dispose };
 }

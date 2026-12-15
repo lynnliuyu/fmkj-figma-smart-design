@@ -1,9 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clamp } from './core/geometryUtils';
-import type {
-  AcDesignMode, CameraPreset, CinemaCameraPresetId, FloorPlanSpec,
-  LightingDesignMode, ResolvedItem, StudioTheme, WallDisplayMode, WeatherType,
-} from './core/types';
+import type { AcDesignMode, CameraPreset, CinemaCameraPresetId, FloorPlanSpec, LightingDesignMode, ResolvedItem, StudioTheme, WallDisplayMode, WeatherType } from './core/types';
 import type { GlbLoadingProgressSnapshot } from './core/glbAdapter';
 import { DEMO_FLOOR_PLANS } from './demos';
 import {
@@ -13,50 +10,28 @@ import {
   type EeveeProjectTwinPayload, type EngineSyncMode, type EntitySlotDescriptor, type StudioEngineSnapshot,
 } from './eevee';
 import type { ViewDimensionMode } from './smart/blueprintMorph3D';
-import {
-  buildTourActCommands,
-  type FirstPersonTourHudSnapshot,
-  type FirstPersonTourSmartCueKey,
-} from './smart/firstPersonTour';
+import { buildTourActCommands, type FirstPersonTourHudSnapshot, type FirstPersonTourSmartCueKey } from './smart/firstPersonTour';
 import type { FirstPersonRoomJumpId } from './viewer/firstPersonFreeWalk';
-import {
-  publishGlobalFirstPersonTourState,
-  type EeveeFirstPersonTourGlobalState,
-  type FirstPersonTourControlPayload,
-  type FirstPersonTourMode,
-} from './viewer/firstPersonTourController';
+import { publishGlobalFirstPersonTourState, type EeveeFirstPersonTourGlobalState, type FirstPersonTourControlPayload, type FirstPersonTourMode } from './viewer/firstPersonTourController';
 import type { SelectedSmartDevice } from './smart/smartEffects3D';
 import type { AcMode, SecurityArmMode, SmartHomeState } from './smart/smartHomeTypes';
 import { buildItemFocusTargetMm } from './viewer/deviceFocusCamera';
 import {
-  HERO_PANEL_EXPAND_BREAKPOINT_PX,
-  isClientStandbyPlanId,
-  isSandboxZeroWritebackMode,
-  MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX,
-  resolveEngineSyncMode,
-  resolveHudChromeMode,
-  resolveInitialBootPlan,
-  resolveShareViewMode,
-  shouldCollapseSmartPanelByDefault,
-  shouldFadeHideSmartControlPanel,
-  shouldHideAllUiControls,
-  shouldHideOwnSmartPanelTrigger,
-  shouldHideWifiCoverageByDefault,
-  shouldRenderLegacyHudOverlay,
-  shouldRenderSmartControlPanel,
+  HERO_PANEL_EXPAND_BREAKPOINT_PX, isClientStandbyPlanId, isSandboxZeroWritebackMode,
+  MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX, resolveEngineSyncMode, resolveHudChromeMode,
+  resolveInitialBootPlan, resolveShareViewMode, shouldCollapseSmartPanelByDefault,
+  shouldFadeHideSmartControlPanel, shouldHideAllUiControls, shouldHideOwnSmartPanelTrigger,
+  shouldHideWifiCoverageByDefault, shouldRenderLegacyHudOverlay, shouldRenderSmartControlPanel,
   type HudChromeMode,
 } from './viewer/client3dBootPolicy';
 import { resolveDeviceShowcaseSnapshot, type DeviceShowcaseSource } from './viewer/deviceShowcaseState';
-import {
-  FloorPlanViewport, type FocusTargetMm, type RenderQualityProfile, type SnapshotCaptureResult,
-} from './viewer/FloorPlanViewport';
+import { FloorPlanViewport, type FocusTargetMm, type RenderQualityProfile, type SnapshotCaptureResult } from './viewer/FloorPlanViewport';
 import { FirstPersonTourHud } from './viewer/FirstPersonTourHud';
 import type { DirectDeviceControls, ShareViewMode } from './viewer/HudOverlay';
 import {
-  computeSceneBounds, normalizeDirectorCameraPose, normalizeStudioOptionsPatch,
-  resolveInitialUrlDirectorFlags, type CarScriptId, type CarScriptTriggerResult,
-  type DirectorCameraPoseInput, type NormalizedDirectorCameraPose,
-  type SceneBoundsSnapshot, type StudioOptionsPatch,
+  computeSceneBounds, normalizeDirectorCameraPose, normalizeStudioOptionsPatch, resolveInitialUrlDirectorFlags,
+  type CarScriptId, type CarScriptTriggerResult, type DirectorCameraPoseInput,
+  type NormalizedDirectorCameraPose, type SceneBoundsSnapshot, type StudioOptionsPatch,
 } from './viewer/reelDirector';
 
 const AssetFxLab = lazy(() => import('./viewer/AssetFxLab').then((m) => ({ default: m.AssetFxLab })));
@@ -101,13 +76,8 @@ const EMBED_MODES = new Set<string>(['design', 'share', 'live', 'hero']);
 const THEMES = new Set<string>(['night', 'mist', 'sunny', 'sunset']);
 const WEATHERS = new Set<string>(['clear', 'cloudy', 'rain', 'snow']);
 const PERF_PROFILES = new Set<string>(['high', 'balanced', 'lite', 'auto']);
-const HERO_MODE_APPLIANCES = new Set([
-  'fridge_double', 'wifi_ac_router', 'wifi_ceiling_ap', 'wifi_ap_panel', 'smart_gateway', 'network_panel',
-]);
-const HERO_APPLIANCE_ASSETS = new Set([
-  'air_purifier', 'washer_dryer', 'range_hood', 'shower_set', 'toilet_standard', ...HERO_MODE_APPLIANCES,
-]);
-
+const HERO_MODE_APPLIANCES = new Set(['fridge_double', 'wifi_ac_router', 'wifi_ceiling_ap', 'wifi_ap_panel', 'smart_gateway', 'network_panel']);
+const HERO_APPLIANCE_ASSETS = new Set(['air_purifier', 'washer_dryer', 'range_hood', 'shower_set', 'toilet_standard', ...HERO_MODE_APPLIANCES]);
 type NotifyPayload = Parameters<FloorPlanStudioEngine['notifyDeviceToggled']>[0];
 
 function heroApplianceCopy(aid: string, name: string): [NotifyPayload['category'], string, string] {
@@ -132,16 +102,13 @@ function parseInitialUrlConfig() {
       initialPlan: DEMO_FLOOR_PLANS[0], awaitHostProject: false,
       initialTheme: 'night' as StudioTheme, initialWeather: 'clear' as WeatherType,
       initialSolarHour: undefined as number | undefined, initialTranslucent: false, initialShowAnnotations: true,
-      initialWifiCoverageVisible: true,
-      initialLightingDesignMode: undefined as LightingDesignMode | undefined,
-      initialAcDesignMode: undefined as AcDesignMode | undefined,
-      initialQuality: 'auto' as RenderQualityProfile, initialViewDimension: '3d' as ViewDimensionMode,
-      autoPlayMorph: true, syncParam: null as string | null, syncMode: 'optimistic_confirmed' as EngineSyncMode,
-      sandboxMode: false, rawSearch: '',
-      hudMode: 'default' as HudChromeMode, hideAllUi: false,
-      fpClean: false, autoTour: false,
-      wsUrl: null as string | null, embed: null as string | null,
-      embedMode: 'standalone' as EeveeEmbedMode, originParam: null as string | null, initialAssetLab: false,
+      initialWifiCoverageVisible: true, initialLightingDesignMode: undefined as LightingDesignMode | undefined,
+      initialAcDesignMode: undefined as AcDesignMode | undefined, initialQuality: 'auto' as RenderQualityProfile,
+      initialViewDimension: '3d' as ViewDimensionMode, autoPlayMorph: true, syncParam: null as string | null,
+      syncMode: 'optimistic_confirmed' as EngineSyncMode, sandboxMode: false, rawSearch: '',
+      hudMode: 'default' as HudChromeMode, hideAllUi: false, fpClean: false, autoTour: false,
+      wsUrl: null as string | null, embed: null as string | null, embedMode: 'standalone' as EeveeEmbedMode,
+      originParam: null as string | null, initialAssetLab: false,
     };
   }
   const p = new URLSearchParams(window.location.search);
@@ -155,27 +122,12 @@ function parseInitialUrlConfig() {
   const hideAllUi = shouldHideAllUiControls(p) || (fpClean && autoTour);
   const initialAssetLab = p.get('mode') === 'asset-lab';
   const bootPlan = resolveInitialBootPlan(p, embedMode, DEMO_FLOOR_PLANS, initialAssetLab);
-  const themeParam = p.get('theme');
-  const weatherParam = p.get('weather');
+  const themeParam = p.get('theme'), weatherParam = p.get('weather'), perfParam = p.get('perf');
+  const lightingParam = p.get('lighting'), acParam = p.get('ac'), syncParam = p.get('sync');
+  const wsUrl = p.get('ws'), viewParam = p.get('view');
   const parsedHour = p.get('hour') !== null ? Number(p.get('hour')) : NaN;
-  const lightingParam = p.get('lighting');
-  const acParam = p.get('ac');
-  const perfParam = p.get('perf');
-  const syncParam = p.get('sync');
-  const wsUrl = p.get('ws');
-  const viewParam = p.get('view');
-  const initialViewDimension: ViewDimensionMode = autoTour
-    ? '3d'
-    : viewParam === '2d' || viewParam === '3d'
-      ? viewParam
-      : embedMode === 'hero'
-        ? '2d'
-        : '3d';
+  const initialViewDimension: ViewDimensionMode = autoTour ? '3d' : viewParam === '2d' || viewParam === '3d' ? viewParam : embedMode === 'hero' ? '2d' : '3d';
   const directorFlags = resolveInitialUrlDirectorFlags(p, embedMode);
-  const syncMode: EngineSyncMode = resolveEngineSyncMode({ syncParam, embedMode, wsUrl, shareMode });
-  const sandboxMode = isSandboxZeroWritebackMode({ embedMode, shareMode, wsUrl });
-  const initialWifiCoverageVisible = autoTour ? false : !shouldHideWifiCoverageByDefault({ embedMode, shareMode });
-
   return {
     shareMode, shareTitle: p.get('title') ?? undefined,
     initialPlan: bootPlan.initialPlan, awaitHostProject: bootPlan.awaitHostProject,
@@ -184,15 +136,15 @@ function parseInitialUrlConfig() {
     initialSolarHour: Number.isFinite(parsedHour) && parsedHour >= 0 && parsedHour <= 24 ? parsedHour : autoTour ? 21.3 : undefined,
     ...directorFlags,
     initialShowAnnotations: autoTour || fpClean ? false : directorFlags.initialShowAnnotations,
-    initialWifiCoverageVisible,
+    initialWifiCoverageVisible: autoTour ? false : !shouldHideWifiCoverageByDefault({ embedMode, shareMode }),
     initialLightingDesignMode: (lightingParam === 'no_main_light' || lightingParam === 'main_light' ? lightingParam : undefined) as LightingDesignMode | undefined,
     initialAcDesignMode: (acParam === 'central' || acParam === 'wall_split' ? acParam : undefined) as AcDesignMode | undefined,
     initialQuality: (perfParam && PERF_PROFILES.has(perfParam) ? perfParam : 'auto') as RenderQualityProfile,
     initialViewDimension,
     autoPlayMorph: !autoTour && initialViewDimension === '3d' && p.get('intro') !== '0' && p.get('intro') !== 'false',
-    syncParam, syncMode, sandboxMode, rawSearch: window.location.search,
-    hudMode, hideAllUi, fpClean, autoTour,
-    wsUrl, embed: embedRaw, embedMode, originParam: p.get('origin'), initialAssetLab,
+    syncParam, syncMode: resolveEngineSyncMode({ syncParam, embedMode, wsUrl, shareMode }),
+    sandboxMode: isSandboxZeroWritebackMode({ embedMode, shareMode, wsUrl }), rawSearch: window.location.search,
+    hudMode, hideAllUi, fpClean, autoTour, wsUrl, embed: embedRaw, embedMode, originParam: p.get('origin'), initialAssetLab,
   };
 }
 
@@ -208,15 +160,11 @@ export const App: React.FC = () => {
   if (!engineRef.current) {
     engineRef.current = new FloorPlanStudioEngine({
       initialPlan: urlConfig.initialPlan, initialScene: 'home',
-      initialLightingDesignMode: urlConfig.initialLightingDesignMode,
-      initialAcDesignMode: urlConfig.initialAcDesignMode,
+      initialLightingDesignMode: urlConfig.initialLightingDesignMode, initialAcDesignMode: urlConfig.initialAcDesignMode,
       initialTheme: urlConfig.initialTheme, initialWeather: urlConfig.initialWeather,
       initialSolarHour: urlConfig.initialSolarHour, initialTranslucent: urlConfig.initialTranslucent,
-      initialWifiCoverageVisible: urlConfig.initialWifiCoverageVisible,
-      initialShowAnnotations: urlConfig.initialShowAnnotations,
-      syncMode: urlConfig.syncMode,
-      sandboxMode: urlConfig.sandboxMode,
-      ackTimeoutMs: 5000,
+      initialWifiCoverageVisible: urlConfig.initialWifiCoverageVisible, initialShowAnnotations: urlConfig.initialShowAnnotations,
+      syncMode: urlConfig.syncMode, sandboxMode: urlConfig.sandboxMode, ackTimeoutMs: 5000,
     });
   }
   const engine = engineRef.current;
@@ -235,16 +183,10 @@ export const App: React.FC = () => {
   const userToggledSmartPanelRef = useRef(false);
   const userToggledWifiRef = useRef(false);
   const [smartCollapsed, setSmartCollapsed] = useState(() =>
-    shouldCollapseSmartPanelByDefault({
-      embedMode: urlConfig.embedMode,
-      shareMode: urlConfig.shareMode,
-      hudMode: urlConfig.hudMode,
-    })
+    shouldCollapseSmartPanelByDefault({ embedMode: urlConfig.embedMode, shareMode: urlConfig.shareMode, hudMode: urlConfig.hudMode })
   );
   const [isMorphing, setIsMorphing] = useState(false);
-  const [heroInBlueprintOrMorph, setHeroInBlueprintOrMorph] = useState<boolean>(
-    () => urlConfig.embedMode === 'hero' && urlConfig.initialViewDimension === '2d'
-  );
+  const [heroInBlueprintOrMorph, setHeroInBlueprintOrMorph] = useState<boolean>(() => urlConfig.embedMode === 'hero' && urlConfig.initialViewDimension === '2d');
   const heroInBlueprintOrMorphRef = useRef(heroInBlueprintOrMorph);
   heroInBlueprintOrMorphRef.current = heroInBlueprintOrMorph;
   const lastSmartPanelToggleSeqRef = useRef(0);
@@ -268,19 +210,9 @@ export const App: React.FC = () => {
   const lastTourReqSeqRef = useRef(0);
   const [tourHud, setTourHud] = useState<FirstPersonTourHudSnapshot | null>(null);
   const tourPreSnapshotRef = useRef<{
-    wallMode: WallDisplayMode;
-    translucentMode: boolean;
-    theme: StudioTheme;
-    solarHour: number;
-    weather: WeatherType;
-    wifiCoverageVisible: boolean;
-    showAnnotations: boolean;
-    mepHighlight: boolean;
-    viewDimension: ViewDimensionMode;
-    smartCollapsed: boolean;
-    smartState: SmartHomeState;
-    heroScrubEnabled: boolean;
-    heroProgress: number | null;
+    wallMode: WallDisplayMode; translucentMode: boolean; theme: StudioTheme; solarHour: number; weather: WeatherType;
+    wifiCoverageVisible: boolean; showAnnotations: boolean; mepHighlight: boolean; viewDimension: ViewDimensionMode;
+    smartCollapsed: boolean; smartState: SmartHomeState; heroScrubEnabled: boolean; heroProgress: number | null;
   } | null>(null);
   const carSequenceTimerRef = useRef<number | null>(null);
   const lastViewModeReqSeqRef = useRef(0);
@@ -290,21 +222,15 @@ export const App: React.FC = () => {
   const [introCurtainVisible, setIntroCurtainVisible] = useState<boolean>(() => urlConfig.awaitHostProject);
   const [introCurtainMounted, setIntroCurtainMounted] = useState<boolean>(() => urlConfig.awaitHostProject);
 
-  // 预取面板与（按需）HUD 分包：hero 与 hud=frameless 绝不拉取旧版带框 HudOverlay
   useEffect(() => {
     if (!urlConfig.initialAssetLab && !urlConfig.awaitHostProject && !urlConfig.hideAllUi) {
       void import('./viewer/SmartControlPanel');
-      if (urlConfig.embedMode !== 'hero' && urlConfig.hudMode !== 'frameless') {
-        void import('./viewer/HudOverlay');
-      }
+      if (urlConfig.embedMode !== 'hero' && urlConfig.hudMode !== 'frameless') void import('./viewer/HudOverlay');
     }
   }, [urlConfig]);
 
   const clearCarSequenceTimer = useCallback(() => {
-    if (carSequenceTimerRef.current !== null) {
-      window.clearTimeout(carSequenceTimerRef.current);
-      carSequenceTimerRef.current = null;
-    }
+    if (carSequenceTimerRef.current !== null) { window.clearTimeout(carSequenceTimerRef.current); carSequenceTimerRef.current = null; }
   }, []);
 
   const handleIntroCurtainChange = useCallback((visible: boolean) => {
@@ -319,142 +245,80 @@ export const App: React.FC = () => {
   }, [introCurtainVisible, introCurtainMounted]);
 
   const clearSelectionState = useCallback(() => {
-    setSelectedItem(null);
-    setSelectedSmartDevice(null);
-    setShowcaseSource(null);
-    setFocusPointMm(null);
+    setSelectedItem(null); setSelectedSmartDevice(null); setShowcaseSource(null); setFocusPointMm(null);
   }, []);
 
   const dispatchTourControl = useCallback((cmd: FirstPersonTourControlPayload) => {
-    if (firstPersonTourHandlerRef.current) {
+    if (firstPersonTourHandlerRef.current) { pendingFirstPersonCmdRef.current = null; firstPersonTourHandlerRef.current(cmd); }
+    else pendingFirstPersonCmdRef.current = cmd;
+  }, []);
+
+  const handleRegisterFirstPersonTour = useCallback((handler: ((cmd: FirstPersonTourControlPayload) => void) | null) => {
+    firstPersonTourHandlerRef.current = handler;
+    if (handler && pendingFirstPersonCmdRef.current) {
+      const queued = pendingFirstPersonCmdRef.current;
       pendingFirstPersonCmdRef.current = null;
-      firstPersonTourHandlerRef.current(cmd);
-    } else {
-      pendingFirstPersonCmdRef.current = cmd;
+      handler(queued);
     }
   }, []);
 
-  const handleRegisterFirstPersonTour = useCallback(
-    (handler: ((cmd: FirstPersonTourControlPayload) => void) | null) => {
-      firstPersonTourHandlerRef.current = handler;
-      if (handler && pendingFirstPersonCmdRef.current) {
-        const queued = pendingFirstPersonCmdRef.current;
-        pendingFirstPersonCmdRef.current = null;
-        handler(queued);
-      }
-    },
-    [],
-  );
-
-  const handleFirstPersonTourModeChange = useCallback(
-    (active: boolean) => {
-      if (active) {
-        const curSnap = engine.getSnapshot();
-        tourPreSnapshotRef.current = {
-          wallMode,
-          translucentMode: curSnap.translucentMode,
-          theme: curSnap.theme,
-          solarHour: curSnap.solarHour,
-          weather: curSnap.weather,
-          wifiCoverageVisible: curSnap.wifiCoverageVisible,
-          showAnnotations,
-          mepHighlight,
-          viewDimension,
-          smartCollapsed,
-          smartState: curSnap.smartState,
-          heroScrubEnabled: heroScrubEnabledRef.current,
-          heroProgress: heroProgressRef.current,
-        };
-        clearSelectionState();
-        setSmartCollapsed(true);
-        setWallMode('full');
-        setMepHighlight(false);
-        setShowAnnotations(false);
-        if (!heroScrubEnabledRef.current) {
-          setViewDimension('3d');
-        }
-        if (heroInBlueprintOrMorphRef.current) {
-          heroInBlueprintOrMorphRef.current = false;
-          setHeroInBlueprintOrMorph(false);
+  const handleFirstPersonTourModeChange = useCallback((active: boolean) => {
+    if (active) {
+      const curSnap = engine.getSnapshot();
+      tourPreSnapshotRef.current = {
+        wallMode, translucentMode: curSnap.translucentMode, theme: curSnap.theme, solarHour: curSnap.solarHour,
+        weather: curSnap.weather, wifiCoverageVisible: curSnap.wifiCoverageVisible, showAnnotations, mepHighlight,
+        viewDimension, smartCollapsed, smartState: curSnap.smartState,
+        heroScrubEnabled: heroScrubEnabledRef.current, heroProgress: heroProgressRef.current,
+      };
+      clearSelectionState();
+      setSmartCollapsed(true); setWallMode('full'); setMepHighlight(false); setShowAnnotations(false);
+      if (!heroScrubEnabledRef.current) setViewDimension('3d');
+      if (heroInBlueprintOrMorphRef.current) { heroInBlueprintOrMorphRef.current = false; setHeroInBlueprintOrMorph(false); }
+      engine.applyStudioOptions({ theme: 'night', solarHour: 21.3, weather: 'clear', translucent: false, wifi: false, showAnnotations: false });
+    } else {
+      const saved = tourPreSnapshotRef.current;
+      tourPreSnapshotRef.current = null;
+      setTourHud(null);
+      if (saved) {
+        setWallMode(saved.wallMode); setMepHighlight(saved.mepHighlight); setShowAnnotations(saved.showAnnotations);
+        if (!saved.heroScrubEnabled) setViewDimension(saved.viewDimension);
+        setSmartCollapsed(saved.smartCollapsed);
+        if (saved.heroScrubEnabled && saved.heroProgress !== null) {
+          heroProgressRef.current = saved.heroProgress;
+          const inBp = saved.heroProgress < 0.985;
+          heroInBlueprintOrMorphRef.current = inBp;
+          setHeroInBlueprintOrMorph(inBp);
         }
         engine.applyStudioOptions({
-          theme: 'night',
-          solarHour: 21.3,
-          weather: 'clear',
-          translucent: false,
-          wifi: false,
-          showAnnotations: false,
+          theme: saved.theme, solarHour: saved.solarHour, weather: saved.weather,
+          translucent: saved.translucentMode, wifi: saved.wifiCoverageVisible, showAnnotations: saved.showAnnotations,
         });
-      } else {
-        const saved = tourPreSnapshotRef.current;
-        tourPreSnapshotRef.current = null;
-        setTourHud(null);
-        if (saved) {
-          setWallMode(saved.wallMode);
-          setMepHighlight(saved.mepHighlight);
-          setShowAnnotations(saved.showAnnotations);
-          if (!saved.heroScrubEnabled) {
-            setViewDimension(saved.viewDimension);
-          }
-          setSmartCollapsed(saved.smartCollapsed);
-          if (saved.heroScrubEnabled && saved.heroProgress !== null) {
-            heroProgressRef.current = saved.heroProgress;
-            const inBp = saved.heroProgress < 0.985;
-            heroInBlueprintOrMorphRef.current = inBp;
-            setHeroInBlueprintOrMorph(inBp);
-          }
-          engine.applyStudioOptions({
-            theme: saved.theme,
-            solarHour: saved.solarHour,
-            weather: saved.weather,
-            translucent: saved.translucentMode,
-            wifi: saved.wifiCoverageVisible,
-            showAnnotations: saved.showAnnotations,
-          });
-          engine.restoreSmartStateSnapshot(saved.smartState);
-        }
+        engine.restoreSmartStateSnapshot(saved.smartState);
       }
-    },
-    [engine, wallMode, showAnnotations, mepHighlight, viewDimension, smartCollapsed, clearSelectionState],
-  );
+    }
+  }, [engine, wallMode, showAnnotations, mepHighlight, viewDimension, smartCollapsed, clearSelectionState]);
 
-  const handleFirstPersonTourHudChange = useCallback(
-    (hud: FirstPersonTourHudSnapshot) => {
-      setTourHud(hud.active ? hud : null);
-      engine.notifyFirstPersonTourState({
-        active: hud.active,
-        status: hud.status,
-        actIndex: hud.actIndex,
-        actTitle: hud.actTitle,
-        actSubtitle: hud.actSubtitle,
-        elapsedSec: hud.elapsedSec,
-        durationSec: hud.durationSec,
-      });
-    },
-    [engine],
-  );
+  const handleFirstPersonTourHudChange = useCallback((hud: FirstPersonTourHudSnapshot) => {
+    setTourHud(hud.active ? hud : null);
+    engine.notifyFirstPersonTourState({
+      active: hud.active, status: hud.status, actIndex: hud.actIndex, actTitle: hud.actTitle,
+      actSubtitle: hud.actSubtitle, elapsedSec: hud.elapsedSec, durationSec: hud.durationSec,
+    });
+  }, [engine]);
 
-  const handleFirstPersonTourActTrigger = useCallback(
-    (actKey: FirstPersonTourSmartCueKey) => {
-      const cur = engine.getSnapshot();
-      const cmds = buildTourActCommands(actKey, cur.compiled, cur.smartState);
-      engine.applyLocalTourCommands(cmds);
-    },
-    [engine],
-  );
+  const handleFirstPersonTourActTrigger = useCallback((actKey: FirstPersonTourSmartCueKey) => {
+    const cur = engine.getSnapshot();
+    engine.applyLocalTourCommands(buildTourActCommands(actKey, cur.compiled, cur.smartState));
+  }, [engine]);
 
-  // 快捷键 T 平滑切换 2D ⇄ 3D；Esc 收起已展开的智控面板
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (e.key === 'Escape') {
-        setSmartCollapsed((prev) => {
-          if (prev) return prev;
-          userToggledSmartPanelRef.current = true;
-          return true;
-        });
+        setSmartCollapsed((prev) => { if (prev) return prev; userToggledSmartPanelRef.current = true; return true; });
         return;
       }
       if (e.key === 't' || e.key === 'T') {
@@ -495,15 +359,12 @@ export const App: React.FC = () => {
       replayMorph: (durationSec?: number) => {
         heroProgressRef.current = null;
         if (heroScrubEnabledRef.current) setHeroScrubEnabled(false);
-        setViewDimension('3d');
-        setMorphDurationSec(durationSec);
-        setMorphSeq((v) => v + 1);
+        setViewDimension('3d'); setMorphDurationSec(durationSec); setMorphSeq((v) => v + 1);
       },
       setViewDimension: (nextMode: ViewDimensionMode, durationSec?: number) => {
         heroProgressRef.current = null;
         if (heroScrubEnabledRef.current) setHeroScrubEnabled(false);
-        setMorphDurationSec(durationSec);
-        setViewDimension(nextMode);
+        setMorphDurationSec(durationSec); setViewDimension(nextMode);
       },
       setCinemaCamera: (preset: CinemaCameraPresetId) => { clearSelectionState(); engine.setCinemaCameraPreset(preset); },
       setViewportActive: (active: boolean) => engine.setViewportActive(active),
@@ -537,11 +398,8 @@ export const App: React.FC = () => {
   useEffect(() => engine.subscribeHeroProgress((p) => {
     heroProgressRef.current = p;
     if (!heroScrubEnabledRef.current) setHeroScrubEnabled(true);
-    const inBlueprintOrMorph = p < 0.985;
-    if (inBlueprintOrMorph !== heroInBlueprintOrMorphRef.current) {
-      heroInBlueprintOrMorphRef.current = inBlueprintOrMorph;
-      setHeroInBlueprintOrMorph(inBlueprintOrMorph);
-    }
+    const inBp = p < 0.985;
+    if (inBp !== heroInBlueprintOrMorphRef.current) { heroInBlueprintOrMorphRef.current = inBp; setHeroInBlueprintOrMorph(inBp); }
     heroWakeRef.current?.();
   }), [engine]);
 
@@ -554,9 +412,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (snapshot.visualFlagsSeq === lastVisualFlagsSeqRef.current) return;
     lastVisualFlagsSeqRef.current = snapshot.visualFlagsSeq;
-    setMepHighlight(snapshot.mepHighlight);
-    setShowEdges(snapshot.showEdges);
-    setShowAnnotations(snapshot.showAnnotations);
+    setMepHighlight(snapshot.mepHighlight); setShowEdges(snapshot.showEdges); setShowAnnotations(snapshot.showAnnotations);
   }, [snapshot.visualFlagsSeq, snapshot.mepHighlight, snapshot.showEdges, snapshot.showAnnotations]);
 
   useEffect(() => {
@@ -578,11 +434,7 @@ export const App: React.FC = () => {
     const req = snapshot.firstPersonTourRequest;
     if (!req || req.seq === lastTourReqSeqRef.current) return;
     lastTourReqSeqRef.current = req.seq;
-    dispatchTourControl({
-      action: req.action,
-      actIndex: req.actIndex,
-      timeSec: req.timeSec,
-    });
+    dispatchTourControl({ action: req.action, actIndex: req.actIndex, timeSec: req.timeSec });
   }, [snapshot.firstPersonTourRequest, dispatchTourControl]);
 
   useEffect(() => {
@@ -618,79 +470,48 @@ export const App: React.FC = () => {
 
   const effectiveEmbedMode: EeveeEmbedMode = snapshot.embedModeOverride ?? urlConfig.embedMode;
   const effectiveHudMode: HudChromeMode = snapshot.hudModeOverride ?? urlConfig.hudMode;
-  const effectiveShareMode: ShareViewMode = useMemo(() => {
-    if (snapshot.embedModeOverride === null) return urlConfig.shareMode;
-    return resolveShareViewMode(new URLSearchParams(urlConfig.rawSearch), effectiveEmbedMode);
-  }, [snapshot.embedModeOverride, urlConfig.shareMode, urlConfig.rawSearch, effectiveEmbedMode]);
+  const effectiveShareMode: ShareViewMode = useMemo(() => (
+    snapshot.embedModeOverride === null ? urlConfig.shareMode : resolveShareViewMode(new URLSearchParams(urlConfig.rawSearch), effectiveEmbedMode)
+  ), [snapshot.embedModeOverride, urlConfig.shareMode, urlConfig.rawSearch, effectiveEmbedMode]);
   const isReadOnlyShare = effectiveShareMode === 'view';
-  const effectiveSyncMode: EngineSyncMode = useMemo(
-    () =>
-      resolveEngineSyncMode({
-        syncParam: urlConfig.syncParam,
-        embedMode: effectiveEmbedMode,
-        wsUrl: urlConfig.wsUrl,
-        shareMode: effectiveShareMode,
-      }),
-    [urlConfig.syncParam, effectiveEmbedMode, urlConfig.wsUrl, effectiveShareMode]
-  );
-  const effectiveSandboxMode = useMemo(
-    () =>
-      isSandboxZeroWritebackMode({
-        embedMode: effectiveEmbedMode,
-        shareMode: effectiveShareMode,
-        wsUrl: urlConfig.wsUrl,
-      }),
-    [effectiveEmbedMode, effectiveShareMode, urlConfig.wsUrl]
-  );
+  const effectiveSyncMode: EngineSyncMode = useMemo(() => resolveEngineSyncMode({
+    syncParam: urlConfig.syncParam, embedMode: effectiveEmbedMode, wsUrl: urlConfig.wsUrl, shareMode: effectiveShareMode,
+  }), [urlConfig.syncParam, effectiveEmbedMode, urlConfig.wsUrl, effectiveShareMode]);
+  const effectiveSandboxMode = useMemo(() => isSandboxZeroWritebackMode({
+    embedMode: effectiveEmbedMode, shareMode: effectiveShareMode, wsUrl: urlConfig.wsUrl,
+  }), [effectiveEmbedMode, effectiveShareMode, urlConfig.wsUrl]);
 
-  // 宿主动态切换 embedMode（如 eevee:init_from_project 下发 share/design/live）时同步策略
   useEffect(() => {
     engine.setSyncMode(effectiveSyncMode);
     engine.setSandboxMode(effectiveSandboxMode);
-    if (
-      !userToggledWifiRef.current &&
-      shouldHideWifiCoverageByDefault({ embedMode: effectiveEmbedMode, shareMode: effectiveShareMode })
-    ) {
+    if (!userToggledWifiRef.current && shouldHideWifiCoverageByDefault({ embedMode: effectiveEmbedMode, shareMode: effectiveShareMode })) {
       engine.setWifiCoverageVisible(false);
     }
     if (!userToggledSmartPanelRef.current) {
-      setSmartCollapsed(
-        shouldCollapseSmartPanelByDefault({
-          embedMode: effectiveEmbedMode,
-          shareMode: effectiveShareMode,
-          hudMode: effectiveHudMode,
-        })
-      );
+      setSmartCollapsed(shouldCollapseSmartPanelByDefault({ embedMode: effectiveEmbedMode, shareMode: effectiveShareMode, hudMode: effectiveHudMode }));
     }
   }, [engine, effectiveSyncMode, effectiveSandboxMode, effectiveEmbedMode, effectiveShareMode, effectiveHudMode]);
 
-  // 宿主 postMessage 触发全屋智控面板展开/收起（eevee:set_smart_panel_open / eevee:toggle_smart_panel）
   useEffect(() => {
     const req = snapshot.smartPanelToggleRequest;
     if (!req || req.seq === lastSmartPanelToggleSeqRef.current) return;
     lastSmartPanelToggleSeqRef.current = req.seq;
     userToggledSmartPanelRef.current = true;
     setSmartCollapsed((prev) => {
-      const nextCollapsed = req.collapsed !== undefined ? req.collapsed : !prev;
-      if (!nextCollapsed) {
-        setShowcaseSource(null);
-      }
-      return nextCollapsed;
+      const next = req.collapsed !== undefined ? req.collapsed : !prev;
+      if (!next) setShowcaseSource(null);
+      return next;
     });
   }, [snapshot.smartPanelToggleRequest]);
 
-  // 窄屏自动收起全屋智控面板（hero/frameless 为 < 1024px，其余为 <= 768px；用户手动操作后尊重用户意图）
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onResize = () => {
       if (userToggledSmartPanelRef.current) return;
-      const shouldCollapse =
-        effectiveEmbedMode === 'hero' || effectiveHudMode === 'frameless'
-          ? window.innerWidth < HERO_PANEL_EXPAND_BREAKPOINT_PX
-          : window.innerWidth <= MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX;
-      if (shouldCollapse) {
-        setSmartCollapsed(true);
-      }
+      const shouldCollapse = effectiveEmbedMode === 'hero' || effectiveHudMode === 'frameless'
+        ? window.innerWidth < HERO_PANEL_EXPAND_BREAKPOINT_PX
+        : window.innerWidth <= MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX;
+      if (shouldCollapse) setSmartCollapsed(true);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -753,13 +574,7 @@ export const App: React.FC = () => {
   };
 
   const handleSelectItem = (item: ResolvedItem | null) => {
-    if (!item) {
-      setSelectedItem(null);
-      setSelectedSmartDevice(null);
-      engine.notifyItemSelected(null, null, null);
-      return;
-    }
-
+    if (!item) { setSelectedItem(null); setSelectedSmartDevice(null); engine.notifyItemSelected(null, null, null); return; }
     if (isHeroEmbed) {
       const aid = item.asset.id;
       const roomName = compiled.spec.rooms.find((r) => r.id === item.spec.roomId)?.name ?? '空间';
@@ -848,51 +663,29 @@ export const App: React.FC = () => {
   };
 
   const handleChangeItemColor = (itemId: string, hex: string | null) => {
-    setItemColorOverrides((prev) => {
-      const next = { ...prev };
-      if (!hex) delete next[itemId];
-      else next[itemId] = hex;
-      return next;
-    });
+    setItemColorOverrides((prev) => { const next = { ...prev }; if (!hex) delete next[itemId]; else next[itemId] = hex; return next; });
   };
 
-  // 挂载即暴露初始只读 window.__EEVEE_FP_TOUR_STATE__，供 4080 录制脚本从 t=0 精准轮询
   useEffect(() => {
     publishGlobalFirstPersonTourState({
-      active: false,
-      actIndex: 0,
-      progress: 0,
-      done: false,
-      elapsedSec: 0,
-      durationSec: 32,
-      status: 'idle',
-      mode: 'story',
-      fpClean: urlConfig.fpClean,
+      active: false, actIndex: 0, progress: 0, done: false, elapsedSec: 0, durationSec: 32, status: 'idle', mode: 'story', fpClean: urlConfig.fpClean,
     });
   }, [urlConfig.fpClean]);
 
-  // ?autoTour=1 纯享录片模式：场景与 GLB 预热就绪后自动切入夜晚 21:18 第 1→6 幕平滑播放并定格
   useEffect(() => {
     if (!urlConfig.autoTour || autoTourStartedRef.current) return;
-    const triggerStart = () => {
+    const timer = window.setTimeout(() => {
       if (autoTourStartedRef.current) return;
       autoTourStartedRef.current = true;
       dispatchTourControl({ action: 'start' });
-    };
-    const delayMs = glbReadyForAutoTour ? 320 : 1200;
-    const timer = window.setTimeout(triggerStart, delayMs);
+    }, glbReadyForAutoTour ? 320 : 1200);
     return () => window.clearTimeout(timer);
   }, [urlConfig.autoTour, glbReadyForAutoTour, dispatchTourControl]);
 
-  const handleLoadingProgress = useCallback(
-    (progress: GlbLoadingProgressSnapshot) => {
-      engine.emitLoadingProgress(progress);
-      if (progress.percent >= 100) {
-        setGlbReadyForAutoTour(true);
-      }
-    },
-    [engine],
-  );
+  const handleLoadingProgress = useCallback((progress: GlbLoadingProgressSnapshot) => {
+    engine.emitLoadingProgress(progress);
+    if (progress.percent >= 100) setGlbReadyForAutoTour(true);
+  }, [engine]);
   const handleRegisterHeroWake = useCallback((wakeFn: (() => void) | null) => { heroWakeRef.current = wakeFn; }, []);
   const handleRegisterExportPng = useCallback((fn: (() => void) | null) => { exportRenderRef.current = fn; }, []);
   const handleRegisterCaptureSnapshot = useCallback((fn: ((maxWidth?: number) => SnapshotCaptureResult | null) | null) => { captureSnapshotRef.current = fn; }, []);
@@ -974,20 +767,11 @@ export const App: React.FC = () => {
   };
 
   const showcaseSnapshot = useMemo(
-    () =>
-      showcaseSource
-        ? resolveDeviceShowcaseSnapshot(showcaseSource, compiled, smartState, {
-            readOnly: isReadOnlyShare,
-            eeveePoint: selectedEeveePoint,
-          })
-        : null,
+    () => showcaseSource ? resolveDeviceShowcaseSnapshot(showcaseSource, compiled, smartState, { readOnly: isReadOnlyShare, eeveePoint: selectedEeveePoint }) : null,
     [showcaseSource, compiled, smartState, isReadOnlyShare, selectedEeveePoint],
   );
   const handleCloseShowcase = useCallback(() => {
-    setShowcaseSource(null);
-    setSelectedItem(null);
-    setSelectedSmartDevice(null);
-    engine.notifyItemSelected(null, null, null);
+    setShowcaseSource(null); setSelectedItem(null); setSelectedSmartDevice(null); engine.notifyItemSelected(null, null, null);
   }, [engine]);
   const handleToggleShowcaseDevice = () => {
     if (!showcaseSnapshot?.togglePlan || !showcaseSnapshot.canToggle) return;
@@ -1001,8 +785,7 @@ export const App: React.FC = () => {
   const updateUrlMode = (modeValue: string | null) => {
     if (typeof window === 'undefined') return;
     const nextUrl = new URL(window.location.href);
-    if (modeValue) nextUrl.searchParams.set('mode', modeValue);
-    else nextUrl.searchParams.delete('mode');
+    if (modeValue) nextUrl.searchParams.set('mode', modeValue); else nextUrl.searchParams.delete('mode');
     window.history.replaceState({}, '', nextUrl.toString());
   };
 
@@ -1019,75 +802,31 @@ export const App: React.FC = () => {
 
   const isFirstPersonTourActive = Boolean(tourHud?.active);
   const suppressUiForFpClean = urlConfig.fpClean && (isFirstPersonTourActive || urlConfig.autoTour);
-  const renderSmartPanel =
-    !isFirstPersonTourActive &&
-    !suppressUiForFpClean &&
-    shouldRenderSmartControlPanel({
-      embedMode: effectiveEmbedMode,
-      awaitHostProject: isAwaitingHostPlan,
-      hideAllUi: urlConfig.hideAllUi,
-    });
-  const renderLegacyHud =
-    !isFirstPersonTourActive &&
-    !suppressUiForFpClean &&
-    shouldRenderLegacyHudOverlay({
-      embedMode: effectiveEmbedMode,
-      hudMode: effectiveHudMode,
-      awaitHostProject: isAwaitingHostPlan,
-      hideAllUi: urlConfig.hideAllUi,
-    });
-  const effectivePanelViewDimension: ViewDimensionMode =
-    heroScrubEnabled ? (heroInBlueprintOrMorph ? '2d' : '3d') : effectiveViewDimension;
-  const hideSmartPanelForTransition = shouldFadeHideSmartControlPanel({
-    embedMode: effectiveEmbedMode,
-    hudMode: effectiveHudMode,
-    viewDimension: effectivePanelViewDimension,
-    isMorphing,
-    heroInBlueprintOrMorph,
-  });
-  const hideOwnSmartTrigger = shouldHideOwnSmartPanelTrigger({
-    embedMode: effectiveEmbedMode,
-    hudMode: effectiveHudMode,
-  });
+  const renderSmartPanel = !isFirstPersonTourActive && !suppressUiForFpClean && shouldRenderSmartControlPanel({ embedMode: effectiveEmbedMode, awaitHostProject: isAwaitingHostPlan, hideAllUi: urlConfig.hideAllUi });
+  const renderLegacyHud = !isFirstPersonTourActive && !suppressUiForFpClean && shouldRenderLegacyHudOverlay({ embedMode: effectiveEmbedMode, hudMode: effectiveHudMode, awaitHostProject: isAwaitingHostPlan, hideAllUi: urlConfig.hideAllUi });
+  const effectivePanelViewDimension: ViewDimensionMode = heroScrubEnabled ? (heroInBlueprintOrMorph ? '2d' : '3d') : effectiveViewDimension;
+  const hideSmartPanelForTransition = shouldFadeHideSmartControlPanel({ embedMode: effectiveEmbedMode, hudMode: effectiveHudMode, viewDimension: effectivePanelViewDimension, isMorphing, heroInBlueprintOrMorph });
+  const hideOwnSmartTrigger = shouldHideOwnSmartPanelTrigger({ embedMode: effectiveEmbedMode, hudMode: effectiveHudMode });
   const isSmartPanelOpen = renderSmartPanel && !smartCollapsed && !hideSmartPanelForTransition;
 
-  // 进入 2D 蓝图、2D→3D 升维期间，或打开右下全息单品特写时自动收起智控面板，绝不遮挡
   useEffect(() => {
-    if ((hideSmartPanelForTransition || Boolean(showcaseSource)) && !smartCollapsed) {
-      setSmartCollapsed(true);
-    }
+    if ((hideSmartPanelForTransition || Boolean(showcaseSource)) && !smartCollapsed) setSmartCollapsed(true);
   }, [hideSmartPanelForTransition, showcaseSource, smartCollapsed]);
 
-  // 面板内部状态变化时向宿主回传 eevee:smart_panel_state，保证宿主右侧「智控」激活态 100% 同步
   useEffect(() => {
-    if (lastNotifiedSmartPanelOpenRef.current === null) {
-      lastNotifiedSmartPanelOpenRef.current = isSmartPanelOpen;
-      return;
-    }
+    if (lastNotifiedSmartPanelOpenRef.current === null) { lastNotifiedSmartPanelOpenRef.current = isSmartPanelOpen; return; }
     if (lastNotifiedSmartPanelOpenRef.current !== isSmartPanelOpen) {
       lastNotifiedSmartPanelOpenRef.current = isSmartPanelOpen;
       engine.notifySmartPanelState(isSmartPanelOpen);
     }
   }, [engine, isSmartPanelOpen]);
 
-  const notifyPanelAction = (
-    category: NotifyPayload['category'],
-    entityId: string,
-    label: string,
-    actionText: string,
-    active: boolean,
-  ) => {
-    if (!isReadOnlyShare) {
-      engine.notifyDeviceToggled({ category, entityId, label, actionText, active });
-    }
+  const notifyPanelAction = (category: NotifyPayload['category'], entityId: string, label: string, actionText: string, active: boolean) => {
+    if (!isReadOnlyShare) engine.notifyDeviceToggled({ category, entityId, label, actionText, active });
   };
 
   if (assetLabOpen) {
-    return (
-      <Suspense fallback={null}>
-        <AssetFxLab onExitLab={() => { setAssetLabOpen(false); updateUrlMode(null); }} />
-      </Suspense>
-    );
+    return <Suspense fallback={null}><AssetFxLab onExitLab={() => { setAssetLabOpen(false); updateUrlMode(null); }} /></Suspense>;
   }
 
   return (
@@ -1112,14 +851,10 @@ export const App: React.FC = () => {
         onRegisterHeroWake={isHeroEmbed ? handleRegisterHeroWake : undefined}
         onRegisterDirectorCamera={handleRegisterDirectorCamera}
         onHeroWheel={isHeroEmbed ? handleHeroWheel : undefined}
-        onRegisterExportPng={handleRegisterExportPng}
-        onRegisterCaptureSnapshot={handleRegisterCaptureSnapshot}
-        onGarageDoorPhysicalOpenChange={handleGarageDoorPhysicalOpen}
-        onVehicleDoorwayStatusesChange={handleVehicleDoorwayStatuses}
-        onRegisterFirstPersonTour={handleRegisterFirstPersonTour}
-        onFirstPersonTourHudChange={handleFirstPersonTourHudChange}
-        onFirstPersonTourActTrigger={handleFirstPersonTourActTrigger}
-        onFirstPersonTourModeChange={handleFirstPersonTourModeChange}
+        onRegisterExportPng={handleRegisterExportPng} onRegisterCaptureSnapshot={handleRegisterCaptureSnapshot}
+        onGarageDoorPhysicalOpenChange={handleGarageDoorPhysicalOpen} onVehicleDoorwayStatusesChange={handleVehicleDoorwayStatuses}
+        onRegisterFirstPersonTour={handleRegisterFirstPersonTour} onFirstPersonTourHudChange={handleFirstPersonTourHudChange}
+        onFirstPersonTourActTrigger={handleFirstPersonTourActTrigger} onFirstPersonTourModeChange={handleFirstPersonTourModeChange}
         fpClean={urlConfig.fpClean}
       />
       {mountBootCurtain && (
@@ -1133,112 +868,36 @@ export const App: React.FC = () => {
       {renderSmartPanel && (
         <Suspense fallback={null}>
           <SmartControlPanel
-            compiled={compiled} smartState={smartState} theme={theme}
-            hidden={hideSmartPanelForTransition} hideOwnTrigger={hideOwnSmartTrigger}
+            compiled={compiled} smartState={smartState} theme={theme} hidden={hideSmartPanelForTransition} hideOwnTrigger={hideOwnSmartTrigger}
             activeRoomId={activeRoomId} onSelectRoom={handleSelectRoom}
-            onApplyScene={(sceneId) => {
-              dispatchIfAllowed({ type: 'scene', sceneId });
-            }}
+            onApplyScene={(sceneId) => dispatchIfAllowed({ type: 'scene', sceneId })}
             wifiCoverageVisible={wifiCoverageVisible}
-            onToggleWifiCoverage={() => {
-              const next = !wifiCoverageVisible;
-              userToggledWifiRef.current = true;
-              engine.setWifiCoverageVisible(next);
-              notifyPanelAction('network', 'wifi_coverage', 'Wi-Fi 7 覆盖', next ? 'Wi-Fi 7 信号覆盖已开启' : 'Wi-Fi 7 信号覆盖已隐藏', next);
-            }}
+            onToggleWifiCoverage={() => { const next = !wifiCoverageVisible; userToggledWifiRef.current = true; engine.setWifiCoverageVisible(next); notifyPanelAction('network', 'wifi_coverage', 'Wi-Fi 7 覆盖', next ? 'Wi-Fi 7 信号覆盖已开启' : 'Wi-Fi 7 信号覆盖已隐藏', next); }}
             translucentMode={translucentMode}
-            onToggleTranslucent={() => {
-              const next = !translucentMode;
-              engine.setTranslucentMode(next);
-              notifyPanelAction('switch_panel', 'wall_translucent', '建筑墙体', next ? '已切换透明玻璃墙' : '已切换实体建筑墙', next);
-            }}
-            onToggleAppliance={(id) => {
-              const cur = smartState.appliances.find((a) => a.id === id);
-              if (!cur) return;
-              const nextOn = !cur.on;
-              dispatchIfAllowed({ type: 'appliance', id, on: nextOn });
-              notifyPanelAction('purifier', id, cur.name, nextOn ? '已开启净化运转' : '已切至低噪待机', nextOn);
-            }}
-            onToggleLightStrip={(id) => {
-              const cur = smartState.lightStrips.find((s) => s.id === id);
-              handleToggleLightStrip(id);
-              if (cur) notifyPanelAction('switch_panel', id, cur.name, !cur.on ? '已点亮' : '已关闭', !cur.on);
-            }}
+            onToggleTranslucent={() => { const next = !translucentMode; engine.setTranslucentMode(next); notifyPanelAction('switch_panel', 'wall_translucent', '建筑墙体', next ? '已切换透明玻璃墙' : '已切换实体建筑墙', next); }}
+            onToggleAppliance={(id) => { const cur = smartState.appliances.find((a) => a.id === id); if (!cur) return; const nextOn = !cur.on; dispatchIfAllowed({ type: 'appliance', id, on: nextOn }); notifyPanelAction('purifier', id, cur.name, nextOn ? '已开启净化运转' : '已切至低噪待机', nextOn); }}
+            onToggleLightStrip={(id) => { const cur = smartState.lightStrips.find((s) => s.id === id); handleToggleLightStrip(id); if (cur) notifyPanelAction('switch_panel', id, cur.name, !cur.on ? '已点亮' : '已关闭', !cur.on); }}
             onChangeLightStrip={handleChangeLightStrip}
-            onToggleAllLights={(on) => {
-              handleToggleAllLights(on);
-              for (const s of smartState.lightStrips) dispatchIfAllowed({ type: 'light_strip', id: s.id, on, brightness: on && s.brightness < 20 ? 72 : undefined });
-              notifyPanelAction('switch_panel', 'all_lights', '全屋灯光', on ? '全屋灯光已全开' : '全屋灯光已全关', on);
-            }}
-            onToggleLight={(id) => {
-              const cur = smartState.lights.find((l) => l.id === id);
-              handleToggleLight(id);
-              if (cur) notifyPanelAction('switch_panel', id, cur.name, !cur.on ? '已点亮' : '已关闭', !cur.on);
-            }}
+            onToggleAllLights={(on) => { handleToggleAllLights(on); for (const s of smartState.lightStrips) dispatchIfAllowed({ type: 'light_strip', id: s.id, on, brightness: on && s.brightness < 20 ? 72 : undefined }); notifyPanelAction('switch_panel', 'all_lights', '全屋灯光', on ? '全屋灯光已全开' : '全屋灯光已全关', on); }}
+            onToggleLight={(id) => { const cur = smartState.lights.find((l) => l.id === id); handleToggleLight(id); if (cur) notifyPanelAction('switch_panel', id, cur.name, !cur.on ? '已点亮' : '已关闭', !cur.on); }}
             onChangeLight={handleChangeLight}
-            onChangeCurtain={(id, openPercent) => {
-              const cur = smartState.curtains.find((c) => c.id === id);
-              handleChangeCurtain(id, openPercent);
-              if (cur) notifyPanelAction('curtain', id, cur.name, openPercent > 0 ? '已开启' : '已闭合', openPercent > 0);
-            }}
-            onToggleAllCurtains={(openPercent) => {
-              handleToggleAllCurtains(openPercent);
-              notifyPanelAction('curtain', 'all_curtains', '全屋窗帘', openPercent > 0 ? '全屋窗帘已全开' : '全屋窗帘已全关', openPercent > 0);
-            }}
-            onToggleAc={(id) => {
-              const cur = smartState.acs.find((a) => a.id === id);
-              handleToggleAc(id);
-              if (cur) notifyPanelAction('ac', id, cur.name, !cur.on ? `已开启 · ${cur.targetTemp}°C` : '已关闭', !cur.on);
-            }}
-            onChangeAc={(id, patch) => {
-              const cur = smartState.acs.find((a) => a.id === id);
-              handleChangeAc(id, patch);
-              if (cur) notifyPanelAction('ac', id, cur.name, patch.targetTemp !== undefined ? `温度调至 ${patch.targetTemp}°C` : `切换${patch.mode === 'heat' ? '制热' : patch.mode === 'fan' ? '送风' : '制冷'}`, cur.on);
-            }}
-            onToggleFloorHeating={(id) => {
-              const cur = smartState.floorHeating.find((f) => f.id === id);
-              handleToggleFloorHeating(id);
-              if (cur) notifyPanelAction('ac', id, cur.name, !cur.on ? `地暖已开启 · ${cur.targetTemp}°C` : '地暖已关闭', !cur.on);
-            }}
+            onChangeCurtain={(id, openPercent) => { const cur = smartState.curtains.find((c) => c.id === id); handleChangeCurtain(id, openPercent); if (cur) notifyPanelAction('curtain', id, cur.name, openPercent > 0 ? '已开启' : '已闭合', openPercent > 0); }}
+            onToggleAllCurtains={(openPercent) => { handleToggleAllCurtains(openPercent); notifyPanelAction('curtain', 'all_curtains', '全屋窗帘', openPercent > 0 ? '全屋窗帘已全开' : '全屋窗帘已全关', openPercent > 0); }}
+            onToggleAc={(id) => { const cur = smartState.acs.find((a) => a.id === id); handleToggleAc(id); if (cur) notifyPanelAction('ac', id, cur.name, !cur.on ? `已开启 · ${cur.targetTemp}°C` : '已关闭', !cur.on); }}
+            onChangeAc={(id, patch) => { const cur = smartState.acs.find((a) => a.id === id); handleChangeAc(id, patch); if (cur) notifyPanelAction('ac', id, cur.name, patch.targetTemp !== undefined ? `温度调至 ${patch.targetTemp}°C` : `切换${patch.mode === 'heat' ? '制热' : patch.mode === 'fan' ? '送风' : '制冷'}`, cur.on); }}
+            onToggleFloorHeating={(id) => { const cur = smartState.floorHeating.find((f) => f.id === id); handleToggleFloorHeating(id); if (cur) notifyPanelAction('ac', id, cur.name, !cur.on ? `地暖已开启 · ${cur.targetTemp}°C` : '地暖已关闭', !cur.on); }}
             onChangeFloorHeatingTemp={handleChangeFloorHeatingTemp}
-            onToggleAllFloorHeating={(on) => {
-              dispatchIfAllowed({ type: 'floor_heating_all', on });
-              notifyPanelAction('ac', 'all_floor_heating', '全屋地暖', on ? '全屋地暖已全开' : '全屋地暖已全关', on);
-            }}
-            onToggleTv={(id) => {
-              const cur = smartState.tvs.find((t) => t.id === id);
-              handleToggleTv(id);
-              if (cur) notifyPanelAction('tv', id, cur.name, !cur.on ? '已开启' : '已待机', !cur.on);
-            }}
-            onSetArmMode={(armMode: SecurityArmMode) => {
-              dispatchIfAllowed({ type: 'security.arm', armMode });
-              notifyPanelAction('lock_door_window', 'security_arm', '全屋安防', armMode === 'disarmed' ? '已撤防' : armMode === 'away_armed' ? '离家布防' : '居家布防', armMode !== 'disarmed');
-            }}
-            onToggleLock={(id) => {
-              const cur = smartState.security.locks.find((l) => l.id === id);
-              handleToggleLock(id);
-              if (cur) notifyPanelAction('lock_door_window', id, cur.name, !cur.locked ? '已反锁' : '已解锁', !cur.locked);
-            }}
-            onToggleCamera={(id) => {
-              const cur = smartState.security.cameras.find((c) => c.id === id);
-              handleToggleCamera(id);
-              if (cur) notifyPanelAction('lock_door_window', id, cur.name, !cur.on ? '已开启巡航' : '已切至休眠', !cur.on);
-            }}
+            onToggleAllFloorHeating={(on) => { dispatchIfAllowed({ type: 'floor_heating_all', on }); notifyPanelAction('ac', 'all_floor_heating', '全屋地暖', on ? '全屋地暖已全开' : '全屋地暖已全关', on); }}
+            onToggleTv={(id) => { const cur = smartState.tvs.find((t) => t.id === id); handleToggleTv(id); if (cur) notifyPanelAction('tv', id, cur.name, !cur.on ? '已开启' : '已待机', !cur.on); }}
+            onSetArmMode={(armMode: SecurityArmMode) => { dispatchIfAllowed({ type: 'security.arm', armMode }); notifyPanelAction('lock_door_window', 'security_arm', '全屋安防', armMode === 'disarmed' ? '已撤防' : armMode === 'away_armed' ? '离家布防' : '居家布防', armMode !== 'disarmed'); }}
+            onToggleLock={(id) => { const cur = smartState.security.locks.find((l) => l.id === id); handleToggleLock(id); if (cur) notifyPanelAction('lock_door_window', id, cur.name, !cur.locked ? '已反锁' : '已解锁', !cur.locked); }}
+            onToggleCamera={(id) => { const cur = smartState.security.cameras.find((c) => c.id === id); handleToggleCamera(id); if (cur) notifyPanelAction('lock_door_window', id, cur.name, !cur.on ? '已开启巡航' : '已切至休眠', !cur.on); }}
             onClearAlert={handleClearAlert}
-            onChangeGarageDoor={(id, openPercent) => {
-              const cur = smartState.garageDoors.find((g) => g.id === id);
-              handleChangeGarageDoor(id, openPercent);
-              if (cur) notifyPanelAction('garage_door', id, cur.name || '车库门', openPercent > 0 ? '已开启' : '已关闭', openPercent > 0);
-            }}
-            onToggleEvCharger={(id, powerKw) => {
-              const cur = smartState.evChargers.find((c) => c.id === id);
-              handleToggleEvCharger(id, powerKw);
-              if (cur) notifyPanelAction('ev_charger', id, cur.name || '充电桩', !cur.charging ? `开始 ${powerKw || cur.ratedKw || 11}kW 充电` : '已停止充电', !cur.charging);
-            }}
+            onChangeGarageDoor={(id, openPercent) => { const cur = smartState.garageDoors.find((g) => g.id === id); handleChangeGarageDoor(id, openPercent); if (cur) notifyPanelAction('garage_door', id, cur.name || '车库门', openPercent > 0 ? '已开启' : '已关闭', openPercent > 0); }}
+            onToggleEvCharger={(id, powerKw) => { const cur = smartState.evChargers.find((c) => c.id === id); handleToggleEvCharger(id, powerKw); if (cur) notifyPanelAction('ev_charger', id, cur.name || '充电桩', !cur.charging ? `开始 ${powerKw || cur.ratedKw || 11}kW 充电` : '已停止充电', !cur.charging); }}
             collapsed={smartCollapsed}
             onToggleCollapsed={() => { userToggledSmartPanelRef.current = true; setSmartCollapsed((v) => !v); }}
-            readOnly={isReadOnlyShare} sandboxMode={effectiveSandboxMode && !isReadOnlyShare}
-            quoteContext={quoteContext} pendingCount={pendingCount}
+            readOnly={isReadOnlyShare} sandboxMode={effectiveSandboxMode && !isReadOnlyShare} quoteContext={quoteContext} pendingCount={pendingCount}
           />
         </Suspense>
       )}
@@ -1246,25 +905,19 @@ export const App: React.FC = () => {
         <Suspense fallback={null}>
           <HudOverlay
             demos={plans} activeDemoId={activePlan.meta.id} onSelectDemo={handleSelectDemo}
-            compiled={compiled} smartState={smartState} theme={theme}
-            onThemeChange={(t: StudioTheme) => engine.setTheme(t)} weather={weather}
-            onWeatherChange={(w: WeatherType) => engine.setWeather(w)} solarHour={solarHour}
+            compiled={compiled} smartState={smartState} theme={theme} onThemeChange={(t: StudioTheme) => engine.setTheme(t)}
+            weather={weather} onWeatherChange={(w: WeatherType) => engine.setWeather(w)} solarHour={solarHour}
             onSolarHourChange={(h: number) => engine.setSolarHour(h)} translucentMode={translucentMode}
             onToggleTranslucent={() => engine.setTranslucentMode(!translucentMode)} wallMode={wallMode}
-            onWallModeChange={setWallMode} cameraPreset={cameraPreset}
-            onCameraPreset={(p: CameraPreset) => engine.setCameraPreset(p)}
+            onWallModeChange={setWallMode} cameraPreset={cameraPreset} onCameraPreset={(p: CameraPreset) => engine.setCameraPreset(p)}
             cinemaCameraPreset={cinemaCameraPreset ?? 'overview'}
             onCinemaCameraPreset={(preset: CinemaCameraPresetId) => { clearSelectionState(); engine.setCinemaCameraPreset(preset); }}
             showEdges={showEdges} onToggleEdges={() => setShowEdges((v) => !v)}
             showAnnotations={showAnnotations} onToggleAnnotations={() => setShowAnnotations((v) => !v)}
             mepHighlight={mepHighlight} onToggleMepHighlight={() => setMepHighlight((v) => !v)}
             showWifiCoverage={wifiCoverageVisible}
-            onToggleWifiCoverage={() => {
-              userToggledWifiRef.current = true;
-              engine.setWifiCoverageVisible(!wifiCoverageVisible);
-            }}
-            selectedItem={showcaseSnapshot ? null : selectedItem}
-            selectedSmartDevice={showcaseSnapshot ? null : selectedSmartDevice}
+            onToggleWifiCoverage={() => { userToggledWifiRef.current = true; engine.setWifiCoverageVisible(!wifiCoverageVisible); }}
+            selectedItem={showcaseSnapshot ? null : selectedItem} selectedSmartDevice={showcaseSnapshot ? null : selectedSmartDevice}
             selectedItemColor={selectedItem ? (itemColorOverrides[selectedItem.spec.id] ?? null) : null}
             onChangeItemColor={handleChangeItemColor}
             onClearSelection={() => { setShowcaseSource(null); handleSelectItem(null); handleSelectSmartDevice(null); }}
@@ -1284,8 +937,7 @@ export const App: React.FC = () => {
       )}
       {tourHud && tourHud.active && !urlConfig.fpClean && (
         <FirstPersonTourHud
-          hud={tourHud}
-          isHeroEmbed={isHeroEmbed}
+          hud={tourHud} isHeroEmbed={isHeroEmbed}
           onPauseToggle={() => dispatchTourControl({ action: tourHud.status === 'playing' ? 'pause' : 'resume' })}
           onJumpAct={(idx) => dispatchTourControl({ action: 'jump', actIndex: idx })}
           onReplay={() => dispatchTourControl({ action: 'restart' })}
@@ -1297,28 +949,12 @@ export const App: React.FC = () => {
       {showcaseSnapshot && (
         <Suspense fallback={null}>
           <DeviceShowcaseModal
-            snapshot={showcaseSnapshot}
-            smartState={smartState}
-            controls={deviceControls}
-            eeveePoint={selectedEeveePoint}
-            onOpenQuoteItem={
-              !isReadOnlyShare && effectiveEmbedMode === 'design'
-                ? (meta) => engine.notifyOpenQuoteItem(meta)
-                : undefined
-            }
-            onJumpTo2dPoint={
-              !isReadOnlyShare && effectiveEmbedMode === 'design'
-                ? (meta) => {
-                    clearSelectionState();
-                    engine.notifyPointSelected(meta);
-                    setMorphDurationSec(undefined);
-                    setViewDimension('2d');
-                    engine.notifyViewModeChanged('2d');
-                  }
-                : undefined
-            }
-            onToggleDevice={handleToggleShowcaseDevice}
-            onClose={handleCloseShowcase}
+            snapshot={showcaseSnapshot} smartState={smartState} controls={deviceControls} eeveePoint={selectedEeveePoint}
+            onOpenQuoteItem={!isReadOnlyShare && effectiveEmbedMode === 'design' ? (meta) => engine.notifyOpenQuoteItem(meta) : undefined}
+            onJumpTo2dPoint={!isReadOnlyShare && effectiveEmbedMode === 'design' ? (meta) => {
+              clearSelectionState(); engine.notifyPointSelected(meta); setMorphDurationSec(undefined); setViewDimension('2d'); engine.notifyViewModeChanged('2d');
+            } : undefined}
+            onToggleDevice={handleToggleShowcaseDevice} onClose={handleCloseShowcase}
           />
         </Suspense>
       )}

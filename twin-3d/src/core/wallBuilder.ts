@@ -2,36 +2,18 @@ import * as THREE from 'three';
 import { makeBoxPart, makeCylinderPart, mm } from './geometryUtils';
 import { getDoorFinishes } from './materials';
 import { mergeGroupMeshesByMaterial } from './meshMerge';
-import {
-  buildSwimmingPoolAssembly,
-  isGarageRoom,
-  isSwimmingPoolRoom,
-  type PoolWaterRig,
-} from './poolWaterBuilder';
-import {
-  getOpeningDimensions,
-  getPolygonCentroid,
-  getWallGeometry,
-  type WallGeometryInfo,
-} from './placementSolver';
-import type {
-  FloorPlanSpec,
-  OpeningSpec,
-  ResidentialStandards,
-  RoomSpec,
-  WallDisplayMode,
-  WallSpec,
-  WhiteModelMaterials,
-} from './types';
+import { buildSwimmingPoolAssembly, isGarageRoom, isSwimmingPoolRoom, type PoolWaterRig } from './poolWaterBuilder';
+import { getOpeningDimensions, getPolygonCentroid, getWallGeometry, type WallGeometryInfo } from './placementSolver';
+import type { FloorPlanSpec, OpeningSpec, ResidentialStandards, RoomSpec, WallDisplayMode, WallSpec, WhiteModelMaterials } from './types';
 
 type MaterialRole = Parameters<WhiteModelMaterials['get']>[0];
+export type FloorMaterialRole = 'floor' | 'floorWood' | 'floorWet' | 'floorGarage' | 'floorDeck' | 'floorPorch';
 
 export interface WallRuntimeHandle {
   wallId: string;
   wall: WallSpec;
   fullGroup: THREE.Group;
   cutGroup: THREE.Group;
-  /** 当 skipCutGroup 启用时按需懒构建剖切低墙，首帧零开销且切 cutaway/low 时立即可见 */
   ensureCutGroup?: () => void;
   outwardNormal2D: [number, number] | null;
   midpointWorldM: THREE.Vector3;
@@ -47,39 +29,26 @@ export interface ArchitectureBuildResult {
   setWallDisplayMode: (mode: WallDisplayMode, cameraPosition?: THREE.Vector3) => Set<string>;
 }
 
+export interface BuildArchitectureOptions {
+  skipCutGroup?: boolean;
+}
+
 const SLAB_THICKNESS_MM = 55;
 const _clearanceCorner = new THREE.Vector3();
 
 interface PartOpts {
-  edges?: boolean;
-  subtleEdges?: boolean;
-  castShadow?: boolean;
-  receiveShadow?: boolean;
-  radiusMm?: number;
-  renderOrder?: number;
-  name?: string;
-  userData?: Record<string, unknown>;
+  edges?: boolean; subtleEdges?: boolean; castShadow?: boolean; receiveShadow?: boolean;
+  radiusMm?: number; renderOrder?: number; name?: string; userData?: Record<string, unknown>;
 }
 
 function addBox(
-  parent: THREE.Object3D,
-  materials: WhiteModelMaterials,
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
-  role: MaterialRole,
-  opts?: PartOpts
+  parent: THREE.Object3D, materials: WhiteModelMaterials,
+  w: number, h: number, d: number, x: number, y: number, z: number, role: MaterialRole, opts?: PartOpts
 ): THREE.Mesh {
   const m = makeBoxPart({
     w, h, d, x, y, z, role, materials,
-    edges: opts?.edges ?? false,
-    subtleEdges: opts?.subtleEdges,
-    castShadow: opts?.castShadow ?? false,
-    receiveShadow: opts?.receiveShadow ?? true,
-    radiusMm: opts?.radiusMm ?? 0,
+    edges: opts?.edges ?? false, subtleEdges: opts?.subtleEdges,
+    castShadow: opts?.castShadow ?? false, receiveShadow: opts?.receiveShadow ?? true, radiusMm: opts?.radiusMm ?? 0,
   });
   if (opts?.renderOrder !== undefined) m.renderOrder = opts.renderOrder;
   if (opts?.name) m.name = opts.name;
@@ -89,17 +58,9 @@ function addBox(
 }
 
 function addCyl(
-  parent: THREE.Object3D,
-  materials: WhiteModelMaterials,
-  radiusTop: number,
-  radiusBottom: number,
-  height: number,
-  x: number,
-  y: number,
-  z: number,
-  role: MaterialRole,
-  radialSegments = 8,
-  renderOrder?: number
+  parent: THREE.Object3D, materials: WhiteModelMaterials,
+  radiusTop: number, radiusBottom: number, height: number, x: number, y: number, z: number,
+  role: MaterialRole, radialSegments = 8, renderOrder?: number
 ): THREE.Mesh {
   const m = makeCylinderPart({
     radiusTop, radiusBottom, height, radialSegments, rotX: Math.PI / 2,
@@ -111,18 +72,12 @@ function addCyl(
 }
 
 interface WallVisualProfile {
-  visualThickMm: number;
-  zCenterMm: number;
-  outerInsetMm: number;
-  origHalfMm: number;
+  visualThickMm: number; zCenterMm: number; outerInsetMm: number; origHalfMm: number;
 }
-
 interface WallTrimInfo {
-  startExtMm: number;
-  endExtMm: number;
+  startExtMm: number; endExtMm: number;
 }
 
-/** 计算纤薄视觉墙体参数（外墙 92mm 紧贴内壁、内墙 60mm、半墙 88mm） */
 export function computeVisualProfile(geo: WallGeometryInfo): WallVisualProfile {
   const origHalfMm = geo.thickness / 2;
   if (geo.wall.type === 'exterior') {
@@ -133,7 +88,6 @@ export function computeVisualProfile(geo: WallGeometryInfo): WallVisualProfile {
   return { visualThickMm, zCenterMm: 0, outerInsetMm: -visualThickMm / 2, origHalfMm };
 }
 
-/** 精确计算每段纤薄墙的起止端修剪量，保证 L 型/T 型节点 0.0mm 重叠与 0.0mm 缺口 */
 function computeWallTrims(
   walls: WallSpec[],
   wallGeos: Map<string, WallGeometryInfo>,
@@ -142,53 +96,38 @@ function computeWallTrims(
   const trims = new Map<string, WallTrimInfo>(walls.map((w) => [w.id, { startExtMm: 0, endExtMm: 0 }]));
   const ptNear = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 35;
   const ptOnSegment = (pt: [number, number], seg: WallGeometryInfo): boolean => {
-    const vx = pt[0] - seg.wall.start[0];
-    const vy = pt[1] - seg.wall.start[1];
+    const vx = pt[0] - seg.wall.start[0], vy = pt[1] - seg.wall.start[1];
     const proj = vx * seg.tx + vy * seg.ty;
-    if (proj < -25 || proj > seg.length + 25) return false;
-    return Math.abs(vx * seg.normalRight[0] + vy * seg.normalRight[1]) <= seg.thickness * 0.65 + 20;
+    return proj >= -25 && proj <= seg.length + 25 && Math.abs(vx * seg.normalRight[0] + vy * seg.normalRight[1]) <= seg.thickness * 0.65 + 20;
   };
 
-  // 1. 外墙闭环拐角
   const extWalls = walls.filter((w) => w.type === 'exterior');
   for (const w1 of extWalls) {
-    const g1 = wallGeos.get(w1.id)!;
-    const p1 = profiles.get(w1.id)!;
+    const g1 = wallGeos.get(w1.id)!, p1 = profiles.get(w1.id)!;
     for (const w2 of extWalls) {
       if (w1.id === w2.id || !ptNear(w1.end, w2.start)) continue;
-      const g2 = wallGeos.get(w2.id)!;
-      const p2 = profiles.get(w2.id)!;
+      const g2 = wallGeos.get(w2.id)!, p2 = profiles.get(w2.id)!;
       const cross = g1.tx * g2.ty - g1.ty * g2.tx;
       const origHalf = Math.max(p1.origHalfMm, p2.origHalfMm);
       const outerInset = Math.max(p1.outerInsetMm, p2.outerInsetMm);
-      if (cross > 0.2) {
-        trims.get(w1.id)!.endExtMm = -outerInset;
-        trims.get(w2.id)!.startExtMm = -origHalf;
-      } else if (cross < -0.2) {
-        trims.get(w1.id)!.endExtMm = outerInset;
-        trims.get(w2.id)!.startExtMm = origHalf;
-      }
+      if (cross > 0.2) { trims.get(w1.id)!.endExtMm = -outerInset; trims.get(w2.id)!.startExtMm = -origHalf; }
+      else if (cross < -0.2) { trims.get(w1.id)!.endExtMm = outerInset; trims.get(w2.id)!.startExtMm = origHalf; }
     }
   }
 
-  // 2. 室内墙 T 型交接、共线拼接与 L 型转角
   const wallIndex = new Map<string, number>(walls.map((w, idx) => [w.id, idx]));
   const hasCollinearContinuation = (w: WallSpec, pt: [number, number]): boolean => {
     const g = wallGeos.get(w.id)!;
-    for (const mate of walls) {
-      if (mate.id === w.id) continue;
+    return walls.some((mate) => {
+      if (mate.id === w.id) return false;
       const mg = wallGeos.get(mate.id)!;
-      if (Math.abs(g.tx * mg.tx + g.ty * mg.ty) >= 0.92 && (ptNear(pt, mate.start) || ptNear(pt, mate.end))) return true;
-    }
-    return false;
+      return Math.abs(g.tx * mg.tx + g.ty * mg.ty) >= 0.92 && (ptNear(pt, mate.start) || ptNear(pt, mate.end));
+    });
   };
 
   for (const w of walls) {
     if (w.type === 'exterior') continue;
-    const g = wallGeos.get(w.id)!;
-    const t = trims.get(w.id)!;
-    const wIdx = wallIndex.get(w.id)!;
-
+    const g = wallGeos.get(w.id)!, t = trims.get(w.id)!, wIdx = wallIndex.get(w.id)!;
     const handleEnd = (pt: [number, number], isStart: boolean) => {
       if (hasCollinearContinuation(w, pt)) return;
       for (const other of walls) {
@@ -197,18 +136,12 @@ function computeWallTrims(
         if (Math.abs(g.tx * og.tx + g.ty * og.ty) > 0.35 || !ptOnSegment(pt, og)) continue;
         const op = profiles.get(other.id)!;
         const retreat = other.type === 'exterior' ? op.origHalfMm : op.visualThickMm / 2;
-        const otherIsCornerEnd =
-          other.type !== 'exterior' &&
-          (ptNear(pt, other.start) || ptNear(pt, other.end)) &&
-          !hasCollinearContinuation(other, pt);
-
+        const otherIsCornerEnd = other.type !== 'exterior' && (ptNear(pt, other.start) || ptNear(pt, other.end)) && !hasCollinearContinuation(other, pt);
         if (otherIsCornerEnd && wIdx < wallIndex.get(other.id)!) {
           const ext = op.visualThickMm / 2;
-          if (isStart) t.startExtMm = Math.max(t.startExtMm, ext);
-          else t.endExtMm = Math.max(t.endExtMm, ext);
+          if (isStart) t.startExtMm = Math.max(t.startExtMm, ext); else t.endExtMm = Math.max(t.endExtMm, ext);
         } else {
-          if (isStart) t.startExtMm = Math.min(t.startExtMm, -retreat);
-          else t.endExtMm = Math.min(t.endExtMm, -retreat);
+          if (isStart) t.startExtMm = Math.min(t.startExtMm, -retreat); else t.endExtMm = Math.min(t.endExtMm, -retreat);
         }
       }
     };
@@ -218,12 +151,6 @@ function computeWallTrims(
   return trims;
 }
 
-export interface BuildArchitectureOptions {
-  /** 跳过构建剖切低墙壳（官网展厅仅展示完整墙体，可省 50% 墙体构建耗时与几何体内存） */
-  skipCutGroup?: boolean;
-}
-
-/** 仿米家 3D 纤薄一体化墙体构建器 */
 export function buildArchitecture(
   plan: FloorPlanSpec,
   standards: ResidentialStandards,
@@ -244,7 +171,6 @@ export function buildArchitecture(
   }
   const wallTrims = computeWallTrims(plan.walls, wallGeos, profiles);
 
-  // 1. 实心六区精装楼板、泳池水体建筑与墙底托板
   const floorGroup = new THREE.Group();
   floorGroup.name = 'room_floors';
   const roomFloorRoles: Record<string, FloorMaterialRole> = {};
@@ -253,11 +179,7 @@ export function buildArchitecture(
     if (isSwimmingPoolRoom(room)) {
       roomFloorRoles[room.id] = 'floorWet';
       const poolRig = buildSwimmingPoolAssembly(room);
-      if (poolRig) {
-        floorGroup.add(poolRig.group);
-        poolWaterRigs.push(poolRig);
-        continue;
-      }
+      if (poolRig) { floorGroup.add(poolRig.group); poolWaterRigs.push(poolRig); continue; }
     }
     const floorRole = resolveRoomFloorRole(room);
     roomFloorRoles[room.id] = floorRole;
@@ -267,33 +189,23 @@ export function buildArchitecture(
   floorGroup.userData = { roomFloorRoles };
 
   for (const wall of plan.walls) {
-    const geo = wallGeos.get(wall.id)!;
-    const profile = profiles.get(wall.id)!;
-    const trim = wallTrims.get(wall.id)!;
-    const xStart = -trim.startExtMm;
-    const xEnd = geo.length + trim.endExtMm;
-    const segLen = xEnd - xStart;
-    if (segLen < 10) continue;
-
+    const geo = wallGeos.get(wall.id)!, profile = profiles.get(wall.id)!, trim = wallTrims.get(wall.id)!;
+    const xStart = -trim.startExtMm, xEnd = geo.length + trim.endExtMm;
+    if (xEnd - xStart < 10) continue;
     const sillBase = new THREE.Group();
     sillBase.position.set(mm(wall.start[0]), 0, mm(wall.start[1]));
     sillBase.rotation.y = geo.rotationY;
     const isExt = wall.type === 'exterior';
     addBox(
-      sillBase, materials, segLen, SLAB_THICKNESS_MM - (isExt ? 2 : 1),
-      isExt ? profile.visualThickMm : geo.thickness,
-      (xStart + xEnd) / 2, -(SLAB_THICKNESS_MM / 2) - (isExt ? 1 : 0.5),
-      isExt ? profile.zCenterMm : 0, isExt ? 'baseboard' : 'floor',
-      { castShadow: isExt, receiveShadow: true }
+      sillBase, materials, xEnd - xStart, SLAB_THICKNESS_MM - (isExt ? 2 : 1),
+      isExt ? profile.visualThickMm : geo.thickness, (xStart + xEnd) / 2, -(SLAB_THICKNESS_MM / 2) - (isExt ? 1 : 0.5),
+      isExt ? profile.zCenterMm : 0, isExt ? 'baseboard' : 'floor', { castShadow: isExt, receiveShadow: true }
     );
     floorGroup.add(sillBase);
   }
-  mergeGroupMeshesByMaterial(floorGroup, {
-    keepPredicate: (m) => m.userData?.keepUnmerged === true,
-  });
+  mergeGroupMeshesByMaterial(floorGroup, { keepPredicate: (m) => m.userData?.keepUnmerged === true });
   root.add(floorGroup);
 
-  // 2. 按墙 ID 归组门窗洞口
   const openingsByWall = new Map<string, OpeningSpec[]>();
   for (const opening of plan.openings) {
     const list = openingsByWall.get(opening.wallId) ?? [];
@@ -301,7 +213,6 @@ export function buildArchitecture(
     openingsByWall.set(opening.wallId, list);
   }
 
-  // 3. 构建每段无缝一体化纤薄挤出墙体
   const wallsGroup = new THREE.Group();
   wallsGroup.name = 'walls_group';
   const wallHandles: WallRuntimeHandle[] = [];
@@ -316,8 +227,7 @@ export function buildArchitecture(
   }
   root.add(wallsGroup);
 
-  const sceneCenterX = mm(boundsMm.centerX);
-  const sceneCenterZ = mm(boundsMm.centerY);
+  const sceneCenterX = mm(boundsMm.centerX), sceneCenterZ = mm(boundsMm.centerY);
   const setWallDisplayMode = (mode: WallDisplayMode, cameraPosition?: THREE.Vector3): Set<string> => {
     const cutWallIds = new Set<string>();
     for (const h of wallHandles) {
@@ -328,9 +238,7 @@ export function buildArchitecture(
         else if (h.wall.cutawayPriority === 'never_cut') shouldCut = false;
         else if (h.wall.type === 'exterior' && h.outwardNormal2D) {
           if (cameraPosition) {
-            const dx = cameraPosition.x - sceneCenterX;
-            const dz = cameraPosition.z - sceneCenterZ;
-            const len = Math.hypot(dx, dz) || 1;
+            const dx = cameraPosition.x - sceneCenterX, dz = cameraPosition.z - sceneCenterZ, len = Math.hypot(dx, dz) || 1;
             shouldCut = (dx / len) * h.outwardNormal2D[0] + (dz / len) * h.outwardNormal2D[1] > 0.18;
           } else {
             shouldCut = 0.65 * h.outwardNormal2D[0] + 0.76 * h.outwardNormal2D[1] > 0.18;
@@ -350,13 +258,10 @@ export function buildArchitecture(
   return { group: root, wallHandles, poolWaterRigs, setWallDisplayMode };
 }
 
-export type FloorMaterialRole = 'floor' | 'floorWood' | 'floorWet' | 'floorGarage' | 'floorDeck' | 'floorPorch';
-
 const WOOD_ROOM_ID_RE = /bedroom|study|multifunction|cloak/i;
 const WET_ROOM_TYPES = new Set(['bathroom', 'kitchen', 'balcony', 'laundry', 'utility']);
 const WOOD_ROOM_TYPES = new Set(['master_bedroom', 'bedroom', 'study', 'closet']);
 
-/** 按房间真实功能区精确分派六区精装实心楼板材质 */
 export function resolveRoomFloorRole(room: RoomSpec): FloorMaterialRole {
   if (isGarageRoom(room)) return 'floorGarage';
   if (room.type === 'terrace') return 'floorDeck';
@@ -371,9 +276,10 @@ function buildRoomFloorSlab(room: RoomSpec, materials: WhiteModelMaterials, floo
   const shape = new THREE.Shape();
   room.polygon.forEach(([x, y], idx) => (idx === 0 ? shape.moveTo(mm(x), -mm(y)) : shape.lineTo(mm(x), -mm(y))));
   shape.closePath();
-
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: mm(SLAB_THICKNESS_MM + (room.floorElevationMm ?? 0)), bevelEnabled: false });
-  const mesh = new THREE.Mesh(geo, materials.get(floorRole));
+  const mesh = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(shape, { depth: mm(SLAB_THICKNESS_MM + (room.floorElevationMm ?? 0)), bevelEnabled: false }),
+    materials.get(floorRole)
+  );
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = -mm(SLAB_THICKNESS_MM);
   mesh.receiveShadow = true;
@@ -384,23 +290,13 @@ function buildRoomFloorSlab(room: RoomSpec, materials: WhiteModelMaterials, floo
 }
 
 interface ClippedOpening {
-  opening: OpeningSpec;
-  dim: { width: number; height: number; sillHeight: number };
-  s0: number;
-  s1: number;
-  y0: number;
-  y1: number;
+  opening: OpeningSpec; dim: { width: number; height: number; sillHeight: number };
+  s0: number; s1: number; y0: number; y1: number;
 }
 
-/** 将一段纤薄墙体及全部门窗洞口生成为单一无缝 ExtrudeGeometry */
 function buildSeamlessExtrudedWallMeshes(
-  xStart: number,
-  xEnd: number,
-  targetHeight: number,
-  thick: number,
-  zCenterMm: number,
-  openings: ClippedOpening[],
-  materials: WhiteModelMaterials
+  xStart: number, xEnd: number, targetHeight: number, thick: number, zCenterMm: number,
+  openings: ClippedOpening[], materials: WhiteModelMaterials
 ): THREE.Mesh[] {
   const meshes: THREE.Mesh[] = [];
   if (xEnd - xStart < 15 || targetHeight < 15) return meshes;
@@ -423,28 +319,19 @@ function buildSeamlessExtrudedWallMeshes(
     const shape = new THREE.Shape();
     shape.moveTo(mm(islStart), 0);
     for (const n of bottomNotches) {
-      shape.lineTo(mm(n.s0), 0);
-      shape.lineTo(mm(n.s0), mm(n.y1));
-      shape.lineTo(mm(n.s1), mm(n.y1));
-      shape.lineTo(mm(n.s1), 0);
+      shape.lineTo(mm(n.s0), 0); shape.lineTo(mm(n.s0), mm(n.y1)); shape.lineTo(mm(n.s1), mm(n.y1)); shape.lineTo(mm(n.s1), 0);
     }
-    shape.lineTo(mm(islEnd), 0);
-    shape.lineTo(mm(islEnd), mm(targetHeight));
+    shape.lineTo(mm(islEnd), 0); shape.lineTo(mm(islEnd), mm(targetHeight));
     for (const n of topNotches) {
-      shape.lineTo(mm(n.s1), mm(targetHeight));
-      shape.lineTo(mm(n.s1), mm(n.y0));
-      shape.lineTo(mm(n.s0), mm(n.y0));
-      shape.lineTo(mm(n.s0), mm(targetHeight));
+      shape.lineTo(mm(n.s1), mm(targetHeight)); shape.lineTo(mm(n.s1), mm(n.y0)); shape.lineTo(mm(n.s0), mm(n.y0)); shape.lineTo(mm(n.s0), mm(targetHeight));
     }
     shape.lineTo(mm(islStart), mm(targetHeight));
     shape.closePath();
 
     for (const h of enclosedHoles) {
       const hole = new THREE.Path();
-      hole.moveTo(mm(h.s0), mm(h.y0));
-      hole.lineTo(mm(h.s0), mm(h.y1));
-      hole.lineTo(mm(h.s1), mm(h.y1));
-      hole.lineTo(mm(h.s1), mm(h.y0));
+      hole.moveTo(mm(h.s0), mm(h.y0)); hole.lineTo(mm(h.s0), mm(h.y1));
+      hole.lineTo(mm(h.s1), mm(h.y1)); hole.lineTo(mm(h.s1), mm(h.y0));
       hole.closePath();
       shape.holes.push(hole);
     }
@@ -452,8 +339,7 @@ function buildSeamlessExtrudedWallMeshes(
     const extrudeGeo = new THREE.ExtrudeGeometry(shape, { depth: mm(thick), bevelEnabled: false, curveSegments: 1 });
     extrudeGeo.translate(0, 0, mm(zCenterMm - thick / 2));
     const mesh = new THREE.Mesh(extrudeGeo, materials.get('wall'));
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.castShadow = mesh.receiveShadow = true;
     mesh.renderOrder = 3;
     meshes.push(mesh);
   }
@@ -461,21 +347,13 @@ function buildSeamlessExtrudedWallMeshes(
 }
 
 function buildSingleSeamlessWall(
-  wall: WallSpec,
-  geo: WallGeometryInfo,
-  profile: WallVisualProfile,
-  trim: WallTrimInfo,
-  openings: OpeningSpec[],
-  standards: ResidentialStandards,
-  boundsMm: { centerX: number; centerY: number },
-  rooms: RoomSpec[],
-  materials: WhiteModelMaterials,
-  skipCutGroup = false
+  wall: WallSpec, geo: WallGeometryInfo, profile: WallVisualProfile, trim: WallTrimInfo,
+  openings: OpeningSpec[], standards: ResidentialStandards, boundsMm: { centerX: number; centerY: number },
+  rooms: RoomSpec[], materials: WhiteModelMaterials, skipCutGroup = false
 ): WallRuntimeHandle {
   const fullHeight = wall.height ?? (wall.type === 'half' ? geo.height : Math.min(geo.height, 2680));
   const cutHeight = Math.min(fullHeight, standards.architecture.cutawayWallHeight);
-  const xStart = -trim.startExtMm;
-  const xEnd = geo.length + trim.endExtMm;
+  const xStart = -trim.startExtMm, xEnd = geo.length + trim.endExtMm;
 
   const populateShell = (g: THREE.Group, targetHeight: number, isCutMode: boolean): THREE.Group => {
     g.name = `wall_${wall.id}_${isCutMode ? 'cut' : 'full'}`;
@@ -495,9 +373,7 @@ function buildSingleSeamlessWall(
       })
       .filter((x) => x.s1 > x.s0 + 30 && x.y0 < targetHeight - 10);
 
-    for (const m of buildSeamlessExtrudedWallMeshes(xStart, xEnd, targetHeight, profile.visualThickMm, profile.zCenterMm, clipped, materials)) {
-      g.add(m);
-    }
+    for (const m of buildSeamlessExtrudedWallMeshes(xStart, xEnd, targetHeight, profile.visualThickMm, profile.zCenterMm, clipped, materials)) g.add(m);
 
     const openingsGroup = new THREE.Group();
     openingsGroup.name = `openings_${wall.id}`;
@@ -509,21 +385,15 @@ function buildSingleSeamlessWall(
     }
     if (openingsGroup.children.length > 0) g.add(openingsGroup);
 
-    const hasAncestorFlag = (mesh: THREE.Object3D, stop: THREE.Object3D, key: 'openingsGroup' | 'openingPivot'): boolean => {
+    const hasFlag = (mesh: THREE.Object3D, stop: THREE.Object3D, key: 'openingsGroup' | 'openingPivot'): boolean => {
       if (key === 'openingPivot' && mesh.userData?.keepUnmerged === true) return true;
-      for (let p = mesh.parent; p && p !== stop; p = p.parent) {
-        if (p.userData?.[key] === true) return true;
-      }
+      for (let p = mesh.parent; p && p !== stop; p = p.parent) if (p.userData?.[key] === true) return true;
       return false;
     };
-    mergeGroupMeshesByMaterial(g, { keepPredicate: (m) => hasAncestorFlag(m, g, 'openingsGroup') });
-    for (const fixture of openingsGroup.children) {
-      mergeGroupMeshesByMaterial(fixture, { keepPredicate: (m) => hasAncestorFlag(m, openingsGroup, 'openingPivot') });
-    }
+    mergeGroupMeshesByMaterial(g, { keepPredicate: (m) => hasFlag(m, g, 'openingsGroup') });
+    for (const fixture of openingsGroup.children) mergeGroupMeshesByMaterial(fixture, { keepPredicate: (m) => hasFlag(m, openingsGroup, 'openingPivot') });
     return g;
   };
-  const createShell = (targetHeight: number, isCutMode: boolean): THREE.Group =>
-    populateShell(new THREE.Group(), targetHeight, isCutMode);
 
   let outwardNormal2D: [number, number] | null = null;
   if (wall.type === 'exterior') {
@@ -531,8 +401,8 @@ function buildSingleSeamlessWall(
     outwardNormal2D = dotR >= 0 ? geo.normalRight : geo.normalLeft;
   }
 
-  const fullGroup = createShell(fullHeight, false);
-  const cutGroup = skipCutGroup ? new THREE.Group() : createShell(cutHeight, true);
+  const fullGroup = populateShell(new THREE.Group(), fullHeight, false);
+  const cutGroup = skipCutGroup ? new THREE.Group() : populateShell(new THREE.Group(), cutHeight, true);
   let cutBuilt = !skipCutGroup;
   if (skipCutGroup) {
     cutGroup.name = `wall_${wall.id}_cut`;
@@ -541,13 +411,7 @@ function buildSingleSeamlessWall(
     cutGroup.userData = { selectableType: 'wall', wallId: wall.id };
   }
   cutGroup.visible = false;
-  const ensureCutGroup = skipCutGroup
-    ? () => {
-        if (cutBuilt) return;
-        cutBuilt = true;
-        populateShell(cutGroup, cutHeight, true);
-      }
-    : undefined;
+  const ensureCutGroup = skipCutGroup ? () => { if (cutBuilt) return; cutBuilt = true; populateShell(cutGroup, cutHeight, true); } : undefined;
 
   return {
     wallId: wall.id, wall, fullGroup, cutGroup, ensureCutGroup, outwardNormal2D,
@@ -556,23 +420,19 @@ function buildSingleSeamlessWall(
   };
 }
 
-function windowOutwardSign(
-  opening: OpeningSpec, geo: WallGeometryInfo, rooms: RoomSpec[], bounds: { centerX: number; centerY: number }
-): number {
+function windowOutwardSign(opening: OpeningSpec, geo: WallGeometryInfo, rooms: RoomSpec[], bounds: { centerX: number; centerY: number }): number {
   const centerX = geo.wall.start[0] + geo.tx * opening.offsetAlongWall;
   const centerY = geo.wall.start[1] + geo.ty * opening.offsetAlongWall;
   const [normalX, normalY] = geo.normalRight;
   const insideRoom = (side: number) => {
     const distance = side * (geo.thickness / 2 + 60);
-    const probeX = centerX + distance * normalX;
-    const probeY = centerY + distance * normalY;
+    const probeX = centerX + distance * normalX, probeY = centerY + distance * normalY;
     return rooms.some(({ type, polygon }) => {
       if (type === 'terrace' || type === 'porch' || type === 'balcony' || type === 'pool') return false;
       let inside = false;
-      for (const [index, [startX, startY]] of polygon.entries()) {
-        const [endX, endY] = polygon[(index + 1) % polygon.length];
-        if ((startY > probeY) === (endY > probeY)) continue;
-        if (probeX < startX + (probeY - startY) * (endX - startX) / (endY - startY)) inside = !inside;
+      for (const [index, [sx, sy]] of polygon.entries()) {
+        const [ex, ey] = polygon[(index + 1) % polygon.length];
+        if ((sy > probeY) !== (ey > probeY) && probeX < sx + ((probeY - sy) * (ex - sx)) / (ey - sy)) inside = !inside;
       }
       return inside;
     });
@@ -589,25 +449,22 @@ function addWindowSash(
   const contact = { selectableType: 'smart_device', deviceKind: 'contact', entityId: `contact_${opening.id}` };
   const clearWidth = widthMm - 2 * frameWidth;
   const panes = widthMm >= 2200 ? 3 : widthMm >= 1200 ? 2 : 1;
-  const mullion = 16;
-  const netWidth = clearWidth - (panes - 1) * mullion;
+  const mullion = 16, netWidth = clearWidth - (panes - 1) * mullion;
   const sideWidth = panes === 1 ? netWidth : Math.min(820, netWidth / panes);
   const left = -clearWidth / 2;
+
   const pivot = new THREE.Group();
   pivot.name = `opening_pivot_${opening.id}`;
-  pivot.position.set(mm(left + 3), mm(centerY), mm(centerZ + outward * frameDepth / 2));
+  pivot.position.set(mm(left + 3), mm(centerY), mm(centerZ + (outward * frameDepth) / 2));
   pivot.userData = {
     openingPivot: true, openingId: opening.id, openingKind: 'window', closedRad: 0,
     openRad: -outward * THREE.MathUtils.degToRad(40), ...contact,
   };
-  const width = sideWidth - 6;
-  const height = clearHeight - 6;
-  const stile = Math.min(22, width / 4, height / 4);
-  const depth = Math.min(28, frameDepth);
-  const sashZ = -outward * depth / 2;
+  const width = sideWidth - 6, height = clearHeight - 6;
+  const stile = Math.min(22, width / 4, height / 4), depth = Math.min(28, frameDepth), sashZ = (-outward * depth) / 2;
   for (const side of [-1, 1]) {
-    addBox(pivot, materials, stile, height, depth, width / 2 + side * (width - stile) / 2, 0, sashZ, role);
-    addBox(pivot, materials, width - 2 * stile, stile, depth, width / 2, side * (height - stile) / 2, sashZ, role);
+    addBox(pivot, materials, stile, height, depth, width / 2 + (side * (width - stile)) / 2, 0, sashZ, role);
+    addBox(pivot, materials, width - 2 * stile, stile, depth, width / 2, (side * (height - stile)) / 2, sashZ, role);
   }
   addBox(pivot, materials, width - 2 * stile, height - 2 * stile, 8, width / 2, 0, sashZ, 'glass', { receiveShadow: false });
   if (height > 170) {
@@ -636,43 +493,32 @@ function addWindowSash(
 }
 
 function buildOpeningFixture(
-  opening: OpeningSpec,
-  dim: { width: number; height: number; sillHeight: number },
-  wallThickness: number,
-  zCenterMm: number,
-  wallVisibleHeight: number,
-  isCutMode: boolean,
-  materials: WhiteModelMaterials,
-  wallGeo: WallGeometryInfo,
-  rooms: RoomSpec[],
-  boundsMm: { centerX: number; centerY: number }
+  opening: OpeningSpec, dim: { width: number; height: number; sillHeight: number },
+  wallThickness: number, zCenterMm: number, wallVisibleHeight: number, isCutMode: boolean,
+  materials: WhiteModelMaterials, wallGeo: WallGeometryInfo, rooms: RoomSpec[], boundsMm: { centerX: number; centerY: number }
 ): THREE.Group {
   const g = new THREE.Group();
   g.name = `opening_${opening.id}`;
   g.userData = { selectableType: 'opening', openingId: opening.id };
 
   const { width: w, height: h, sillHeight: sill } = dim;
-  const frameW = 16;
-  const frameD = Math.min(wallThickness * 0.56, 40);
+  const frameW = 16, frameD = Math.min(wallThickness * 0.56, 40);
 
   if (opening.type === 'standard_window' || opening.type === 'bay_window' || opening.type === 'floor_window') {
     if (isCutMode && sill >= wallVisibleHeight - 20) return g;
     const visH = isCutMode ? Math.max(0, Math.min(h, wallVisibleHeight - sill)) : h;
     const clearHeight = visH - 18 - frameW;
     if (clearHeight < 20 || w < 2 * frameW + 20) return g;
-
     const winRole: MaterialRole = opening.type === 'standard_window' ? 'windowFrameUtility' : 'windowFrame';
     const isBay = opening.type === 'bay_window';
     addBox(g, materials, w + 8, 18, isBay ? wallThickness + 260 : wallThickness + 10, 0, sill + 9, isBay ? zCenterMm + 120 : zCenterMm, winRole);
     for (const sx of [-w / 2 + frameW / 2, w / 2 - frameW / 2]) addBox(g, materials, frameW, visH, frameD, sx, sill + visH / 2, zCenterMm, winRole);
     if (!isCutMode || sill + h <= wallVisibleHeight) addBox(g, materials, w, frameW, frameD, 0, sill + visH - frameW / 2, zCenterMm, winRole);
-    addWindowSash(g, materials, opening, winRole, w, frameW, clearHeight, sill + 18 + clearHeight / 2,
-      zCenterMm, frameD, windowOutwardSign(opening, wallGeo, rooms, boundsMm));
+    addWindowSash(g, materials, opening, winRole, w, frameW, clearHeight, sill + 18 + clearHeight / 2, zCenterMm, frameD, windowOutwardSign(opening, wallGeo, rooms, boundsMm));
     return g;
   }
 
   if (opening.type === 'archway') return g;
-
   if (opening.type === 'garage_door') {
     return buildGarageDoorFixture({
       opening, dim, wallThickness, structuralWallThickness: wallGeo.thickness, zCenterMm, wallVisibleHeight, isCutMode, materials,
@@ -683,28 +529,17 @@ function buildOpeningFixture(
   if (opening.type === 'sliding_door') {
     const visH = isCutMode ? Math.min(h, wallVisibleHeight) : h;
     if (visH < 20) return g;
-    const casingW = 14;
-    const casingD = wallThickness + 8;
+    const casingW = 14, casingD = wallThickness + 8, clearW = Math.max(400, w - casingW * 2);
     for (const sx of [-w / 2 + casingW / 2, w / 2 - casingW / 2]) addBox(g, materials, casingW, visH, casingD, sx, visH / 2, zCenterMm, 'windowFrame', { castShadow: true });
-    const clearW = Math.max(400, w - casingW * 2);
     if (!isCutMode || h <= wallVisibleHeight) {
       addBox(g, materials, clearW, 12, casingD, 0, visH - 6, zCenterMm, 'windowFrame', { castShadow: true });
-      for (const side of [-1, 1]) {
-        addBox(g, materials, clearW, 22, 5, 0, visH - 23, zCenterMm + side * (casingD - 5) / 2, 'windowFrame', { castShadow: true });
-      }
+      for (const side of [-1, 1]) addBox(g, materials, clearW, 22, 5, 0, visH - 23, zCenterMm + (side * (casingD - 5)) / 2, 'windowFrame', { castShadow: true });
     }
-
     if (!isCutMode) {
-      const maxOuterX = clearW / 2 - 3;
-      const leafW = clearW / 2 + 7;
-      const leafH = Math.max(400, visH - 36);
-      const leafY = 6 + leafH / 2;
+      const maxOuterX = clearW / 2 - 3, leafW = clearW / 2 + 7, leafH = Math.max(400, visH - 36), leafY = 6 + leafH / 2;
       const { bronze, smokedGlass, champagne } = getDoorFinishes(materials);
       for (const side of [-1, 1]) {
-        const outer = side * maxOuterX;
-        const trackZ = zCenterMm + side * 16;
-        const centerX = outer - side * (leafW / 2 + 4);
-        const glassW = leafW - 28;
+        const outer = side * maxOuterX, trackZ = zCenterMm + side * 16, centerX = outer - side * (leafW / 2 + 4), glassW = leafW - 28;
         addBox(g, materials, glassW, leafH - 28, 8, centerX, leafY, trackZ, 'glass', { receiveShadow: false }).material = smokedGlass;
         addBox(g, materials, 18, leafH, 22, outer - side * 9, leafY, trackZ, 'windowFrame').material = bronze;
         addBox(g, materials, 10, leafH, 22, outer - side * (leafW - 5), leafY, trackZ, 'windowFrame').material = bronze;
@@ -722,35 +557,27 @@ function buildOpeningFixture(
   const selectMeta = { selectableType: 'smart_device', deviceKind: isEntry ? 'lock' : 'contact', entityId: isEntry ? `lock_${opening.id}` : `contact_${opening.id}` };
 
   if (isEntry) {
-    g.add(
-      buildEntryDoorWithSmartLockAssembly({
-        widthMm: w, heightMm: h, frameDepthMm: wallThickness, zCenterMm,
-        hingeAt: opening.hingeAt ?? 'start', swingSide: opening.swingSide ?? 'right',
-        openAngleDeg: opening.openAngleDeg ?? 35, targetOpenAngleDeg: 72,
-        pivotName: `opening_pivot_${opening.id}`, selectMeta,
-        pivotUserData: {
-          openingPivot: true, openingId: opening.id, openingKind: 'door', closedRad: 0,
-          openRad: -(opening.hingeAt === 'end' ? -1 : 1) * ((opening.swingSide ?? 'right') === 'right' ? 1 : -1) * THREE.MathUtils.degToRad(72),
-          ...selectMeta,
-        },
-        showEdges: false, isCutMode, wallVisibleHeightMm: wallVisibleHeight, materials,
-      })
-    );
+    g.add(buildEntryDoorWithSmartLockAssembly({
+      widthMm: w, heightMm: h, frameDepthMm: wallThickness, zCenterMm,
+      hingeAt: opening.hingeAt ?? 'start', swingSide: opening.swingSide ?? 'right',
+      openAngleDeg: opening.openAngleDeg ?? 35, targetOpenAngleDeg: 72,
+      pivotName: `opening_pivot_${opening.id}`, selectMeta,
+      pivotUserData: {
+        openingPivot: true, openingId: opening.id, openingKind: 'door', closedRad: 0,
+        openRad: -(opening.hingeAt === 'end' ? -1 : 1) * ((opening.swingSide ?? 'right') === 'right' ? 1 : -1) * THREE.MathUtils.degToRad(72),
+        ...selectMeta,
+      },
+      showEdges: false, isCutMode, wallVisibleHeightMm: wallVisibleHeight, materials,
+    }));
     return g;
   }
 
-  // 室内平开门
   const visH = isCutMode ? Math.min(h, wallVisibleHeight) : h;
   if (visH < 20) return g;
-  const jambW = 35;
-  const headerH = 32;
-  const revealW = 3;
-  const casingD = wallThickness + 14;
-  const leafWidth = Math.max(410, w - (jambW + revealW) * 2);
-  const liner = jambW - 10.5;
-
+  const jambW = 35, headerH = 32, revealW = 3, casingD = wallThickness + 14;
+  const leafWidth = Math.max(410, w - (jambW + revealW) * 2), liner = jambW - 10.5;
   for (const side of [-1, 1] as const) {
-    addBox(g, materials, liner, visH, wallThickness, side * (w - liner) / 2, visH / 2, zCenterMm, 'doorInterior', { castShadow: true });
+    addBox(g, materials, liner, visH, wallThickness, (side * (w - liner)) / 2, visH / 2, zCenterMm, 'doorInterior', { castShadow: true });
     addBox(g, materials, 10, visH, casingD, side * (w / 2 - jambW + 5), visH / 2, zCenterMm, 'doorInterior', { castShadow: true });
     addBox(g, materials, 1.5, visH, casingD - 12, side * (w / 2 - jambW - 0.75), visH / 2, zCenterMm, 'windowFrame');
   }
@@ -760,12 +587,11 @@ function buildOpeningFixture(
     addBox(g, materials, leafWidth, revealW, casingD - 12, 0, visH - headerH - revealW / 2, zCenterMm, 'windowFrame');
   }
 
-  const dirFromHinge = (opening.hingeAt ?? 'start') === 'start' ? 1 : -1;
-  const swingSign = (opening.swingSide ?? 'right') === 'right' ? 1 : -1;
-  const hingeX = dirFromHinge > 0 ? -leafWidth / 2 : leafWidth / 2;
-  const hingeZ = zCenterMm + swingSign * (casingD / 2 - 2);
-
   if (!isCutMode) {
+    const dirFromHinge = (opening.hingeAt ?? 'start') === 'start' ? 1 : -1;
+    const swingSign = (opening.swingSide ?? 'right') === 'right' ? 1 : -1;
+    const hingeX = dirFromHinge > 0 ? -leafWidth / 2 : leafWidth / 2;
+    const hingeZ = zCenterMm + swingSign * (casingD / 2 - 2);
     const pivot = new THREE.Group();
     pivot.name = `opening_pivot_${opening.id}`;
     pivot.position.set(mm(hingeX), 0, mm(hingeZ));
@@ -775,13 +601,10 @@ function buildOpeningFixture(
       openRad: -dirFromHinge * swingSign * THREE.MathUtils.degToRad(62), ...selectMeta,
     };
 
-    const leafHeight = Math.max(400, h - headerH - revealW - 6);
-    const leafDepth = 36;
-    const leafCenterZ = -swingSign * (leafDepth / 2);
-    const joint = leafWidth - 144;
-    const leafY = 6 + leafHeight / 2;
+    const leafHeight = Math.max(400, h - headerH - revealW - 6), leafDepth = 36, leafCenterZ = -swingSign * (leafDepth / 2);
+    const joint = leafWidth - 144, leafY = 6 + leafHeight / 2;
     for (const [start, end] of [[0, joint - 1.5], [joint + 1.5, leafWidth]]) {
-      addBox(pivot, materials, end - start, leafHeight, leafDepth, dirFromHinge * (start + end) / 2, leafY, leafCenterZ, 'doorInterior', {
+      addBox(pivot, materials, end - start, leafHeight, leafDepth, (dirFromHinge * (start + end)) / 2, leafY, leafCenterZ, 'doorInterior', {
         castShadow: true, radiusMm: 3, renderOrder: 3,
       });
     }
@@ -793,7 +616,7 @@ function buildOpeningFixture(
     addBox(handleGroup, materials, 3, leafHeight, leafDepth - 5, dirFromHinge * joint, leafY, leafCenterZ, 'lightingMetal');
     const latchX = dirFromHinge * (leafWidth - 72);
     for (const side of [-1, 1]) {
-      const faceZ = leafCenterZ + side * leafDepth / 2;
+      const faceZ = leafCenterZ + (side * leafDepth) / 2;
       addCyl(handleGroup, materials, 17, 17, 4, latchX, 1020, faceZ + side * 2, 'lightingMetal', 14);
       addCyl(handleGroup, materials, 9, 9, 32, latchX, 1020, faceZ + side * 20, 'lightingMetal', 12);
       addBox(handleGroup, materials, 138, 16, 16, latchX - dirFromHinge * 55, 1020, faceZ + side * 44, 'lightingMetal', { radiusMm: 4 });
@@ -815,23 +638,11 @@ function buildOpeningFixture(
 }
 
 export interface EntryDoorLockAssemblyOptions {
-  widthMm: number;
-  heightMm: number;
-  frameDepthMm: number;
-  casingDepthMm?: number;
-  centerClosedLeafOnZ?: boolean;
-  zCenterMm?: number;
-  hingeAt?: 'start' | 'end';
-  swingSide?: 'left' | 'right';
-  openAngleDeg?: number;
-  targetOpenAngleDeg?: number;
-  pivotName?: string;
-  selectMeta?: Record<string, unknown>;
-  pivotUserData?: Record<string, unknown>;
-  showEdges?: boolean;
-  isCutMode?: boolean;
-  wallVisibleHeightMm?: number;
-  materials: WhiteModelMaterials;
+  widthMm: number; heightMm: number; frameDepthMm: number; casingDepthMm?: number;
+  centerClosedLeafOnZ?: boolean; zCenterMm?: number; hingeAt?: 'start' | 'end'; swingSide?: 'left' | 'right';
+  openAngleDeg?: number; targetOpenAngleDeg?: number; pivotName?: string;
+  selectMeta?: Record<string, unknown>; pivotUserData?: Record<string, unknown>;
+  showEdges?: boolean; isCutMode?: boolean; wallVisibleHeightMm?: number; materials: WhiteModelMaterials;
 }
 
 function addArmoredLeaf(
@@ -843,31 +654,23 @@ function addArmoredLeaf(
   const trim = new THREE.Group();
   trim.name = 'entry_leaf_trim';
   for (const [start, end] of [[0, panelEnd], [width - 157, width]]) {
-    addBox(pivot, materials, end - start, height, depth, direction * (start + end) / 2, centerY, centerZ, 'doorEntry', {
+    addBox(pivot, materials, end - start, height, depth, (direction * (start + end)) / 2, centerY, centerZ, 'doorEntry', {
       edges: showEdges, subtleEdges: true, castShadow: true, radiusMm: 5, renderOrder: 3,
     });
   }
   const field = { castShadow: true, renderOrder: 3 };
   addBox(pivot, materials, 45, height, depth - 8, direction * (panelEnd + 22.5), centerY, centerZ, 'doorEntry', field);
-  for (let rib = 0; rib < 5; rib++) {
-    addBox(pivot, materials, 4, height, depth - 2, direction * (panelEnd + 10 + rib * 7), centerY, centerZ, 'doorEntry', field);
-  }
-  for (const offset of [panelEnd + 3, width - 160]) {
-    addBox(trim, materials, 5, height, depth - 1, direction * offset, centerY, centerZ, 'lightingMetal').material = champagne;
-  }
+  for (let rib = 0; rib < 5; rib++) addBox(pivot, materials, 4, height, depth - 2, direction * (panelEnd + 10 + rib * 7), centerY, centerZ, 'doorEntry', field);
+  for (const offset of [panelEnd + 3, width - 160]) addBox(trim, materials, 5, height, depth - 1, direction * offset, centerY, centerZ, 'lightingMetal').material = champagne;
   addBox(trim, materials, 4, height - 100, depth + 1, direction * 54, centerY, centerZ, 'lightingMetal').material = champagne;
   if (!showEdges) mergeGroupMeshesByMaterial(pivot);
   mergeGroupMeshesByMaterial(trim);
-  for (const part of [...pivot.children, ...trim.children]) {
-    part.renderOrder = 3;
-    part.userData = { ...selectMeta };
-  }
+  for (const part of [...pivot.children, ...trim.children]) { part.renderOrder = 3; part.userData = { ...selectMeta }; }
   pivot.add(trim);
 }
 
 function addLockHardware(
-  lock: THREE.Group, materials: WhiteModelMaterials, leafCenterZ: number, leafDepth: number, showEdges: boolean,
-  selectMeta: Record<string, unknown>
+  lock: THREE.Group, materials: WhiteModelMaterials, leafCenterZ: number, leafDepth: number, showEdges: boolean, selectMeta: Record<string, unknown>
 ) {
   const { champagne, biometric } = getDoorFinishes(materials);
   for (const side of [-1, 1]) {
@@ -877,17 +680,12 @@ function addLockHardware(
     addCyl(lock, materials, 18, 18, 2, 0, 122, at(14), 'sanitaryMetal', 14);
     addCyl(lock, materials, 15, 15, 1, 0, 122, at(15.5), 'device', 14).material = biometric;
     addCyl(lock, materials, 12, 12, 1, 0, 122, at(16.5), 'applianceGunmetal', 14);
-    for (const bridgeY of [41, -109]) {
-      addBox(lock, materials, 22, 14, 4, 0, bridgeY, at(15), 'sanitaryMetal');
-    }
+    for (const bridgeY of [41, -109]) addBox(lock, materials, 22, 14, 4, 0, bridgeY, at(15), 'sanitaryMetal');
     addBox(lock, materials, 26, 174, 8, 0, -34, at(21), 'lightingMetal', { radiusMm: 4 }).material = champagne;
     addBox(lock, materials, 14, 2, 1, 0, -146, at(13.5), 'sanitaryMetal');
   }
   if (!showEdges) mergeGroupMeshesByMaterial(lock);
-  for (const part of lock.children) {
-    part.renderOrder = 4;
-    part.userData = { ...selectMeta };
-  }
+  for (const part of lock.children) { part.renderOrder = 4; part.userData = { ...selectMeta }; }
 }
 
 export function buildEntryDoorWithSmartLockAssembly(opts: EntryDoorLockAssemblyOptions): THREE.Group {
@@ -902,11 +700,7 @@ export function buildEntryDoorWithSmartLockAssembly(opts: EntryDoorLockAssemblyO
   const visH = isCutMode ? Math.min(h, wallVisibleHeightMm) : h;
   if (visH < 20) return group;
 
-  const jambW = 34;
-  const headerH = 34;
-  const revealW = 6;
-  const revealH = 5;
-  const thresholdH = 10;
+  const jambW = 34, headerH = 34, revealW = 6, revealH = 5, thresholdH = 10;
   const casingD = casingDepthMm ?? frameDepthMm + 12;
   const innerClearW = Math.max(420, w - (jambW + revealW) * 2);
 
@@ -924,14 +718,10 @@ export function buildEntryDoorWithSmartLockAssembly(opts: EntryDoorLockAssemblyO
 
   if (!isCutMode) {
     addBox(group, materials, innerClearW, thresholdH, casingD - 6, 0, thresholdH / 2, zCenterMm, 'windowFrame');
-
-    const leafWidth = Math.max(400, innerClearW - 10);
-    const leafBottomY = thresholdH + 5;
+    const leafWidth = Math.max(400, innerClearW - 10), leafBottomY = thresholdH + 5;
     const leafHeight = Math.max(400, h - headerH - revealH - leafBottomY - 5);
-    const leafDepth = centerClosedLeafOnZ ? 40 : 44;
-    const leafCenterY = leafBottomY + leafHeight / 2;
-    const dirFromHinge = hingeAt === 'start' ? 1 : -1;
-    const swingSign = swingSide === 'right' ? 1 : -1;
+    const leafDepth = centerClosedLeafOnZ ? 40 : 44, leafCenterY = leafBottomY + leafHeight / 2;
+    const dirFromHinge = hingeAt === 'start' ? 1 : -1, swingSign = swingSide === 'right' ? 1 : -1;
     const hingeX = dirFromHinge > 0 ? -leafWidth / 2 : leafWidth / 2;
     const hingeZ = centerClosedLeafOnZ ? zCenterMm + swingSign * (leafDepth / 2) : zCenterMm + swingSign * (casingD / 2 - 4);
     const leafCenterZ = -swingSign * (leafDepth / 2);
@@ -943,7 +733,6 @@ export function buildEntryDoorWithSmartLockAssembly(opts: EntryDoorLockAssemblyO
     pivot.userData = { closedRad: 0, openRad: -dirFromHinge * swingSign * THREE.MathUtils.degToRad(targetOpenAngleDeg), ...pivotUserData };
 
     addArmoredLeaf(pivot, materials, leafWidth, leafHeight, leafDepth, dirFromHinge, leafCenterY, leafCenterZ, showEdges, selectMeta);
-
     const latchX = dirFromHinge * (leafWidth - 78);
     const handleY = Math.min(1040, Math.max(420, leafHeight * 0.52));
     const anchorOffsetLocalZ = leafCenterZ + swingSign * (leafDepth / 2 + 25);
@@ -952,7 +741,6 @@ export function buildEntryDoorWithSmartLockAssembly(opts: EntryDoorLockAssemblyO
     smartLockGroup.name = 'smart_lock_body';
     smartLockGroup.position.set(mm(latchX), mm(handleY), 0);
     smartLockGroup.userData = { ...selectMeta, smartLockNode: true, lockAnchorLocal: new THREE.Vector3(0, 0, mm(anchorOffsetLocalZ)) };
-
     addLockHardware(smartLockGroup, materials, leafCenterZ, leafDepth, showEdges, selectMeta);
 
     pivot.add(smartLockGroup);
@@ -963,17 +751,11 @@ export function buildEntryDoorWithSmartLockAssembly(opts: EntryDoorLockAssemblyO
 }
 
 export interface GarageDoorOrientation {
-  inwardSign: 1 | -1;
-  inwardNormal2D: [number, number];
-  openingCenterMm: [number, number];
+  inwardSign: 1 | -1; inwardNormal2D: [number, number]; openingCenterMm: [number, number];
 }
 
-/** 严格按门洞宿主墙体法向与车库室内质心推导车库门室内收折方向 */
 export function resolveGarageDoorOrientation(
-  opening: OpeningSpec,
-  wallGeo: WallGeometryInfo,
-  rooms: RoomSpec[],
-  boundsMm: { centerX: number; centerY: number }
+  opening: OpeningSpec, wallGeo: WallGeometryInfo, rooms: RoomSpec[], boundsMm: { centerX: number; centerY: number }
 ): GarageDoorOrientation {
   const openingCenterMm: [number, number] = [
     wallGeo.wall.start[0] + wallGeo.tx * opening.offsetAlongWall,
@@ -987,12 +769,8 @@ export function resolveGarageDoorOrientation(
   for (const room of candidates) {
     const c = getPolygonCentroid(room.polygon);
     const dSq = (c[0] - openingCenterMm[0]) ** 2 + (c[1] - openingCenterMm[1]) ** 2;
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq;
-      refPoint = c;
-    }
+    if (dSq < bestDistSq) { bestDistSq = dSq; refPoint = c; }
   }
-
   const dotRight = (refPoint[0] - openingCenterMm[0]) * wallGeo.normalRight[0] + (refPoint[1] - openingCenterMm[1]) * wallGeo.normalRight[1];
   const inwardSign: 1 | -1 = Math.abs(dotRight) > 1e-4 ? (dotRight >= 0 ? 1 : -1) : opening.swingSide === 'left' ? -1 : 1;
   const n = inwardSign === 1 ? wallGeo.normalRight : wallGeo.normalLeft;
@@ -1000,55 +778,33 @@ export function resolveGarageDoorOrientation(
 }
 
 export interface GarageDoorKinematics {
-  inwardSign: 1 | -1;
-  inwardNormal2D: [number, number];
-  openingCenterMm: [number, number];
-  trackBaseZM: number;
-  doorClearHeightM: number;
-  sectionHeightM: number;
-  panelVisualHeightM: number;
-  doorwayClearWidthM: number;
-  doorwayClearHeightM: number;
-  doorwayVolumeInwardM: number;
-  doorwayVolumeOutwardM: number;
-  sectionCount: number;
-  travelM: number;
+  inwardSign: 1 | -1; inwardNormal2D: [number, number]; openingCenterMm: [number, number];
+  trackBaseZM: number; doorClearHeightM: number; sectionHeightM: number; panelVisualHeightM: number;
+  doorwayClearWidthM: number; doorwayClearHeightM: number; doorwayVolumeInwardM: number; doorwayVolumeOutwardM: number;
+  sectionCount: number; travelM: number;
 }
 
-/** 计算车库门洞完整 3D 净空占用体积（世界坐标系 Box3） */
-export function computeGarageDoorClearanceVolumeBox3(
-  pivot: THREE.Object3D,
-  marginM = 0.02,
-  out?: THREE.Box3
-): THREE.Box3 {
+export function computeGarageDoorClearanceVolumeBox3(pivot: THREE.Object3D, marginM = 0.02, out?: THREE.Box3): THREE.Box3 {
   pivot.updateMatrixWorld(true);
   const kin = pivot.userData.garageKinematics as GarageDoorKinematics | undefined;
   const box = out ? out.makeEmpty() : new THREE.Box3();
   if (!kin) return box;
-
   const halfW = kin.doorwayClearWidthM * 0.5 + marginM;
-  const zA = kin.inwardSign * kin.doorwayVolumeInwardM;
-  const zB = -kin.inwardSign * kin.doorwayVolumeOutwardM;
-  const zMin = Math.min(zA, zB) - marginM;
-  const zMax = Math.max(zA, zB) + marginM;
-
+  const zA = kin.inwardSign * kin.doorwayVolumeInwardM, zB = -kin.inwardSign * kin.doorwayVolumeOutwardM;
+  const zMin = Math.min(zA, zB) - marginM, zMax = Math.max(zA, zB) + marginM;
   for (const x of [-halfW, halfW]) {
     for (const y of [0, kin.doorwayClearHeightM]) {
-      for (const z of [zMin, zMax]) {
-        box.expandByPoint(_clearanceCorner.set(x, y, z).applyMatrix4(pivot.matrixWorld));
-      }
+      for (const z of [zMin, zMax]) box.expandByPoint(_clearanceCorner.set(x, y, z).applyMatrix4(pivot.matrixWorld));
     }
   }
   return box;
 }
 
-/** 计算暗装卷帘车库门在开度 f (0..1) 时最底段门叶下缘的最低物理高度（米） */
 export function computeGarageDoorBottomEdgeYM(kin: GarageDoorKinematics, rawFraction: number): number {
   const f = Math.max(0, Math.min(1, Number.isFinite(rawFraction) ? rawFraction : 0));
   return Math.min(kin.doorClearHeightM, 0.014 + 0.5 * kin.sectionHeightM + f * kin.travelM - kin.panelVisualHeightM * 0.5);
 }
 
-/** 按车库门真实运动学几何反解车辆安全通过所需的最小门开度阈值（0..1） */
 export function computeGarageDoorClearanceFraction(kin: GarageDoorKinematics, vehicleTopYM: number, safetyMarginM = 0.08): number {
   const reqY = vehicleTopYM + Math.max(0.01, safetyMarginM);
   const bottom0 = computeGarageDoorBottomEdgeYM(kin, 0);
@@ -1057,53 +813,37 @@ export function computeGarageDoorClearanceFraction(kin: GarageDoorKinematics, ve
   return kin.travelM > 1e-6 ? Math.max(0, Math.min(1, (reqY - bottom0) / kin.travelM)) : 1;
 }
 
-/** 现代暗装门头收卷盒电动卷帘车库门运动学 */
 export function applyGarageDoorOpenFraction(pivot: THREE.Object3D, rawFraction: number): void {
   const f = Math.max(0, Math.min(1, Number.isFinite(rawFraction) ? rawFraction : 0));
   const kin = pivot.userData.garageKinematics as GarageDoorKinematics | undefined;
   const sections = pivot.userData.garageSections as THREE.Group[] | undefined;
   pivot.rotation.y = 0;
   pivot.userData.openFraction = f;
-  if (!kin || !sections || sections.length === 0) return;
+  if (!kin || !sections?.length) return;
 
   const { trackBaseZM, doorClearHeightM, sectionHeightM, panelVisualHeightM, travelM } = kin;
-  const halfH = panelVisualHeightM * 0.5;
-  const clipYM = doorClearHeightM - 0.004;
-
+  const halfH = panelVisualHeightM * 0.5, clipYM = doorClearHeightM - 0.004;
   for (let i = 0; i < sections.length; i++) {
     const sec = sections[i];
     const u = 0.014 + (i + 0.5) * sectionHeightM + f * travelM;
     const secBottom = u - halfH;
     sec.rotation.set(0, 0, 0);
-
     if (secBottom >= clipYM - 0.002) {
-      sec.visible = false;
-      sec.scale.set(1, 0.0001, 1);
-      sec.position.set(0, clipYM - 0.012, trackBaseZM);
+      sec.visible = false; sec.scale.set(1, 0.0001, 1); sec.position.set(0, clipYM - 0.012, trackBaseZM);
     } else if (u + halfH > clipYM) {
       const visibleH = Math.max(0.004, clipYM - secBottom);
-      sec.visible = true;
-      sec.scale.set(1, Math.max(0.001, Math.min(1, visibleH / panelVisualHeightM)), 1);
+      sec.visible = true; sec.scale.set(1, Math.max(0.001, Math.min(1, visibleH / panelVisualHeightM)), 1);
       sec.position.set(0, secBottom + visibleH * 0.5, trackBaseZM);
     } else {
-      sec.visible = true;
-      sec.scale.set(1, 1, 1);
-      sec.position.set(0, u, trackBaseZM);
+      sec.visible = true; sec.scale.set(1, 1, 1); sec.position.set(0, u, trackBaseZM);
     }
   }
 }
 
-/** 构建双车位现代暗装门头收卷盒电动卷帘车库门 */
 function buildGarageDoorFixture(opts: {
-  opening: OpeningSpec;
-  dim: { width: number; height: number; sillHeight: number };
-  wallThickness: number;
-  structuralWallThickness: number;
-  zCenterMm: number;
-  wallVisibleHeight: number;
-  isCutMode: boolean;
-  materials: WhiteModelMaterials;
-  orientation: GarageDoorOrientation;
+  opening: OpeningSpec; dim: { width: number; height: number; sillHeight: number };
+  wallThickness: number; structuralWallThickness: number; zCenterMm: number; wallVisibleHeight: number;
+  isCutMode: boolean; materials: WhiteModelMaterials; orientation: GarageDoorOrientation;
 }): THREE.Group {
   const { opening, dim, wallThickness, structuralWallThickness, zCenterMm, wallVisibleHeight, isCutMode, materials, orientation } = opts;
   const g = new THREE.Group();
@@ -1114,10 +854,7 @@ function buildGarageDoorFixture(opts: {
   const visH = isCutMode ? Math.min(h, wallVisibleHeight) : h;
   if (visH < 20) return g;
 
-  const jambW = 46;
-  const headerH = 52;
-  const casingD = wallThickness + 16;
-  const inwardSign = orientation.inwardSign;
+  const jambW = 46, headerH = 52, casingD = wallThickness + 16, inwardSign = orientation.inwardSign;
   const selectMeta = { selectableType: 'smart_device', deviceKind: 'garage_door', entityId: `garage_door_${opening.id}` };
 
   for (const side of [-1, 1] as const) {
@@ -1131,15 +868,10 @@ function buildGarageDoorFixture(opts: {
     });
   }
 
-  const panelD = 26;
-  const panelMaxHalfDMm = (panelD + 4) / 2;
-  const railX = Math.max(200, w / 2 - jambW - 14);
-  const doorClearHMm = Math.max(1200, h - headerH - 22);
-  const sectionCount = 6;
-  const sectionPitchMm = (doorClearHMm - 14) / sectionCount;
-  const panelVisualH = Math.max(120, sectionPitchMm - 4);
-  const travelMm = doorClearHMm + 180;
-  const trackBaseZMm = zCenterMm + inwardSign * (casingD / 2 + panelMaxHalfDMm + 14);
+  const panelD = 26, panelMaxHalfDMm = (panelD + 4) / 2, railX = Math.max(200, w / 2 - jambW - 14);
+  const doorClearHMm = Math.max(1200, h - headerH - 22), sectionCount = 6;
+  const sectionPitchMm = (doorClearHMm - 14) / sectionCount, panelVisualH = Math.max(120, sectionPitchMm - 4);
+  const travelMm = doorClearHMm + 180, trackBaseZMm = zCenterMm + inwardSign * (casingD / 2 + panelMaxHalfDMm + 14);
 
   if (!isCutMode) {
     for (const side of [-1, 1] as const) {
@@ -1147,9 +879,7 @@ function buildGarageDoorFixture(opts: {
         name: `garage_side_rail_${opening.id}_${side > 0 ? 'r' : 'l'}`, userData: { keepUnmerged: true, allowSettledBatch: true },
       });
     }
-
-    const rollerBoxH = 200;
-    const rollerBoxD = 180;
+    const rollerBoxH = 200, rollerBoxD = 180;
     addBox(g, materials, Math.max(400, w - jambW * 2), rollerBoxH, rollerBoxD, 0, doorClearHMm + 14 + rollerBoxH / 2, zCenterMm + inwardSign * (casingD / 2 + rollerBoxD / 2 + 2), 'applianceGunmetal', {
       castShadow: true, radiusMm: 6, name: `garage_roller_box_${opening.id}`, userData: { ...selectMeta, keepUnmerged: true, allowSettledBatch: true },
     });
@@ -1158,19 +888,13 @@ function buildGarageDoorFixture(opts: {
     const pivot = new THREE.Group();
     pivot.name = `opening_pivot_${opening.id}`;
     const sections: THREE.Group[] = [];
-
     for (let i = 0; i < sectionCount; i++) {
       const sec = new THREE.Group();
       sec.name = `garage_section_${opening.id}_${i}`;
       addBox(sec, materials, panelW, panelVisualH, panelD, 0, 0, 0, 'doorEntry', { castShadow: true, radiusMm: 1, renderOrder: 3, userData: { ...selectMeta } });
-      for (const ribRatio of [-0.46, 0.02]) {
-        addBox(sec, materials, panelW - 12, 6, panelD + 3, 0, panelVisualH * ribRatio, 0, 'windowFrame', { renderOrder: 3, userData: { ...selectMeta } });
-      }
+      for (const ribRatio of [-0.46, 0.02]) addBox(sec, materials, panelW - 12, 6, panelD + 3, 0, panelVisualH * ribRatio, 0, 'windowFrame', { renderOrder: 3, userData: { ...selectMeta } });
       if (i === sectionCount - 1) {
-        const winCount = w >= 4200 ? 4 : 2;
-        const winW = Math.min(800, (panelW - 420) / winCount - 80);
-        const winH = Math.min(110, panelVisualH * 0.36);
-        const pitch = (panelW - 320) / winCount;
+        const winCount = w >= 4200 ? 4 : 2, winW = Math.min(800, (panelW - 420) / winCount - 80), winH = Math.min(110, panelVisualH * 0.36), pitch = (panelW - 320) / winCount;
         for (let k = 0; k < winCount; k++) {
           addBox(sec, materials, winW, winH, panelD + 4, -(panelW - 320) / 2 + (k + 0.5) * pitch, 12, 0, 'glass', { receiveShadow: false, radiusMm: 2, userData: { ...selectMeta } });
         }
@@ -1184,14 +908,12 @@ function buildGarageDoorFixture(opts: {
     const structuralHalfMm = Math.max(wallThickness, structuralWallThickness) * 0.5;
     const kinematics: GarageDoorKinematics = {
       inwardSign, inwardNormal2D: orientation.inwardNormal2D, openingCenterMm: orientation.openingCenterMm,
-      trackBaseZM: mm(trackBaseZMm), doorClearHeightM: mm(doorClearHMm),
-      sectionHeightM: mm(sectionPitchMm), panelVisualHeightM: mm(panelVisualH),
+      trackBaseZM: mm(trackBaseZMm), doorClearHeightM: mm(doorClearHMm), sectionHeightM: mm(sectionPitchMm), panelVisualHeightM: mm(panelVisualH),
       doorwayClearWidthM: mm(w), doorwayClearHeightM: mm(h),
       doorwayVolumeInwardM: mm(Math.max(structuralHalfMm, zCenterMm * inwardSign + casingD / 2, trackBaseZMm * inwardSign + panelMaxHalfDMm)),
       doorwayVolumeOutwardM: mm(Math.max(structuralHalfMm, -zCenterMm * inwardSign + casingD / 2, -trackBaseZMm * inwardSign + panelMaxHalfDMm)),
       sectionCount, travelM: mm(travelMm),
     };
-
     pivot.userData = {
       openingPivot: true, openingId: opening.id, openingKind: 'garage_door',
       inwardNormal2D: orientation.inwardNormal2D, closedRad: 0, openRad: 0, openFraction: 0,

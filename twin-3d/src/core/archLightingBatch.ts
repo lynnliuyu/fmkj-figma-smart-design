@@ -30,10 +30,7 @@ export interface ArchStripBatchRigLike {
 
 export interface NoMainLightingBatcher {
   build: (rigs: Iterable<NoMainBatchRigLike>) => void;
-  sync: (
-    rigs: Iterable<NoMainBatchRigLike>,
-    gains: { lens: number; slot: number; beam: number; pool: number }
-  ) => void;
+  sync: (rigs: Iterable<NoMainBatchRigLike>, gains: { lens: number; slot: number; beam: number; pool: number }) => void;
   dispose: () => void;
 }
 
@@ -43,14 +40,37 @@ export interface ArchStripLightingBatcher {
     active: boolean,
     sig: number,
     rigs: Iterable<ArchStripBatchRigLike>,
-    opts: {
-      isNoMainMode: boolean;
-      emissiveGain: number;
-      bloomGain: number;
-      washGain: number;
-    }
+    opts: { isNoMainMode: boolean; emissiveGain: number; bloomGain: number; washGain: number }
   ) => void;
   dispose: () => void;
+}
+
+function mountDynamicBatch(
+  parentGroup: THREE.Group,
+  entries: VertexColorBatchEntry[],
+  mat: THREE.Material | null,
+  opts: { name: string; renderOrder: number; colorStride: 3 | 4; includeUv: boolean; hidden?: boolean }
+): VertexColorDynamicBatch | null {
+  if (!mat || entries.length < 2) return null;
+  const batch = buildVertexColorDynamicBatch(entries, parentGroup, mat, opts);
+  if (!batch) return null;
+  if (opts.hidden) batch.mesh.visible = false;
+  parentGroup.add(batch.mesh);
+  return batch;
+}
+
+function disposeBatches(parentGroup: THREE.Group, batches: Array<VertexColorDynamicBatch | null>): void {
+  for (const b of batches) {
+    if (!b) continue;
+    parentGroup.remove(b.mesh);
+    b.dispose();
+  }
+}
+
+function syncAdditiveVisibility(batch: VertexColorDynamicBatch | null, visible: boolean): void {
+  if (!batch) return;
+  batch.mesh.visible = visible;
+  if (visible) batch.commitColors();
 }
 
 export function createNoMainLightingBatcher(deps: {
@@ -67,15 +87,8 @@ export function createNoMainLightingBatcher(deps: {
   let poolBatch: VertexColorDynamicBatch | null = null;
 
   const dispose = () => {
-    for (const b of [lensBatch, slotBatch, beamBatch, poolBatch]) {
-      if (!b) continue;
-      parentGroup.remove(b.mesh);
-      b.dispose();
-    }
-    lensBatch = null;
-    slotBatch = null;
-    beamBatch = null;
-    poolBatch = null;
+    disposeBatches(parentGroup, [lensBatch, slotBatch, beamBatch, poolBatch]);
+    lensBatch = slotBatch = beamBatch = poolBatch = null;
   };
 
   const build = (rigs: Iterable<NoMainBatchRigLike>) => {
@@ -97,48 +110,10 @@ export function createNoMainLightingBatcher(deps: {
       if (rig.beamMeshes.length > 0) beamEntries.push({ key: rig.roomId, meshes: rig.beamMeshes });
       if (rig.poolMeshes.length > 0) poolEntries.push({ key: rig.roomId, meshes: rig.poolMeshes });
     }
-    if (lensEntries.length >= 2) {
-      lensBatch = buildVertexColorDynamicBatch(lensEntries, parentGroup, lensMat, {
-        name: 'no_main_batch_lenses',
-        renderOrder: 0,
-        colorStride: 4,
-        includeUv: false,
-      });
-      if (lensBatch) parentGroup.add(lensBatch.mesh);
-    }
-    if (slotEntries.length >= 2) {
-      slotBatch = buildVertexColorDynamicBatch(slotEntries, parentGroup, slotMat, {
-        name: 'no_main_batch_slots',
-        renderOrder: 0,
-        colorStride: 4,
-        includeUv: false,
-      });
-      if (slotBatch) parentGroup.add(slotBatch.mesh);
-    }
-    if (beamMat && beamEntries.length >= 2) {
-      beamBatch = buildVertexColorDynamicBatch(beamEntries, parentGroup, beamMat, {
-        name: 'no_main_batch_beams',
-        renderOrder: 3,
-        colorStride: 3,
-        includeUv: true,
-      });
-      if (beamBatch) {
-        beamBatch.mesh.visible = false;
-        parentGroup.add(beamBatch.mesh);
-      }
-    }
-    if (poolMat && poolEntries.length >= 2) {
-      poolBatch = buildVertexColorDynamicBatch(poolEntries, parentGroup, poolMat, {
-        name: 'no_main_batch_pools',
-        renderOrder: 4,
-        colorStride: 3,
-        includeUv: true,
-      });
-      if (poolBatch) {
-        poolBatch.mesh.visible = false;
-        parentGroup.add(poolBatch.mesh);
-      }
-    }
+    lensBatch = mountDynamicBatch(parentGroup, lensEntries, lensMat, { name: 'no_main_batch_lenses', renderOrder: 0, colorStride: 4, includeUv: false });
+    slotBatch = mountDynamicBatch(parentGroup, slotEntries, slotMat, { name: 'no_main_batch_slots', renderOrder: 0, colorStride: 4, includeUv: false });
+    beamBatch = mountDynamicBatch(parentGroup, beamEntries, beamMat, { name: 'no_main_batch_beams', renderOrder: 3, colorStride: 3, includeUv: true, hidden: true });
+    poolBatch = mountDynamicBatch(parentGroup, poolEntries, poolMat, { name: 'no_main_batch_pools', renderOrder: 4, colorStride: 3, includeUv: true, hidden: true });
   };
 
   const sync: NoMainLightingBatcher['sync'] = (rigs, gains) => {
@@ -146,62 +121,30 @@ export function createNoMainLightingBatcher(deps: {
     let anyPoolVis = false;
     for (const rig of rigs) {
       const lit = rig.currentLevel > 0.03;
-      const lensOpacity = 0.24 + rig.currentLevel * 0.44;
-      const slotOpacity = 0.08 + rig.currentLevel * 0.22;
-      const beamOp = rig.currentLevel * gains.beam;
-      const poolOp = rig.currentLevel * gains.pool;
-
+      const c = rig.currentColor;
       if (lensBatch) {
         const em = lit ? clamp(0.65 + rig.currentLevel * gains.lens * 0.65, 0.35, 1.8) : 0.22;
-        lensBatch.setSliceColor(
-          rig.roomId,
-          lit ? rig.currentColor.r * em : 0.14,
-          lit ? rig.currentColor.g * em : 0.15,
-          lit ? rig.currentColor.b * em : 0.17,
-          lensOpacity
-        );
+        lensBatch.setSliceColor(rig.roomId, lit ? c.r * em : 0.14, lit ? c.g * em : 0.15, lit ? c.b * em : 0.17, 0.24 + rig.currentLevel * 0.44);
       }
       if (slotBatch) {
         const em = lit ? clamp(0.45 + rig.currentLevel * gains.slot * 0.85, 0.25, 1.4) : 0.32;
-        slotBatch.setSliceColor(
-          rig.roomId,
-          lit ? rig.currentColor.r * em : 0.4,
-          lit ? rig.currentColor.g * em : 0.39,
-          lit ? rig.currentColor.b * em : 0.36,
-          slotOpacity
-        );
+        slotBatch.setSliceColor(rig.roomId, lit ? c.r * em : 0.4, lit ? c.g * em : 0.39, lit ? c.b * em : 0.36, 0.08 + rig.currentLevel * 0.22);
       }
       if (beamBatch) {
-        if (beamOp > 0.004) anyBeamVis = true;
-        const s = beamOp > 0.004 ? beamOp : 0;
-        beamBatch.setSliceColor(
-          rig.roomId,
-          rig.currentColor.r * s,
-          rig.currentColor.g * s,
-          rig.currentColor.b * s
-        );
+        const op = rig.currentLevel * gains.beam;
+        const s = op > 0.004 ? ((anyBeamVis = true), op) : 0;
+        beamBatch.setSliceColor(rig.roomId, c.r * s, c.g * s, c.b * s);
       }
       if (poolBatch) {
-        if (poolOp > 0.004) anyPoolVis = true;
-        const s = poolOp > 0.004 ? poolOp : 0;
-        poolBatch.setSliceColor(
-          rig.roomId,
-          rig.currentColor.r * s,
-          rig.currentColor.g * s,
-          rig.currentColor.b * s
-        );
+        const op = rig.currentLevel * gains.pool;
+        const s = op > 0.004 ? ((anyPoolVis = true), op) : 0;
+        poolBatch.setSliceColor(rig.roomId, c.r * s, c.g * s, c.b * s);
       }
     }
-    if (lensBatch) lensBatch.commitColors();
-    if (slotBatch) slotBatch.commitColors();
-    if (beamBatch) {
-      beamBatch.mesh.visible = anyBeamVis;
-      if (anyBeamVis) beamBatch.commitColors();
-    }
-    if (poolBatch) {
-      poolBatch.mesh.visible = anyPoolVis;
-      if (anyPoolVis) poolBatch.commitColors();
-    }
+    lensBatch?.commitColors();
+    slotBatch?.commitColors();
+    syncAdditiveVisibility(beamBatch, anyBeamVis);
+    syncAdditiveVisibility(poolBatch, anyPoolVis);
   };
 
   return { build, sync, dispose };
@@ -220,14 +163,8 @@ export function createArchStripLightingBatcher(deps: {
   let builtSig = 0;
 
   const clear = () => {
-    for (const b of [diffuserBatch, bloomBatch, washBatch]) {
-      if (!b) continue;
-      parentGroup.remove(b.mesh);
-      b.dispose();
-    }
-    diffuserBatch = null;
-    bloomBatch = null;
-    washBatch = null;
+    disposeBatches(parentGroup, [diffuserBatch, bloomBatch, washBatch]);
+    diffuserBatch = bloomBatch = washBatch = null;
     builtSig = 0;
   };
 
@@ -244,9 +181,7 @@ export function createArchStripLightingBatcher(deps: {
       const washEntries: VertexColorBatchEntry[] = [];
       for (const rig of rigs) {
         if (!rig.group.visible) continue;
-        const dMeshes: THREE.Mesh[] = [];
-        const bMeshes: THREE.Mesh[] = [];
-        const wMeshes: THREE.Mesh[] = [];
+        const dMeshes: THREE.Mesh[] = [], bMeshes: THREE.Mesh[] = [], wMeshes: THREE.Mesh[] = [];
         rig.group.traverse((obj) => {
           if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
           for (let p = obj.parent; p && p !== rig.group; p = p.parent) if (!p.visible) return;
@@ -258,33 +193,9 @@ export function createArchStripLightingBatcher(deps: {
         if (bMeshes.length > 0) bloomEntries.push({ key: rig.id, meshes: bMeshes });
         if (wMeshes.length > 0) washEntries.push({ key: rig.id, meshes: wMeshes });
       }
-      if (diffEntries.length >= 2) {
-        diffuserBatch = buildVertexColorDynamicBatch(diffEntries, parentGroup, diffuserMat, {
-          name: 'arch_strip_batch_diffuser',
-          renderOrder: 0,
-          colorStride: 3,
-          includeUv: false,
-        });
-        if (diffuserBatch) parentGroup.add(diffuserBatch.mesh);
-      }
-      if (bloomMat && bloomEntries.length >= 2) {
-        bloomBatch = buildVertexColorDynamicBatch(bloomEntries, parentGroup, bloomMat, {
-          name: 'arch_strip_batch_bloom',
-          renderOrder: 3,
-          colorStride: 3,
-          includeUv: true,
-        });
-        if (bloomBatch) parentGroup.add(bloomBatch.mesh);
-      }
-      if (washMat && washEntries.length >= 2) {
-        washBatch = buildVertexColorDynamicBatch(washEntries, parentGroup, washMat, {
-          name: 'arch_strip_batch_wash',
-          renderOrder: 2,
-          colorStride: 3,
-          includeUv: true,
-        });
-        if (washBatch) parentGroup.add(washBatch.mesh);
-      }
+      diffuserBatch = mountDynamicBatch(parentGroup, diffEntries, diffuserMat, { name: 'arch_strip_batch_diffuser', renderOrder: 0, colorStride: 3, includeUv: false });
+      bloomBatch = mountDynamicBatch(parentGroup, bloomEntries, bloomMat, { name: 'arch_strip_batch_bloom', renderOrder: 3, colorStride: 3, includeUv: true });
+      washBatch = mountDynamicBatch(parentGroup, washEntries, washMat, { name: 'arch_strip_batch_wash', renderOrder: 2, colorStride: 3, includeUv: true });
     }
 
     let anyBloomVis = false;
@@ -292,15 +203,11 @@ export function createArchStripLightingBatcher(deps: {
     for (const rig of rigs) {
       const zoneBoost = rig.zone === 'ceiling_cove' && opts.isNoMainMode ? 1.24 : 1.05;
       const effectiveLevel = rig.group.visible ? clamp(rig.currentLevel * zoneBoost, 0, 1.3) : 0;
+      const c = rig.currentColor;
       if (diffuserBatch) {
         if (effectiveLevel > 0.03) {
           const em = clamp(effectiveLevel * opts.emissiveGain * 0.55, 0.28, 1.65);
-          diffuserBatch.setSliceColor(
-            rig.id,
-            rig.currentColor.r * em,
-            rig.currentColor.g * em,
-            rig.currentColor.b * em
-          );
+          diffuserBatch.setSliceColor(rig.id, c.r * em, c.g * em, c.b * em);
         } else {
           diffuserBatch.setSliceColor(rig.id, 0.58, 0.56, 0.52);
         }
@@ -308,33 +215,17 @@ export function createArchStripLightingBatcher(deps: {
       if (bloomBatch) {
         const op = clamp(effectiveLevel * opts.bloomGain, 0, 0.92);
         if (op > 0.004) anyBloomVis = true;
-        bloomBatch.setSliceColor(
-          rig.id,
-          rig.currentColor.r * op,
-          rig.currentColor.g * op,
-          rig.currentColor.b * op
-        );
+        bloomBatch.setSliceColor(rig.id, c.r * op, c.g * op, c.b * op);
       }
       if (washBatch) {
         const op = clamp(effectiveLevel * opts.washGain, 0, 0.94);
         if (op > 0.004) anyWashVis = true;
-        washBatch.setSliceColor(
-          rig.id,
-          rig.currentColor.r * op,
-          rig.currentColor.g * op,
-          rig.currentColor.b * op
-        );
+        washBatch.setSliceColor(rig.id, c.r * op, c.g * op, c.b * op);
       }
     }
-    if (diffuserBatch) diffuserBatch.commitColors();
-    if (bloomBatch) {
-      bloomBatch.mesh.visible = anyBloomVis;
-      if (anyBloomVis) bloomBatch.commitColors();
-    }
-    if (washBatch) {
-      washBatch.mesh.visible = anyWashVis;
-      if (anyWashVis) washBatch.commitColors();
-    }
+    diffuserBatch?.commitColors();
+    syncAdditiveVisibility(bloomBatch, anyBloomVis);
+    syncAdditiveVisibility(washBatch, anyWashVis);
   };
 
   return { clear, sync, dispose: clear };

@@ -1,70 +1,40 @@
-import { MODEL_SPECIAL_GROUPS } from './poweredEffectsModelSpecials';
-import { buildInteriorFx } from './poweredEffectsInterior';
-import { buildOpticalFx, makeOpticalMaterial, welcomeRing } from './poweredEffectsOptics';
 import * as THREE from 'three';
 import { mm } from '../core/geometryUtils';
-import type {
-  AssetDefinition,
-  CompiledFloorPlan,
-  DimensionsMm,
-  PoweredFxCategoryId,
-  PoweredFxSpec,
-} from '../core/types';
 import type { BuiltThreeFloorPlan } from '../core/sceneCompiler';
+import type { AssetDefinition, CompiledFloorPlan, DimensionsMm, PoweredFxCategoryId, PoweredFxSpec } from '../core/types';
 import { buildShowcaseSerpentineCurtainRig } from '../smart/curtainDrape3D';
 import type { AcMode, SmartHomeState } from '../smart/smartHomeTypes';
 import { prepareWallBoxes } from '../smart/visibilityGeometry';
 import { buildAirflow, buildPurifier, unitOutlet, type AirflowRoom } from './poweredEffectsClimateFx';
+import { buildInteriorFx } from './poweredEffectsInterior';
 import {
-  buildCrossedRibbonGeometry,
-  createLaserStreamShaderMaterial,
-  createSmartLockIconShaderMaterial,
-  createSoftVolumetricConeShaderMaterial,
-  OPTICAL_PALETTES,
-} from './poweredFxShaders';
-import {
-  getLocalBoundsFromSpec,
-  buildModelInteractionLayers,
-  createPoweredFxLifecycleTracker,
-  type ModelInteractionLayers,
-  type PoweredAssetFxStateSnapshot,
+  buildModelInteractionLayers, createPoweredFxLifecycleTracker, getLocalBoundsFromSpec,
+  type ModelInteractionLayers, type PoweredAssetFxStateSnapshot,
 } from './poweredEffectsLifecycle';
+import { MODEL_SPECIAL_GROUPS } from './poweredEffectsModelSpecials';
+import { buildOpticalFx, makeOpticalMaterial, welcomeRing } from './poweredEffectsOptics';
 import {
-  buildEvChargerActiveFx,
-  buildEvVehicleActiveFx,
-  buildGarageDoorActiveFx,
-  buildSwimmingPoolActiveFx,
+  buildEvChargerActiveFx, buildEvVehicleActiveFx, buildGarageDoorActiveFx, buildSwimmingPoolActiveFx,
   type VehiclePoolSlotAnimator,
 } from './poweredEffectsVehiclePool';
+import {
+  buildCrossedRibbonGeometry, createLaserStreamShaderMaterial, createSmartLockIconShaderMaterial,
+  createSoftVolumetricConeShaderMaterial, OPTICAL_PALETTES,
+} from './poweredFxShaders';
 
 export {
-  createPoweredFxLifecycleTracker,
-  createSceneInteractionFxOverlay,
-  FX_CLICK_PULSE_DURATION_SEC,
-  FX_STARTING_DURATION_SEC,
-  FX_STOPPING_DURATION_SEC,
-  type PoweredAssetFxStateSnapshot,
-  type SceneInteractionFxOverlay,
-  type SceneInteractionHostTarget,
+  createPoweredFxLifecycleTracker, createSceneInteractionFxOverlay,
+  FX_CLICK_PULSE_DURATION_SEC, FX_STARTING_DURATION_SEC, FX_STOPPING_DURATION_SEC,
+  type PoweredAssetFxStateSnapshot, type SceneInteractionFxOverlay, type SceneInteractionHostTarget,
 } from './poweredEffectsLifecycle';
 
 const NO_RAYCAST = () => {};
-
-function disableRaycast<T extends THREE.Object3D>(obj: T): T {
-  obj.raycast = NO_RAYCAST;
-  return obj;
-}
+const disableRaycast = <T extends THREE.Object3D>(obj: T): T => ((obj.raycast = NO_RAYCAST), obj);
 
 export interface PoweredFxCategoryMeta {
-  id: PoweredFxCategoryId;
-  order: number;
-  titleZh: string;
-  subtitleZh: string;
-  accentColor: number;
-  showcaseAssetId: string;
+  id: PoweredFxCategoryId; order: number; titleZh: string; subtitleZh: string; accentColor: number; showcaseAssetId: string;
 }
 
-/** 资产库 16 大类核心智控设备元数据（含车家互联与泳池水体，用于统一注册、展台陈列与验收校验） */
 export const POWERED_FX_CATEGORIES: readonly PoweredFxCategoryMeta[] = [
   { id: 'hvac_ac', order: 1, titleZh: '空调暖通', subtitleZh: '弧面层流风幕与冷暖送风指示', accentColor: 0x38d9ff, showcaseAssetId: 'ac_wall_indoor' },
   { id: 'air_purifier', order: 2, titleZh: '空气净化器', subtitleZh: '翡翠空气质量光环与层流洁净气旋', accentColor: 0x22e5a8, showcaseAssetId: 'air_purifier' },
@@ -85,11 +55,7 @@ export const POWERED_FX_CATEGORIES: readonly PoweredFxCategoryMeta[] = [
 ] as const;
 
 function fxSpec(
-  category: PoweredFxCategoryId,
-  accentColor: number,
-  actionHintZh: string,
-  runningLabelZh: string,
-  standbyLabelZh: string,
+  category: PoweredFxCategoryId, accentColor: number, actionHintZh: string, runningLabelZh: string, standbyLabelZh: string,
   opts?: { secondaryColor?: number; animated?: boolean; defaultActive?: boolean }
 ): PoweredFxSpec {
   const out: PoweredFxSpec = { category, accentColor, actionHintZh, runningLabelZh, standbyLabelZh };
@@ -99,42 +65,29 @@ function fxSpec(
   return out;
 }
 
-/** 资产库全部用电设备资产 ID → 统一五态特效声明（排除普通强电插座 socket_*） */
 export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
-  // 1. 空调暖通
   ac_wall_indoor: fxSpec('hvac_ac', 0x38d9ff, '点击启停空调送风', '送风运行中 · 弧面层流风幕', '空调待机中', { secondaryColor: 0xf5c77e, animated: true, defaultActive: true }),
   vrf_thermostat: fxSpec('hvac_ac', 0x38d9ff, '点击切换暖通控温', '恒温联动中 · 温控风幕点亮', '温控待机中', { secondaryColor: 0xf5c77e, animated: true }),
   wall_boiler: fxSpec('hvac_ac', 0xf5c77e, '点击启停壁挂采暖锅炉', '恒温暖流循环中 · 采暖温控指示运行', '采暖锅炉待机中', { secondaryColor: 0x38d9ff, animated: true }),
-  // 2. 空气净化器
   air_purifier: fxSpec('air_purifier', 0x22e5a8, '点击启停空气净化', '洁净净化中 · 空气质量光环与洁净气旋', '净化器待机 · 监测守候', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
-  // 3. 抽油烟机
   range_hood: fxSpec('range_hood', 0xf5c77e, '点击启停油烟机抽排', '强力抽排中 · 柔羽化灶台光幕与收束吸气微流丝', '油烟机关闭', { secondaryColor: 0xfff7e6, animated: true, defaultActive: true }),
-  // 4. 洗烘一体机
   washer_dryer: fxSpec('washer_dryer', 0x38d9ff, '点击启停洗烘程序', '洗烘运转中 · 滚筒水幕与进度微弧', '洗烘机待机', { secondaryColor: 0x60a5fa, animated: true, defaultActive: true }),
-  // 5. 双开门冰箱
   fridge_double: fxSpec('fridge', 0x9ec5d8, '点击切换零度速冷 / 节能静默', '零度保鲜中 · 门缝发丝冰白微光 + 贴地极淡冰雾薄晕与温控细条', '节能静默中', { secondaryColor: 0xf2f7fb, animated: true, defaultActive: true }),
-  // 6. 电视 / 影音
   tv_wall: fxSpec('tv_media', 0x60a5fa, '点击开关电视与溢彩', '观影点亮中 · 屏幕柔光画面自发光与墙背 Ambilight 溢彩', '电视息屏待机', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
-  // 7. 电动窗帘 & 电机
   curtain_motor: fxSpec('curtain', 0xd8c3a5, '点击开合双层蛇形电动窗帘', '双层蛇形帘静音开合中 · 嵌入式哑光双轨与自然褶皱堆叠', '窗帘合拢遮光', { secondaryColor: 0xf5efe6, animated: true, defaultActive: true }),
-  // 8. 智能门锁 & 门窗磁 / 门铃
   smart_lock_hardware: fxSpec('lock_door', 0x22e5a8, '点击开锁 / 反锁入户门', '智能开锁中 · 锁形图标锁梁弹起解锁动画与确认光波', '已反锁布防', { secondaryColor: 0xf5c77e, animated: true, defaultActive: true }),
   sensor_contact: fxSpec('lock_door', 0x22e5a8, '点击模拟门窗开合', '门窗开启 · 光学传感微光提示', '门窗闭合守护', { secondaryColor: 0x38d9ff, animated: true }),
   smart_doorbell: fxSpec('lock_door', 0x22e5a8, '点击触发可视门铃迎宾', '来客监测中 · 门铃柔和迎宾光环', '门铃待机守卫', { secondaryColor: 0x38d9ff, animated: true }),
-  // 9. 智能开关（1/2/3/4 开）
   switch_single: fxSpec('smart_switch', 0xf5c77e, '点击切换单开智能照明', '回路已点亮 · 按键边缘暖白微光背光指示', '回路已关闭', { secondaryColor: 0x64748b, animated: true }),
   switch_double: fxSpec('smart_switch', 0xf5c77e, '点击切换双开智能照明', '双路已点亮 · 双键柔和背光指示灯', '双路已关闭', { secondaryColor: 0x64748b, animated: true }),
   switch_triple: fxSpec('smart_switch', 0xf5c77e, '点击切换三开情景开关', '三路情景开启 · 三键柔和背光指示灯', '三路已关闭', { secondaryColor: 0x64748b, animated: true }),
   switch_quad: fxSpec('smart_switch', 0xf5c77e, '点击切换四开情景面板', '四路情景点亮 · 按键边缘柔和微光背光指示灯', '四路已关闭', { secondaryColor: 0x64748b, animated: true, defaultActive: true }),
-  // 10. 智能中控屏 & 智能音箱
   smart_panel_10: fxSpec('smart_panel', 0x38d9ff, '点击唤醒 10 寸中控屏', '中控屏点亮 · 屏幕玻璃柔光自发光界面', '中控屏息屏待机', { secondaryColor: 0x60a5fa, animated: true, defaultActive: true }),
   smart_panel_4: fxSpec('smart_panel', 0x38d9ff, '点击唤醒 4 寸智慧屏', '智慧屏点亮 · 屏幕玻璃柔光自发光就绪', '智慧屏待机', { secondaryColor: 0x60a5fa, animated: true, defaultActive: true }),
   smart_control_panel: fxSpec('smart_panel', 0x38d9ff, '点击唤醒智能面板', '触控屏点亮 · 柔和自发光面板界面', '触控屏待机', { secondaryColor: 0x60a5fa, animated: true }),
   smart_speaker: fxSpec('smart_panel', 0x60a5fa, '点击播放智能音箱音乐动效', '音乐播放中 · 立体声场与律动微环', '音箱静默待命', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
-  // 11. 智能卫浴
   toilet_standard: fxSpec('smart_bath', 0x38d9ff, '点击切换智能马桶起夜夜灯', '感应起夜夜灯 · 底座温暖柔光夜灯光晕', '马桶节能待机', { secondaryColor: 0xf5c77e, animated: true, defaultActive: true }),
   shower_set: fxSpec('smart_bath', 0x38d9ff, '点击启停恒温淋浴水雾', '恒温淋浴中 · 温水斜落与热气薄晕', '花洒关闭', { secondaryColor: 0xe8f8ff, animated: true, defaultActive: true }),
-  // 12. 网络 AP / 传感器 / 照明灯具
   wifi_ac_router: fxSpec('network_sensor_light', 0x38d9ff, '点击展示主路由 Wi-Fi 信号发射', '高速组网中 · 多层极细 Wi-Fi 信号弧形波纹持续外扩', '网络节点待机', { secondaryColor: 0xe8f8ff, animated: true, defaultActive: true }),
   wifi_ceiling_ap: fxSpec('network_sensor_light', 0x38d9ff, '点击展示吸顶 AP 信号发射', '吸顶漫游覆盖中 · 极细 Wi-Fi 信号弧波向下外扩', 'AP 待机', { animated: true, defaultActive: true }),
   wifi_ap_panel: fxSpec('network_sensor_light', 0x38d9ff, '点击展示面板 AP 信号发射', '面板 AP 满格发射中 · 极细 Wi-Fi 扇形信号弧外扩', '面板 AP 待机', { animated: true, defaultActive: true }),
@@ -157,22 +110,14 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
   wall_light_fixture: fxSpec('network_sensor_light', 0xf5c77e, '点击开关洗墙壁灯', '上下柔羽化洗墙光晕点亮', '壁灯关闭', { animated: true }),
   light_strip_bar: fxSpec('network_sensor_light', 0xf5c77e, '点击开关暗藏灯带', '智能可调色暗藏氛围灯带点亮', '灯带关闭', { animated: true }),
   outdoor_garden_light: fxSpec('network_sensor_light', 0xf5c77e, '点击开关户外庭院草坪柱灯', '庭院暖光已点亮 · 2700K 防眩草坪光晕与路径柔洗', '庭院柱灯日间待机', { animated: true }),
-  // 13. 特斯拉 Model 3 车家互联座驾
   car_sedan: fxSpec('ev_vehicle', 0x94b8d8, '点击触发迎宾光毯/尾灯扫光与天幕内部预温', '迎宾备车与充能中 · 柔羽化光毯 + 贯穿宝石红尾灯 + 全景天幕内部漫反射', '座驾静默泊停中', { secondaryColor: 0xe6a15c, animated: true, defaultActive: true }),
-  // 14. 智能车库卷帘门（单/双车位）
   garage_door: fxSpec('garage_door', 0x22e5a8, '点击升降卷帘门并激活顶部安全光束', '车库门平顺升起 · 顶部导轨安全光束与泊车导引线激活', '车库门严密闭合布防', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
   garage_door_double: fxSpec('garage_door', 0x22e5a8, '点击升降双车位宽幅卷帘门并激活安全光束', '双车位车库门平顺升起 · 双轨安全光束与宽幅泊车导引线激活', '双车位车库门严密闭合布防', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
-  // 15. 11kW 直流/交流智能充电桩
   ev_charger_wallbox: fxSpec('ev_charger', 0x18d69c, '点击启动 11kW 实体悬链充电缆脉冲充能', '11kW 高效充电中 · 哑光黑实缆脉冲光波 + 竖向极简 LED 状态呼吸', '充电桩待机守候', { secondaryColor: 0xf4fffc, animated: true, defaultActive: true }),
-  // 16. 泳池水体与水下池底灯
   swimming_pool: fxSpec('swimming_pool', 0x18b4ee, '点击渐亮水下蔚蓝池底灯与焦散波纹', '泳池夜光开启 · 清漆微涟漪水面 + 水下蔚蓝池底光与动态焦散', '泳池静谧微涟漪待机', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
 };
 
-export function getPoweredFxSpec(assetId: string): PoweredFxSpec | undefined {
-  return POWERED_ASSET_FX_MAP[assetId];
-}
-
-/** 在资产注册阶段自动挂载所有用电设备的 `poweredFx` 元数据 */
+export const getPoweredFxSpec = (assetId: string): PoweredFxSpec | undefined => POWERED_ASSET_FX_MAP[assetId];
 export function attachPoweredFxMetadata(assets: AssetDefinition[]): void {
   for (const asset of assets) {
     const spec = POWERED_ASSET_FX_MAP[asset.id];
@@ -180,25 +125,11 @@ export function attachPoweredFxMetadata(assets: AssetDefinition[]): void {
   }
 }
 
-// ============================================================================
-// 1. 单个资产的完整三态特效容器（用于资产特效展台 & 住宅运行特效复用）
-// ============================================================================
-
 export interface PoweredAssetFxRigOptions {
-  /** 供弹性缩放微动作用的宿主模型组（可选） */
-  bounceTarget?: THREE.Object3D;
-  /** 是否在展台模式中补全附带上下文（如窗帘导轨双翼、门锁门扇） */
-  showcaseContext?: boolean;
-  /** 仅构建运行特效层（供住宅场景叠加，不重复创建 hover/click 层） */
-  activeOnly?: boolean;
-  airflowRoom?: AirflowRoom;
-  receiverY?: number;
+  bounceTarget?: THREE.Object3D; showcaseContext?: boolean; activeOnly?: boolean; airflowRoom?: AirflowRoom; receiverY?: number;
 }
-
 export interface PoweredAssetFxRig {
-  assetId: string;
-  spec: PoweredFxSpec;
-  root: THREE.Group;
+  assetId: string; spec: PoweredFxSpec; root: THREE.Group;
   setHovered: (hovered: boolean) => void;
   setSelected: (selected: boolean) => void;
   triggerClickPulse: (overrideColor?: number) => void;
@@ -208,274 +139,111 @@ export interface PoweredAssetFxRig {
   dispose: () => void;
 }
 
-type ActiveSlotAnimator = VehiclePoolSlotAnimator;
-
 type Vec3Tuple = [number, number, number];
 export function createPoweredAssetFxRig(
-  asset: AssetDefinition,
-  sizeMm: DimensionsMm = asset.defaultSize,
-  options: PoweredAssetFxRigOptions = {}
+  asset: AssetDefinition, sizeMm: DimensionsMm = asset.defaultSize, options: PoweredAssetFxRigOptions = {}
 ): PoweredAssetFxRig {
-  const spec: PoweredFxSpec =
-    asset.poweredFx ??
-    POWERED_ASSET_FX_MAP[asset.id] ?? {
-      category: 'network_sensor_light',
-      accentColor: 0x38d9ff,
-      actionHintZh: '点击交互设备',
-      runningLabelZh: '运行中',
-      standbyLabelZh: '待机中',
-      animated: true,
-    };
-
+  const spec: PoweredFxSpec = asset.poweredFx ?? POWERED_ASSET_FX_MAP[asset.id] ?? {
+    category: 'network_sensor_light', accentColor: 0x38d9ff, actionHintZh: '点击交互设备', runningLabelZh: '运行中', standbyLabelZh: '待机中', animated: true,
+  };
   const root = new THREE.Group();
   root.name = `powered_fx_${asset.id}`;
-  const trackedGeos: THREE.BufferGeometry[] = [];
-  const trackedMats = new Set<THREE.Material>();
+  const trackedGeos: THREE.BufferGeometry[] = [], trackedMats = new Set<THREE.Material>();
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => (trackedGeos.push(g), g);
   const trackMat = <T extends THREE.Material>(m: T): T => (trackedMats.add(m), m);
 
-  const addMesh = (
-    parent: THREE.Object3D,
-    geo: THREE.BufferGeometry,
-    mat: THREE.Material,
-    renderOrder: number,
-    pos?: Vec3Tuple,
-    name?: string
-  ): THREE.Mesh => {
+  const addMesh = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, renderOrder: number, pos?: Vec3Tuple, name?: string) => {
     const mesh = disableRaycast(new THREE.Mesh(trackGeo(geo), trackMat(mat)));
-    if (pos) mesh.position.set(pos[0], pos[1], pos[2]);
+    if (pos) mesh.position.set(...pos);
     if (name) mesh.name = name;
     mesh.renderOrder = renderOrder;
     parent.add(mesh);
     return mesh;
   };
-
-  const addPlane = (
-    parent: THREE.Object3D,
-    w: number,
-    h: number,
-    mat: THREE.Material,
-    renderOrder: number,
-    pos: Vec3Tuple,
-    opts?: { flat?: boolean; name?: string }
-  ): THREE.Mesh => {
+  const addPlane = (parent: THREE.Object3D, w: number, h: number, mat: THREE.Material, renderOrder: number, pos: Vec3Tuple, opts?: { flat?: boolean; name?: string }) => {
     const geo = new THREE.PlaneGeometry(w, h);
     if (opts?.flat) geo.rotateX(-Math.PI / 2);
     return addMesh(parent, geo, mat, renderOrder, pos, opts?.name);
   };
-
   const addRibbon = (
-    parent: THREE.Object3D,
-    pts: THREE.Vector3[],
-    width: number,
-    segs: number,
-    matOpts: Parameters<typeof createLaserStreamShaderMaterial>[0],
-    renderOrder: number
-  ): THREE.ShaderMaterial => {
+    parent: THREE.Object3D, pts: THREE.Vector3[], width: number, segs: number,
+    matOpts: Parameters<typeof createLaserStreamShaderMaterial>[0], renderOrder: number, name?: string
+  ) => {
     const mat = createLaserStreamShaderMaterial(matOpts);
-    addMesh(parent, buildCrossedRibbonGeometry(new THREE.CatmullRomCurve3(pts), width, segs), mat, renderOrder);
+    addMesh(parent, buildCrossedRibbonGeometry(new THREE.CatmullRomCurve3(pts), width, segs), mat, renderOrder, undefined, name);
     return mat;
   };
 
   const b = getLocalBoundsFromSpec(asset, sizeMm);
-  // ---- A/B. 统一模型贴合交互图层（Hover 轻泛光引导 / Selected 精雕底环 + 锚点呼吸环 / Click 反馈脉冲波纹） ----
   let interactionLayers: ModelInteractionLayers | null = null;
   if (!options.activeOnly) {
     interactionLayers = buildModelInteractionLayers(b, spec.accentColor, trackGeo, trackMat);
     root.add(interactionLayers.hoverGroup, interactionLayers.selectedGroup, interactionLayers.pulseGroup);
   }
-
-  // ---- C. 运行态精密光学 3D 特效图层（16 大类全自定义 GLSL ShaderMaterial + 0.4s 渐进启停包络） ----
   const activeGroup = new THREE.Group();
   activeGroup.name = 'fx_active_layer';
   activeGroup.visible = false;
   root.add(activeGroup);
 
-  const animators: ActiveSlotAnimator[] = [];
+  const animators: VehiclePoolSlotAnimator[] = [];
   let managedPowerEnvelope = false;
-
-  const { warm } = OPTICAL_PALETTES;
-  const syncTime = (mats: THREE.ShaderMaterial[], t: number) => {
-    for (const m of mats) m.uniforms.uTime.value = t;
-  };
-  const resources = { trackGeo, trackMat };
-  const climate = spec.category === 'hvac_ac'
-    ? buildAirflow(activeGroup, resources, unitOutlet(b.w, b.h, b.maxZ, b.minY), options.airflowRoom)
-    : spec.category === 'air_purifier' ? buildPurifier(activeGroup, resources, b) : null;
-
   const { category } = spec;
+  const climate = category === 'hvac_ac'
+    ? buildAirflow(activeGroup, { trackGeo, trackMat }, unitOutlet(b.w, b.h, b.maxZ, b.minY), options.airflowRoom)
+    : category === 'air_purifier' ? buildPurifier(activeGroup, { trackGeo, trackMat }, b) : null;
   const surface = category === 'range_hood' || category === 'washer_dryer' || category === 'tv_media' || category === 'smart_bath'
-    ? buildInteriorFx(asset.id, activeGroup, b, {receiverY: options.receiverY})
-    : category === 'smart_switch' || category === 'smart_panel' || category === 'network_sensor_light' ||
-        (category === 'lock_door' && asset.id !== 'smart_lock_hardware')
+    ? buildInteriorFx(asset.id, activeGroup, b, { receiverY: options.receiverY })
+    : category === 'smart_switch' || category === 'smart_panel' || category === 'network_sensor_light' || (category === 'lock_door' && asset.id !== 'smart_lock_hardware')
       ? buildOpticalFx(asset.id, activeGroup, b) : null;
 
-  const buildCategoryActiveFx = () => {
-    if (climate || surface) return;
-    switch (spec.category) {
+  if (!climate && !surface) {
+    switch (category) {
       case 'fridge': {
-        // 5. 双开门冰箱（Issue #501 卡萨帝/博世顶奢极简冷感重做）：
-        // 彻底移除正面乱飞的 microStardust 亮青雪花点与突兀外喷光丝，
-        // 改为：对开门中缝发丝级低饱和冰白微光 + 极轻门缝倒角漫射 + 门面极简微光温控细条 + 贴地双层极淡无颗粒冰雾薄晕
-        const iceCore = 0xf4f8fc;
-        const iceMist = 0x9ec4d8;
-        const iceSoft = 0xb8d4e3;
-        const seamZ = b.maxZ + 0.014;
-
-        // 5a) 对开门中缝发丝级低饱和冰白微光（远看融入黑曜石厨房，近看精致细腻）
-        const seamMat = addRibbon(
-          activeGroup,
-          [
-            new THREE.Vector3(0, b.maxY - b.h * 0.08, seamZ),
-            new THREE.Vector3(0, b.centerY, seamZ + 0.002),
-            new THREE.Vector3(0, b.minY + b.h * 0.08, seamZ),
-          ],
-          0.0062,
-          28,
-          {
-            coreColor: iceCore,
-            haloColor: iceMist,
-            opacity: 0.56,
-            speed: 0.24,
-            pulseFreq: 1.1,
-            corePower: 8.8,
-            haloFalloff: 7.8,
-            baseVisibility: 0.68,
-            intensity: 1.28,
-          },
-          21
-        );
-        const seamMesh = activeGroup.children[activeGroup.children.length - 1];
-        if (seamMesh) seamMesh.name = 'fx_fridge_seam_hairline';
-
-        // 5b) 门缝极克制倒角微漫射（贴门不外溢）
-        const seamFeatherMat = createSoftVolumetricConeShaderMaterial({
-          colorA: iceSoft,
-          colorB: iceCore,
-          opacity: 0.085,
-          shapeMode: 1,
-          falloff: 5.2,
-          intensity: 1.04,
-        });
-        addPlane(activeGroup, b.w * 0.14, b.h * 0.8, seamFeatherMat, 18, [0, b.centerY, seamZ - 0.002], {
-          name: 'fx_fridge_seam_feather',
-        });
-
-        // 5c) 门面极简微光温控显示细条（右门上方卡萨帝/博世式嵌入式发丝温控条）
-        const tempY = b.minY + b.h * 0.78;
-        const tempCenterX = b.w * 0.24;
-        const tempHalfW = b.w * 0.11;
-        const tempStripMat = addRibbon(
-          activeGroup,
-          [
-            new THREE.Vector3(tempCenterX - tempHalfW, tempY, seamZ + 0.002),
-            new THREE.Vector3(tempCenterX, tempY, seamZ + 0.003),
-            new THREE.Vector3(tempCenterX + tempHalfW, tempY, seamZ + 0.002),
-          ],
-          0.0056,
-          16,
-          {
-            coreColor: iceCore,
-            haloColor: iceMist,
-            opacity: 0.66,
-            speed: 0.18,
-            pulseFreq: 0.85,
-            corePower: 8.4,
-            haloFalloff: 7.2,
-            baseVisibility: 0.82,
-            intensity: 1.26,
-          },
-          22
-        );
-        const tempMesh = activeGroup.children[activeGroup.children.length - 1];
-        if (tempMesh) tempMesh.name = 'fx_fridge_temp_strip';
-
-        // 5d) 贴地极淡无颗粒冰雾薄晕（核心薄雾 + 外圈羽化过渡，零粒子点）
-        const floorMistCoreMat = createSoftVolumetricConeShaderMaterial({
-          colorA: iceMist,
-          colorB: iceCore,
-          opacity: 0.105,
-          shapeMode: 2,
-          falloff: 3.3,
-          intensity: 1.06,
-        });
-        addPlane(activeGroup, b.w * 1.12, 0.46, floorMistCoreMat, 17, [0, b.minY + 0.013, b.maxZ + 0.18], {
-          flat: true,
-          name: 'fx_fridge_floor_mist_core',
-        });
-
-        const floorMistOuterMat = createSoftVolumetricConeShaderMaterial({
-          colorA: 0x8db4c8,
-          colorB: 0xdcebf4,
-          opacity: 0.052,
-          shapeMode: 2,
-          falloff: 4.2,
-          intensity: 0.98,
-        });
-        addPlane(activeGroup, b.w * 1.44, 0.68, floorMistOuterMat, 16, [0, b.minY + 0.01, b.maxZ + 0.24], {
-          flat: true,
-          name: 'fx_fridge_floor_mist_outer',
-        });
-
+        const iceCore = 0xf4f8fc, iceMist = 0x9ec4d8, seamZ = b.maxZ + 0.014;
+        const seamMat = addRibbon(activeGroup,
+          [new THREE.Vector3(0, b.maxY - b.h * 0.08, seamZ), new THREE.Vector3(0, b.centerY, seamZ + 0.002), new THREE.Vector3(0, b.minY + b.h * 0.08, seamZ)],
+          0.0062, 28, { coreColor: iceCore, haloColor: iceMist, opacity: 0.56, speed: 0.24, pulseFreq: 1.1, corePower: 8.8, haloFalloff: 7.8, baseVisibility: 0.68, intensity: 1.28 }, 21, 'fx_fridge_seam_hairline');
+        const seamFeatherMat = createSoftVolumetricConeShaderMaterial({ colorA: 0xb8d4e3, colorB: iceCore, opacity: 0.085, shapeMode: 1, falloff: 5.2, intensity: 1.04 });
+        addPlane(activeGroup, b.w * 0.14, b.h * 0.8, seamFeatherMat, 18, [0, b.centerY, seamZ - 0.002], { name: 'fx_fridge_seam_feather' });
+        const tempY = b.minY + b.h * 0.78, tempCX = b.w * 0.24, tempHW = b.w * 0.11;
+        const tempStripMat = addRibbon(activeGroup,
+          [new THREE.Vector3(tempCX - tempHW, tempY, seamZ + 0.002), new THREE.Vector3(tempCX, tempY, seamZ + 0.003), new THREE.Vector3(tempCX + tempHW, tempY, seamZ + 0.002)],
+          0.0056, 16, { coreColor: iceCore, haloColor: iceMist, opacity: 0.66, speed: 0.18, pulseFreq: 0.85, corePower: 8.4, haloFalloff: 7.2, baseVisibility: 0.82, intensity: 1.26 }, 22, 'fx_fridge_temp_strip');
+        const floorCoreMat = createSoftVolumetricConeShaderMaterial({ colorA: iceMist, colorB: iceCore, opacity: 0.105, shapeMode: 2, falloff: 3.3, intensity: 1.06 });
+        addPlane(activeGroup, b.w * 1.12, 0.46, floorCoreMat, 17, [0, b.minY + 0.013, b.maxZ + 0.18], { flat: true, name: 'fx_fridge_floor_mist_core' });
+        const floorOuterMat = createSoftVolumetricConeShaderMaterial({ colorA: 0x8db4c8, colorB: 0xdcebf4, opacity: 0.052, shapeMode: 2, falloff: 4.2, intensity: 0.98 });
+        addPlane(activeGroup, b.w * 1.44, 0.68, floorOuterMat, 16, [0, b.minY + 0.01, b.maxZ + 0.24], { flat: true, name: 'fx_fridge_floor_mist_outer' });
         animators.push({
           update(elapsed, _active, mode) {
-            const isBoost = mode === 'boost';
-            const t = elapsed * (isBoost ? 1.32 : 1.0);
-            const calmBreath = 0.92 + 0.08 * Math.sin(elapsed * 1.4);
-            seamMat.uniforms.uTime.value = t;
-            seamMat.uniforms.uOpacity.value = (isBoost ? 0.74 : 0.54) * calmBreath;
+            const isBoost = mode === 'boost', t = elapsed * (isBoost ? 1.32 : 1.0), breath = 0.92 + 0.08 * Math.sin(elapsed * 1.4);
+            for (const m of [seamMat, seamFeatherMat, tempStripMat, floorCoreMat, floorOuterMat]) m.uniforms.uTime.value = t;
+            seamMat.uniforms.uOpacity.value = (isBoost ? 0.74 : 0.54) * breath;
             seamMat.uniforms.uIntensity.value = isBoost ? 1.68 : 1.28;
-            seamFeatherMat.uniforms.uTime.value = t;
-            seamFeatherMat.uniforms.uOpacity.value = (isBoost ? 0.125 : 0.082) * calmBreath;
-            tempStripMat.uniforms.uTime.value = t;
-            tempStripMat.uniforms.uOpacity.value = (isBoost ? 0.84 : 0.64) * calmBreath;
+            seamFeatherMat.uniforms.uOpacity.value = (isBoost ? 0.125 : 0.082) * breath;
+            tempStripMat.uniforms.uOpacity.value = (isBoost ? 0.84 : 0.64) * breath;
             tempStripMat.uniforms.uIntensity.value = isBoost ? 1.54 : 1.26;
-            floorMistCoreMat.uniforms.uTime.value = t;
-            floorMistCoreMat.uniforms.uOpacity.value = (isBoost ? 0.14 : 0.1) * calmBreath;
-            floorMistOuterMat.uniforms.uTime.value = t;
-            floorMistOuterMat.uniforms.uOpacity.value = (isBoost ? 0.075 : 0.05) * calmBreath;
+            floorCoreMat.uniforms.uOpacity.value = (isBoost ? 0.14 : 0.1) * breath;
+            floorOuterMat.uniforms.uOpacity.value = (isBoost ? 0.075 : 0.05) * breath;
           },
         });
         break;
       }
-
       case 'curtain': {
-        // 7. 电动窗帘（Issue #501 顶装极简双轨 + 静音电机 + 双层蛇形帘自然收拢堆叠展台同步重做）
-        const railW = options.showcaseContext ? 1.48 : Math.max(b.w, 0.9);
-        const railY = b.maxY + 0.012;
-        const railZ = b.centerZ + 0.056;
+        const railW = options.showcaseContext ? 1.48 : Math.max(b.w, 0.9), railY = b.maxY + 0.012, railZ = b.centerZ + 0.056;
+        const { warm } = OPTICAL_PALETTES;
         const railOpts = { coreColor: warm.core, haloColor: warm.halo, opacity: 0.36, speed: 0.48, pulseFreq: 1.2, corePower: 7.8, haloFalloff: 6.4, baseVisibility: 0.26, intensity: 1.12 };
-
-        const leftRailMat = addRibbon(activeGroup, [new THREE.Vector3(0, railY, railZ), new THREE.Vector3(-railW * 0.25, railY, railZ), new THREE.Vector3(-railW * 0.5, railY, railZ)], 0.007, 22, railOpts, 21);
-        const rightRailMat = addRibbon(activeGroup, [new THREE.Vector3(0, railY, railZ), new THREE.Vector3(railW * 0.25, railY, railZ), new THREE.Vector3(railW * 0.5, railY, railZ)], 0.007, 22, { ...railOpts, phase: 0.5 }, 21);
-
-        // Two flush optical inserts travel with the physical drapes.
-        const runnerMat = makeOpticalMaterial('rail_insert', `
-          float r = length(p);
-          emit(vec3(1.,.81,.54), .72*exp(-6.*r*r));
-        `);
-        const runnerL = addPlane(activeGroup,.016,.016,runnerMat,22,[0,0,0]);
-        const runnerR = addPlane(activeGroup,.016,.016,runnerMat,22,[0,0,0]);
-
+        const leftMat = addRibbon(activeGroup, [new THREE.Vector3(0, railY, railZ), new THREE.Vector3(-railW * 0.25, railY, railZ), new THREE.Vector3(-railW * 0.5, railY, railZ)], 0.007, 22, railOpts, 21);
+        const rightMat = addRibbon(activeGroup, [new THREE.Vector3(0, railY, railZ), new THREE.Vector3(railW * 0.25, railY, railZ), new THREE.Vector3(railW * 0.5, railY, railZ)], 0.007, 22, { ...railOpts, phase: 0.5 }, 21);
+        const runnerMat = makeOpticalMaterial('rail_insert', `float r=length(p);emit(vec3(1.,.81,.54),.72*exp(-6.*r*r));`);
+        const runnerL = addPlane(activeGroup, 0.016, 0.016, runnerMat, 22, [0, 0, 0]);
+        const runnerR = addPlane(activeGroup, 0.016, 0.016, runnerMat, 22, [0, 0, 0]);
         const showcaseCurtain = options.showcaseContext
-          ? buildShowcaseSerpentineCurtainRig({
-              railWidthM: railW,
-              drapeHeightM: 1.08,
-              railTopY: b.maxY,
-              baseZ: b.centerZ + 0.015,
-              trackGeo,
-              trackMat,
-              disableRaycast,
-            })
+          ? buildShowcaseSerpentineCurtainRig({ railWidthM: railW, drapeHeightM: 1.08, railTopY: b.maxY, baseZ: b.centerZ + 0.015, trackGeo, trackMat, disableRaycast })
           : null;
-        if (showcaseCurtain) {
-          activeGroup.add(showcaseCurtain.group);
-        }
-
-        const curtainMats = [leftRailMat, rightRailMat, runnerMat];
+        if (showcaseCurtain) activeGroup.add(showcaseCurtain.group);
         animators.push({
           update(elapsed) {
-            syncTime(curtainMats, elapsed);
+            leftMat.uniforms.uTime.value = rightMat.uniforms.uTime.value = runnerMat.uniforms.uTime.value = elapsed;
             const openFrac = 0.18 + 0.72 * (0.5 + 0.5 * Math.sin(elapsed * 0.65));
             const offset = railW * (0.08 + 0.38 * openFrac);
             runnerL.position.set(-offset, railY, railZ + 0.008);
@@ -485,10 +253,7 @@ export function createPoweredAssetFxRig(
         });
         break;
       }
-
       case 'lock_door': {
-        // Both optics and the real leaf follow the hinge. The assembly exposes
-        // the local biometric anchor even when its meshes have been batched.
         const assembly = options.bounceTarget?.getObjectByName('entry_door_smart_lock_assembly');
         const leaf = assembly?.getObjectByName('smart_lock_body')?.parent;
         const anchor = assembly?.userData.lockAnchorLocal as THREE.Vector3 | undefined;
@@ -497,340 +262,167 @@ export function createPoweredAssetFxRig(
         doorPivot.name = 'fx_smart_lock_door_pivot';
         doorPivot.position.set(hingeX, 0, 0.02);
         activeGroup.add(doorPivot);
-        const x = (anchor?.x ?? -hingeX - 0.078) - hingeX;
-        const y = anchor?.y ?? Math.min(1.04, (b.h - 0.059) * 0.52);
-        const UNLOCK_ANIM_DURATION_SEC = 1.8;
+        const x = (anchor?.x ?? -hingeX - 0.078) - hingeX, y = anchor?.y ?? Math.min(1.04, (b.h - 0.059) * 0.52);
         const lockIconMat = createSmartLockIconShaderMaterial({
-          lockedCoreColor: 0xfff0d6,
-          lockedHaloColor: 0xb9996e,
-          unlockedCoreColor: 0xe3fff5,
-          unlockedHaloColor: 0x7fbcab,
-          opacity: 0.84,
-          lineWidth: 0.021,
-          intensity: 1.12,
+          lockedCoreColor: 0xfff0d6, lockedHaloColor: 0xb9996e, unlockedCoreColor: 0xe3fff5, unlockedHaloColor: 0x7fbcab,
+          opacity: 0.84, lineWidth: 0.021, intensity: 1.12,
         });
-        const lockIconMesh = addPlane(doorPivot, 0.047, 0.047, lockIconMat, 23, [x, y + 0.062, 0.014], {
-          name: 'fx_smart_lock_icon',
-        });
-        const backHaloMat = makeOpticalMaterial(
-          'lock_welcome',
-          welcomeRing,
-          'uniform float uWaveProgress, uWaveOpacity;'
-        );
+        const lockIconMesh = addPlane(doorPivot, 0.047, 0.047, lockIconMat, 23, [x, y + 0.062, 0.014], { name: 'fx_smart_lock_icon' });
+        const backHaloMat = makeOpticalMaterial('lock_welcome', welcomeRing, 'uniform float uWaveProgress, uWaveOpacity;');
         backHaloMat.uniforms.uWaveProgress = lockIconMat.uniforms.uWaveProgress;
         backHaloMat.uniforms.uWaveOpacity = lockIconMat.uniforms.uWaveOpacity;
-        addPlane(doorPivot, 0.14, 0.14, backHaloMat, 20, [x, y + 0.122, 0.0165], {
-          name: 'fx_smart_lock_halo',
-        });
-        const grip = makeOpticalMaterial(
-          'grip_reflection',
-          `
-            float d=abs(abs(p.x)-.74);
-            float glow=exp(-d*9.)*(1.-smoothstep(.74,.99,abs(p.y)));
-            emit(uColorA,glow*(.39+.5*exp(-abs(p.y-1.+uTime*1.3)*3.)));
-          `
-        );
-        const gripMesh = addPlane(activeGroup, 0.026, 0.165, grip, 21, [x + hingeX, y - 0.034, 0.046], {
-          name: 'fx_lock_grip',
-        });
+        addPlane(doorPivot, 0.14, 0.14, backHaloMat, 20, [x, y + 0.122, 0.0165], { name: 'fx_smart_lock_halo' });
+        const grip = makeOpticalMaterial('grip_reflection', `float d=abs(abs(p.x)-.74);float glow=exp(-d*9.)*(1.-smoothstep(.74,.99,abs(p.y)));emit(uColorA,glow*(.39+.5*exp(-abs(p.y-1.+uTime*1.3)*3.)));`);
+        const gripMesh = addPlane(activeGroup, 0.026, 0.165, grip, 21, [x + hingeX, y - 0.034, 0.046], { name: 'fx_lock_grip' });
         const swing = (angle: number) => {
           doorPivot.rotation.y = angle;
           if (leaf) leaf.rotation.y = angle;
-          gripMesh.position
-            .set(x, y - 0.034, 0.026)
-            .applyQuaternion(doorPivot.quaternion)
-            .add(doorPivot.position);
+          gripMesh.position.set(x, y - 0.034, 0.026).applyQuaternion(doorPivot.quaternion).add(doorPivot.position);
           gripMesh.rotation.y = angle;
           grip.uniforms.uTime.value = backHaloMat.uniforms.uTime.value;
         };
-
-        const lockedCol = new THREE.Color(0xffdeb0);
-        const unlockedCol = new THREE.Color(0xb9eedb);
-        const tmpGlow = new THREE.Color();
-        let unlockPlaying = false;
-        let unlockAgeSec = -1;
-
-        const applyStaticRestingPose = () => {
-          unlockPlaying = false;
-          unlockAgeSec = -1;
-          lockIconMat.uniforms.uShackleLift.value = 0;
-          lockIconMat.uniforms.uShackleAngle.value = 0;
-          lockIconMat.uniforms.uUnlockColorMix.value = 0;
-          lockIconMat.uniforms.uWaveProgress.value = 0;
-          lockIconMat.uniforms.uWaveOpacity.value = 0;
-          backHaloMat.uniforms.uTime.value = 0;
-          backHaloMat.uniforms.uColorA.value.copy(lockedCol);
-          swing(0);
-          lockIconMesh.userData.lockAnimState = {
-            playing: false,
-            shackleLift: 0,
-            shackleAngle: 0,
-            waveProgress: 0,
-            waveOpacity: 0,
-            unlockColorMix: 0,
-          };
+        const lockedCol = new THREE.Color(0xffdeb0), unlockedCol = new THREE.Color(0xb9eedb), tmpGlow = new THREE.Color();
+        let unlockPlaying = false, unlockAgeSec = -1;
+        const setPose = (playing: boolean, lift: number, angle: number, colorMix: number, waveP: number, waveOp: number, haloT: number) => {
+          const u = lockIconMat.uniforms;
+          u.uShackleLift.value = lift; u.uShackleAngle.value = angle; u.uUnlockColorMix.value = colorMix;
+          u.uWaveProgress.value = waveP; u.uWaveOpacity.value = waveOp;
+          backHaloMat.uniforms.uTime.value = haloT;
+          backHaloMat.uniforms.uColorA.value.copy(tmpGlow.copy(lockedCol).lerp(unlockedCol, colorMix));
+          swing(-0.105 * lift);
+          lockIconMesh.userData.lockAnimState = { playing, shackleLift: lift, shackleAngle: angle, waveProgress: waveP, waveOpacity: waveOp, unlockColorMix: colorMix };
         };
-        const triggerUnlockOnce = () => {
-          unlockPlaying = true;
-          unlockAgeSec = 0;
-        };
-        applyStaticRestingPose();
-
+        const resetPose = () => { unlockPlaying = false; unlockAgeSec = -1; setPose(false, 0, 0, 0, 0, 0, 0); };
+        const triggerUnlockOnce = () => { unlockPlaying = true; unlockAgeSec = 0; };
+        resetPose();
         animators.push({
-          onActiveChange(nextActive, wasActive) {
-            if (!nextActive) applyStaticRestingPose();
-            else if (!wasActive) triggerUnlockOnce();
-          },
+          onActiveChange(nextActive, wasActive) { if (!nextActive) resetPose(); else if (!wasActive) triggerUnlockOnce(); },
           onTriggerClick: triggerUnlockOnce,
           update(elapsed, _active, _mode, dtSec) {
             if (!unlockPlaying) return false;
             unlockAgeSec += dtSec;
-            if (unlockAgeSec >= UNLOCK_ANIM_DURATION_SEC) {
-              applyStaticRestingPose();
-              return false;
-            }
-            const t = Math.max(0, Math.min(1, unlockAgeSec / UNLOCK_ANIM_DURATION_SEC));
-            const openRise =
-              THREE.MathUtils.smoothstep(t, 0.02, 0.24) * (1 - THREE.MathUtils.smoothstep(t, 0.7, 0.96));
-            const openSwing =
-              THREE.MathUtils.smoothstep(t, 0.08, 0.28) * (1 - THREE.MathUtils.smoothstep(t, 0.68, 0.94));
-            const unlockColorMix =
-              THREE.MathUtils.smoothstep(t, 0.04, 0.22) * (1 - THREE.MathUtils.smoothstep(t, 0.72, 0.96));
+            if (unlockAgeSec >= 1.8) { resetPose(); return false; }
+            const t = Math.max(0, Math.min(1, unlockAgeSec / 1.8));
+            const env = (a: number, b0: number, c: number, d: number) => THREE.MathUtils.smoothstep(t, a, b0) * (1 - THREE.MathUtils.smoothstep(t, c, d));
+            const openRise = env(0.02, 0.24, 0.7, 0.96), openSwing = env(0.08, 0.28, 0.68, 0.94), colorMix = env(0.04, 0.22, 0.72, 0.96);
             const waveT = Math.max(0, Math.min(1, (t - 0.16) / 0.44));
-            const waveOpacity =
-              waveT > 0 && waveT < 1
-                ? THREE.MathUtils.smoothstep(waveT, 0, 0.12) * Math.pow(1 - waveT, 1.5)
-                : 0;
-            const shackleAngle = openSwing * 0.44;
-
+            const waveOp = waveT > 0 && waveT < 1 ? THREE.MathUtils.smoothstep(waveT, 0, 0.12) * Math.pow(1 - waveT, 1.5) : 0;
             lockIconMat.uniforms.uTime.value = elapsed;
-            lockIconMat.uniforms.uShackleLift.value = openRise;
-            lockIconMat.uniforms.uShackleAngle.value = shackleAngle;
-            lockIconMat.uniforms.uUnlockColorMix.value = unlockColorMix;
-            lockIconMat.uniforms.uWaveProgress.value = waveT;
-            lockIconMat.uniforms.uWaveOpacity.value = waveOpacity;
-            backHaloMat.uniforms.uTime.value = unlockAgeSec;
-            backHaloMat.uniforms.uColorA.value.copy(
-              tmpGlow.copy(lockedCol).lerp(unlockedCol, unlockColorMix)
-            );
-            swing(-0.105 * openRise);
-            lockIconMesh.userData.lockAnimState = {
-              playing: true,
-              shackleLift: openRise,
-              shackleAngle,
-              waveProgress: waveT,
-              waveOpacity,
-              unlockColorMix,
-            };
+            setPose(true, openRise, openSwing * 0.44, colorMix, waveT, waveOp, unlockAgeSec);
             return true;
           },
         });
         break;
       }
-
-      case 'ev_vehicle':
-      case 'garage_door':
-      case 'ev_charger':
-      case 'swimming_pool': {
+      case 'ev_vehicle': case 'garage_door': case 'ev_charger': case 'swimming_pool': {
         managedPowerEnvelope = true;
-        const build = {
-          ev_vehicle: buildEvVehicleActiveFx,
-          garage_door: buildGarageDoorActiveFx,
-          ev_charger: buildEvChargerActiveFx,
-          swimming_pool: buildSwimmingPoolActiveFx,
-        }[spec.category];
-        animators.push(build({
-          activeGroup, b, bounceTarget: options.bounceTarget,
-          trackGeo, trackMat, addMesh, addPlane, addRibbon,
-        }));
+        const builders = { ev_vehicle: buildEvVehicleActiveFx, garage_door: buildGarageDoorActiveFx, ev_charger: buildEvChargerActiveFx, swimming_pool: buildSwimmingPoolActiveFx };
+        animators.push(builders[category]({ activeGroup, b, bounceTarget: options.bounceTarget, trackGeo, trackMat, addMesh, addPlane, addRibbon }));
         break;
       }
     }
-  };
+  }
 
-  buildCategoryActiveFx();
-
-  // 记录经典 12 大类运行态 ShaderMaterial 基础不透明度，供 0.40s 渐进启动 / 0.35s 平滑关机与点击微亮响应统一包络驱动
   const activeFadeBindings: Array<{ mat: THREE.ShaderMaterial; baseOpacity: number }> = [];
   if (!managedPowerEnvelope && !climate && !surface) {
-    const seenFadeMats = new Set<THREE.ShaderMaterial>();
+    const seen = new Set<THREE.ShaderMaterial>();
     activeGroup.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh || obj instanceof THREE.Points)) return;
       const mat = obj.material;
-      if (mat instanceof THREE.ShaderMaterial && mat.uniforms?.uOpacity && !seenFadeMats.has(mat)) {
-        seenFadeMats.add(mat);
+      if (mat instanceof THREE.ShaderMaterial && mat.uniforms?.uOpacity && !seen.has(mat)) {
+        seen.add(mat);
         activeFadeBindings.push({ mat, baseOpacity: Number(mat.uniforms.uOpacity.value) || 0.85 });
       }
     });
   }
 
-  // The full curtain assembly already includes its own motor at the rail end.
-  // Keep the standalone motor for inspection when the assembly is off.
-  const standaloneMotor = category === 'curtain' && options.showcaseContext
-    ? options.bounceTarget?.children[0] : undefined;
+  const standaloneMotor = category === 'curtain' && options.showcaseContext ? options.bounceTarget?.children[0] : undefined;
   const lifecycle = createPoweredFxLifecycleTracker();
-  let pm25: number | undefined;
-  let surfaceVisible = false;
-  let idlePulse = false;
-  let activeMode = 'auto';
+  let pm25: number | undefined, surfaceVisible = false, idlePulse = false, activeMode = 'auto';
   const baseScale = options.bounceTarget ? options.bounceTarget.scale.clone() : new THREE.Vector3(1, 1, 1);
-
-  const applyBounceScale = (factor: number) => {
-    if (options.bounceTarget) {
-      options.bounceTarget.scale.set(baseScale.x * factor, baseScale.y * factor, baseScale.z * factor);
-    }
-  };
-
-  const setHovered = (next: boolean) => {
-    lifecycle.setHovered(next);
-    interactionLayers?.setHoverVisible(next);
-  };
-
-  const setSelected = (next: boolean) => {
-    lifecycle.setSelected(next);
-    interactionLayers?.setSelectedVisible(next);
-  };
-
-  const triggerClickPulse = (overrideColor?: number) => {
-    for (const a of animators) a.onTriggerClick?.();
-    lifecycle.triggerClick();
-    idlePulse = !lifecycle.isPowerVisible();
-    if (managedPowerEnvelope) activeGroup.visible = true;
-    interactionLayers?.triggerClickVisual(overrideColor);
-  };
-
-  const setActive = (next: boolean, opts?: { mode?: AcMode | 'auto' | 'boost'; immediate?: boolean; pm25?: number }) => {
-    if (opts?.mode) activeMode = opts.mode;
-    pm25 = opts?.pm25;
-    const wasActive = lifecycle.getSnapshot().active;
-    const changed = lifecycle.setActive(next, Boolean(opts?.immediate));
-    activeGroup.visible = lifecycle.isPowerVisible();
-    if (changed) {
-      idlePulse = false;
-      for (const a of animators) a.onActiveChange?.(next, wasActive);
-    }
-  };
-
-  const update = (dtSec: number, elapsedSec: number): boolean => {
-    const safeDt = Number.isFinite(dtSec) && dtSec > 0 ? Math.min(dtSec, 0.1) : 0.016;
-    const safeElapsed = Number.isFinite(elapsedSec) ? elapsedSec : 0;
-    const step = lifecycle.step(dtSec);
-    const snap = lifecycle.getSnapshot();
-    let animating = step.ramping;
-
-    if (snap.hovered && interactionLayers) {
-      animating = true;
-      interactionLayers.updateHover(safeElapsed);
-    }
-
-    if (snap.selected && interactionLayers) {
-      animating = true;
-      interactionLayers.updateSelected(safeElapsed);
-    }
-
-    if (step.pulseJustFinished) {
-      interactionLayers?.hidePulse();
-      applyBounceScale(1);
-    } else if (step.pulseActive && interactionLayers) {
-      animating = true;
-      interactionLayers.updatePulse(step.pulseProgress, safeElapsed);
-      const t = step.pulseProgress;
-      applyBounceScale(1 + Math.sin(t * Math.PI * 1.85) * Math.exp(-t * 4.4) * 0.026);
-    }
-
-    if (climate || surface) {
-      const visible = step.powerLevel > 0;
-      if (visible || surfaceVisible) {
-        surface?.update(safeElapsed, step.powerLevel * (1 + .12 * step.clickResponse), activeMode);
-        climate?.update(safeElapsed, activeMode, step.powerLevel * (1 + .12 * step.clickResponse), safeDt, pm25);
-      }
-      surfaceVisible = activeGroup.visible = visible;
-      return animating || visible;
-    }
-
-    const powerVisible = snap.active || step.powerLevel > 0;
-    if (standaloneMotor) standaloneMotor.visible = !powerVisible;
-    const response = snap.active || idlePulse ? step.clickResponse : 0;
-    const shouldTickSlots = powerVisible || animators.some((a) => a.alwaysTick);
-    if (shouldTickSlots) {
-      if (!managedPowerEnvelope) {
-        for (const binding of activeFadeBindings) {
-          binding.mat.uniforms.uOpacity.value = binding.baseOpacity;
-        }
-      }
-
-      let slotAnimating = false;
-      for (const a of animators) {
-        const res = a.update(safeElapsed, snap.active, activeMode, safeDt, step.powerLevel, response);
-        if (res !== false) slotAnimating = true;
-      }
-
-      if (!managedPowerEnvelope) {
-        const clickKick = 1 + step.clickResponse * .2;
-        for (const {mat} of activeFadeBindings) {
-          mat.uniforms.uOpacity.value = Math.min(1, mat.uniforms.uOpacity.value * step.powerLevel * clickKick);
-        }
-        activeGroup.visible = powerVisible;
-      } else {
-        activeGroup.visible = powerVisible || response > 0.004 || slotAnimating;
-      }
-
-      if (spec.animated !== false && slotAnimating && (powerVisible || response > 0.004)) {
-        animating = true;
-      }
-    } else {
-      if (activeGroup.visible) {
-        for (const {mat} of activeFadeBindings) mat.uniforms.uOpacity.value = 0;
-      }
-      activeGroup.visible = false;
-    }
-
-    return animating;
-  };
-
-  const dispose = () => {
-    for (const animator of animators) animator.onActiveChange?.(false, true);
-    applyBounceScale(1);
-    if (standaloneMotor) standaloneMotor.visible = true;
-    surface?.dispose();
-    for (const g of trackedGeos) g.dispose();
-    for (const m of trackedMats) m.dispose();
-    trackedGeos.length = 0;
-    trackedMats.clear();
-  };
+  const applyBounceScale = (f: number) => options.bounceTarget?.scale.set(baseScale.x * f, baseScale.y * f, baseScale.z * f);
 
   return {
-    assetId: asset.id,
-    spec,
-    root,
-    setHovered,
-    setSelected,
-    triggerClickPulse,
-    setActive,
+    assetId: asset.id, spec, root,
+    setHovered(next) { lifecycle.setHovered(next); interactionLayers?.setHoverVisible(next); },
+    setSelected(next) { lifecycle.setSelected(next); interactionLayers?.setSelectedVisible(next); },
+    triggerClickPulse(overrideColor) {
+      for (const a of animators) a.onTriggerClick?.();
+      lifecycle.triggerClick();
+      idlePulse = !lifecycle.isPowerVisible();
+      if (managedPowerEnvelope) activeGroup.visible = true;
+      interactionLayers?.triggerClickVisual(overrideColor);
+    },
+    setActive(next, opts) {
+      if (opts?.mode) activeMode = opts.mode;
+      pm25 = opts?.pm25;
+      const wasActive = lifecycle.getSnapshot().active;
+      const changed = lifecycle.setActive(next, Boolean(opts?.immediate));
+      activeGroup.visible = lifecycle.isPowerVisible();
+      if (changed) { idlePulse = false; for (const a of animators) a.onActiveChange?.(next, wasActive); }
+    },
     getState: lifecycle.getSnapshot,
-    update,
-    dispose,
+    update(dtSec, elapsedSec) {
+      const safeDt = Number.isFinite(dtSec) && dtSec > 0 ? Math.min(dtSec, 0.1) : 0.016;
+      const safeElapsed = Number.isFinite(elapsedSec) ? elapsedSec : 0;
+      const step = lifecycle.step(dtSec), snap = lifecycle.getSnapshot();
+      let animating = step.ramping;
+      if (snap.hovered && interactionLayers) { animating = true; interactionLayers.updateHover(safeElapsed); }
+      if (snap.selected && interactionLayers) { animating = true; interactionLayers.updateSelected(safeElapsed); }
+      if (step.pulseJustFinished) { interactionLayers?.hidePulse(); applyBounceScale(1); }
+      else if (step.pulseActive && interactionLayers) {
+        animating = true;
+        interactionLayers.updatePulse(step.pulseProgress, safeElapsed);
+        applyBounceScale(1 + Math.sin(step.pulseProgress * Math.PI * 1.85) * Math.exp(-step.pulseProgress * 4.4) * 0.026);
+      }
+      if (climate || surface) {
+        const visible = step.powerLevel > 0;
+        if (visible || surfaceVisible) {
+          const level = step.powerLevel * (1 + 0.12 * step.clickResponse);
+          surface?.update(safeElapsed, level, activeMode);
+          climate?.update(safeElapsed, activeMode, level, safeDt, pm25);
+        }
+        surfaceVisible = activeGroup.visible = visible;
+        return animating || visible;
+      }
+      const powerVisible = snap.active || step.powerLevel > 0;
+      if (standaloneMotor) standaloneMotor.visible = !powerVisible;
+      const response = snap.active || idlePulse ? step.clickResponse : 0;
+      if (powerVisible || animators.some((a) => a.alwaysTick)) {
+        if (!managedPowerEnvelope) for (const bnd of activeFadeBindings) bnd.mat.uniforms.uOpacity.value = bnd.baseOpacity;
+        let slotAnimating = false;
+        for (const a of animators) if (a.update(safeElapsed, snap.active, activeMode, safeDt, step.powerLevel, response) !== false) slotAnimating = true;
+        if (!managedPowerEnvelope) {
+          const kick = 1 + step.clickResponse * 0.2;
+          for (const { mat } of activeFadeBindings) mat.uniforms.uOpacity.value = Math.min(1, mat.uniforms.uOpacity.value * step.powerLevel * kick);
+          activeGroup.visible = powerVisible;
+        } else {
+          activeGroup.visible = powerVisible || response > 0.004 || slotAnimating;
+        }
+        if (spec.animated !== false && slotAnimating && (powerVisible || response > 0.004)) animating = true;
+      } else {
+        if (activeGroup.visible) for (const { mat } of activeFadeBindings) mat.uniforms.uOpacity.value = 0;
+        activeGroup.visible = false;
+      }
+      return animating;
+    },
+    dispose() {
+      for (const a of animators) a.onActiveChange?.(false, true);
+      applyBounceScale(1);
+      if (standaloneMotor) standaloneMotor.visible = true;
+      surface?.dispose();
+      for (const g of trackedGeos) g.dispose();
+      for (const m of trackedMats) m.dispose();
+      trackedGeos.length = 0;
+      trackedMats.clear();
+    },
   };
 }
-
-// ============================================================================
-// 2. 全屋住宅场景复用资产级五态运行特效控制器（挂载于 FloorPlanViewport，零膨胀 smartEffects3D）
-// ============================================================================
 
 export interface PoweredResidenceFxController {
   root: THREE.Group;
   update: (state: SmartHomeState, dtSec: number, elapsedSec: number) => boolean;
-  getSnapshot: () => Record<
-    string,
-    {
-      assetId: string;
-      active: boolean;
-      activeLayerVisible: boolean;
-      visible: boolean;
-      powerLevel: number;
-      lifecycleState: PoweredAssetFxStateSnapshot['lifecycleState'];
-    }
-  >;
+  getSnapshot: () => Record<string, { assetId: string; active: boolean; activeLayerVisible: boolean; visible: boolean; powerLevel: number; lifecycleState: PoweredAssetFxStateSnapshot['lifecycleState'] }>;
   dispose: () => void;
 }
 
@@ -839,66 +431,46 @@ const RESIDENCE_ENHANCED_ASSET_IDS = new Set([
   'smart_panel_10', 'smart_panel_4', 'smart_speaker', 'toilet_standard', 'shower_set',
   'wifi_ac_router', 'wifi_ceiling_ap', 'wifi_ap_panel', 'smart_gateway', 'network_panel',
 ]);
-
 const COMPACT_HIT_PROXY_ASSET_IDS = new Set([
   'air_purifier', 'ac_wall_indoor', 'washer_dryer', 'range_hood', 'toilet_standard', 'shower_set',
   'wifi_ac_router', 'wifi_ceiling_ap', 'wifi_ap_panel', 'smart_gateway', 'network_panel',
   'smart_panel_10', 'smart_panel_4', 'smart_speaker',
 ]);
 
-export function createPoweredResidenceFxController(
-  compiled: CompiledFloorPlan,
-  built: BuiltThreeFloorPlan,
-  smartRoot?: THREE.Group
-): PoweredResidenceFxController {
+export function createPoweredResidenceFxController(compiled: CompiledFloorPlan, built: BuiltThreeFloorPlan, smartRoot?: THREE.Group): PoweredResidenceFxController {
   const root = new THREE.Group();
   root.name = 'powered_residence_asset_fx';
-
   const hitProxyMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
   const hitProxyGeos: THREE.BufferGeometry[] = [];
   const entries: Array<{ itemId: string; assetId: string; roomId: string; hostGroup: THREE.Group; rig: PoweredAssetFxRig }> = [];
   const proxyHosts: Array<{ proxy: THREE.Group; host: THREE.Group }> = [];
   const wifiLayer = smartRoot?.getObjectByName('fx_wifi_coverage');
-  let walls: ReturnType<typeof prepareWallBoxes> | undefined;
-  let initialized = false;
+  let walls: ReturnType<typeof prepareWallBoxes> | undefined, initialized = false;
 
   for (const resolved of compiled.resolvedItems) {
-    if (!RESIDENCE_ENHANCED_ASSET_IDS.has(resolved.asset.id)) continue;
+    const assetId = resolved.asset.id;
+    if (!RESIDENCE_ENHANCED_ASSET_IDS.has(assetId)) continue;
     const itemEntry = built.itemGroups.get(resolved.spec.id);
     if (!itemEntry) continue;
-
-    // The full studio owns the model specials. Hero mode omits them.
-    // Keep one pick proxy either way, and never stack two luminous surfaces.
-    const isAc = resolved.asset.id === 'ac_wall_indoor';
-    const prefix = MODEL_SPECIAL_GROUPS[resolved.asset.id];
-    const owned = smartRoot && (isAc || (wifiLayer && resolved.asset.id.startsWith('wifi_')) ||
-      (prefix && smartRoot.getObjectByName(`fx_${prefix}_${resolved.spec.id}`)));
-    const room = compiled.spec.rooms.find(r => r.id === resolved.spec.roomId);
-    const receiver = (room?.floorElevationMm ?? 0) + (resolved.asset.id === 'range_hood'
-      ? compiled.standards.ergonomics.kitchenCounterHeight : 8);
+    const isAc = assetId === 'ac_wall_indoor', prefix = MODEL_SPECIAL_GROUPS[assetId];
+    const owned = smartRoot && (isAc || (wifiLayer && assetId.startsWith('wifi_')) || (prefix && smartRoot.getObjectByName(`fx_${prefix}_${resolved.spec.id}`)));
+    const room = compiled.spec.rooms.find((r) => r.id === resolved.spec.roomId);
+    const receiver = (room?.floorElevationMm ?? 0) + (assetId === 'range_hood' ? compiled.standards.ergonomics.kitchenCounterHeight : 8);
     const rig = owned ? null : createPoweredAssetFxRig(resolved.asset, resolved.size, {
-      receiverY: mm(receiver - resolved.elevationMm),
-      activeOnly: true,
-      airflowRoom: isAc ? {
-        host: itemEntry.group,
-        polygon: room?.polygon,
-        walls: walls ??= prepareWallBoxes(compiled.spec.walls, compiled.standards),
-      } : undefined,
+      receiverY: mm(receiver - resolved.elevationMm), activeOnly: true,
+      airflowRoom: isAc ? { host: itemEntry.group, polygon: room?.polygon, walls: walls ??= prepareWallBoxes(compiled.spec.walls, compiled.standards) } : undefined,
     });
     const mount = rig?.root ?? new THREE.Group();
     mount.position.copy(itemEntry.group.position);
     mount.rotation.copy(itemEntry.group.rotation);
-    mount.userData = { itemId: resolved.spec.id, assetId: resolved.asset.id, roomId: resolved.spec.roomId ?? '' };
+    mount.userData = { itemId: resolved.spec.id, assetId, roomId: resolved.spec.roomId ?? '' };
 
-    if (COMPACT_HIT_PROXY_ASSET_IDS.has(resolved.asset.id)) {
+    if (COMPACT_HIT_PROXY_ASSET_IDS.has(assetId)) {
       const b = getLocalBoundsFromSpec(resolved.asset, resolved.size);
-      const isWallPanel = resolved.asset.mountType === 'wall' && resolved.asset.id !== 'shower_set' && resolved.asset.id !== 'wifi_ac_router';
-      const isCeilingMount = resolved.asset.mountType === 'ceiling';
-      const minExtent = resolved.asset.id === 'shower_set' ? 0.38 : isWallPanel ? 0.16 : 0.24;
-      const hitW = Math.max(minExtent, b.w);
-      const hitH = isCeilingMount ? Math.max(0.05, b.h) : Math.max(minExtent, b.h);
-      const hitD = isWallPanel ? Math.max(0.06, b.d) : Math.max(minExtent, b.d);
-      const hitGeo = new THREE.BoxGeometry(hitW, hitH, hitD);
+      const isWallPanel = resolved.asset.mountType === 'wall' && assetId !== 'shower_set' && assetId !== 'wifi_ac_router';
+      const minExt = assetId === 'shower_set' ? 0.38 : isWallPanel ? 0.16 : 0.24;
+      const hitD = isWallPanel ? Math.max(0.06, b.d) : Math.max(minExt, b.d);
+      const hitGeo = new THREE.BoxGeometry(Math.max(minExt, b.w), resolved.asset.mountType === 'ceiling' ? Math.max(0.05, b.h) : Math.max(minExt, b.h), hitD);
       hitProxyGeos.push(hitGeo);
       const hitMesh = new THREE.Mesh(hitGeo, hitProxyMat);
       hitMesh.name = `hit_proxy_${resolved.spec.id}`;
@@ -907,110 +479,69 @@ export function createPoweredResidenceFxController(
       hitMesh.userData = { selectableType: 'item', interactiveDevice: true, itemId: resolved.spec.id };
       mount.add(hitMesh);
     }
-
     root.add(mount);
-    if (!rig) {
-      proxyHosts.push({ proxy: mount, host: itemEntry.group });
-      continue;
-    }
-    entries.push({ itemId: resolved.spec.id, assetId: resolved.asset.id, roomId: resolved.spec.roomId ?? '', hostGroup: itemEntry.group, rig });
+    mount.updateMatrixWorld(true);
+    mount.traverse((o) => { o.matrixAutoUpdate = false; });
+    if (!rig) proxyHosts.push({ proxy: mount, host: itemEntry.group });
+    else entries.push({ itemId: resolved.spec.id, assetId, roomId: resolved.spec.roomId ?? '', hostGroup: itemEntry.group, rig });
   }
+  root.matrixAutoUpdate = false;
 
-  const tvByItemId = new Map<string, SmartHomeState['tvs'][number]>();
-  const tvByRoomId = new Map<string, SmartHomeState['tvs'][number]>();
-  const acByItemId = new Map<string, SmartHomeState['acs'][number]>();
-  const acByRoomId = new Map<string, SmartHomeState['acs'][number]>();
-  const appByItemId = new Map<string, NonNullable<SmartHomeState['appliances']>[number]>();
+  const tvByItem = new Map<string, SmartHomeState['tvs'][number]>(), tvByRoom = new Map<string, SmartHomeState['tvs'][number]>();
+  const acByItem = new Map<string, SmartHomeState['acs'][number]>(), acByRoom = new Map<string, SmartHomeState['acs'][number]>();
+  const appByItem = new Map<string, NonNullable<SmartHomeState['appliances']>[number]>();
 
-  const update = (state: SmartHomeState, dtSec: number, elapsedSec: number): boolean => {
-    const snapImmediate = !initialized;
-    initialized = true;
-    let anyAnimated = false;
-    for (const { proxy, host } of proxyHosts) proxy.visible = host.visible;
+  return {
+    root,
+    update(state, dtSec, elapsedSec) {
+      const snapImmediate = !initialized;
+      initialized = true;
+      let anyAnimated = false;
+      for (const { proxy, host } of proxyHosts) proxy.visible = host.visible;
+      tvByItem.clear(); tvByRoom.clear(); acByItem.clear(); acByRoom.clear(); appByItem.clear();
+      for (const t of state.tvs) { if (t.itemId) tvByItem.set(t.itemId, t); if (!tvByRoom.has(t.roomId)) tvByRoom.set(t.roomId, t); }
+      for (const a of state.acs) { if (a.itemId) acByItem.set(a.itemId, a); if (!acByRoom.has(a.roomId)) acByRoom.set(a.roomId, a); }
+      if (state.appliances) for (const a of state.appliances) appByItem.set(a.itemId, a);
 
-    tvByItemId.clear(); tvByRoomId.clear();
-    for (const t of state.tvs) {
-      if (t.itemId) tvByItemId.set(t.itemId, t);
-      if (!tvByRoomId.has(t.roomId)) tvByRoomId.set(t.roomId, t);
-    }
-    acByItemId.clear(); acByRoomId.clear();
-    for (const a of state.acs) {
-      if (a.itemId) acByItemId.set(a.itemId, a);
-      if (!acByRoomId.has(a.roomId)) acByRoomId.set(a.roomId, a);
-    }
-    appByItemId.clear();
-    if (state.appliances) {
-      for (const a of state.appliances) appByItemId.set(a.itemId, a);
-    }
-
-    for (const e of entries) {
-      e.rig.root.visible = e.hostGroup.visible;
-      if (!e.hostGroup.visible) {
-        e.rig.setActive(false, { immediate: true });
-        e.rig.update(dtSec, elapsedSec);
-        continue;
+      for (const e of entries) {
+        e.rig.root.visible = e.hostGroup.visible;
+        if (!e.hostGroup.visible) { e.rig.setActive(false, { immediate: true }); e.rig.update(dtSec, elapsedSec); continue; }
+        let isOn = false, mode: AcMode | 'auto' | 'boost' = 'auto', pm25: number | undefined;
+        if (e.assetId === 'tv_wall') isOn = Boolean((tvByItem.get(e.itemId) ?? tvByRoom.get(e.roomId))?.on);
+        else if (e.assetId === 'ac_wall_indoor') {
+          const ac = acByItem.get(e.itemId) ?? acByRoom.get(e.roomId);
+          isOn = state.acDesignMode !== 'central' && Boolean(ac?.on);
+          mode = ac?.mode ?? 'cool';
+        } else if (e.assetId === 'smart_panel_10' || e.assetId === 'smart_panel_4' || e.assetId === 'smart_speaker') {
+          isOn = state.activeScene !== 'away';
+        } else {
+          const app = appByItem.get(e.itemId);
+          isOn = Boolean(app?.on); mode = app?.mode === 'boost' ? 'boost' : 'auto'; pm25 = app?.pm25;
+        }
+        const hideNetwork = appByItem.get(e.itemId)?.kind === 'network_node' && wifiLayer?.visible === false;
+        e.rig.setActive(isOn && !hideNetwork, { mode, immediate: snapImmediate || hideNetwork, pm25 });
+        if (e.rig.update(dtSec, elapsedSec)) anyAnimated = true;
       }
-
-      let isOn = false;
-      let mode: AcMode | 'auto' | 'boost' = 'auto';
-      let pm25: number | undefined;
-      if (e.assetId === 'tv_wall') {
-        isOn = Boolean((tvByItemId.get(e.itemId) ?? tvByRoomId.get(e.roomId))?.on);
-      } else if (e.assetId === 'ac_wall_indoor') {
-        const ac = acByItemId.get(e.itemId) ?? acByRoomId.get(e.roomId);
-        isOn = state.acDesignMode !== 'central' && Boolean(ac?.on);
-        mode = ac?.mode ?? 'cool';
-      } else if (e.assetId === 'smart_panel_10' || e.assetId === 'smart_panel_4' || e.assetId === 'smart_speaker') {
-        isOn = state.activeScene !== 'away';
-      } else {
-        const app = appByItemId.get(e.itemId);
-        isOn = Boolean(app?.on);
-        mode = app?.mode === 'boost' ? 'boost' : 'auto';
-        pm25 = app?.pm25;
+      return anyAnimated;
+    },
+    getSnapshot() {
+      const out: ReturnType<PoweredResidenceFxController['getSnapshot']> = {};
+      for (const e of entries) {
+        const st = e.rig.getState();
+        out[e.itemId] = {
+          assetId: e.assetId, active: st.active, activeLayerVisible: Boolean(e.rig.root.getObjectByName('fx_active_layer')?.visible),
+          visible: e.rig.root.visible, powerLevel: st.powerLevel, lifecycleState: st.lifecycleState,
+        };
       }
-
-      const hideNetwork = appByItemId.get(e.itemId)?.kind === 'network_node' && wifiLayer?.visible === false;
-      e.rig.setActive(isOn && !hideNetwork, { mode, immediate: snapImmediate || hideNetwork, pm25 });
-      if (e.rig.update(dtSec, elapsedSec)) anyAnimated = true;
-    }
-    return anyAnimated;
+      return out;
+    },
+    dispose() {
+      for (const e of entries) e.rig.dispose();
+      for (const g of hitProxyGeos) g.dispose();
+      hitProxyGeos.length = entries.length = proxyHosts.length = 0;
+      hitProxyMat.dispose();
+      tvByItem.clear(); tvByRoom.clear(); acByItem.clear(); acByRoom.clear(); appByItem.clear();
+      root.clear();
+    },
   };
-
-  const getSnapshot = () => {
-    const out: Record<
-      string,
-      {
-        assetId: string;
-        active: boolean;
-        activeLayerVisible: boolean;
-        visible: boolean;
-        powerLevel: number;
-        lifecycleState: PoweredAssetFxStateSnapshot['lifecycleState'];
-      }
-    > = {};
-    for (const e of entries) {
-      const st = e.rig.getState();
-      out[e.itemId] = {
-        assetId: e.assetId,
-        active: st.active,
-        activeLayerVisible: Boolean(e.rig.root.getObjectByName('fx_active_layer')?.visible),
-        visible: e.rig.root.visible,
-        powerLevel: st.powerLevel,
-        lifecycleState: st.lifecycleState,
-      };
-    }
-    return out;
-  };
-
-  const dispose = () => {
-    for (const e of entries) e.rig.dispose();
-    for (const g of hitProxyGeos) g.dispose();
-    hitProxyGeos.length = 0;
-    hitProxyMat.dispose();
-    entries.length = proxyHosts.length = 0;
-    tvByItemId.clear(); tvByRoomId.clear(); acByItemId.clear(); acByRoomId.clear(); appByItemId.clear();
-    root.clear();
-  };
-
-  return { root, update, getSnapshot, dispose };
 }

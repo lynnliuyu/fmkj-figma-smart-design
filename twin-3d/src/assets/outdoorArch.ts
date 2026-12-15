@@ -1,143 +1,30 @@
 import * as THREE from 'three';
 import { clamp, makeBoxPart, mm } from '../core/geometryUtils';
 import { mergeGroupMeshesByMaterial } from '../core/meshMerge';
-import type { AssetBuildContext, AssetDefinition, WhiteModelMaterials } from '../core/types';
-import {
-  buildPlantFallback,
-  buildSofaFallback,
-  buildTableFallback,
-  createFallbackHelpers,
-  defineAsset,
-} from './parametricPlaceholder';
-import {
-  buildOutdoorArmchair,
-  buildOutdoorDiningTable,
-  buildSectionalGarageDoor,
-  buildSwimmingPoolAsset,
-} from './villaOutdoorBuilders';
-import {
-  buildArchColumn,
-  buildOutdoorGardenLight,
-  buildPatioUmbrella,
-  buildRaisedGardenBed,
-  buildSteppingStones,
-} from './villaCourtyardBuilders';
+import type { AssetBuildContext, AssetDefinition } from '../core/types';
+import { createCachedPalette, createMaterialPartBuilder, finalizeMergedSubgroup, makeNamedStdMat, makeProceduralDataTex } from './builderPrimitives';
+import { buildPlantFallback, buildSofaFallback, buildTableFallback, createFallbackHelpers, defineAsset } from './parametricPlaceholder';
+import { buildOutdoorArmchair, buildOutdoorDiningTable, buildSectionalGarageDoor, buildSwimmingPoolAsset } from './villaOutdoorBuilders';
+import { buildArchColumn, buildOutdoorGardenLight, buildPatioUmbrella, buildRaisedGardenBed, buildSteppingStones } from './villaCourtyardBuilders';
 
-interface EntryStepsPalette {
-  tread: THREE.MeshStandardMaterial;
-  riser: THREE.MeshStandardMaterial;
-  cheek: THREE.MeshStandardMaterial;
-  bronze: THREE.MeshStandardMaterial;
-  stepLedWarm: THREE.MeshStandardMaterial;
-  stepLedOff: THREE.MeshStandardMaterial;
-  stoneTex: THREE.DataTexture;
-}
-
-const entryStepsPalettes = new WeakMap<WhiteModelMaterials, EntryStepsPalette>();
-
-/** 程序化生成哑光洞石/石灰岩微孔石材肌理 DataTexture（Node/浏览器通用） */
-function createLimestoneGrainTexture(): THREE.DataTexture {
-  const size = 96;
-  const data = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) {
-    const v = (y / size) * Math.PI * 2;
-    for (let x = 0; x < size; x++) {
-      const u = (x / size) * Math.PI * 2;
-      const vein = Math.sin(u * 2 + Math.sin(v * 3) * 0.45) * 6 + Math.cos(v * 6 + u) * 4;
-      const pore = ((x * 53 + y * 97) % 29 === 0) ? -14 : (((x * 19 + y * 31) % 7) - 3) * 1.4;
-      const luma = clamp(Math.round(230 + vein + pore), 192, 248);
-      const offset = (y * size + x) * 4;
-      data[offset] = luma;
-      data[offset + 1] = Math.round(luma * 0.99);
-      data[offset + 2] = Math.round(luma * 0.96);
-      data[offset + 3] = 255;
-    }
-  }
-  const tex = new THREE.DataTexture(data, size, size);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.repeat.set(3, 2);
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function getEntryStepsPalette(materials: WhiteModelMaterials): EntryStepsPalette {
-  const cached = entryStepsPalettes.get(materials);
-  if (cached) return cached;
-  const stoneTex = createLimestoneGrainTexture();
-  const makeNamed = (
-    name: string,
-    params: THREE.MeshStandardMaterialParameters
-  ): THREE.MeshStandardMaterial => {
-    const mat = new THREE.MeshStandardMaterial(params);
-    mat.name = name;
-    return mat;
-  };
-  const palette: EntryStepsPalette = {
-    tread: makeNamed('EntrySteps_LimestoneTread', {
-      color: 0xd6d0c7,
-      roughness: 0.64,
-      metalness: 0.02,
-      map: stoneTex,
-      bumpMap: stoneTex,
-      bumpScale: 0.0014,
-    }),
-    riser: makeNamed('EntrySteps_ShadowRiser', {
-      color: 0x575652,
-      roughness: 0.78,
-      metalness: 0.04,
-    }),
-    cheek: makeNamed('EntrySteps_CheekWall', {
-      color: 0xbdb7ad,
-      roughness: 0.68,
-      metalness: 0.02,
-      map: stoneTex,
-      bumpMap: stoneTex,
-      bumpScale: 0.001,
-    }),
-    bronze: makeNamed('EntrySteps_BronzeTrim', {
-      color: 0x3c3834,
-      roughness: 0.36,
-      metalness: 0.68,
-    }),
-    stepLedWarm: makeNamed('EntrySteps_StepLedWarm', {
-      color: 0xffe4b8,
-      emissive: 0xffb85c,
-      emissiveIntensity: 1.45,
-      roughness: 0.22,
-      metalness: 0.02,
-    }),
-    stepLedOff: makeNamed('EntrySteps_StepLedOff', {
-      color: 0xc8c4bc,
-      emissive: 0x000000,
-      emissiveIntensity: 0,
-      roughness: 0.34,
-      metalness: 0.04,
-    }),
+const getEntryStepsPalette = createCachedPalette('stoneCounter', () => {
+  const stoneTex = makeProceduralDataTex(96, 96, 3, 2, (x, y, u, v) => {
+    const vein = Math.sin(u * 2 + Math.sin(v * 3) * 0.45) * 6 + Math.cos(v * 6 + u) * 4;
+    const pore = (x * 53 + y * 97) % 29 === 0 ? -14 : (((x * 19 + y * 31) % 7) - 3) * 1.4;
+    const luma = clamp(Math.round(230 + vein + pore), 192, 248);
+    return [luma, Math.round(luma * 0.99), Math.round(luma * 0.96)];
+  });
+  return {
+    tread: makeNamedStdMat('EntrySteps_LimestoneTread', { color: 0xd6d0c7, roughness: 0.64, metalness: 0.02, map: stoneTex, bumpMap: stoneTex, bumpScale: 0.0014 }),
+    riser: makeNamedStdMat('EntrySteps_ShadowRiser', { color: 0x575652, roughness: 0.78, metalness: 0.04 }),
+    cheek: makeNamedStdMat('EntrySteps_CheekWall', { color: 0xbdb7ad, roughness: 0.68, metalness: 0.02, map: stoneTex, bumpMap: stoneTex, bumpScale: 0.001 }),
+    bronze: makeNamedStdMat('EntrySteps_BronzeTrim', { color: 0x3c3834, roughness: 0.36, metalness: 0.68 }),
+    stepLedWarm: makeNamedStdMat('EntrySteps_StepLedWarm', { color: 0xffe4b8, emissive: 0xffb85c, emissiveIntensity: 1.45, roughness: 0.22, metalness: 0.02 }),
+    stepLedOff: makeNamedStdMat('EntrySteps_StepLedOff', { color: 0xc8c4bc, emissive: 0x000000, emissiveIntensity: 0, roughness: 0.34, metalness: 0.04 }),
     stoneTex,
   };
-  entryStepsPalettes.set(materials, palette);
-  materials.get('stoneCounter').addEventListener('dispose', () => {
-    palette.tread.dispose();
-    palette.riser.dispose();
-    palette.cheek.dispose();
-    palette.bronze.dispose();
-    palette.stepLedWarm.dispose();
-    palette.stepLedOff.dispose();
-    palette.stoneTex.dispose();
-    entryStepsPalettes.delete(materials);
-  });
-  return palette;
-}
+});
 
-/**
- * 独栋室外入户台阶（`entry_steps`）：
- * 建筑级雕塑感 4–5 级微倒角石灰岩悬浮踏步 + 深暖灰阴角踢脚基座 + 两侧低矮石材收边挡墙 + 暗青铜防滑嵌条 + 踏步挑檐下极细暗藏暖光灯带；
- * 严格遵循 `pivotY='bottom'`, `pivotZ='center'`（`x ∈ [-w/2, w/2]`, `y ∈ [0, h]`, `z ∈ [-d/2, d/2]`），贴地零浮空零穿模，共享命名材质合并低 DrawCalls。
- */
 function buildEntrySteps(ctx: AssetBuildContext): THREE.Group {
   const g = new THREE.Group();
   g.name = 'entry_steps_root';
@@ -145,34 +32,13 @@ function buildEntrySteps(ctx: AssetBuildContext): THREE.Group {
   const pal = getEntryStepsPalette(ctx.materials);
   const studio = ctx.params?.assetLabDetail === true;
   const nightGlow = ctx.params?.nightGlow === false ? false : studio || ctx.params?.nightGlow === true;
-  const hlp = createFallbackHelpers(g, ctx.materials, ctx.showEdges);
 
+  const { addBox: addStoneBox } = createMaterialPartBuilder(g, ctx.materials, 'stoneCounter', { studio });
   const ledHousingGroup = new THREE.Group();
   const ledDiffuserGroup = new THREE.Group();
-  const housingHlp = createFallbackHelpers(ledHousingGroup, ctx.materials, false);
-  const diffuserHlp = createFallbackHelpers(ledDiffuserGroup, ctx.materials, false);
+  const housing = createMaterialPartBuilder(ledHousingGroup, ctx.materials, 'metal', { studio: true });
+  const diffuser = createMaterialPartBuilder(ledDiffuserGroup, ctx.materials, 'mep', { studio: true });
 
-  const addStoneBox = (
-    bw: number,
-    bh: number,
-    bd: number,
-    x: number,
-    y: number,
-    z: number,
-    mat: THREE.Material,
-    radiusMm = 0
-  ) => {
-    if (bw < 2 || bh < 2 || bd < 2) return null;
-    const mesh = hlp.box(bw, bh, bd, x, y, z, 'stoneCounter', {
-      edges: false,
-      exact: true,
-      radiusMm: studio || radiusMm >= 3 ? radiusMm : 0,
-    });
-    mesh.material = mat;
-    return mesh;
-  };
-
-  // 1. 台阶级数与建筑比例（默认 720mm 高为 5 级 144mm 舒缓别墅踏步，640mm 为 4 级）
   const stepCount = clamp(Math.round(h / 155), 3, 6);
   const stepH = h / stepCount;
   const treadT = clamp(stepH * 0.3, 34, 46);
@@ -185,12 +51,10 @@ function buildEntrySteps(ctx: AssetBuildContext): THREE.Group {
   const slabCols = stairW >= 1800 ? 3 : stairW >= 1100 ? 2 : 1;
   const jointGap = 4;
   const slabW = (stairW - jointGap * (slabCols - 1)) / slabCols;
-
-  // 2. 贴地阴角基座（底面精准落于 y = 0，前侧与外侧微退 22mm 形成悬浮阴影踢脚线）
   const baseInset = 22;
+
   addStoneBox(w - baseInset * 2, toeH, d - baseInset, 0, toeH * 0.5, -baseInset * 0.5, pal.riser);
 
-  // 3. 逐级构筑：高踏面位于 z = -d/2（靠门廊阈值），逐级向 z = +d/2 柔和跌落
   let zCursor = -d * 0.5;
   for (let i = 0; i < stepCount; i++) {
     const runD = i === 0 ? unitStepD * topLandingWeight : unitStepD;
@@ -199,45 +63,23 @@ function buildEntrySteps(ctx: AssetBuildContext): THREE.Group {
     const actualRunD = zFront - zBack;
     const topY = h - i * stepH;
     const riserTopY = topY - treadT;
-    const riserBottomY = toeH;
-    const riserH = Math.max(16, riserTopY - riserBottomY);
+    const riserH = Math.max(16, riserTopY - toeH);
+    const riserD = Math.max(40, zFront - overhang - zBack);
 
-    // 实心阴角内退踢面与承托石基（前缘内退 overhang，无中空缝隙）
-    const riserFrontZ = zFront - overhang;
-    const riserD = Math.max(40, riserFrontZ - zBack);
-    addStoneBox(stairW + 12, riserH, riserD, 0, riserBottomY + riserH * 0.5, zBack + riserD * 0.5, pal.riser);
+    addStoneBox(stairW + 12, riserH, riserD, 0, toeH + riserH * 0.5, zBack + riserD * 0.5, pal.riser);
 
-    // 顶面微倒角浅石灰岩踏板（宽幅自动留 4mm 建筑对缝）
-    const treadOverlapBack = i === 0 ? 0 : overhang + 6;
-    const treadStartZ = Math.max(-d * 0.5, zBack - treadOverlapBack);
+    const treadStartZ = Math.max(-d * 0.5, zBack - (i === 0 ? 0 : overhang + 6));
     const treadFullD = zFront - treadStartZ;
     for (let c = 0; c < slabCols; c++) {
-      const sx = -stairW * 0.5 + slabW * 0.5 + c * (slabW + jointGap);
-      addStoneBox(slabW, treadT, treadFullD, sx, topY - treadT * 0.5, treadStartZ + treadFullD * 0.5, pal.tread, 4.5);
+      addStoneBox(slabW, treadT, treadFullD, -stairW * 0.5 + slabW * 0.5 + c * (slabW + jointGap), topY - treadT * 0.5, treadStartZ + treadFullD * 0.5, pal.tread, 4.5);
     }
 
-    // 踏面前缘极细暗青铜防滑嵌条
-    const stripW = Math.max(120, stairW - 44);
-    addStoneBox(stripW, 2, 7, 0, topY + 0.4, zFront - 34, pal.bronze);
+    addStoneBox(Math.max(120, stairW - 44), 2, 7, 0, topY + 0.4, zFront - 34, pal.bronze);
 
-    // 踏步悬挑底沿极细暗藏暖光灯槽（全级合并为 1 壳体 + 1 漫射体，联动场景夜间灯光，45° 俯视角下清晰可见柔和微光）
     const ledLen = Math.max(160, stairW - 28);
-    const housingZ = zFront - Math.min(10, overhang * 0.36);
-    const housingY = riserTopY - 6;
-    const housingMesh = housingHlp.box(ledLen, 12, 14, 0, housingY, housingZ, 'metal', { edges: false, exact: true });
-    housingMesh.material = pal.bronze;
-    housingMesh.castShadow = housingMesh.receiveShadow = false;
+    housing.addBox(ledLen, 12, 14, 0, riserTopY - 6, zFront - Math.min(10, overhang * 0.36), pal.bronze);
+    diffuser.addBox(Math.max(120, ledLen - 10), 8.5, 9, 0, riserTopY - 7.5, zFront - 6.5, nightGlow ? pal.stepLedWarm : pal.stepLedOff);
 
-    const diffuserD = 9;
-    const diffuserZ = zFront - diffuserD * 0.5 - 2;
-    const diffuserMesh = diffuserHlp.box(Math.max(120, ledLen - 10), 8.5, diffuserD, 0, riserTopY - 7.5, diffuserZ, 'mep', {
-      edges: false,
-      exact: true,
-    });
-    diffuserMesh.material = nightGlow ? pal.stepLedWarm : pal.stepLedOff;
-    diffuserMesh.castShadow = diffuserMesh.receiveShadow = false;
-
-    // 4. 两侧阶梯式低矮雕塑收边挡墙（侧翼压顶不超总高 h，严控在 [-w/2, w/2] 包络内）
     const cheekCapT = 26;
     const cheekTopY = i === 0 ? h : Math.min(h, topY + clamp(stepH * 0.24, 22, 34));
     const cheekBodyH = Math.max(20, cheekTopY - cheekCapT - toeH);
@@ -247,39 +89,19 @@ function buildEntrySteps(ctx: AssetBuildContext): THREE.Group {
       addStoneBox(cheekW - 4, cheekBodyH, actualRunD - 1, cx, toeH + cheekBodyH * 0.5, cheekCenterZ, pal.cheek);
       addStoneBox(cheekW, cheekCapT, actualRunD - 2, cx, cheekTopY - cheekCapT * 0.5, cheekCenterZ, pal.tread, 3.5);
     }
-
     zCursor = zFront;
   }
 
-  // 合并全部踏步灯槽铝壳与漫射条（各为 1 DrawCall，且漫射条绑定至 cabinet_under 夜间智能灯带）
-  mergeGroupMeshesByMaterial(ledHousingGroup);
-  ledHousingGroup.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      obj.name = 'entry_steps_led_housing';
-      obj.castShadow = obj.receiveShadow = false;
-      obj.renderOrder = 3;
-      obj.userData.isEmbeddedLightHousing = true;
-      obj.userData.embeddedStripZone = 'cabinet_under';
-    }
-  });
-  mergeGroupMeshesByMaterial(ledDiffuserGroup);
-  ledDiffuserGroup.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      obj.name = 'entry_steps_led_diffuser';
-      obj.castShadow = obj.receiveShadow = false;
-      obj.renderOrder = 3;
-      obj.userData.isEmbeddedLightStrip = true;
-      obj.userData.embeddedStripZone = 'cabinet_under';
-    }
-  });
-
-  // 合并石材与青铜静态网格（4 共享材质合为 4 DrawCalls）
   mergeGroupMeshesByMaterial(g);
-  g.add(ledHousingGroup, ledDiffuserGroup);
+  finalizeMergedSubgroup(g, ledHousingGroup, 'entry_steps_led_housing', {
+    noShadows: true, renderOrder: 3, userData: { isEmbeddedLightHousing: true, embeddedStripZone: 'cabinet_under' },
+  });
+  finalizeMergedSubgroup(g, ledDiffuserGroup, 'entry_steps_led_diffuser', {
+    noShadows: true, renderOrder: 3, userData: { isEmbeddedLightStrip: true, embeddedStripZone: 'cabinet_under' },
+  });
   return g;
 }
 
-/** 沿两点在 XZ 平面与 Y 轴上构建一段倾斜栏杆或斜梁 */
 function makeSlopedBeamPart(opts: {
   start: [number, number, number]; end: [number, number, number]; w: number; h: number;
   role: 'furniture' | 'furnitureAccent' | 'woodLight' | 'metal';
@@ -297,7 +119,6 @@ function makeSlopedBeamPart(opts: {
   return holder;
 }
 
-/** 构造单段直跑楼梯踏步与两侧斜梁/栏杆（底部落在 y=minY，从 zStart 升向 zEnd） */
 function addStairFlight(
   group: THREE.Group,
   opts: {
@@ -343,6 +164,61 @@ function addStairFlight(
   }
 }
 
+function buildCarSedan({ size: { width: w, depth: d, height: h }, params }: AssetBuildContext): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'car_sedan_root';
+  const wM = mm(w), dM = mm(d), hM = mm(h);
+  const bodyHex = typeof params?.bodyColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(params.bodyColor)
+    ? Number.parseInt(params.bodyColor.slice(1), 16) : 0xe3dfd6;
+  const bodyPaintMat = new THREE.MeshPhysicalMaterial({ color: bodyHex, roughness: 0.24, metalness: 0.38, clearcoat: 0.9, clearcoatRoughness: 0.1, envMapIntensity: 1.32 });
+  const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x1a1c21, roughness: 0.42, metalness: 0.26 });
+  const canopyGlassMat = new THREE.MeshPhysicalMaterial({ color: 0x0e1117, roughness: 0.06, metalness: 0.2, clearcoat: 0.96, clearcoatRoughness: 0.05 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x18191d, roughness: 0.78, metalness: 0.06 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xc8c5be, roughness: 0.2, metalness: 0.88 });
+  const headlightMaterial = new THREE.MeshStandardMaterial({ color: 0xeaf6ff, emissive: 0xdff6ff, emissiveIntensity: 0.25, roughness: 0.12, metalness: 0.1 });
+  const taillightMaterial = new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0xf43f5e, emissiveIntensity: 0.22, roughness: 0.16, metalness: 0.12 });
+
+  const wheelR = mm(clamp(h * 0.235, 290, 365)), tireW = mm(clamp(w * 0.128, 215, 265));
+  const axleZ = dM * 0.302, wheelX = wM * 0.5 - tireW * 0.5 - 0.018, groundClear = Math.max(0.125, wheelR * 0.42);
+  const beltY = hM * 0.58, halfL = dM * 0.5, bodyHalfW = wM * 0.465, cabinBaseY = beltY * 0.92, cabinWidth = wM * 0.76;
+  const addDyn = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, name?: string) => {
+    const m = new THREE.Mesh(geo, mat);
+    if (name) m.name = name;
+    m.position.set(x, y, z);
+    m.castShadow = m.receiveShadow = m.userData.isDynamicPart = true;
+    g.add(m);
+    return m;
+  };
+  addDyn(new THREE.BoxGeometry(bodyHalfW * 2, beltY - groundClear, dM - 0.06), bodyPaintMat, 0, groundClear + (beltY - groundClear) * 0.5, 0, 'car_body_shell');
+  addDyn(new THREE.BoxGeometry(cabinWidth, hM - cabinBaseY, dM * 0.52), canopyGlassMat, 0, cabinBaseY + (hM - cabinBaseY) * 0.5, -dM * 0.06, 'car_canopy_glass');
+  const headlightMesh = addDyn(new THREE.BoxGeometry(wM * 0.8, 0.042, 0.036), headlightMaterial, 0, hM * 0.44, halfL - 0.015, 'car_headlight_bar');
+  const taillightMesh = addDyn(new THREE.BoxGeometry(wM * 0.82, 0.038, 0.034), taillightMaterial, 0, hM * 0.52, -halfL + 0.012, 'car_taillight_bar');
+  const wheelMeshes: THREE.Group[] = [];
+  for (const sx of [-1, 1] as const) {
+    for (const sz of [-1, 1] as const) {
+      const wp = new THREE.Group();
+      wp.name = `car_wheel_${sx > 0 ? 'L' : 'R'}_${sz > 0 ? 'F' : 'R'}`;
+      wp.position.set(sx * wheelX, wheelR, sz * axleZ);
+      const tire = new THREE.Mesh(new THREE.CylinderGeometry(wheelR, wheelR, tireW, 14), tireMat);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(wheelR * 0.64, wheelR * 0.64, tireW + 0.014, 12), rimMat);
+      tire.rotation.z = rim.rotation.z = Math.PI * 0.5;
+      tire.castShadow = tire.userData.isDynamicPart = rim.userData.isDynamicPart = true;
+      wp.add(tire, rim);
+      g.add(wp);
+      wheelMeshes.push(wp);
+    }
+  }
+  const chargePortLocal = new THREE.Vector3((params?.chargePortSide === 'right' ? -1 : 1) * (bodyHalfW + 0.012), beltY * 0.86, -dM * 0.27);
+  addDyn(new THREE.BoxGeometry(0.014, 0.12, 0.14), darkTrimMat, chargePortLocal.x, chargePortLocal.y, chargePortLocal.z, 'car_charge_port_flap');
+  Object.assign(g.userData, {
+    wheelMeshes, wheelRadiusM: wheelR, headlightMesh, taillightMesh, headlightMaterial, taillightMaterial, canopyGlassMaterial: canopyGlassMat, chargePortLocal,
+    cabinCenterLocal: new THREE.Vector3(0, (cabinBaseY + hM) * 0.5, -dM * 0.08),
+    cabinSizeM: { w: cabinWidth, h: hM - cabinBaseY, d: dM * 0.52 },
+    ownedMaterials: [bodyPaintMat, darkTrimMat, canopyGlassMat, tireMat, rimMat, headlightMaterial, taillightMaterial],
+  });
+  return g;
+}
+
 export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
   defineAsset('staircase_straight', '直跑楼梯', 'Straight Staircase', 'architectural',
     [[1050, 3200, 2800], [750, 1800, 1400], [1800, 5500, 4200]],
@@ -350,10 +226,7 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
     '建筑展览级直跑白模楼梯，含斜承托阶梯结构、原木微挑踏步板及双侧极简金属栏杆扶手。',
     ({ size: { width: w, depth: d, height: h }, materials, showEdges }) => {
       const g = new THREE.Group(), railH = clamp(h * 0.24, 480, 680), stairTopY = Math.max(h * 0.62, h - railH - 28);
-      addStairFlight(g, {
-        widthMm: w, xCenter: 0, zStart: -d * 0.5, zEnd: d * 0.5, yStart: 0, yEnd: stairTopY,
-        stepCount: clamp(Math.round(stairTopY / 175), 8, 18), materials, edges: showEdges !== false, railHeightMm: railH, maxTopYMm: h,
-      });
+      addStairFlight(g, { widthMm: w, xCenter: 0, zStart: -d * 0.5, zEnd: d * 0.5, yStart: 0, yEnd: stairTopY, stepCount: clamp(Math.round(stairTopY / 175), 8, 18), materials, edges: showEdges !== false, railHeightMm: railH, maxTopYMm: h });
       return g;
     }, { pivotZ: 'center' }),
 
@@ -368,12 +241,9 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
       const landingD = clamp(d * 0.34, 720, 1200), landingY = stairTopY * 0.5, landingSlabH = clamp(stairTopY * 0.065, 100, 150);
       const flightZEnd = d * 0.5 - landingD, flightZStart = -d * 0.5, flightX = wellGap * 0.5 + flightW * 0.5;
       const perFlightSteps = clamp(Math.round(landingY / 175), 5, 11);
-
       hlp.box(w, landingSlabH, landingD, 0, landingY - landingSlabH * 0.5, d * 0.5 - landingD * 0.5, 'furniture', { exact: true });
       hlp.box(w * 0.88, 16, landingD - 24, 0, landingY + 8, d * 0.5 - landingD * 0.5, 'woodLight', { subtleEdges: true, exact: true });
-      for (const sx of [-1, 1] as const) {
-        hlp.box(110, Math.max(100, landingY - landingSlabH), 110, sx * (w * 0.5 - 65), (landingY - landingSlabH) * 0.5, d * 0.5 - 65, 'furnitureAccent', { subtleEdges: true, exact: true });
-      }
+      for (const sx of [-1, 1] as const) hlp.box(110, Math.max(100, landingY - landingSlabH), 110, sx * (w * 0.5 - 65), (landingY - landingSlabH) * 0.5, d * 0.5 - 65, 'furnitureAccent', { subtleEdges: true, exact: true });
       addStairFlight(g, { widthMm: flightW, xCenter: -flightX, zStart: flightZStart, zEnd: flightZEnd, yStart: 0, yEnd: landingY, stepCount: perFlightSteps, materials, edges, railHeightMm: railH, maxTopYMm: h });
       addStairFlight(g, { widthMm: flightW, xCenter: flightX, zStart: flightZEnd, zEnd: flightZStart, yStart: landingY, yEnd: stairTopY, stepCount: perFlightSteps, materials, edges, railHeightMm: railH, maxTopYMm: h });
       const wellWallH = Math.min(h - 40, landingY + railH);
@@ -405,9 +275,7 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
       for (const sx of [-1, 1] as const) hlp.box(colSize * 0.9, beamH, Math.max(100, d - inset * 2), sx * (w * 0.5 - inset), beamY, 0, 'furnitureAccent', { exact: true });
       const innerW = Math.max(200, w - inset * 2 - colSize * 0.5), innerD = Math.max(200, d - inset * 2 - colSize);
       const slatCount = clamp(Math.floor(innerD / 240), 5, 22), stepZ = innerD / (slatCount + 1);
-      for (let i = 1; i <= slatCount; i++) {
-        hlp.box(innerW, clamp(beamH * 0.62, 56, 95), 36, 0, beamY + 12, -innerD * 0.5 + i * stepZ, 'woodLight', { radiusMm: 4, subtleEdges: true, exact: true }).rotation.x = Math.PI / 8;
-      }
+      for (let i = 1; i <= slatCount; i++) hlp.box(innerW, clamp(beamH * 0.62, 56, 95), 36, 0, beamY + 12, -innerD * 0.5 + i * stepZ, 'woodLight', { radiusMm: 4, subtleEdges: true, exact: true }).rotation.x = Math.PI / 8;
       return g;
     }, { pivotZ: 'center', ignoreFloorCollision: true }),
 
@@ -435,76 +303,19 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
     [[2100, 980, 750], [1400, 800, 700], [3000, 1250, 820]],
     ['户外餐桌', '户外大餐桌', '露台餐桌', '庭院餐桌', '防腐木餐桌', '柚木餐桌', '岩板餐桌', '餐桌', '桌子', 'outdoor dining table', 'patio dining table', 'teak dining table', 'mesa exterior', 'mesa comedor exterior'],
     '户外 6–8 人长方形防腐柚木与中轴青石岩板拼配大餐桌，带哑光深炭铝框围裙、排水拼缝与四支建筑外倾金属桌腿。',
-    buildOutdoorDiningTable,
-    { pivotZ: 'center', clearance: { front: 750, back: 750, left: 650, right: 650 } }),
+    buildOutdoorDiningTable, { pivotZ: 'center', clearance: { front: 750, back: 750, left: 650, right: 650 } }),
 
   defineAsset('outdoor_armchair', '户外编藤扶手餐椅', 'Outdoor Woven Armchair', 'balcony',
     [[720, 720, 780], [580, 580, 660], [960, 960, 900]],
     ['户外椅', '户外扶手椅', '户外餐椅', '编藤扶手椅', '编藤椅', '露台休闲椅', '露台餐椅', '椅子', 'outdoor armchair', 'outdoor dining chair', 'patio armchair', 'patio chair', 'sillon exterior', 'silla exterior'],
     '现代别墅露台哑光铝架与环抱式编藤扶手餐椅，含防腐柚木扶手嵌条、细密编藤竖向栅格靠背与防水饱满软垫。',
-    buildOutdoorArmchair,
-    { pivotZ: 'center', clearance: { front: 500 } }),
+    buildOutdoorArmchair, { pivotZ: 'center', clearance: { front: 500 } }),
 
   defineAsset('car_sedan', '新能源智能轿跑', 'Smart Electric Fastback Coupe', 'architectural',
     [[1920, 4860, 1440], [1650, 3800, 1280], [2200, 5400, 1850]],
     ['汽车', '轿车', '电车', '新能源车', '轿跑', '小汽车', '车辆', '家用车', '车库汽车', 'car', 'sedan', 'ev', 'suv', 'vehicle', 'automobile'],
     '现代新能源流线轿跑，含低趴俯冲流线曲面车身、倾斜前风挡与全景黑化天幕、前后贯穿式 LED 发光灯组、四独立轮拱可旋转轮毂与侧翼子板充电口锚点。',
-    ({ size: { width: w, depth: d, height: h }, materials, params }) => {
-      const g = new THREE.Group();
-      g.name = 'car_sedan_root';
-      const wM = mm(w), dM = mm(d), hM = mm(h);
-      const bodyHex = typeof params?.bodyColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(params.bodyColor)
-        ? Number.parseInt(params.bodyColor.slice(1), 16) : 0xe3dfd6;
-      const bodyPaintMat = new THREE.MeshPhysicalMaterial({ color: bodyHex, roughness: 0.24, metalness: 0.38, clearcoat: 0.9, clearcoatRoughness: 0.1, envMapIntensity: 1.32 });
-      const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x1a1c21, roughness: 0.42, metalness: 0.26 });
-      const canopyGlassMat = new THREE.MeshPhysicalMaterial({ color: 0x0e1117, roughness: 0.06, metalness: 0.2, clearcoat: 0.96, clearcoatRoughness: 0.05 });
-      const tireMat = new THREE.MeshStandardMaterial({ color: 0x18191d, roughness: 0.78, metalness: 0.06 });
-      const rimMat = new THREE.MeshStandardMaterial({ color: 0xc8c5be, roughness: 0.2, metalness: 0.88 });
-      const headlightMaterial = new THREE.MeshStandardMaterial({ color: 0xeaf6ff, emissive: 0xdff6ff, emissiveIntensity: 0.25, roughness: 0.12, metalness: 0.1 });
-      const taillightMaterial = new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0xf43f5e, emissiveIntensity: 0.22, roughness: 0.16, metalness: 0.12 });
-
-      const wheelR = mm(clamp(h * 0.235, 290, 365)), tireW = mm(clamp(w * 0.128, 215, 265));
-      const axleZ = dM * 0.302, wheelX = wM * 0.5 - tireW * 0.5 - 0.018, groundClear = Math.max(0.125, wheelR * 0.42);
-      const beltY = hM * 0.58, halfL = dM * 0.5, bodyHalfW = wM * 0.465, cabinBaseY = beltY * 0.92, cabinWidth = wM * 0.76;
-      const addDyn = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, name?: string) => {
-        const m = new THREE.Mesh(geo, mat);
-        if (name) m.name = name;
-        m.position.set(x, y, z);
-        m.castShadow = m.receiveShadow = true;
-        m.userData.isDynamicPart = true;
-        g.add(m);
-        return m;
-      };
-      addDyn(new THREE.BoxGeometry(bodyHalfW * 2, beltY - groundClear, dM - 0.06), bodyPaintMat, 0, groundClear + (beltY - groundClear) * 0.5, 0, 'car_body_shell');
-      addDyn(new THREE.BoxGeometry(cabinWidth, hM - cabinBaseY, dM * 0.52), canopyGlassMat, 0, cabinBaseY + (hM - cabinBaseY) * 0.5, -dM * 0.06, 'car_canopy_glass');
-      const headlightMesh = addDyn(new THREE.BoxGeometry(wM * 0.8, 0.042, 0.036), headlightMaterial, 0, hM * 0.44, halfL - 0.015, 'car_headlight_bar');
-      const taillightMesh = addDyn(new THREE.BoxGeometry(wM * 0.82, 0.038, 0.034), taillightMaterial, 0, hM * 0.52, -halfL + 0.012, 'car_taillight_bar');
-      const wheelMeshes: THREE.Group[] = [];
-      for (const sx of [-1, 1] as const) {
-        for (const sz of [-1, 1] as const) {
-          const wp = new THREE.Group();
-          wp.name = `car_wheel_${sx > 0 ? 'L' : 'R'}_${sz > 0 ? 'F' : 'R'}`;
-          wp.position.set(sx * wheelX, wheelR, sz * axleZ);
-          const tire = new THREE.Mesh(new THREE.CylinderGeometry(wheelR, wheelR, tireW, 14), tireMat);
-          const rim = new THREE.Mesh(new THREE.CylinderGeometry(wheelR * 0.64, wheelR * 0.64, tireW + 0.014, 12), rimMat);
-          tire.rotation.z = rim.rotation.z = Math.PI * 0.5;
-          tire.castShadow = tire.userData.isDynamicPart = rim.userData.isDynamicPart = true;
-          wp.add(tire, rim);
-          g.add(wp);
-          wheelMeshes.push(wp);
-        }
-      }
-      const chargePortLocal = new THREE.Vector3((params?.chargePortSide === 'right' ? -1 : 1) * (bodyHalfW + 0.012), beltY * 0.86, -dM * 0.27);
-      addDyn(new THREE.BoxGeometry(0.014, 0.12, 0.14), darkTrimMat, chargePortLocal.x, chargePortLocal.y, chargePortLocal.z, 'car_charge_port_flap');
-      Object.assign(g.userData, {
-        wheelMeshes, wheelRadiusM: wheelR, headlightMesh, taillightMesh, headlightMaterial, taillightMaterial, canopyGlassMaterial: canopyGlassMat, chargePortLocal,
-        cabinCenterLocal: new THREE.Vector3(0, (cabinBaseY + hM) * 0.5, -dM * 0.08),
-        cabinSizeM: { w: cabinWidth, h: hM - cabinBaseY, d: dM * 0.52 },
-        ownedMaterials: [bodyPaintMat, darkTrimMat, canopyGlassMat, tireMat, rimMat, headlightMaterial, taillightMaterial],
-      });
-      void materials;
-      return g;
-    }, { pivotZ: 'center' }),
+    buildCarSedan, { pivotZ: 'center' }),
 
   defineAsset('garage_door', '智能车库卷帘门', 'Smart Sectional Roller Garage Door', 'architectural',
     [[3200, 280, 2200], [2200, 200, 1800], [6000, 420, 2800]],
