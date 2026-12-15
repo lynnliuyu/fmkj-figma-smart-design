@@ -162,6 +162,6 @@ export const VILLA_GARAGE_180_PLAN: FloorPlanSpec = {
     item('beds_bed', 'bed_double', '南次卧双人床', 'villa_bed_south', onWall('W_BEDS_S', 'villa_bed_south', 'start', 2050), [1600, 2050, 980]),
     item('bedn_bed', 'bed_guest_minimal', '北次卧极简低台双人床', 'villa_bed_north', onWall('W_EXT_TERRACE_W', 'villa_bed_north', 'start', 1950), [1700, 2050, 820]),
     item('closet_wardrobe', 'wardrobe', '步入式衣帽间通顶衣柜', 'villa_closet', onWall('W_EXT_TERRACE_W', 'villa_closet', 'end', 0, { wallGap: 0 }), [1800, 550, 2400]),
-    item('hall_wifi_ap', 'wifi_ceiling_ap', '门厅吸顶 Wi-Fi 7 AP', 'villa_hall', atWorld(8350, 8200, 0)),
+    item('hall_wifi_ap', 'wifi_ceiling_ap', '门厅吸顶 Wi-Fi 7 AP', 'villa_hall', atWorld(8350, 8200, 0, 2600)),
   ],
 };

@@ -15,9 +15,11 @@ import {
 import type { ViewDimensionMode } from './smart/blueprintMorph3D';
 import {
   buildTourActCommands,
-  type FirstPersonTourActKey,
   type FirstPersonTourHudSnapshot,
+  type FirstPersonTourSmartCueKey,
 } from './smart/firstPersonTour';
+import type { FirstPersonRoomJumpId } from './viewer/firstPersonFreeWalk';
+import type { FirstPersonTourControlPayload, FirstPersonTourMode } from './viewer/firstPersonTourController';
 import type { SelectedSmartDevice } from './smart/smartEffects3D';
 import type { AcMode, SecurityArmMode, SmartHomeState } from './smart/smartHomeTypes';
 import { buildItemFocusTargetMm } from './viewer/deviceFocusCamera';
@@ -44,7 +46,6 @@ import {
   FloorPlanViewport, type FocusTargetMm, type RenderQualityProfile, type SnapshotCaptureResult,
 } from './viewer/FloorPlanViewport';
 import { FirstPersonTourHud } from './viewer/FirstPersonTourHud';
-import type { FirstPersonTourControlPayload } from './viewer/firstPersonTourController';
 import type { DirectDeviceControls, ShareViewMode } from './viewer/HudOverlay';
 import {
   computeSceneBounds, normalizeDirectorCameraPose, normalizeStudioOptionsPatch,
@@ -83,6 +84,8 @@ declare global {
       resumeFirstPersonTour: () => void;
       jumpFirstPersonTourAct: (actIndex: number) => void;
       seekFirstPersonTour: (timeSec: number) => void;
+      setFirstPersonMode: (mode: FirstPersonTourMode) => void;
+      jumpFirstPersonRoom: (roomId: FirstPersonRoomJumpId) => void;
     };
   }
 }
@@ -349,7 +352,9 @@ export const App: React.FC = () => {
         setWallMode('full');
         setMepHighlight(false);
         setShowAnnotations(false);
-        setViewDimension('3d');
+        if (!heroScrubEnabledRef.current) {
+          setViewDimension('3d');
+        }
         if (heroInBlueprintOrMorphRef.current) {
           heroInBlueprintOrMorphRef.current = false;
           setHeroInBlueprintOrMorph(false);
@@ -370,7 +375,9 @@ export const App: React.FC = () => {
           setWallMode(saved.wallMode);
           setMepHighlight(saved.mepHighlight);
           setShowAnnotations(saved.showAnnotations);
-          setViewDimension(saved.viewDimension);
+          if (!saved.heroScrubEnabled) {
+            setViewDimension(saved.viewDimension);
+          }
           setSmartCollapsed(saved.smartCollapsed);
           if (saved.heroScrubEnabled && saved.heroProgress !== null) {
             heroProgressRef.current = saved.heroProgress;
@@ -410,7 +417,7 @@ export const App: React.FC = () => {
   );
 
   const handleFirstPersonTourActTrigger = useCallback(
-    (actKey: FirstPersonTourActKey) => {
+    (actKey: FirstPersonTourSmartCueKey) => {
       const cur = engine.getSnapshot();
       const cmds = buildTourActCommands(actKey, cur.compiled, cur.smartState);
       engine.applyLocalTourCommands(cmds);
@@ -502,6 +509,8 @@ export const App: React.FC = () => {
       resumeFirstPersonTour: () => dispatchTourControl({ action: 'resume' }),
       jumpFirstPersonTourAct: (actIndex: number) => dispatchTourControl({ action: 'jump', actIndex }),
       seekFirstPersonTour: (timeSec: number) => dispatchTourControl({ action: 'seek', timeSec }),
+      setFirstPersonMode: (mode: FirstPersonTourMode) => dispatchTourControl({ action: 'set_mode', mode }),
+      jumpFirstPersonRoom: (roomId: FirstPersonRoomJumpId) => dispatchTourControl({ action: 'jump_room', roomId }),
     };
 
     return () => { unsubscribe(); engine.disconnectTransport(); delete window.__EEVEE_3D__; };
@@ -1223,6 +1232,8 @@ export const App: React.FC = () => {
           onJumpAct={(idx) => dispatchTourControl({ action: 'jump', actIndex: idx })}
           onReplay={() => dispatchTourControl({ action: 'restart' })}
           onExit={() => dispatchTourControl({ action: 'stop' })}
+          onSetMode={(mode) => dispatchTourControl({ action: 'set_mode', mode })}
+          onJumpRoom={(roomId) => dispatchTourControl({ action: 'jump_room', roomId })}
         />
       )}
       {showcaseSnapshot && (

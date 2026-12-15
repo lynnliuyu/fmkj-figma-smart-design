@@ -1225,20 +1225,69 @@ html, body, #root {
   50% { opacity: 1; transform: scale(1.1); }
 }
 
-/* ── Issue #667 · 第一人称沉浸漫游底部极简剧情胶囊 ── */
-.fp-tour-hud {
+/* ── Issue #667 + #671 · 第一人称沉浸漫游底部极简控制胶囊 & 圆形雷达小地图 ── */
+.fp-radar-minimap {
+  position: fixed;
+  top: 72px;
+  right: 20px;
+  width: 146px;
+  height: 146px;
+  z-index: 41;
+  border-radius: 50%;
+  box-shadow:
+    0 12px 30px rgba(4, 7, 12, 0.44),
+    0 0 0 1px rgba(255, 255, 255, 0.2);
+  pointer-events: auto;
+  user-select: none;
+  transition: transform 180ms ease, opacity 180ms ease;
+}
+
+.fp-radar-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 50%;
+}
+
+.fp-tour-dock {
   position: fixed;
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
   z-index: 42;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+}
+
+.fp-tour-dock.is-hero {
+  bottom: 44px;
+}
+
+.fp-freewalk-hint {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: rgba(248, 245, 238, 0.88);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+  user-select: none;
+}
+
+.fp-tour-hud {
+  position: relative;
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 14px;
-  max-width: calc(100vw - 24px);
-  padding: 9px 14px 10px 16px;
+  gap: 12px;
+  max-width: 100%;
+  padding: 8px 12px 9px 12px;
   border-radius: 999px;
-  background: rgba(14, 16, 22, 0.86);
+  background: rgba(14, 16, 22, 0.84);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.44);
   color: rgba(247, 245, 241, 0.94);
@@ -1248,8 +1297,73 @@ html, body, #root {
   user-select: none;
 }
 
-.fp-tour-hud.is-hero {
-  bottom: 44px;
+.fp-tour-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
+}
+
+.fp-tour-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 23px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(235, 232, 224, 0.72);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.fp-tour-mode-btn:hover {
+  color: #ffffff;
+}
+
+.fp-tour-mode-btn.is-active {
+  background: rgba(28, 72, 54, 0.92);
+  color: #f3f7f4;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+.fp-tour-room-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.fp-tour-room-pill {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(244, 241, 234, 0.88);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.fp-tour-room-pill:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.fp-tour-room-pill.is-active {
+  background: rgba(246, 207, 146, 0.22);
+  border-color: rgba(246, 207, 146, 0.56);
+  color: #fde4b8;
 }
 
 .fp-tour-progress-bar {
@@ -1392,13 +1506,32 @@ html, body, #root {
 }
 
 @media (max-width: 560px) {
-  .fp-tour-hud {
-    gap: 8px;
-    padding: 7px 10px 8px 12px;
-    font-size: 11.5px;
+  .fp-radar-minimap {
+    top: 118px;
+    right: 12px;
+    width: 98px;
+    height: 98px;
   }
-  .fp-tour-hud.is-hero {
+  .fp-tour-dock.is-hero {
     bottom: 38px;
+  }
+  .fp-tour-hud {
+    gap: 6px;
+    padding: 6px 8px 7px 8px;
+    font-size: 11px;
+  }
+  .fp-tour-mode-btn {
+    height: 21px;
+    padding: 0 6px;
+    font-size: 10.5px;
+  }
+  .fp-tour-mode-btn span {
+    display: none;
+  }
+  .fp-tour-room-pill {
+    height: 23px;
+    padding: 0 8px;
+    font-size: 11px;
   }
   .fp-tour-dots {
     gap: 4px;
@@ -1412,7 +1545,7 @@ html, body, #root {
   }
   .fp-tour-btn {
     height: 24px;
-    padding: 0 8px;
+    padding: 0 7px;
     font-size: 11px;
   }
   .fp-tour-btn-icon {

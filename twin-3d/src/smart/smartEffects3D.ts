@@ -1271,6 +1271,8 @@ export function createSmartEffectsController(
 
   const setFirstPersonCeilingMode = (active: boolean): void => {
     archLightingFx.noMainLightingGroup.position.y = active ? FIRST_PERSON_NOMAIN_LIGHT_Y_OFFSET_M : 0;
+    archLightingFx.setFirstPersonMode(active);
+    curtainSubsystem.setFirstPersonMode(active);
   };
 
   return {

@@ -1,4 +1,12 @@
 import * as THREE from 'three';
+import {
+  cloneLuxuryPbrTextureSet,
+  getBedroomOakPlankFloorTextures,
+  getCarraraMarbleTextures,
+  getLuxuryLinenFabricTextures,
+  getWalnutWidePlankFloorTextures,
+  getWarmMicroCementWallTextures,
+} from '../smart/luxuryPbrMaterials';
 import { applyWallFootMicroAoShader } from './architecturalPolish';
 import type { StudioTheme, WhiteMaterialRole, WhiteModelMaterials } from './types';
 
@@ -63,45 +71,45 @@ interface ThemePalette {
  */
 const PALETTES: Record<StudioTheme, ThemePalette> = {
   night: {
-    wallSolid: 0xa29e98,
+    wallSolid: 0xc2b8aa,
     wallGlass: 0x626e80,
-    wallSheen: 0x8e95a1,
-    // 6 类建筑雕塑单色族地板（微明度阶差 ±5%–9%，彻底去黄去红棕，夜态仍远高于旧版死黑基线）
-    floor: 0x85817c,
-    floorWood: 0x807b75,
-    floorWet: 0x70747a,
+    wallSheen: 0x9b958b,
+    // 6 类建筑高定精装地坪（低彩度基色叠加强化宽板实木/卡拉拉石纹 PBR 贴图，自然承接 2700K 暖光反光）
+    floor: 0xbdb6ac,
+    floorWood: 0xb6afa6,
+    floorWet: 0xadb1b7,
     floorGarage: 0x626670,
-    floorDeck: 0x6c6963,
-    floorPorch: 0x777572,
+    floorDeck: 0x706c66,
+    floorPorch: 0x7d7871,
     plinth: 0x1d1e21,
-    baseboard: 0x32312f,
+    baseboard: 0x3b312a,
     // 窗框：极窄深钛炭灰铝框 vs 功能窗浅钛灰铝框
-    windowFrame: 0x484e59,
-    windowFrameUtility: 0x5d6067,
-    // 门体实心材质（与墙体清晰分层，告别突兀棕色木门）
-    doorEntry: 0x686b70,
+    windowFrame: 0x343840,
+    windowFrameUtility: 0x52565e,
+    // 门体实心材质（与墙体清晰分层）
+    doorEntry: 0x5c6066,
     doorInterior: 0xede6da,
     // 灯具 / 五金香槟金 / 卫浴暖白瓷 / 烟熏家电
-    lightingMetal: 0xbba584, // 拉丝暖香槟金（门框细线/执手/灯具金属）
-    lightingDiffuser: 0xc2beb6,
-    sanitaryCeramic: 0x9c9a95,
-    sanitaryMetal: 0x92969c,
+    lightingMetal: 0xc8ae84, // 拉丝暖香槟金（门框细线/执手/灯具金属）
+    lightingDiffuser: 0xd6cfc3,
+    sanitaryCeramic: 0xb6b2aa,
+    sanitaryMetal: 0x9c9ea4,
     fridgeBody: 0x63666d,
     fridgeTrim: 0x32353b,
     applianceMist: 0x33373f,
     applianceGunmetal: 0x1e2127,
-    // 床品：暖石灰雕塑织物体系（暗夜克制反光，开灯后 2700K 暖光呈现丝绒明暗层次）
-    bedFrame: 0x52504d,
-    bedLinens: 0x908d87,
-    bedThrowMaster: 0x66615a,
-    bedThrowGuest: 0x595e5c,
-    // 客厅软装与台面：雾面暖灰织物 + 暖石灰岩板 + 烟熏灰木
-    sofaFabric: 0x87847e,
-    sofaPillow: 0x625f58,
-    rugFabric: 0x504f4c,
-    stoneCounter: 0x8e8b85,
-    woodLight: 0x736f68,
-    woodWalnut: 0x4b4844,
+    // 床品：五星酒店墨绿织物 + 温润燕麦米白床品（对标高定套房软装调性）
+    bedFrame: 0x5c4f44,
+    bedLinens: 0xbeb7ab,
+    bedThrowMaster: 0x3b493f,
+    bedThrowGuest: 0x525a55,
+    // 客厅软装与台面：墨绿高定织物沙发 + 燕麦抱枕 + 卡拉拉白大理石 + 温润胡桃木
+    sofaFabric: 0x4b584e,
+    sofaPillow: 0x9c8b78,
+    rugFabric: 0x767067,
+    stoneCounter: 0xb4afa7,
+    woodLight: 0x9a846c,
+    woodWalnut: 0x6a5342,
     // 柜体：同色族烟熏灰与暖雾灰
     cabinet: 0x4b4c50,
     cabinetKitchen: 0x45484e,
@@ -826,25 +834,46 @@ export function createWhiteModelMaterials(
     depthWrite: false,
   });
 
-  // 4. 六区实心精装地板（按需在首次 materials.get(role) 时生成对应 512px PBR 贴图，单件展台与无车库/露台户型零冗余显存）
+  // 4. 六区实心精装地板（按需在首次 materials.get(role) 时挂接全局缓存高定 PBR 贴图，0 额外 Draw Call）
   const floorSets: Array<FloorPbrTextureSet | null> = [null, null, null, null, null, null];
+  const floorSetOwned = [false, false, false, false, false, false];
   const floorSetLoaded = [false, false, false, false, false, false];
-  const floorMat = makeFloorMat(p.floor, null, 0.006, 0.48, 0.02);
-  const floorWoodMat = makeFloorMat(p.floorWood, null, 0.012, 0.56, 0.01);
-  const floorWetMat = makeFloorMat(p.floorWet, null, 0.014, 0.66, 0.02);
+  const floorMat = makeFloorMat(p.floor, null, 0.008, 0.48, 0.02);
+  const floorWoodMat = makeFloorMat(p.floorWood, null, 0.01, 0.56, 0.01);
+  const floorWetMat = makeFloorMat(p.floorWet, null, 0.008, 0.66, 0.02);
   const floorGarageMat = makeFloorMat(p.floorGarage, null, 0.008, 0.83, 0.04);
   const floorDeckMat = makeFloorMat(p.floorDeck, null, 0.016, 0.64, 0.02);
   const floorPorchMat = makeFloorMat(p.floorPorch, null, 0.018, 0.78, 0.03);
   const lazyFloorConfigs: Partial<
-    Record<WhiteMaterialRole, { idx: number; mat: THREE.MeshStandardMaterial; bumpScale: number; create: () => FloorPbrTextureSet | null }>
+    Record<
+      WhiteMaterialRole,
+      { idx: number; mat: THREE.MeshStandardMaterial; bumpScale: number; shared?: boolean; create: () => FloorPbrTextureSet | null }
+    >
   > = {
-    floor: { idx: 0, mat: floorMat, bumpScale: 0.006, create: createLargeSlabStonePbrTextures },
-    floorWood: { idx: 1, mat: floorWoodMat, bumpScale: 0.012, create: createLinearMaquettePlankPbrTextures },
-    floorWet: { idx: 2, mat: floorWetMat, bumpScale: 0.014, create: createWetStoneTilePbrTextures },
+    floor: {
+      idx: 0,
+      mat: floorMat,
+      bumpScale: 0.008,
+      create: () => cloneLuxuryPbrTextureSet(getWalnutWidePlankFloorTextures()) ?? createLargeSlabStonePbrTextures(),
+    },
+    floorWood: {
+      idx: 1,
+      mat: floorWoodMat,
+      bumpScale: 0.01,
+      create: () => cloneLuxuryPbrTextureSet(getBedroomOakPlankFloorTextures()) ?? createLinearMaquettePlankPbrTextures(),
+    },
+    floorWet: {
+      idx: 2,
+      mat: floorWetMat,
+      bumpScale: 0.008,
+      create: () => cloneLuxuryPbrTextureSet(getCarraraMarbleTextures()) ?? createWetStoneTilePbrTextures(),
+    },
     floorGarage: { idx: 3, mat: floorGarageMat, bumpScale: 0.008, create: createGarageEpoxyPbrTextures },
     floorDeck: { idx: 4, mat: floorDeckMat, bumpScale: 0.016, create: createOutdoorDeckPbrTextures },
     floorPorch: { idx: 5, mat: floorPorchMat, bumpScale: 0.018, create: createOutdoorPorchStonePbrTextures },
   };
+  let wallMicroTexLoaded = false;
+  let linenTexApplied = false;
 
   const map: Record<WhiteMaterialRole, THREE.Material> = {
     wall: wallMat,
@@ -993,6 +1022,39 @@ export function createWhiteModelMaterials(
   applyMepState();
 
   const ensureRoleTextures = (role: WhiteMaterialRole) => {
+    if ((role === 'wall' || role === 'wallCutCap') && !wallMicroTexLoaded) {
+      wallMicroTexLoaded = true;
+      const micro = getWarmMicroCementWallTextures();
+      if (micro) {
+        wallMat.map = micro.map;
+        wallMat.bumpMap = micro.bumpMap;
+        wallMat.roughnessMap = micro.roughnessMap;
+        wallMat.bumpScale = 0.009;
+        wallMat.needsUpdate = true;
+      }
+    }
+    if (
+      !linenTexApplied &&
+      (role === 'sofaFabric' ||
+        role === 'sofaPillow' ||
+        role === 'bedLinens' ||
+        role === 'bedThrowMaster' ||
+        role === 'bedThrowGuest' ||
+        role === 'furnitureSoft')
+    ) {
+      linenTexApplied = true;
+      const linen = getLuxuryLinenFabricTextures();
+      if (linen) {
+        for (const r of ['sofaFabric', 'sofaPillow', 'bedLinens', 'bedThrowMaster', 'bedThrowGuest', 'furnitureSoft'] as const) {
+          const m = map[r] as THREE.MeshPhysicalMaterial;
+          m.map = linen.map;
+          m.bumpMap = linen.bumpMap;
+          m.roughnessMap = linen.roughnessMap;
+          m.bumpScale = 0.005;
+          m.needsUpdate = true;
+        }
+      }
+    }
     if (role === 'doorInterior' && !doorInteriorMat.map) {
       const grain = createDoorGrain();
       doorInteriorMat.map = doorInteriorMat.roughnessMap = doorInteriorMat.bumpMap = grain;
@@ -1003,6 +1065,7 @@ export function createWhiteModelMaterials(
       floorSetLoaded[floorCfg.idx] = true;
       const set = floorCfg.create();
       floorSets[floorCfg.idx] = set;
+      floorSetOwned[floorCfg.idx] = !floorCfg.shared;
       if (set) {
         floorCfg.mat.map = set.map;
         floorCfg.mat.roughnessMap = set.roughnessMap;
@@ -1020,10 +1083,19 @@ export function createWhiteModelMaterials(
       }
     } else if (role === 'stoneCounter' && !stoneTexLoaded) {
       stoneTexLoaded = true;
-      stoneTex = createStoneCounterTexture();
-      if (stoneTex) {
-        stoneCounterMat.map = stoneTex;
+      const carrara = getCarraraMarbleTextures();
+      if (carrara) {
+        stoneCounterMat.map = carrara.map;
+        stoneCounterMat.roughnessMap = carrara.roughnessMap;
+        stoneCounterMat.bumpMap = carrara.bumpMap;
+        stoneCounterMat.bumpScale = 0.004;
         stoneCounterMat.needsUpdate = true;
+      } else {
+        stoneTex = createStoneCounterTexture();
+        if (stoneTex) {
+          stoneCounterMat.map = stoneTex;
+          stoneCounterMat.needsUpdate = true;
+        }
       }
     }
   };
@@ -1075,7 +1147,9 @@ export function createWhiteModelMaterials(
         doorFinishes.delete(doorEntryMat);
       }
       new Set<THREE.Material>(Object.values(map)).forEach((m) => m.dispose());
-      floorSets.forEach(disposeFloorPbrSet);
+      floorSets.forEach((set, idx) => {
+        if (floorSetOwned[idx]) disposeFloorPbrSet(set);
+      });
       rugTex?.dispose();
       stoneTex?.dispose();
       [edgeLine, edgeLineSubtle, mepEdgeLine, clearanceLine, selectionMaterial].forEach((m) => m.dispose());

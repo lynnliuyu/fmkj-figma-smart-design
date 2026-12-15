@@ -30,7 +30,13 @@ import {
   createFirstPersonCeilingController,
   type FirstPersonCeilingController,
 } from '../smart/firstPersonCeiling3D';
-import type { FirstPersonTourActKey, FirstPersonTourHudSnapshot } from '../smart/firstPersonTour';
+import {
+  createFirstPersonLuxuryStageController,
+  type FirstPersonLuxuryStageController,
+} from '../smart/firstPersonLuxuryStage3D';
+import type { FirstPersonTourHudSnapshot, FirstPersonTourSmartCueKey } from '../smart/firstPersonTour';
+import { resolveFreeWalkRoomJumps, type FirstPersonRoomJumpId } from './firstPersonFreeWalk';
+import { FirstPersonRadarMinimap, type FirstPersonRadarHandle } from './FirstPersonRadarMinimap';
 import {
   createSmartEffectsController, type SelectedSmartDevice, type SmartEffectsController,
   type SolarBeamContext,
@@ -222,7 +228,7 @@ export interface FloorPlanViewportProps {
   onVehicleDoorwayStatusesChange?: (statuses: ReadonlyArray<VehiclePhysicalDoorwayStatus>) => void;
   onRegisterFirstPersonTour?: (handler: ((cmd: FirstPersonTourControlPayload) => void) | null) => void;
   onFirstPersonTourHudChange?: (hud: FirstPersonTourHudSnapshot) => void;
-  onFirstPersonTourActTrigger?: (actKey: FirstPersonTourActKey, actIndex: number) => void;
+  onFirstPersonTourActTrigger?: (actKey: FirstPersonTourSmartCueKey, actIndex: number) => void;
   onFirstPersonTourModeChange?: (active: boolean) => void;
 }
 
@@ -297,8 +303,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const onFirstPersonTourModeRef = useRef(onFirstPersonTourModeChange);
   onFirstPersonTourModeRef.current = onFirstPersonTourModeChange;
   const firstPersonCeilingRef = useRef<FirstPersonCeilingController | null>(null);
+  const luxuryStageRef = useRef<FirstPersonLuxuryStageController | null>(null);
   const firstPersonTourRef = useRef<FirstPersonTourRuntime | null>(null);
   const firstPersonActiveRef = useRef(false);
+  const radarRef = useRef<FirstPersonRadarHandle | null>(null);
+  const [fpRadarVisible, setFpRadarVisible] = useState(false);
   const [glbSwapSeq, setGlbSwapSeq] = useState(0);
   const glbFadeInsRef = useRef<Array<{ group: THREE.Group; startMs: number; durationMs: number }>>([]);
   const tailGlbRevealQueueRef = useRef<Array<{ itemId: string; glbGroup: THREE.Group; fromCache: boolean }>>([]);
@@ -950,7 +959,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
       const tourRuntime = firstPersonTourRef.current;
       const isTourActive = Boolean(tourRuntime?.isActive());
-      const isTourPlaying = tourRuntime?.getStatus() === 'playing';
+      const isTourPlaying =
+        tourRuntime?.getStatus() === 'playing' || (isTourActive && tourRuntime?.getMode() === 'freewalk');
       const hasInteractionFx =
         interactionFx.getHoverActive() ||
         interactionFx.getSelectedActive() ||
@@ -1041,7 +1051,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       let morphSmartIgnition = 1;
       let isMorphRunning = false;
       let activeViewMode: ViewDimensionMode = '3d';
-      if (morph && isHeroScrub) {
+      if (isTourActive) {
+        isMorphRunning = false;
+        activeViewMode = '3d';
+        morphSmartIgnition = 1;
+      } else if (morph && isHeroScrub) {
         const targetP = Math.max(0, Math.min(1, liveHeroProgress ?? 0));
         const x = smoothedHeroProgressRef.current - targetP;
         if (Math.abs(x) < 0.0001 && Math.abs(heroVelocityRef.current) < 0.0001) {
@@ -1126,6 +1140,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         tourPosVec.set(tourPoseNow.position[0], tourPoseNow.position[1], tourPoseNow.position[2]);
         tourTargetVec.set(tourPoseNow.target[0], tourPoseNow.target[1], tourPoseNow.target[2]);
         snapCameraPose(camera, controls, tourPosVec, tourTargetVec, tourPoseNow.fov, true);
+        const yawRad = Math.atan2(
+          tourPoseNow.target[0] - tourPoseNow.position[0],
+          -(tourPoseNow.target[2] - tourPoseNow.position[2]),
+        );
+        radarRef.current?.updatePose(tourPoseNow.position[0], tourPoseNow.position[2], yawRad, tourPoseNow.fov);
       } else if ((!isMorphRunning || camAnimIsDirectorRef.current) && camAnimRef.current.active) {
         const anim = camAnimRef.current;
         const minDur = camAnimIsDirectorRef.current ? 16 : 120;
@@ -1287,9 +1306,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       keyLight.color.lerp(solar.keyColor, lightAlpha);
       keyLight.intensity += (solar.keyIntensity + lightningFlash * 1.9 - keyLight.intensity) * lightAlpha;
 
+      const sleepEnvScale = tourRuntime?.isSleepMoodActive() ? 0.34 : 1;
       hemi.color.lerp(solar.hemiSkyColor, lightAlpha);
       hemi.groundColor.lerp(solar.hemiGroundColor, lightAlpha);
-      hemi.intensity += (solar.hemiIntensity + lightningFlash * 0.48 - hemi.intensity) * lightAlpha;
+      hemi.intensity += (solar.hemiIntensity * sleepEnvScale + lightningFlash * 0.48 - hemi.intensity) * lightAlpha;
 
       fillLight.color.lerp(solar.fillColor, lightAlpha);
       fillLight.intensity += (solar.fillIntensity - fillLight.intensity) * lightAlpha;
@@ -1315,13 +1335,16 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         0.26 + (1 - solar.indoorWarmBalance) * 0.34,
         solar.envIntensity
       );
-      scene.environmentIntensity +=
-        (Math.min(resolveStudioEnvIntensity(curState.theme, solar.envIntensity), continuousEnvTarget) -
-          scene.environmentIntensity) *
-        lightAlpha;
+      const rawEnvTarget = Math.min(resolveStudioEnvIntensity(curState.theme, solar.envIntensity), continuousEnvTarget);
+      scene.environmentIntensity += (rawEnvTarget * sleepEnvScale - scene.environmentIntensity) * lightAlpha;
       built?.architecturalPolish.updateTheme(curState.theme);
       built?.architecturalPolish.setWallMode(curState.wallMode);
       firstPersonCeilingRef.current?.updateTheme(curState.theme);
+      if (luxuryStageRef.current) {
+        luxuryStageRef.current.updateTheme(curState.theme);
+        luxuryStageRef.current.alwaysGroup.visible =
+          isTourActive || (activeViewMode === '3d' && (!isHeroScrub || smoothedHeroProgressRef.current >= 0.42));
+      }
       pedestalRef.current?.update(curState.theme, curState.weather, elapsed);
 
       solarBeamCtx.sunDir.copy(solar.sunDir);
@@ -1338,9 +1361,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         built?.syncFixtureLights(st.lights, curState.theme, curState.mepHighlight);
         built?.syncEmbeddedLightStrips(st.lightStrips, curState.theme);
         built?.syncPoolWater?.(elapsed, curState.theme, st.lights);
+        firstPersonCeilingRef.current?.updateSmartState(st);
+        luxuryStageRef.current?.updateSmartState(st);
       };
       if (smartFx) {
-        const holdDark = activeViewMode === '2d' || ((isMorphRunning || isHeroScrub) && morphSmartIgnition < 0.02);
+        const holdDark =
+          !isTourActive &&
+          (activeViewMode === '2d' || ((isMorphRunning || isHeroScrub) && morphSmartIgnition < 0.02));
         // Keep smartFx.root visible always so PointLight pool never drops to 0 and never triggers
         // 130ms full-scene PBR shader recompilation during 2D<->3D transitions (#665).
         if (!smartFx.root.visible) smartFx.root.visible = true;
@@ -1351,7 +1378,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           { holdDark, freezePointLightShadows: isMorphRunning }
         );
         syncBuiltLive(effectiveSmartState);
-        const allowLateFx = !holdDark && (!isHeroScrub || smoothedHeroProgressRef.current >= 0.88);
+        const allowLateFx =
+          isTourActive || (!holdDark && (!isHeroScrub || smoothedHeroProgressRef.current >= 0.88));
         const pRes = poweredResidenceFxRef.current;
         if (pRes) { pRes.root.visible = allowLateFx; if (allowLateFx) pRes.update(effectiveSmartState, dt, elapsed); }
         const carFx = carHomeFxRef.current;
@@ -1487,6 +1515,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       annotationsOverlay.clear();
       disposeBuiltRef(scene, builtRef);
       disposeSubsystemRef(scene, firstPersonCeilingRef);
+      disposeSubsystemRef(scene, luxuryStageRef);
       disposeSubsystemRef(scene, smartEffectsRef);
       disposeSubsystemRef(scene, blueprintMorphRef);
       disposeSubsystemRef(scene, pedestalRef);
@@ -1612,13 +1641,18 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         }
         firstPersonCeilingRef.current?.setActive(true);
         firstPersonCeilingRef.current?.updateTheme('night');
+        luxuryStageRef.current?.setFirstPersonActive(true);
+        luxuryStageRef.current?.updateTheme('night');
         smartEffectsRef.current?.setFirstPersonCeilingMode?.(true);
+        setFpRadarVisible(true);
         onFirstPersonTourModeRef.current?.(true);
       },
       onExitTour: () => {
         firstPersonActiveRef.current = false;
         firstPersonCeilingRef.current?.setActive(false);
+        luxuryStageRef.current?.setFirstPersonActive(false);
         smartEffectsRef.current?.setFirstPersonCeilingMode?.(false);
+        setFpRadarVisible(false);
         setDirectorCameraLock(false);
         onFirstPersonTourModeRef.current?.(false);
       },
@@ -1652,7 +1686,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           ensureStudioEnvReady();
           ensureDeferredReadyRef.current();
         }
-        // 确保从 2D 蓝图或首页入场中途进入漫游时立即落定完整 3D 实体几何
+        // 先触发 tour.start 让 App 保存进入漫游前的真实 heroProgress，再强制落定完整 3D 实体几何
+        tour.start(cam, ctrl.target, cbs);
         if (heroExternalProgressRef.current) heroExternalProgressRef.current.current = 1;
         smoothedHeroProgressRef.current = 1;
         heroVelocityRef.current = 0;
@@ -1663,7 +1698,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         }
         curTranslucentFactorRef.current = 0;
         materialsRef.current?.setTranslucentBlend?.(0);
-        tour.start(cam, ctrl.target, cbs);
         applyPoseNow(true);
         markShadowsDirty();
         markNeedsRender(2600);
@@ -1671,6 +1705,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
       if (cmd.action === 'stop') {
         const saved = tour.stop(cbs);
+        const restoredHeroP = heroExternalProgressRef.current?.current ?? stateRef.current.heroProgress;
+        if (restoredHeroP === null || restoredHeroP >= 0.985) {
+          smoothedHeroProgressRef.current = restoredHeroP ?? 1;
+          heroVelocityRef.current = 0;
+          blueprintMorphRef.current?.skip(builtRef.current, '3d');
+        }
         if (saved) {
           cam.near = saved.near;
           snapCameraPose(cam, ctrl, saved.pos, saved.target, saved.fov, true);
@@ -1694,13 +1734,90 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       } else if (cmd.action === 'seek' && typeof cmd.timeSec === 'number') {
         tour.seekTo(cmd.timeSec, cbs, true);
         applyPoseNow(true);
+      } else if (cmd.action === 'set_mode' && cmd.mode) {
+        tour.setMode(cmd.mode, cbs);
+        applyPoseNow(false);
+      } else if (cmd.action === 'jump_room' && cmd.roomId) {
+        tour.jumpToRoom(cmd.roomId, cbs);
+        applyPoseNow(false);
       }
+      const pNow = tour.getLatestPose();
+      radarRef.current?.updatePose(
+        pNow.position[0],
+        pNow.position[2],
+        Math.atan2(pNow.target[0] - pNow.position[0], -(pNow.target[2] - pNow.position[2])),
+        pNow.fov,
+      );
       markShadowsDirty();
       markNeedsRender(1600);
     };
     onRegisterFirstPersonTour(handleTourControl);
     return () => onRegisterFirstPersonTour(null);
   }, [onRegisterFirstPersonTour, ensureStudioEnvReady, markNeedsRender, markShadowsDirty, setDirectorCameraLock]);
+
+  // 第一人称自由漫游 WASD 步行与指针拖拽 360° 环顾监听（仅漫游激活时绑定，0 常态开销）
+  useEffect(() => {
+    if (!fpRadarVisible) return;
+    const el = containerRef.current;
+    const walkKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!walkKeys.has(e.code)) return;
+      const tour = firstPersonTourRef.current;
+      if (!tour?.isActive() || tour.getMode() !== 'freewalk') return;
+      e.preventDefault();
+      tour.setWalkKey(e.code, true);
+      markNeedsRender(1200);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (!walkKeys.has(e.code)) return;
+      firstPersonTourRef.current?.setWalkKey(e.code, false);
+    };
+    const onBlur = () => {
+      for (const k of walkKeys) firstPersonTourRef.current?.setWalkKey(k, false);
+    };
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+    const onPointerDown = (e: PointerEvent) => {
+      const tour = firstPersonTourRef.current;
+      if (!tour?.isActive() || tour.getMode() !== 'freewalk') return;
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!dragging) return;
+      const tour = firstPersonTourRef.current;
+      if (!tour?.isActive() || tour.getMode() !== 'freewalk') {
+        dragging = false;
+        return;
+      }
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      tour.applyFreeLookDelta(dx, dy);
+      markNeedsRender(800);
+    };
+    const onPointerUp = () => {
+      dragging = false;
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    el?.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      el?.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+    };
+  }, [fpRadarVisible, markNeedsRender]);
 
   const didMountStateSyncRef = useRef(false);
   useEffect(() => {
@@ -1744,8 +1861,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
     disposeBuiltRef(scene, builtRef);
     disposeSubsystemRef(scene, firstPersonCeilingRef);
+    disposeSubsystemRef(scene, luxuryStageRef);
     disposeSubsystemRef(scene, smartEffectsRef);
     firstPersonActiveRef.current = false;
+    setFpRadarVisible(false);
     if (firstPersonTourRef.current) {
       firstPersonTourRef.current.setCompiled(compiled);
     } else {
@@ -1918,8 +2037,19 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         if (!firstPersonCeilingRef.current) {
           const ceiling = createFirstPersonCeilingController(compiled);
           ceiling.updateTheme(stateRef.current.theme);
+          ceiling.updateSmartState(stateRef.current.smartState);
           sceneRef.current.add(ceiling.root);
           firstPersonCeilingRef.current = ceiling;
+        }
+        if (!luxuryStageRef.current) {
+          const luxury = createFirstPersonLuxuryStageController(compiled);
+          luxury.updateTheme(stateRef.current.theme);
+          luxury.updateSmartState(stateRef.current.smartState);
+          if (isHeroScrubInit && smoothedHeroProgressRef.current < 0.18) {
+            luxury.alwaysGroup.visible = false;
+          }
+          sceneRef.current.add(luxury.root);
+          luxuryStageRef.current = luxury;
         }
 
         const cur = stateRef.current;
@@ -2036,6 +2166,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   useEffect(() => {
     if (prevViewDimensionRef.current === viewDimension) return;
     prevViewDimensionRef.current = viewDimension;
+    // 首页滚动 heroScrub 模式下由 heroProgress 驱动 2D<->3D，避免孤立 viewDimension 误触发 exitTo2D
+    if (heroExternalProgressRef.current?.current !== null || stateRef.current.heroProgress !== null) return;
     const morph = blueprintMorphRef.current, camera = cameraRef.current, controls = controlsRef.current;
     if (!morph || !camera || !controls) return;
     prepareStandaloneMorph();
@@ -2298,6 +2430,23 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       </div>
       <svg ref={svgOverlayRef} className="callout-svg" />
       <div ref={labelsContainerRef} className="callout-layer" onClick={handleOverlayClick} />
+      <FirstPersonRadarMinimap
+        ref={radarRef}
+        compiled={compiled}
+        visible={fpRadarVisible}
+        roomJumps={resolveFreeWalkRoomJumps(compiled)}
+        onSelectRoom={(roomId: FirstPersonRoomJumpId) => {
+          const tour = firstPersonTourRef.current;
+          if (!tour?.isActive()) return;
+          tour.jumpToRoom(roomId, {
+            onHudChange: (hud) => onFirstPersonTourHudRef.current?.(hud),
+            onTriggerActSmartState: (actKey, actIndex) => onFirstPersonTourActRef.current?.(actKey, actIndex),
+            onEnterTour: () => {},
+            onExitTour: () => {},
+          });
+          markNeedsRender(1600);
+        }}
+      />
       {!embedHero && morphHud.active && (
         <div className="morph-stage-hud glass-pill" role="status" aria-live="polite">
           <span className="morph-stage-dot" />

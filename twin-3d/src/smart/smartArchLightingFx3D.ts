@@ -107,6 +107,7 @@ export interface ArchLightingFxSubsystem {
   archStripsGroup: THREE.Group;
   accentLightsGroup: THREE.Group;
   noMainLightingGroup: THREE.Group;
+  setFirstPersonMode: (active: boolean) => void;
   mergeStaticMeshes: () => void;
   update: (params: {
     state: SmartHomeState;
@@ -831,6 +832,7 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
   const tmpColorA = new THREE.Color();
   let lastArchLightBg: boolean | null = null;
   let lastNoMainNight: boolean | null = null;
+  let firstPersonMode = false;
 
   const update: ArchLightingFxSubsystem['update'] = ({
     state,
@@ -976,10 +978,12 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
         downlightBaffleMat.opacity = isNight ? 0.24 : 0.3;
       }
 
-      const noMainLensGain = isNight ? 1.72 : isSunset ? 0.96 : isMist ? 0.38 : 0.22;
-      const noMainSlotGain = isNight ? 0.64 : isSunset ? 0.38 : isMist ? 0.15 : 0.09;
-      const noMainBeamGain = isNight ? 0.072 : isSunset ? 0.052 : isMist ? 0.022 : 0.008;
-      const noMainPoolGain = isNight ? 0.45 : isSunset ? 0.28 : isMist ? 0.055 : 0.02;
+      const noMainLensGain = isNight ? (firstPersonMode ? 1.95 : 1.72) : isSunset ? 0.96 : isMist ? 0.38 : 0.22;
+      const noMainSlotGain = isNight ? (firstPersonMode ? 0.42 : 0.64) : isSunset ? 0.38 : isMist ? 0.15 : 0.09;
+      // 第一人称彻底告别刺眼“舞台/KTV 锥形硬光束”，仅留极柔和建筑漫射光晕 + 精致顶面发光微点（#671）
+      const rawBeamGain = isNight ? 0.072 : isSunset ? 0.052 : isMist ? 0.022 : 0.008;
+      const noMainBeamGain = firstPersonMode ? rawBeamGain * 0.12 : rawBeamGain;
+      const noMainPoolGain = isNight ? (firstPersonMode ? 0.24 : 0.45) : isSunset ? 0.28 : isMist ? 0.055 : 0.02;
 
       for (const rig of noMainLightRigs.values()) {
         const stats = roomLightStats.get(rig.roomId);
@@ -1065,6 +1069,9 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
     archStripsGroup,
     accentLightsGroup,
     noMainLightingGroup,
+    setFirstPersonMode: (active: boolean) => {
+      firstPersonMode = active;
+    },
     mergeStaticMeshes,
     update,
     pushInteractivePickables,
