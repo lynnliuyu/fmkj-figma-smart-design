@@ -80,7 +80,7 @@ export const FirstPersonTourHud: React.FC<FirstPersonTourHudProps> = ({
     <div className={`fp-tour-dock ${isHeroEmbed ? 'is-hero' : ''}`}>
       {isFreeWalk && (
         <div className="fp-freewalk-hint" data-slot="fp-freewalk-hint">
-          WASD 移动 · 拖拽环顾
+          WASD 移动 · 拖拽环顾 · 点击或按 E 互动
         </div>
       )}
 

@@ -315,6 +315,7 @@ export class FirstPersonTourRuntime {
     this.elapsedSec = 0;
     this.lastTriggeredCueIdx = -1;
     this.freeWalk.clearKeys();
+    this.freeWalk.clearManualDoors();
     this.latestPose = evaluateFirstPersonTour(this.script, 0);
     callbacks.onExitTour();
     this.emitHud(callbacks, true);
@@ -373,6 +374,15 @@ export class FirstPersonTourRuntime {
   applyFreeLookDelta(dxPx: number, dyPx: number): void {
     if (this.status === 'idle' || this.mode !== 'freewalk') return;
     this.freeWalk.applyLookDelta(dxPx, dyPx);
+  }
+
+  setFreeWalkDoorOpen(openingId: string, open: boolean): void {
+    if (this.status === 'idle' || this.mode !== 'freewalk') return;
+    this.freeWalk.setManualDoorOpen(openingId, open);
+  }
+
+  getFreeWalkDoorOpen(openingId: string): boolean {
+    return this.freeWalk.getDoorOpenState(openingId);
   }
 
   pause(callbacks: FirstPersonTourRuntimeCallbacks): void {

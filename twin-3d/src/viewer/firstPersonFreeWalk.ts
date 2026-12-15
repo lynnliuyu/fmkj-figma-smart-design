@@ -44,7 +44,7 @@ const PASSABLE_ASSETS = new Set([
 const EYE_HEIGHT_M = 1.6;
 const WALK_SPEED_MPS = 2.15;
 const COLLIDER_RADIUS_M = 0.25;
-const DOOR_AUTO_OPEN_RADIUS_M = 1.45;
+const DOOR_AUTO_OPEN_RADIUS_M = 1.18;
 const GLIDE_DURATION_SEC = 0.78;
 
 /** 为 110㎡ / 180㎡ 及通用户型提供毫米级校验的房间一键快跳机位 */
@@ -208,6 +208,8 @@ export class FirstPersonFreeWalkController {
   private pitchRad = -0.05;
   private pressedKeys = new Set<string>();
   private doorState = new Map<string, number>();
+  private manualDoors = new Map<string, boolean>();
+  private suppressAutoOpenUntilMove = false;
 
   private glide: {
     active: boolean;
@@ -242,6 +244,7 @@ export class FirstPersonFreeWalkController {
     this.vel.set(0, 0, 0);
     this.pressedKeys.clear();
     this.glide = null;
+    this.suppressAutoOpenUntilMove = false;
 
     const dx = target[0] - position[0];
     const dy = target[1] - position[1];
@@ -254,6 +257,7 @@ export class FirstPersonFreeWalkController {
   setKey(code: string, pressed: boolean): void {
     if (pressed) {
       this.pressedKeys.add(code);
+      this.suppressAutoOpenUntilMove = false;
       if (this.glide?.active) this.glide = null;
     } else {
       this.pressedKeys.delete(code);
@@ -262,6 +266,21 @@ export class FirstPersonFreeWalkController {
 
   clearKeys(): void {
     this.pressedKeys.clear();
+  }
+
+  /** 手动点击/按 E 开关指定合页门（入户门/室内门），优先级高于近门自动感应 */
+  setManualDoorOpen(openingId: string, open: boolean): void {
+    this.manualDoors.set(openingId, open);
+  }
+
+  getDoorOpenState(openingId: string): boolean {
+    const manual = this.manualDoors.get(openingId);
+    if (manual !== undefined) return manual;
+    return (this.doorState.get(openingId) ?? 0) > 0.35;
+  }
+
+  clearManualDoors(): void {
+    this.manualDoors.clear();
   }
 
   applyLookDelta(deltaXpx: number, deltaYpx: number): void {
@@ -285,6 +304,7 @@ export class FirstPersonFreeWalkController {
     const toPitch = clamp(Math.atan2(dy, horiz), -0.68, 0.72);
 
     this.vel.set(0, 0, 0);
+    this.suppressAutoOpenUntilMove = true;
     this.glide = {
       active: true,
       elapsed: 0,
@@ -411,11 +431,21 @@ export class FirstPersonFreeWalkController {
       }
     }
 
-    // 靠近门洞 1.45m 自动平滑推开门扇
+    // 靠近门洞 1.18m 自动平滑推开门扇（房间快跳滑行与快跳着陆静置时不触发幻影开门，防止多余门扇移出静态合批）；
+    // 若用户手动点击/按 E 切换过该门则始终尊重手动开关态
+    const allowAutoOpen = !this.glide?.active && !this.suppressAutoOpenUntilMove;
     const doorLerp = 1 - Math.exp(-dt * 6.5);
     for (const d of this.hingedDoors) {
       const dist = Math.hypot(this.pos.x - d.cxM, this.pos.z - d.czM);
-      const targetFrac = dist <= DOOR_AUTO_OPEN_RADIUS_M ? 1.24 : 0;
+      const manual = this.manualDoors.get(d.openingId);
+      const targetFrac =
+        manual !== undefined
+          ? manual
+            ? 1.24
+            : 0
+          : allowAutoOpen && dist <= DOOR_AUTO_OPEN_RADIUS_M
+            ? 1.24
+            : 0;
       const prev = this.doorState.get(d.openingId) ?? 0;
       const next = THREE.MathUtils.lerp(prev, targetFrac, doorLerp);
       this.doorState.set(d.openingId, next < 0.005 ? 0 : next);

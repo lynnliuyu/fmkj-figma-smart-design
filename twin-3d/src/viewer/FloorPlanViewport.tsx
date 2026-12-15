@@ -34,9 +34,21 @@ import {
   createFirstPersonLuxuryStageController,
   type FirstPersonLuxuryStageController,
 } from '../smart/firstPersonLuxuryStage3D';
+import type { EeveeDeviceCommand } from '../smart/eeveeBridge';
 import type { FirstPersonTourHudSnapshot, FirstPersonTourSmartCueKey } from '../smart/firstPersonTour';
 import { resolveFreeWalkRoomJumps, type FirstPersonRoomJumpId } from './firstPersonFreeWalk';
 import { FirstPersonRadarMinimap, type FirstPersonRadarHandle } from './FirstPersonRadarMinimap';
+import { FirstPersonReticleOverlay, type FirstPersonReticleHandle } from './FirstPersonReticleOverlay';
+import {
+  buildFreeWalkInteractionPlan,
+  buildFreeWalkSpatialIndex,
+  FREEWALK_CLICK_MAX_DRAG_PX,
+  inferCurrentSceneCycle,
+  resolveFreeWalkTarget,
+  type FreeWalkInteractTarget,
+  type FreeWalkSceneCycleId,
+  type FreeWalkSpatialIndex,
+} from './freeWalkDeviceInteraction';
 import {
   createSmartEffectsController, type SelectedSmartDevice, type SmartEffectsController,
   type SolarBeamContext,
@@ -313,7 +325,15 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const fpCleanRef = useRef(fpClean);
   fpCleanRef.current = fpClean;
   const radarRef = useRef<FirstPersonRadarHandle | null>(null);
+  const reticleRef = useRef<FirstPersonReticleHandle | null>(null);
   const [fpRadarVisible, setFpRadarVisible] = useState(false);
+  const [fpFreeWalkVisible, setFpFreeWalkVisible] = useState(false);
+  const freeWalkSpatialCacheRef = useRef<{ compiled: CompiledFloorPlan; index: FreeWalkSpatialIndex } | null>(null);
+  const freeWalkSceneCycleRef = useRef<FreeWalkSceneCycleId>('home');
+  const freeWalkLocalTogglesRef = useRef<Map<string, boolean>>(new Map());
+  const freeWalkAimedTargetRef = useRef<FreeWalkInteractTarget | null>(null);
+  const freeWalkProbeCenterRef = useRef<(() => void) | null>(null);
+  const freeWalkLastCenterProbeMsRef = useRef(0);
   const [glbSwapSeq, setGlbSwapSeq] = useState(0);
   const glbFadeInsRef = useRef<Array<{ group: THREE.Group; startMs: number; durationMs: number }>>([]);
   const tailGlbRevealQueueRef = useRef<Array<{ itemId: string; glbGroup: THREE.Group; fromCache: boolean }>>([]);
@@ -346,6 +366,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const carHomeFxRef = useRef<CarHomeFxController | null>(null);
   const hoverTipRef = useRef<HTMLDivElement | null>(null);
   const prevSmartStateForPulseRef = useRef<SmartHomeState | null>(null);
+  const suppressNextSmartPulseRef = useRef(false);
   const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
 
   const curSolarHourRef = useRef(effectiveSolarHour);
@@ -722,6 +743,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const onPointerLeave = () => clearHover(120);
     const onPointerMove = (e: PointerEvent) => {
       if (firstPersonActiveRef.current) {
+        if (firstPersonTourRef.current?.getMode() === 'freewalk') return;
         renderer.domElement.style.cursor = 'default';
         clearHover();
         return;
@@ -1156,6 +1178,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         }
         if (tourRuntime) {
           publishGlobalFirstPersonTourState(tourRuntime.getTelemetryState(fpCleanRef.current));
+          if (tourRuntime.getMode() === 'freewalk' && !fpCleanRef.current && now - freeWalkLastCenterProbeMsRef.current >= 120) {
+            freeWalkLastCenterProbeMsRef.current = now;
+            freeWalkProbeCenterRef.current?.();
+          }
         }
       } else if ((!isMorphRunning || camAnimIsDirectorRef.current) && camAnimRef.current.active) {
         const anim = camAnimRef.current;
@@ -1318,7 +1344,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       keyLight.color.lerp(solar.keyColor, lightAlpha);
       keyLight.intensity += (solar.keyIntensity + lightningFlash * 1.9 - keyLight.intensity) * lightAlpha;
 
-      const sleepEnvScale = tourRuntime?.isSleepMoodActive() ? 0.34 : 1;
+      const isFreeWalkDark =
+        isTourActive &&
+        tourRuntime?.getMode() === 'freewalk' &&
+        curState.smartState.lights.every((l) => !l.on || l.brightness <= 8);
+      const sleepEnvScale = tourRuntime?.isSleepMoodActive() || isFreeWalkDark ? 0.34 : 1;
       hemi.color.lerp(solar.hemiSkyColor, lightAlpha);
       hemi.groundColor.lerp(solar.hemiGroundColor, lightAlpha);
       hemi.intensity += (solar.hemiIntensity * sleepEnvScale + lightningFlash * 0.48 - hemi.intensity) * lightAlpha;
@@ -1638,7 +1668,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   useEffect(() => {
     if (!onRegisterFirstPersonTour) return;
     const makeCallbacks = (): FirstPersonTourRuntimeCallbacks => ({
-      onHudChange: (hud) => onFirstPersonTourHudRef.current?.(hud),
+      onHudChange: (hud) => {
+        setFpFreeWalkVisible(hud.active && hud.mode === 'freewalk');
+        onFirstPersonTourHudRef.current?.(hud);
+      },
       onTriggerActSmartState: (actKey, actIndex) => onFirstPersonTourActRef.current?.(actKey, actIndex),
       onEnterTour: () => {
         firstPersonActiveRef.current = true;
@@ -1656,6 +1689,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         luxuryStageRef.current?.setFirstPersonActive(true);
         luxuryStageRef.current?.updateTheme('night');
         smartEffectsRef.current?.setFirstPersonCeilingMode?.(true);
+        freeWalkSceneCycleRef.current = inferCurrentSceneCycle(stateRef.current.smartState);
         setFpRadarVisible(true);
         onFirstPersonTourModeRef.current?.(true);
       },
@@ -1665,6 +1699,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         luxuryStageRef.current?.setFirstPersonActive(false);
         smartEffectsRef.current?.setFirstPersonCeilingMode?.(false);
         setFpRadarVisible(false);
+        setFpFreeWalkVisible(false);
+        freeWalkAimedTargetRef.current = null;
+        freeWalkLocalTogglesRef.current.clear();
+        reticleRef.current?.clear();
+        interactionFxRef.current?.setHoverTarget(null);
+        interactionFxRef.current?.setSelectedTarget(null);
+        suppressNextSmartPulseRef.current = true;
         setDirectorCameraLock(false);
         onFirstPersonTourModeRef.current?.(false);
       },
@@ -1733,7 +1774,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           ctrl.update();
         }
         markShadowsDirty();
-        markNeedsRender(1600);
+        markNeedsRender(2600);
         return;
       }
       if (!tour.isActive()) return;
@@ -1774,18 +1815,163 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     return () => onRegisterFirstPersonTour(null);
   }, [onRegisterFirstPersonTour, ensureStudioEnvReady, markNeedsRender, markShadowsDirty, setDirectorCameraLock]);
 
-  // 第一人称自由漫游 WASD 步行与指针拖拽 360° 环顾监听（仅漫游激活时绑定，0 常态开销）
+  // 第一人称自由漫游 WASD 步行、拖拽 360° 环顾与真实设备准星/点选互动（Issue #671 + #679，仅漫游激活时绑定）
   useEffect(() => {
-    if (!fpRadarVisible) return;
+    if (!fpRadarVisible) {
+      freeWalkProbeCenterRef.current = null;
+      return;
+    }
     const el = containerRef.current;
     const walkKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!walkKeys.has(e.code)) return;
+    const raycaster = new THREE.Raycaster();
+    raycaster.layers.enable(1);
+    raycaster.layers.enable(2);
+    const pointerNdc = new THREE.Vector2();
+    const pickBuf: THREE.Object3D[] = [];
+
+    const getSpatialIndex = (): FreeWalkSpatialIndex => {
+      const curCompiled = stateRef.current.compiled;
+      if (!freeWalkSpatialCacheRef.current || freeWalkSpatialCacheRef.current.compiled !== curCompiled) {
+        freeWalkSpatialCacheRef.current = {
+          compiled: curCompiled,
+          index: buildFreeWalkSpatialIndex(curCompiled),
+        };
+      }
+      return freeWalkSpatialCacheRef.current.index;
+    };
+
+    const pickFreeWalkAtNdc = (ndcX: number, ndcY: number): FreeWalkInteractTarget | null => {
+      const cam = cameraRef.current;
+      const tour = firstPersonTourRef.current;
+      if (!cam || !tour?.isActive() || tour.getMode() !== 'freewalk' || fpCleanRef.current) return null;
+      return resolveFreeWalkTarget({
+        ndcX,
+        ndcY,
+        camera: cam,
+        raycaster,
+        pointerNdc,
+        pickablesBuf: pickBuf,
+        compiled: stateRef.current.compiled,
+        spatialIndex: getSpatialIndex(),
+        built: builtRef.current,
+        smartFx: smartEffectsRef.current,
+        poweredResFx: poweredResidenceFxRef.current,
+        smartState: stateRef.current.smartState,
+        sceneCycleId: freeWalkSceneCycleRef.current,
+        doorOpenLookup: (opId) => tour.getFreeWalkDoorOpen(opId),
+        localToggleStates: freeWalkLocalTogglesRef.current,
+      });
+    };
+
+    const pickFreeWalkAtClient = (clientX: number, clientY: number): FreeWalkInteractTarget | null => {
+      const canvas = rendererRef.current?.domElement;
+      if (!canvas) return null;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+      const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
+      return pickFreeWalkAtNdc(ndcX, ndcY);
+    };
+
+    const applyHoveredTarget = (target: FreeWalkInteractTarget | null, updateCursor: boolean) => {
+      freeWalkAimedTargetRef.current = target;
+      reticleRef.current?.setTarget(
+        target
+          ? {
+              key: target.key,
+              category: target.category,
+              promptText: target.promptText,
+              compactPromptText: target.compactPromptText,
+            }
+          : null,
+      );
+      if (updateCursor && rendererRef.current?.domElement) {
+        rendererRef.current.domElement.style.cursor = target ? 'pointer' : 'grab';
+      }
+      const fx = interactionFxRef.current;
+      if (fx) {
+        if (target?.hostObj) {
+          fx.setHoverTarget(target.hostObj, target.accentColor);
+        } else if (fx.getHoverActive()) {
+          fx.setHoverTarget(null);
+        }
+      }
+    };
+
+    const executeInteraction = (target: FreeWalkInteractTarget, probeClient?: [number, number]) => {
       const tour = firstPersonTourRef.current;
       if (!tour?.isActive() || tour.getMode() !== 'freewalk') return;
-      e.preventDefault();
-      tour.setWalkKey(e.code, true);
-      markNeedsRender(1200);
+      const plan = buildFreeWalkInteractionPlan({
+        target,
+        compiled: stateRef.current.compiled,
+        smartState: stateRef.current.smartState,
+        sceneCycleId: freeWalkSceneCycleRef.current,
+        doorOpenLookup: (opId) => tour.getFreeWalkDoorOpen(opId),
+        localToggleStates: freeWalkLocalTogglesRef.current,
+      });
+      if (plan.commands.length > 0) {
+        const eeveeBridge = (
+          window as Window & {
+            __EEVEE_3D__?: {
+              engine?: { applyLocalTourCommands?: (cmds: ReadonlyArray<EeveeDeviceCommand>) => void };
+            };
+          }
+        ).__EEVEE_3D__;
+        eeveeBridge?.engine?.applyLocalTourCommands?.(plan.commands);
+      }
+      if (plan.manualDoorToggle) {
+        tour.setFreeWalkDoorOpen(plan.manualDoorToggle.openingId, plan.manualDoorToggle.nextOpen);
+      }
+      if (plan.nextSceneCycleId) {
+        freeWalkSceneCycleRef.current = plan.nextSceneCycleId;
+      }
+      if (plan.localToggleKey) {
+        const prev = freeWalkLocalTogglesRef.current.get(plan.localToggleKey) ?? false;
+        freeWalkLocalTogglesRef.current.set(plan.localToggleKey, !prev);
+      }
+      if (target.hostObj && interactionFxRef.current) {
+        interactionFxRef.current.triggerClickPulse(target.hostObj, target.accentColor);
+      }
+      reticleRef.current?.showFeedback(plan.feedbackText, 1800);
+      // 下一帧刷新提示文字以即时体现「开启 ↔ 关闭」最新状态
+      window.requestAnimationFrame(() => {
+        const refreshed = probeClient
+          ? pickFreeWalkAtClient(probeClient[0], probeClient[1]) ?? pickFreeWalkAtNdc(0, 0)
+          : pickFreeWalkAtNdc(0, 0);
+        applyHoveredTarget(refreshed, Boolean(probeClient));
+      });
+      markNeedsRender(1800);
+    };
+
+    let lastMouseHoverMs = 0;
+    let pointerHoverActive = false;
+    freeWalkProbeCenterRef.current = () => {
+      if (pointerHoverActive) return;
+      applyHoveredTarget(pickFreeWalkAtNdc(0, 0), false);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tour = firstPersonTourRef.current;
+      if (!tour?.isActive() || tour.getMode() !== 'freewalk') return;
+      const elTarget = e.target as HTMLElement | null;
+      if (
+        elTarget &&
+        (elTarget.tagName === 'INPUT' || elTarget.tagName === 'TEXTAREA' || elTarget.tagName === 'SELECT' || elTarget.isContentEditable)
+      ) {
+        return;
+      }
+      if (walkKeys.has(e.code)) {
+        e.preventDefault();
+        pointerHoverActive = false;
+        tour.setWalkKey(e.code, true);
+        markNeedsRender(1200);
+        return;
+      }
+      if (e.code === 'KeyE' && !e.repeat && !fpCleanRef.current) {
+        e.preventDefault();
+        const target = pickFreeWalkAtNdc(0, 0) ?? freeWalkAimedTargetRef.current;
+        if (target) executeInteraction(target);
+      }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (!walkKeys.has(e.code)) return;
@@ -1794,34 +1980,92 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const onBlur = () => {
       for (const k of walkKeys) firstPersonTourRef.current?.setWalkKey(k, false);
     };
+
     let dragging = false;
+    let startedOnCanvas = false;
+    let downX = 0;
+    let downY = 0;
     let lastX = 0;
     let lastY = 0;
+    let maxDragPx = 0;
+
     const onPointerDown = (e: PointerEvent) => {
       const tour = firstPersonTourRef.current;
       if (!tour?.isActive() || tour.getMode() !== 'freewalk') return;
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      const canvas = rendererRef.current?.domElement;
+      startedOnCanvas = Boolean(canvas && e.target === canvas);
+      if (!startedOnCanvas) return;
       dragging = true;
+      downX = e.clientX;
+      downY = e.clientY;
       lastX = e.clientX;
       lastY = e.clientY;
+      maxDragPx = 0;
     };
     const onPointerMove = (e: PointerEvent) => {
-      if (!dragging) return;
       const tour = firstPersonTourRef.current;
       if (!tour?.isActive() || tour.getMode() !== 'freewalk') {
         dragging = false;
         return;
       }
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      tour.applyFreeLookDelta(dx, dy);
-      markNeedsRender(800);
+      if (dragging) {
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        const distFromDown = Math.hypot(e.clientX - downX, e.clientY - downY);
+        if (distFromDown > maxDragPx) maxDragPx = distFromDown;
+        if (maxDragPx > FREEWALK_CLICK_MAX_DRAG_PX) {
+          pointerHoverActive = false;
+          if (rendererRef.current?.domElement) rendererRef.current.domElement.style.cursor = 'grabbing';
+          tour.applyFreeLookDelta(dx, dy);
+          markNeedsRender(800);
+        }
+        return;
+      }
+      if (e.pointerType !== 'mouse' || fpCleanRef.current) return;
+      const nowMs = performance.now();
+      if (nowMs - lastMouseHoverMs < 65) return;
+      lastMouseHoverMs = nowMs;
+      const canvas = rendererRef.current?.domElement;
+      if (!canvas || e.target !== canvas) {
+        pointerHoverActive = false;
+        return;
+      }
+      const directHit = pickFreeWalkAtClient(e.clientX, e.clientY);
+      if (directHit) {
+        pointerHoverActive = true;
+        applyHoveredTarget(directHit, true);
+      } else {
+        pointerHoverActive = false;
+        applyHoveredTarget(pickFreeWalkAtNdc(0, 0), true);
+      }
     };
-    const onPointerUp = () => {
+    const onPointerUp = (e: PointerEvent) => {
+      const wasDragging = dragging;
+      const wasCanvas = startedOnCanvas;
+      const finalDist = Math.max(maxDragPx, Math.hypot(e.clientX - downX, e.clientY - downY));
       dragging = false;
+      startedOnCanvas = false;
+      if (!wasDragging || !wasCanvas || fpCleanRef.current) return;
+
+      const tour = firstPersonTourRef.current;
+      if (!tour?.isActive() || tour.getMode() !== 'freewalk') return;
+
+      if (finalDist <= FREEWALK_CLICK_MAX_DRAG_PX) {
+        const hit =
+          pickFreeWalkAtClient(e.clientX, e.clientY) ??
+          (e.pointerType === 'mouse' ? pickFreeWalkAtNdc(0, 0) : null);
+        if (hit) {
+          executeInteraction(hit, [e.clientX, e.clientY]);
+        }
+      } else {
+        // 拖拽旋转结束后立即探测中心准星命中的新设备
+        applyHoveredTarget(pickFreeWalkAtNdc(0, 0), true);
+      }
     };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
@@ -1829,6 +2073,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     return () => {
+      freeWalkProbeCenterRef.current = null;
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
@@ -2346,6 +2591,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   useEffect(() => {
     const prev = prevSmartStateForPulseRef.current;
     prevSmartStateForPulseRef.current = smartState;
+    if (suppressNextSmartPulseRef.current) {
+      suppressNextSmartPulseRef.current = false;
+      return;
+    }
+    if (firstPersonActiveRef.current) return;
     if (prev && prev.activeScene !== smartState.activeScene) {
       breathingPermYieldedRef.current = true;
       breathingActiveRef.current = false;
@@ -2463,6 +2713,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         onClick={handleOverlayClick}
         style={fpClean && fpRadarVisible ? { display: 'none' } : undefined}
       />
+      <FirstPersonReticleOverlay ref={reticleRef} visible={fpFreeWalkVisible && !fpClean} />
       <FirstPersonRadarMinimap
         ref={radarRef}
         compiled={compiled}
@@ -2472,7 +2723,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           const tour = firstPersonTourRef.current;
           if (!tour?.isActive()) return;
           tour.jumpToRoom(roomId, {
-            onHudChange: (hud) => onFirstPersonTourHudRef.current?.(hud),
+            onHudChange: (hud) => {
+              setFpFreeWalkVisible(hud.active && hud.mode === 'freewalk');
+              onFirstPersonTourHudRef.current?.(hud);
+            },
             onTriggerActSmartState: (actKey, actIndex) => onFirstPersonTourActRef.current?.(actKey, actIndex),
             onEnterTour: () => {},
             onExitTour: () => {},

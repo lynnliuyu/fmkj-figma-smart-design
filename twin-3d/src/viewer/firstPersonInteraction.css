@@ -1,0 +1,183 @@
+/* 第一人称自由漫游极简建筑展厅准星、单行毛玻璃微提示与 1.8s 状态反馈（Issue #679） */
+
+.fp-reticle-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 26;
+  overflow: hidden;
+}
+
+.fp-reticle-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  transform: translate(-50%, -50%);
+  background: rgba(255, 252, 245, 0.62);
+  box-shadow: 0 0 0 1px rgba(10, 12, 16, 0.38);
+  transition:
+    width 140ms ease,
+    height 140ms ease,
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.fp-reticle-dot::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  border: 1px solid rgba(232, 199, 138, 0);
+  transform: translate(-50%, -50%) scale(0.72);
+  transition:
+    border-color 160ms ease,
+    transform 160ms ease;
+}
+
+.fp-reticle-dot.is-armed {
+  width: 6px;
+  height: 6px;
+  background: #e8c78a;
+  box-shadow:
+    0 0 8px rgba(232, 199, 138, 0.72),
+    0 0 0 1px rgba(15, 16, 20, 0.42);
+}
+
+.fp-reticle-dot.is-armed::after {
+  border-color: rgba(232, 199, 138, 0.56);
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.fp-interact-prompt {
+  position: absolute;
+  top: calc(50% + 22px);
+  left: 50%;
+  transform: translate(-50%, -4px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(86vw, 440px);
+  padding: 6px 14px;
+  border-radius: 9999px;
+  background: rgba(14, 16, 22, 0.68);
+  border: 1px solid rgba(232, 199, 138, 0.3);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: rgba(252, 248, 240, 0.94);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.015em;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 130ms ease,
+    transform 130ms ease,
+    visibility 130ms ease;
+}
+
+.fp-interact-prompt.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.fp-interact-prompt-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #e8c78a;
+  box-shadow: 0 0 6px rgba(232, 199, 138, 0.78);
+}
+
+.fp-interact-prompt-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fp-interact-prompt-compact {
+  display: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fp-interact-feedback {
+  position: absolute;
+  bottom: 128px;
+  left: 50%;
+  transform: translate(-50%, 6px);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: min(86vw, 380px);
+  padding: 7px 15px;
+  border-radius: 9999px;
+  background: rgba(16, 20, 26, 0.78);
+  border: 1px solid rgba(232, 199, 138, 0.42);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #f9eed8;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease,
+    visibility 160ms ease;
+}
+
+.fp-interact-feedback.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.fp-interact-feedback-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.78);
+}
+
+@media (max-width: 640px) {
+  .fp-interact-prompt {
+    top: calc(50% + 20px);
+    max-width: min(84vw, 320px);
+    padding: 5px 12px;
+    font-size: 12px;
+  }
+
+  .fp-interact-prompt-text {
+    display: none;
+  }
+
+  .fp-interact-prompt-compact {
+    display: inline;
+  }
+
+  .fp-interact-feedback {
+    bottom: 142px;
+    max-width: min(84vw, 320px);
+    padding: 6px 13px;
+    font-size: 12px;
+  }
+}
