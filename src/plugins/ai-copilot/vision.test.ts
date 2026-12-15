@@ -6,6 +6,7 @@ vi.mock('@/lib/ai-vision-models', () => ({ getVisionAiModels: vi.fn(async () => 
 vi.mock('sharp', () => ({ default: vi.fn() }))
 
 import type { AiModelConfig } from './templates'
+import { isVisionCapableModel, VISION_MODEL_RE } from './channels'
 import {
   callVision,
   extractJson,
@@ -50,6 +51,56 @@ describe('visionScore', () => {
 
   it('非视觉模型返回 -1', () => {
     expect(visionScore(model({ id: 'deepseek-chat' }))).toBe(-1)
+    expect(visionScore(model({ id: 'solar-pro' }))).toBe(-1)
+    expect(visionScore(model({ id: 'console-bot' }))).toBe(-1)
+    expect(visionScore(model({ id: 'astral-text' }))).toBe(-1)
+  })
+
+  it('Issue #669: VISION_MODEL_RE 识别 gpt-5/gpt-6/astra/sol/claude-4/claude-5，且 gpt-6.3-astra 为 360 分稳居 #2 跨家族视觉备选', async () => {
+    const { rankModelsForScene } = await import('./server')
+    for (const id of [
+      'gpt-5',
+      'gpt-5-sol',
+      'gpt-6',
+      'gpt-6.3-astra',
+      'astra-pro',
+      'sol-1',
+      'claude-4',
+      'claude-sonnet-4-5',
+      'claude-5',
+    ]) {
+      expect(VISION_MODEL_RE.test(id)).toBe(true)
+      expect(isVisionCapableModel(id)).toBe(true)
+      expect(visionScore(model({ id }))).toBeGreaterThan(0)
+    }
+
+    const neon = model({ id: 'gemini-4-neon', name: 'Gemini 4 Neon' })
+    const gemini4 = model({ id: 'gemini-4', name: 'Gemini 4' })
+    const gemini = model({ id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro' })
+    const astra = model({ id: 'gpt-6.3-astra', name: 'GPT 6.3 Astra' })
+    const qwen4 = model({ id: 'qwen4-max-preview', name: 'Qwen 4 Max' })
+    const qwen37 = model({ id: 'qwen3.7-plus', name: 'Qwen 3.7 Plus' })
+
+    expect(visionScore(neon)).toBe(400)
+    expect(visionScore(gemini4)).toBe(390)
+    expect(visionScore(gemini)).toBe(380)
+    expect(visionScore(astra)).toBe(360)
+    expect(visionScore(qwen4)).toBe(320)
+    expect(visionScore(qwen37)).toBe(300)
+
+    const pool = [qwen37, qwen4, astra, neon]
+    expect(rankVisionModels(pool).map((m) => m.id)).toEqual([
+      'gemini-4-neon',
+      'gpt-6.3-astra',
+      'qwen4-max-preview',
+      'qwen3.7-plus',
+    ])
+    expect(rankModelsForScene(pool, 'vision').map((m) => m.id)).toEqual([
+      'gemini-4-neon',
+      'gpt-6.3-astra',
+      'qwen4-max-preview',
+      'qwen3.7-plus',
+    ])
   })
 })
 
@@ -82,9 +133,19 @@ describe('isHeavyThinkingVisionModel', () => {
     expect(isHeavyThinkingVisionModel(model({ id: 'custom', reasoning: true }))).toBe(true)
   })
 
+  it('gpt-6 / gpt-5 / astra / sol 均识别为重思考视觉模型', () => {
+    expect(isHeavyThinkingVisionModel(model({ id: 'gpt-6.3-astra' }))).toBe(true)
+    expect(isHeavyThinkingVisionModel(model({ id: 'gpt-6' }))).toBe(true)
+    expect(isHeavyThinkingVisionModel(model({ id: 'gpt-5' }))).toBe(true)
+    expect(isHeavyThinkingVisionModel(model({ id: 'gpt-5-sol' }))).toBe(true)
+    expect(isHeavyThinkingVisionModel(model({ id: 'sol-1' }))).toBe(true)
+    expect(isHeavyThinkingVisionModel(model({ id: 'astra-pro' }))).toBe(true)
+  })
+
   it('普通视觉模型和 flash 不算', () => {
     expect(isHeavyThinkingVisionModel(model({ id: 'qwen3.8-flash' }))).toBe(false)
     expect(isHeavyThinkingVisionModel(model({ id: 'qwen-vl-max' }))).toBe(false)
+    expect(isHeavyThinkingVisionModel(model({ id: 'solar-pro' }))).toBe(false)
   })
 })
 
@@ -167,6 +228,64 @@ it.each(['json', 'sse'])('Neon 给足思考预算并正确读取 %s 正文和真
     })
   } finally {
     timer.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('Issue #669: gpt-6.3-astra 省略 temperature、留足 max_tokens，且外部 signal 中断流式读取时不返回截断残文', async () => {
+  const astra = model({ id: 'gpt-6.3-astra', name: 'GPT 6.3 Astra' })
+  const sseBody = [
+    { choices: [{ delta: { content: '{"ok":true}' } }] },
+    { choices: [], usage: { prompt_tokens: 120, completion_tokens: 40 } },
+  ]
+    .map((event) => 'data: ' + JSON.stringify(event))
+    .join('\n\n')
+  const fetchMock = vi.fn(
+    async (_url: string, _init: RequestInit) =>
+      new Response(sseBody, { headers: { 'content-type': 'text/event-stream' } }),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  try {
+    const res = await callVision({
+      models: [astra],
+      images: ['data:image/png;base64,AA=='],
+      prompt: '看图',
+      maxTokens: 2000,
+      temperature: 0.1,
+    })
+    const sentBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as Record<
+      string,
+      unknown
+    >
+    expect(sentBody.stream).toBe(true)
+    expect(sentBody.stream_options).toEqual({ include_usage: true })
+    expect(Number(sentBody.max_tokens)).toBeGreaterThanOrEqual(16_384)
+    expect('temperature' in sentBody).toBe(false)
+    expect(res?.text).toBe('{"ok":true}')
+
+    // 模拟流式中途挂起并收到外部 signal 中断：必须立刻取消读取并返回 null（绝不把残缺 JSON 当成功返回）
+    const externalCtrl = new AbortController()
+    const encoder = new TextEncoder()
+    const hangingStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode('data: {"choices":[{"delta":{"content":"{\\"walls\\": ["}}]}\n\n'),
+        )
+      },
+    })
+    fetchMock.mockResolvedValueOnce(
+      new Response(hangingStream, { headers: { 'content-type': 'text/event-stream' } }),
+    )
+    const pending = callVision({
+      models: [astra],
+      images: ['data:image/png;base64,AA=='],
+      prompt: '看图',
+      signal: externalCtrl.signal,
+      maxAttempts: 1,
+    })
+    setTimeout(() => externalCtrl.abort(new DOMException('Primary timed out', 'TimeoutError')), 15)
+    expect(await pending).toBeNull()
+  } finally {
     vi.unstubAllGlobals()
   }
 })

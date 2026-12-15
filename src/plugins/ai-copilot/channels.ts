@@ -122,7 +122,7 @@ export type VisionCapableModelEntry = {
 }
 
 export const VISION_MODEL_RE =
-  /vl|vision|glm-4v|qvq|omni|doubao.*vision|qwen-?3\.[5-9]|qwen-?4|glm-?5\.[0-9]|gpt-4o|claude-3|gemini|neon/i
+  /vl|vision|glm-4v|qvq|omni|doubao.*vision|qwen-?3\.[5-9]|qwen-?4|glm-?5\.[0-9]|gpt-4o|gpt-?[56]|(?:^|[^a-z])(?:astra|sol)(?:$|[^a-z])|claude-?[345]|claude-(?:sonnet|opus|haiku)-?[45]|gemini|neon/i
 
 export function isVisionCapableModel(apiModelOrId: string | undefined | null): boolean {
   if (!apiModelOrId) return false
@@ -135,6 +135,7 @@ export function visionScore(m: Pick<VisionCapableModelEntry, 'id' | 'apiModel' |
   if (/neon/.test(s)) return 400
   if (/gemini-?4/.test(s)) return 390
   if (/gemini/.test(s)) return 380
+  if (/gpt-?6|(?:^|[^a-z])astra(?:$|[^a-z])/.test(s)) return 360
   if (/qwen-?4/.test(s)) return 320
   if (/qwen-?3\.7-plus/.test(s)) return 300
   if (/qwen-?3\.8(?!.*flash)/.test(s)) return 100
