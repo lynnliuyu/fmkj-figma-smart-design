@@ -34,12 +34,6 @@ import {
   returnProgressAt,
 } from '@/components/home-stage/casa-serra-home'
 import {
-  HOME_BACKDROP_STORAGE_KEY,
-  defaultBackdropForDemo,
-  nextBackdropStyle,
-  parseHomeBackdropStyle,
-} from '@/components/home-stage/gallery-controls'
-import {
   AUTOMATION_SCRIPTS,
   DEFAULT_QUOTE_ECOSYSTEM_ID,
   DELIVERY_PACKAGE_ITEMS,
@@ -566,22 +560,16 @@ describe('stage-data & twin-3d hero URL builder', () => {
     }
   })
 
-  it('首页背景辅助函数支持按户型默认解析、循环切换与 URL 透传 (#636)', () => {
-    expect(HOME_BACKDROP_STORAGE_KEY).toBe('eevee_home_backdrop_style')
-    expect(defaultBackdropForDemo('reference_residence_110')).toBe('city')
-    expect(defaultBackdropForDemo('villa_garage_180')).toBe('garden')
-    expect(nextBackdropStyle('city').id).toBe('garden')
-    expect(nextBackdropStyle('garden').id).toBe('pure')
-    expect(nextBackdropStyle('pure').id).toBe('city')
-    expect(parseHomeBackdropStyle('garden')).toBe('garden')
-    expect(parseHomeBackdropStyle('bad-value')).toBeNull()
-
+  it('首页 URL 构建不再透传已移除的 backdrop 参数 (#663)', () => {
     const src = buildTwin3dIframeSrc({
       mode: 'hero',
       hostOrigin: 'http://localhost:3000',
       plan: 'reference_residence_110',
-      backdrop: 'garden',
+      view: '2d',
+      theme: 'night',
     })
-    expect(src).toContain('backdrop=garden')
+    expect(src).not.toContain('backdrop=')
+    expect(src).toContain('plan=reference_residence_110')
+    expect(src).toContain('theme=night')
   })
 })

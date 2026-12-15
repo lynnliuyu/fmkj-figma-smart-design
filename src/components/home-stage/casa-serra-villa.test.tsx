@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EEVEE_TWIN3D_PROTOCOL_VERSION } from '@/lib/twin3d-payload'
 
 import { CasaSerraHome } from './casa-serra-home'
-import { HOME_BACKDROP_STORAGE_KEY } from './gallery-controls'
 import { resolveHomeDemo } from './villa-stage-data'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -622,39 +621,24 @@ describe('homepage villa example', () => {
     expect(container.querySelector('[aria-haspopup="dialog"]')).not.toBeNull()
   })
 
-  it('顶栏背景开关支持 城市/园林/纯净 自由切换、写入 localStorage 并同步至 3D 视口 (#636)', () => {
-    window.localStorage.removeItem(HOME_BACKDROP_STORAGE_KEY)
+  it('顶栏移除多余「背景」按钮，同时完整保留居中时间、天气、演示、氛围音乐与右侧手机智控入口 (#663)', () => {
     const { frame, postMessage } = renderVilla(RESIDENCE)
     settleOpening(frame, RESIDENCE)
 
-    const btn = container.querySelector<HTMLButtonElement>('.gallery-backdrop')
-    expect(btn).not.toBeNull()
-    expect(btn?.textContent).toContain('城市')
+    // #663: 不再渲染顶栏「背景」切换按钮，也不再下发 eevee:set_backdrop_style
+    expect(container.querySelector('.gallery-backdrop')).toBeNull()
+    expect(postMessage.mock.calls.some(([m]) => m?.kind === 'eevee:set_backdrop_style')).toBe(false)
 
-    // #642: 右侧「智控」触发器使用直观的 Smartphone 手机图标
+    // #655 + #626: 顶栏中央控制仍保留时间、天气、自动播放与氛围背景音乐开关
+    expect(container.querySelector('.gallery-header [data-picker="time"]')).not.toBeNull()
+    expect(container.querySelector('.gallery-weather')).not.toBeNull()
+    expect(container.querySelector('.gallery-play')).not.toBeNull()
+    expect(container.querySelector('.gallery-audio')).not.toBeNull()
+
+    // #642 + #655: 右侧「智控」触发器仍使用 Smartphone 手机图标
     const smartTrigger = container.querySelector<HTMLButtonElement>(
       '[data-action="smart-control-toggle"]',
     )
     expect(smartTrigger?.querySelector('[data-icon="smartphone"]')).not.toBeNull()
-
-    click('.gallery-backdrop')
-    expect(btn?.textContent).toContain('园林')
-    expect(window.localStorage.getItem(HOME_BACKDROP_STORAGE_KEY)).toBe('garden')
-    expect(
-      postMessage.mock.calls.some(
-        ([m]) => m?.kind === 'eevee:set_backdrop_style' && m?.style === 'garden',
-      ),
-    ).toBe(true)
-
-    click('.gallery-backdrop')
-    expect(btn?.textContent).toContain('纯净')
-    expect(window.localStorage.getItem(HOME_BACKDROP_STORAGE_KEY)).toBe('pure')
-    expect(
-      postMessage.mock.calls.some(
-        ([m]) => m?.kind === 'eevee:set_backdrop_style' && m?.style === 'pure',
-      ),
-    ).toBe(true)
-
-    window.localStorage.removeItem(HOME_BACKDROP_STORAGE_KEY)
   })
 })
