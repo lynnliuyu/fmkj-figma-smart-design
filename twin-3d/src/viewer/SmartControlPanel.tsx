@@ -354,7 +354,7 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
               aria-label="收起智控面板"
               title="收起智控面板"
             >
-              <X size={12} aria-hidden="true" />
+              <X size={14} aria-hidden="true" />
             </button>
           </div>
 
@@ -373,18 +373,18 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
                   <span className="sh-ios-island-lens" />
                 </span>
                 <span className="sh-ios-indicators">
-                  <svg className="sh-ios-sig" viewBox="0 0 15 10" width="13" height="9" fill="currentColor">
+                  <svg className="sh-ios-sig" viewBox="0 0 15 10" width="15" height="10" fill="currentColor">
                     <rect x="0" y="6.5" width="2.4" height="3.5" rx="0.7" />
                     <rect x="3.8" y="4.5" width="2.4" height="5.5" rx="0.7" />
                     <rect x="7.6" y="2.2" width="2.4" height="7.8" rx="0.7" />
                     <rect x="11.4" y="0" width="2.4" height="10" rx="0.7" />
                   </svg>
-                  <svg className="sh-ios-wifi" viewBox="0 0 14 10" width="12" height="9" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round">
+                  <svg className="sh-ios-wifi" viewBox="0 0 14 10" width="14" height="10" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round">
                     <path d="M1.2 3.2C4.4 0.4 9.6 0.4 12.8 3.2" />
                     <path d="M3.4 5.8C5.4 4.0 8.6 4.0 10.6 5.8" />
                     <circle cx="7" cy="8.4" r="1.05" fill="currentColor" stroke="none" />
                   </svg>
-                  <svg className="sh-ios-bat" viewBox="0 0 22 11" width="19" height="9.5" fill="none">
+                  <svg className="sh-ios-bat" viewBox="0 0 22 11" width="22" height="11" fill="none">
                     <rect x="0.75" y="0.75" width="18" height="9.5" rx="2.7" stroke="currentColor" strokeWidth="1.2" opacity="0.52" />
                     <rect x="2.4" y="2.4" width="13.5" height="6.2" rx="1.4" fill="currentColor" />
                     <path d="M20.2 3.6V7.4C21.0 7.1 21.5 6.4 21.5 5.5C21.5 4.6 21.0 3.9 20.2 3.6Z" fill="currentColor" opacity="0.55" />

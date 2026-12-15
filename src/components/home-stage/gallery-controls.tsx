@@ -348,49 +348,6 @@ export function SolarTimePicker({
 export type SceneOption = (typeof SCENES)[number]
 
 /**
- * 右侧常驻无框「场景」列表（#595）：取消折叠与下拉浮层，直接纵排展示全部标准全屋场景。
- * 桌面端右对齐呼应上方「智控 / 时间」，以 1.5px 极细竖向指示线标示激活项；
- * 窄屏端自适应为一行紧凑无框横条（可横向平滑滚动且隐藏滚动条，零溢出）。
- */
-export function SceneRailList({
-  options,
-  value,
-  onSelect,
-}: {
-  options: readonly SceneOption[]
-  value: SceneOption
-  onSelect: (option: SceneOption) => void
-}) {
-  return (
-    <section className="gallery-scenes" data-picker="scene" data-slot="scene-rail">
-      <i aria-hidden className="gallery-scenes-rule" />
-      <small className="gallery-scenes-heading" aria-hidden="true">
-        场景
-      </small>
-      <nav aria-label="全屋场景" className="gallery-scene-list" data-slot="scene-list">
-        {options.map((option) => {
-          const active = option.id === value.id
-          return (
-            <button
-              key={option.id}
-              type="button"
-              className="gallery-scene-btn"
-              data-value={option.id}
-              data-scene-id={option.sceneId}
-              aria-pressed={active}
-              title={option.summary}
-              onClick={() => onSelect(option)}
-            >
-              <strong>{option.label}</strong>
-            </button>
-          )
-        })}
-      </nav>
-    </section>
-  )
-}
-
-/**
  * 顶栏无框「天气」：点击即按 晴 → 阴 → 雨 → 雪 循环切换，不再弹出下拉菜单。
  * 纯细线图标 + 文字，无展开箭头。
  */
@@ -658,8 +615,8 @@ export function WechatContactPopover({
 }
 
 /**
- * 方案 B · 顶栏一线无框直显（#579）：左段品牌 + 户型，中段天气（点击即切）/ 演示，
- * 右段报价、微信轻弹窗与下载；时间与场景移至视口右侧无框竖列（GalleryRail）。
+ * 方案 B · 顶栏一线无框直显（#579 / #655）：左段品牌 + 户型，中段居中时间 / 天气 / 背景 / 演示 / 音乐，
+ * 右段报价、微信轻弹窗与下载；右侧纵列极简收口为唯一「全屋智控」手机入口（展开后呈现全尺寸钛金属 iPhone）。
  * 全部为浮于画布之上的纯文字 + 细线图标，零边框、零底板、零实心按钮。
  */
 export function GalleryHeader({
@@ -679,7 +636,7 @@ export function GalleryHeader({
   onWechatOpenChange?: (next: boolean) => void
   desktopAllowed: boolean
   desktopReleases: DesktopReleaseManifest
-  /** 顶栏中段：天气 / 演示 */
+  /** 顶栏中段：时间 / 天气 / 背景 / 演示 / 音乐 */
   children?: ReactNode
 }) {
   return (

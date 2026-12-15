@@ -11,6 +11,7 @@ import {
   Lock,
   LogOut,
   Minus,
+  Moon,
   Plus,
   Shield,
   SlidersHorizontal,
@@ -171,19 +172,20 @@ export const AppleHomeAppView: React.FC<{ vm: SmartPanelViewModel }> = ({ vm }) 
 
         {activeTab === 'overview' && (
           <div className="sh-ah-body" data-panel-tab="overview">
-            {/* 场景 > ：双列柔和圆角长条卡（激活暖白玻璃 + 暖橙图标 / 未激活暗磨砂玻璃） */}
+            {/* 场景 > ：5 套全屋核心场景柔和圆角玻璃卡（上 2 下 3 均衡排布，手机全权控全屋） */}
             {onApplyScene && (
               <>
                 <div className="sh-ah-sec-title">
                   <span>场景</span>
-                  <ChevronRight size={13} aria-hidden="true" />
+                  <ChevronRight size={14} aria-hidden="true" />
                 </div>
                 <div className="sh-ah-scene-grid" role="group" aria-label="家庭场景">
                   {[
-                    { id: 'home' as const, label: '归家欢迎', icon: Home },
-                    { id: 'bright' as const, label: '亲友会客', icon: Sun },
-                    { id: 'cinema' as const, label: '家庭影院', icon: Film },
-                    { id: 'away' as const, label: '离家布防', icon: LogOut },
+                    { id: 'home' as const, label: '归家欢迎', icon: Home, primary: true },
+                    { id: 'bright' as const, label: '亲友会客', icon: Sun, primary: true },
+                    { id: 'cinema' as const, label: '家庭影院', icon: Film, primary: false },
+                    { id: 'night' as const, label: '柔和起夜', icon: Moon, primary: false },
+                    { id: 'away' as const, label: '离家布防', icon: LogOut, primary: false },
                   ].map((sc) => {
                     const Icon = sc.icon;
                     const active = smartState.activeScene === sc.id;
@@ -193,10 +195,10 @@ export const AppleHomeAppView: React.FC<{ vm: SmartPanelViewModel }> = ({ vm }) 
                         type="button"
                         data-scene-id={sc.id}
                         aria-pressed={active}
-                        className={`sh-ah-scene-bar ${active ? 'is-active' : ''}`}
+                        className={`sh-ah-scene-bar ${sc.primary ? 'is-primary' : 'is-compact'} ${active ? 'is-active' : ''}`}
                         onClick={() => onApplyScene(sc.id)}
                       >
-                        <Icon size={15} className={`sh-ah-scene-ico ${active ? 'is-warm' : ''}`} />
+                        <Icon size={sc.primary ? 16 : 14} className={`sh-ah-scene-ico ${active ? 'is-warm' : ''}`} />
                         <span>{sc.label}</span>
                       </button>
                     );

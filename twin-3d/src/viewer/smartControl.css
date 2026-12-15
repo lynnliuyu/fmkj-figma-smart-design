@@ -20,13 +20,14 @@
   position: fixed;
   left: auto;
   right: 24px;
-  top: 78px;
-  width: 312px;
-  max-height: calc(100vh - 120px);
+  top: clamp(4.25rem, 7.2vh, 5rem);
+  width: min(clamp(356px, 25.5vw, 380px), max(310px, calc((100vh - 168px) * 0.525)));
+  height: min(768px, calc(100vh - 128px));
+  max-height: calc(100vh - 128px);
   z-index: 21;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -36,8 +37,8 @@
   color: var(--sh-ink);
   text-shadow: none;
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif;
-  font-size: 12px;
-  line-height: 1.35;
+  font-size: 13px;
+  line-height: 1.38;
   font-variant-numeric: tabular-nums;
   user-select: none;
   pointer-events: auto;
@@ -48,13 +49,14 @@
     transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 嵌入首页 / 无框分享页：与宿主右侧纵列右缘齐平，上避 5 场景、下避 ICP 备案，完整呈现真机 iPhone 机身 */
+/* #655 嵌入首页 / 无框分享页：外部场景移除后整条右侧纵深完全释放，以真机正常尺寸完整呈现钛金属 iPhone（宽 356–380px、高 724px 黄金 1:1.95 比例，右缘与顶栏/ICP 严格对齐，上避顶栏、下避 ICP 备案） */
 .embed-hero .sh-control-deck,
 .hud-frameless .sh-control-deck {
-  right: clamp(1rem, 2.75vw, 2.75rem);
-  top: calc(clamp(5.75rem, 22vh, 14rem) + 120px);
-  width: clamp(298px, 21.5vw, 316px);
-  max-height: min(528px, calc(100vh - clamp(5.75rem, 22vh, 14rem) - 172px));
+  right: clamp(1.25rem, 2.75vw, 3rem);
+  top: clamp(4.25rem, 7.2vh, 5rem);
+  width: min(clamp(356px, 25.5vw, 380px), max(310px, calc((100vh - 168px) * 0.525)));
+  height: min(768px, calc(100vh - 128px));
+  max-height: calc(100vh - 128px);
 }
 
 .sh-control-deck.is-hidden {
@@ -65,6 +67,7 @@
 
 .sh-control-deck.is-collapsed {
   width: auto;
+  height: auto;
   max-width: 256px;
   max-height: none;
   padding: 0;
@@ -230,21 +233,21 @@
 .sh-phone-float-bar {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 4px 3px 3px;
+  gap: 6px;
+  padding: 4px 5px 4px 4px;
   border-radius: 999px;
-  background: rgba(15, 20, 30, 0.72);
+  background: rgba(15, 20, 30, 0.76);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
   flex-shrink: 0;
 }
 
 .sh-control-deck.is-light-surface .sh-phone-float-bar {
-  background: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.84);
   border-color: rgba(15, 23, 42, 0.1);
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
 }
 
 .sh-eco-switcher {
@@ -252,17 +255,17 @@
   min-width: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 2px;
+  gap: 3px;
 }
 
 .sh-eco-option {
-  height: 22px;
-  padding: 0 6px;
+  height: 28px;
+  padding: 0 8px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.78);
   white-space: nowrap;
@@ -276,14 +279,14 @@
 }
 
 .sh-eco-option.is-active {
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.95);
   color: #142236;
   font-weight: 600;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.18);
 }
 
 .sh-control-deck.is-light-surface .sh-eco-option {
-  color: rgba(30, 41, 59, 0.72);
+  color: rgba(30, 41, 59, 0.74);
 }
 
 .sh-control-deck.is-light-surface .sh-eco-option:hover {
@@ -297,8 +300,8 @@
 }
 
 .sh-collapse-btn {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -324,38 +327,38 @@
   color: #0f172a;
 }
 
-/* Bespoke Brushed Titanium iPhone Chassis */
+/* Bespoke Brushed Titanium iPhone Chassis (Full-size iPhone 16 Pro proportions) */
 .sh-iphone-frame {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 7px;
-  border-radius: 40px;
+  padding: 9px;
+  border-radius: 48px;
   background: linear-gradient(148deg, #545a64 0%, #2a2e36 22%, #16181d 56%, #2c3139 84%, #4d535c 100%);
   box-shadow:
-    0 26px 60px rgba(0, 0, 0, 0.56),
-    0 6px 18px rgba(0, 0, 0, 0.34),
+    0 30px 68px rgba(0, 0, 0, 0.58),
+    0 8px 22px rgba(0, 0, 0, 0.36),
     0 0 0 1px rgba(255, 255, 255, 0.2),
-    inset 0 0 0 1.2px rgba(255, 255, 255, 0.14),
-    inset 0 0 0 3.5px #07080b;
+    inset 0 0 0 1.4px rgba(255, 255, 255, 0.14),
+    inset 0 0 0 4.5px #07080b;
 }
 
 .sh-control-deck.is-light-surface .sh-iphone-frame {
   background: linear-gradient(148deg, #eff1f4 0%, #c8cdd5 26%, #9ba2ad 62%, #d7dbe1 88%, #f3f5f8 100%);
   box-shadow:
-    0 24px 54px rgba(15, 23, 42, 0.24),
-    0 6px 16px rgba(15, 23, 42, 0.14),
+    0 28px 60px rgba(15, 23, 42, 0.26),
+    0 8px 20px rgba(15, 23, 42, 0.14),
     0 0 0 1px rgba(15, 23, 42, 0.16),
-    inset 0 0 0 1.2px rgba(255, 255, 255, 0.78),
-    inset 0 0 0 3.5px #0b0c0f;
+    inset 0 0 0 1.4px rgba(255, 255, 255, 0.78),
+    inset 0 0 0 4.5px #0b0c0f;
 }
 
 /* Titanium Side Hardware Buttons (Action / Vol+ / Vol- / Power) */
 .sh-iphone-hw-btn {
   position: absolute;
-  width: 2.5px;
+  width: 3px;
   pointer-events: none;
   background: linear-gradient(180deg, #626873 0%, #343840 50%, #525862 100%);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -367,41 +370,41 @@
 }
 
 .sh-iphone-hw-action {
-  left: -2.5px;
-  top: 56px;
-  height: 17px;
+  left: -3px;
+  top: 74px;
+  height: 22px;
   border-radius: 2px 0 0 2px;
 }
 
 .sh-iphone-hw-vol-up {
-  left: -2.5px;
-  top: 86px;
-  height: 31px;
+  left: -3px;
+  top: 112px;
+  height: 40px;
   border-radius: 2px 0 0 2px;
 }
 
 .sh-iphone-hw-vol-down {
-  left: -2.5px;
-  top: 125px;
-  height: 31px;
+  left: -3px;
+  top: 162px;
+  height: 40px;
   border-radius: 2px 0 0 2px;
 }
 
 .sh-iphone-hw-power {
-  right: -2.5px;
-  top: 98px;
-  height: 45px;
+  right: -3px;
+  top: 128px;
+  height: 58px;
   border-radius: 0 2px 2px 0;
 }
 
-/* Concentric Inner OLED Screen (40px outer - 7px bezel = 33px inner radius) */
+/* Concentric Inner OLED Screen (48px outer - 9px bezel = 39px inner radius) */
 .sh-iphone-screen {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-radius: 33px;
+  border-radius: 39px;
   overflow: hidden;
   box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.08);
 }
@@ -411,8 +414,8 @@
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  height: 29px;
-  padding: 6px 18px 3px;
+  height: 36px;
+  padding: 8px 24px 4px;
   flex-shrink: 0;
   color: #ffffff;
   pointer-events: none;
@@ -420,7 +423,7 @@
 
 .sh-ios-time {
   justify-self: start;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1;
@@ -429,8 +432,8 @@
 .sh-ios-island {
   position: relative;
   justify-self: center;
-  width: 72px;
-  height: 19px;
+  width: 92px;
+  height: 24px;
   border-radius: 999px;
   background: #040406;
   box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
@@ -438,11 +441,11 @@
 
 .sh-ios-island-lens {
   position: absolute;
-  right: 6px;
+  right: 8px;
   top: 50%;
   transform: translateY(-50%);
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   border-radius: 999px;
   background: radial-gradient(circle at 36% 36%, #2b487d 0%, #101b32 54%, #05070c 100%);
   box-shadow: inset 0 0 0 0.5px rgba(130, 174, 240, 0.25);
@@ -452,7 +455,7 @@
   justify-self: end;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 /* iOS Bottom Home Indicator Bar */
@@ -460,14 +463,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 4px 0 6px;
+  padding: 6px 0 8px;
   flex-shrink: 0;
   pointer-events: none;
 }
 
 .sh-ios-home-bar {
-  width: 96px;
-  height: 3.5px;
+  width: 122px;
+  height: 4.5px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.56);
 }
@@ -599,25 +602,25 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 13px 4px;
+  padding: 4px 16px 6px;
   flex-shrink: 0;
 }
 
 .sh-mi-home-title {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-size: 16.5px;
+  gap: 4px;
+  font-size: 20px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   color: #ffffff;
 }
 
 .sh-mi-weather-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 13.5px;
+  gap: 5px;
+  font-size: 15px;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.96);
 }
@@ -630,15 +633,15 @@
 .sh-mi-nav {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 2px 13px 7px;
+  gap: 20px;
+  padding: 2px 16px 9px;
   flex-shrink: 0;
 }
 
 .sh-mi-nav-item {
   position: relative;
-  padding: 2px 0 5px;
-  font-size: 12.5px;
+  padding: 2px 0 6px;
+  font-size: 14px;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.72);
   transition: color 140ms ease;
@@ -659,27 +662,27 @@
   left: 50%;
   bottom: 0;
   transform: translateX(-50%);
-  width: 14px;
-  height: 2.5px;
+  width: 16px;
+  height: 3px;
   border-radius: 999px;
   background: #ffffff;
 }
 
 .sh-mi-scroll {
-  padding: 0 11px 12px;
+  padding: 2px 14px 16px;
 }
 
 .sh-mi-body {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 12px;
 }
 
 /* 4x2 translucent deep-navy status capsules */
 .sh-mi-stat-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 5px;
+  gap: 7px;
 }
 
 .sh-mi-stat-pill {
@@ -688,14 +691,14 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  padding: 7px 2px 6px;
-  border-radius: 12px;
+  gap: 4px;
+  padding: 9px 4px 8px;
+  border-radius: 14px;
   background: rgba(15, 32, 58, 0.34);
   color: rgba(255, 255, 255, 0.96);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 500;
-  line-height: 1.15;
+  line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
   transition: background-color 140ms ease, transform 120ms ease;
@@ -716,10 +719,10 @@
 .sh-mi-stat-pill.has-dot::after {
   content: '';
   position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 4px;
-  height: 4px;
+  top: 6px;
+  right: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.9);
 }
@@ -730,30 +733,35 @@
   text-overflow: ellipsis;
 }
 
-/* Large frosted white scene cards (离家 | 回家 + 影院 | 会客) */
+/* 5-scene balanced frosted white cards: top 2 primary (离家 | 回家) + bottom 3 quick scenes (影院 | 会客 | 起夜) */
 .sh-mi-scene-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .sh-mi-scene-card {
+  grid-column: span 3;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 11px 12px;
-  border-radius: 14px;
+  gap: 10px;
+  padding: 14px 15px;
+  border-radius: 16px;
   background: rgba(255, 255, 255, 0.88);
   color: #1c2532;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
   box-shadow: 0 3px 12px rgba(15, 32, 58, 0.1);
   transition: background-color 140ms ease, transform 120ms ease, box-shadow 140ms ease;
 }
 
 .sh-mi-scene-card.sh-mi-scene-sub {
-  padding: 8px 12px;
-  font-size: 12px;
+  grid-column: span 2;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 8px;
+  border-radius: 14px;
+  font-size: 13px;
   font-weight: 500;
   background: rgba(255, 255, 255, 0.78);
 }
@@ -781,15 +789,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 2px 2px 0;
+  gap: 10px;
+  padding: 3px 2px 0;
 }
 
 .sh-mi-sec-link {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 1px;
+  gap: 2px;
   text-align: left;
   color: #ffffff;
 }
@@ -797,20 +805,20 @@
 .sh-mi-sec-title {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  font-size: 13px;
+  gap: 3px;
+  font-size: 15px;
   font-weight: 600;
   color: #ffffff;
 }
 
 .sh-mi-sec-sub {
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.78);
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.8);
 }
 
 .sh-mi-alloff-btn {
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -832,32 +840,32 @@
 .sh-mi-room-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
+  gap: 9px;
 }
 
 .sh-mi-room-card {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 10px 8px 8px;
-  border-radius: 16px;
+  gap: 9px;
+  padding: 12px 10px 10px;
+  border-radius: 18px;
   background: rgba(246, 250, 254, 0.86);
   box-shadow: 0 3px 12px rgba(15, 32, 58, 0.08);
 }
 
 .sh-mi-room-card.is-lit {
-  background: rgba(255, 255, 255, 0.91);
+  background: rgba(255, 255, 255, 0.92);
 }
 
 .sh-mi-room-head {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   padding: 0 2px;
 }
 
 .sh-mi-room-name {
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 600;
   color: #192230;
   white-space: nowrap;
@@ -866,26 +874,26 @@
 }
 
 .sh-mi-room-sub {
-  font-size: 10px;
+  font-size: 11.5px;
   color: #6b7b8f;
 }
 
 .sh-mi-room-actions {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .sh-mi-room-btn {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   width: 100%;
-  padding: 6px 8px;
-  border-radius: 10px;
+  padding: 8px 10px;
+  border-radius: 11px;
   background: #ffffff;
   color: #243040;
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 500;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
   transition: background-color 130ms ease, transform 110ms ease;
@@ -903,15 +911,15 @@
 .sh-mi-inline-pills {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .sh-mi-glass-pill {
-  padding: 3px 9px;
+  padding: 4px 11px;
   border-radius: 999px;
   background: rgba(15, 32, 58, 0.3);
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 11.5px;
   font-weight: 500;
 }
 
@@ -924,22 +932,22 @@
 .sh-mi-dev-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
+  gap: 9px;
 }
 
 .sh-mi-stack {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 9px;
 }
 
 .sh-mi-dev-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 10px 9px;
-  border-radius: 15px;
-  background: rgba(255, 255, 255, 0.84);
+  gap: 10px;
+  padding: 12px 12px 11px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.85);
   color: #1c2532;
   cursor: pointer;
   box-shadow: 0 2px 8px rgba(15, 32, 58, 0.08);
@@ -958,20 +966,20 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 7px;
 }
 
 .sh-mi-wide-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
 }
 
 .sh-mi-dev-actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .sh-mi-ico-blue {
@@ -987,8 +995,8 @@
 }
 
 .sh-mi-mini-circle {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -1003,8 +1011,8 @@
 }
 
 .sh-mi-pwr {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -1028,12 +1036,12 @@
 .sh-mi-dev-text {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
 }
 
 .sh-mi-dev-name {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
   color: #192230;
   white-space: nowrap;
@@ -1042,7 +1050,7 @@
 }
 
 .sh-mi-dev-sub {
-  font-size: 10px;
+  font-size: 11.5px;
   color: #6b7b8f;
   white-space: nowrap;
   overflow: hidden;
@@ -1053,20 +1061,20 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding-top: 6px;
+  gap: 8px;
+  padding-top: 8px;
   border-top: 1px solid rgba(15, 23, 42, 0.06);
 }
 
 .sh-mi-stepper {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .sh-mi-step-btn {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -1076,9 +1084,9 @@
 }
 
 .sh-mi-temp-val {
-  min-width: 30px;
+  min-width: 34px;
   text-align: center;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   color: #192230;
 }
@@ -1086,15 +1094,15 @@
 .sh-mi-mode-row {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 
 .sh-mi-mode-chip {
-  padding: 3px 7px;
-  border-radius: 8px;
+  padding: 4px 9px;
+  border-radius: 9px;
   background: #edf1f7;
   color: #475569;
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 500;
 }
 
@@ -1145,18 +1153,18 @@
 }
 
 .sh-ah-scroll {
-  padding: 2px 11px 10px;
+  padding: 4px 14px 14px;
 }
 
 .sh-ah-header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding: 0 2px 6px;
+  padding: 2px 2px 8px;
 }
 
 .sh-ah-brand {
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 700;
   letter-spacing: -0.025em;
   color: #ffffff;
@@ -1164,19 +1172,19 @@
 }
 
 .sh-ah-header-meta {
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.8);
+  color: rgba(255, 255, 255, 0.84);
 }
 
 /* Horizontal oval dark frosted glass category pills */
 .sh-ah-cat-strip {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 1px 0 9px;
+  padding: 2px 0 11px;
 }
 
 .sh-ah-cat-strip::-webkit-scrollbar {
@@ -1187,8 +1195,8 @@
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px 5px 8px;
+  gap: 7px;
+  padding: 7px 12px 7px 10px;
   border-radius: 999px;
   background: rgba(24, 32, 46, 0.44);
   backdrop-filter: blur(18px);
@@ -1226,32 +1234,32 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  line-height: 1.15;
+  line-height: 1.18;
 }
 
 .sh-ah-cat-text strong {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   color: #ffffff;
 }
 
 .sh-ah-cat-text small {
-  font-size: 9px;
-  color: rgba(255, 255, 255, 0.74);
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.78);
 }
 
 .sh-ah-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 11px;
 }
 
 .sh-ah-sec-title {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px 2px 0;
-  font-size: 13px;
+  gap: 3px;
+  padding: 3px 2px 0;
+  font-size: 15.5px;
   font-weight: 700;
   color: rgba(255, 255, 255, 0.96);
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.16);
@@ -1267,15 +1275,15 @@
 .sh-ah-inline-actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .sh-ah-seg-pill {
-  padding: 3px 9px;
+  padding: 4px 11px;
   border-radius: 999px;
   background: rgba(28, 34, 44, 0.44);
-  color: rgba(255, 255, 255, 0.88);
-  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 11.5px;
   font-weight: 500;
   border: 1px solid rgba(255, 255, 255, 0.12);
 }
@@ -1286,28 +1294,45 @@
   font-weight: 600;
 }
 
-/* Scenes: 2-col horizontal pill bars */
+/* Scenes: 5 core whole-house scenes in balanced 2+3 frosted glass pill bars */
 .sh-ah-scene-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .sh-ah-scene-bar {
-  height: 40px;
-  padding: 0 11px;
-  border-radius: 13px;
+  grid-column: span 3;
+  height: 46px;
+  padding: 0 13px;
+  border-radius: 15px;
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   background: rgba(34, 38, 46, 0.48);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: rgba(255, 255, 255, 0.95);
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
+  white-space: nowrap;
   transition: background-color 150ms ease, color 150ms ease, transform 110ms ease;
+}
+
+.sh-ah-scene-bar.is-compact {
+  grid-column: span 2;
+  justify-content: center;
+  height: 42px;
+  padding: 0 8px;
+  gap: 5px;
+  font-size: 12.5px;
+}
+
+.sh-ah-scene-bar span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sh-ah-scene-bar:hover {
@@ -1319,7 +1344,7 @@
 }
 
 .sh-ah-scene-bar.is-active {
-  background: rgba(255, 255, 255, 0.91);
+  background: rgba(255, 255, 255, 0.92);
   border-color: rgba(255, 255, 255, 0.65);
   color: #1c1c1e;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
@@ -1337,25 +1362,25 @@
 .sh-ah-bento {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: 54px;
-  gap: 7px;
+  grid-auto-rows: 64px;
+  gap: 9px;
 }
 
 .sh-ah-grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
+  gap: 9px;
 }
 
 .sh-ah-stack {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 9px;
 }
 
 .sh-ah-tile {
   position: relative;
-  border-radius: 15px;
+  border-radius: 18px;
   background: rgba(36, 40, 48, 0.52);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -1370,7 +1395,7 @@
 }
 
 .sh-ah-tile.is-active {
-  background: rgba(255, 255, 255, 0.91);
+  background: rgba(255, 255, 255, 0.92);
   border-color: rgba(255, 255, 255, 0.68);
   color: #1c1c1e;
   box-shadow: 0 5px 16px rgba(0, 0, 0, 0.16);
@@ -1381,18 +1406,18 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 11px 11px 10px;
+  padding: 13px 14px 12px;
 }
 
 .sh-ah-big-top {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 4px;
+  gap: 6px;
 }
 
 .sh-ah-big-temp {
-  font-size: 30px;
+  font-size: 36px;
   font-weight: 700;
   line-height: 0.95;
   letter-spacing: -0.04em;
@@ -1410,12 +1435,12 @@
 .sh-ah-mini-stepper {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 
 .sh-ah-step-btn {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -1432,27 +1457,27 @@
 .sh-ah-tile-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 9px;
-  min-height: 52px;
+  gap: 10px;
+  padding: 10px 11px;
+  min-height: 62px;
 }
 
 .sh-ah-tile-wide {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
+  gap: 10px;
+  padding: 12px 13px;
 }
 
 .sh-ah-wide-head {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
 }
 
 .sh-ah-orb {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -1530,7 +1555,7 @@
 }
 
 .sh-ah-tile-name {
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: inherit;
   white-space: nowrap;
@@ -1539,9 +1564,9 @@
 }
 
 .sh-ah-tile-status {
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.68);
+  color: rgba(255, 255, 255, 0.72);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1552,8 +1577,8 @@
 }
 
 .sh-ah-tune-btn {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -1571,15 +1596,15 @@
 .sh-ah-mode-row {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 5px;
+  gap: 6px;
 }
 
 .sh-ah-mode-pill {
-  height: 24px;
-  border-radius: 8px;
+  height: 28px;
+  border-radius: 9px;
   background: rgba(15, 23, 42, 0.07);
   color: #3a3a3c;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -1593,8 +1618,8 @@
 .sh-ah-tabbar {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  padding: 5px 10px 3px;
+  gap: 6px;
+  padding: 7px 14px 4px;
   background: rgba(20, 26, 36, 0.44);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
@@ -1607,12 +1632,12 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  padding: 4px 6px;
-  border-radius: 11px;
-  font-size: 9.5px;
+  gap: 3px;
+  padding: 5px 8px;
+  border-radius: 12px;
+  font-size: 11px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.66);
+  color: rgba(255, 255, 255, 0.68);
   transition: background-color 140ms ease, color 140ms ease;
 }
 
@@ -1696,8 +1721,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 7px 11px;
+  gap: 10px;
+  padding: 9px 14px;
   background: #1c2733;
   color: #f1f5f9;
   border-bottom: 1px solid #283442;
@@ -1713,12 +1738,12 @@
 .sh-ha-appbar-left {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
 }
 
 .sh-ha-appbar-title {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -1727,15 +1752,15 @@
 .sh-ha-appbar-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
 }
 
 .sh-ha-appbar-tab {
-  padding: 3px 7px;
-  border-radius: 6px;
-  font-size: 11px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: 12.5px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(255, 255, 255, 0.74);
   transition: background-color 130ms ease, color 130ms ease;
 }
 
@@ -1744,23 +1769,23 @@
 }
 
 .sh-ha-appbar-tab.is-active {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.22);
   color: #ffffff;
   font-weight: 600;
 }
 
 .sh-ha-scroll {
-  padding: 9px 10px 12px;
+  padding: 12px 13px 16px;
 }
 
 /* Native HA Badges bar */
 .sh-ha-badges {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-bottom: 8px;
+  padding-bottom: 10px;
 }
 
 .sh-ha-badges::-webkit-scrollbar {
@@ -1771,13 +1796,13 @@
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
+  gap: 5px;
+  padding: 5px 10px;
   border-radius: 999px;
   background: var(--ha-card);
   border: 1px solid var(--ha-border);
   color: var(--ha-ink);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -1808,33 +1833,28 @@
 .sh-ha-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 11px;
 }
 
 .sh-ha-scene-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.sh-ha-scene-row::-webkit-scrollbar {
-  display: none;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .sh-ha-scene-btn {
-  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  padding: 4px 8px;
-  border-radius: 8px;
+  padding: 7px 4px;
+  border-radius: 10px;
   background: var(--ha-card);
   border: 1px solid var(--ha-border);
   color: var(--ha-muted);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .sh-ha-scene-btn.is-active {
@@ -1847,9 +1867,9 @@
 .sh-ha-section-title {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 1px 0;
-  font-size: 12px;
+  gap: 5px;
+  padding: 3px 1px 0;
+  font-size: 14px;
   font-weight: 600;
   color: var(--ha-ink);
 }
@@ -1858,21 +1878,21 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
 }
 
 .sh-ha-inline-actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .sh-ha-txt-btn {
-  padding: 2px 7px;
-  border-radius: 6px;
+  padding: 4px 9px;
+  border-radius: 7px;
   background: var(--ha-btn-bg);
   color: var(--ha-muted);
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 500;
 }
 
@@ -1882,13 +1902,13 @@
   font-weight: 600;
 }
 
-/* Native HA Tile Card (flat 1px border, 12px radius, ZERO outer glow) */
+/* Native HA Tile Card (flat 1px border, 14px radius, ZERO outer glow) */
 .sh-ha-tile {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 9px 10px;
-  border-radius: 12px;
+  gap: 10px;
+  padding: 12px 13px;
+  border-radius: 14px;
   background: var(--ha-card);
   border: 1px solid var(--ha-border);
   color: var(--ha-ink);
@@ -1903,21 +1923,21 @@
 .sh-ha-tile-head {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   min-width: 0;
 }
 
 .sh-ha-tile-compact {
   flex-direction: row;
   align-items: center;
-  gap: 8px;
-  padding: 8px 9px;
+  gap: 10px;
+  padding: 10px 11px;
 }
 
-/* 36px soft pastel icon circle */
+/* 38px soft pastel icon circle */
 .sh-ha-circle {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -1928,8 +1948,8 @@
 }
 
 .sh-ha-circle.is-sm {
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
 }
 
 .sh-ha-circle.is-amber {
@@ -1960,13 +1980,13 @@
 .sh-ha-tile-meta {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
   flex: 1 1 auto;
 }
 
 .sh-ha-tile-name {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--ha-ink);
   white-space: nowrap;
@@ -1975,14 +1995,14 @@
 }
 
 .sh-ha-tile-sub {
-  font-size: 10px;
+  font-size: 11.5px;
   color: var(--ha-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Signature Native HA Thick Rounded Slider (32px height + vertical white bar thumb) */
+/* Signature Native HA Thick Rounded Slider (38px height + vertical white bar thumb) */
 .sh-ha-thick-slider-wrap {
   width: 100%;
   display: flex;
@@ -1994,11 +2014,11 @@
   --ha-slider-track: rgba(242, 190, 62, 0.22);
 
   width: 100%;
-  height: 32px;
+  height: 38px;
   margin: 0;
   appearance: none;
   -webkit-appearance: none;
-  border-radius: 10px;
+  border-radius: 12px;
   background: linear-gradient(
     90deg,
     var(--ha-slider-fill) 0%,
@@ -2018,16 +2038,16 @@
 .sh-ha-thick-slider::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
-  width: 4px;
-  height: 16px;
+  width: 4.5px;
+  height: 20px;
   border-radius: 999px;
   background: #ffffff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.36);
 }
 
 .sh-ha-thick-slider::-moz-range-thumb {
-  width: 4px;
-  height: 16px;
+  width: 4.5px;
+  height: 20px;
   border: 0;
   border-radius: 999px;
   background: #ffffff;
@@ -2038,12 +2058,12 @@
 .sh-ha-grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
+  gap: 9px;
 }
 
 .sh-ha-spark-card {
-  gap: 4px;
-  padding: 9px 10px 6px;
+  gap: 5px;
+  padding: 12px 13px 8px;
   overflow: hidden;
 }
 
@@ -2051,7 +2071,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--ha-muted);
 }
@@ -2059,26 +2079,26 @@
 .sh-ha-spark-val {
   display: flex;
   align-items: baseline;
-  gap: 2px;
+  gap: 3px;
   line-height: 1.05;
 }
 
 .sh-ha-spark-val strong {
-  font-size: 19px;
+  font-size: 22px;
   font-weight: 600;
   color: var(--ha-ink);
   letter-spacing: -0.02em;
 }
 
 .sh-ha-spark-val small {
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--ha-muted);
 }
 
 .sh-ha-sparkline {
-  width: calc(100% + 20px);
-  height: 26px;
-  margin: 2px -10px -6px;
+  width: calc(100% + 26px);
+  height: 32px;
+  margin: 3px -13px -8px;
   color: #f59e0b;
   display: block;
 }
@@ -2091,16 +2111,16 @@
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
-  padding: 3px 4px;
-  border-radius: 8px;
+  gap: 5px;
+  padding: 4px 5px;
+  border-radius: 9px;
   background: var(--ha-btn-bg);
 }
 
 .sh-ha-step-btn {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2110,7 +2130,7 @@
 }
 
 .sh-ha-temp-val {
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--ha-ink);
 }
@@ -2118,15 +2138,15 @@
 .sh-ha-mode-bar {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 5px;
+  gap: 6px;
 }
 
 .sh-ha-mode-btn {
-  height: 24px;
-  border-radius: 7px;
+  height: 28px;
+  border-radius: 8px;
   background: var(--ha-btn-bg);
   color: var(--ha-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -2144,20 +2164,37 @@
   .sh-control-deck,
   .embed-hero .sh-control-deck,
   .hud-frameless .sh-control-deck {
-    right: 10px;
-    left: auto;
+    left: 0;
+    right: 0;
+    margin-inline: auto;
     top: auto;
-    bottom: 64px;
-    width: min(306px, calc(100vw - 20px));
-    max-height: min(60vh, 456px);
+    bottom: 48px;
+    width: min(344px, calc(100vw - 24px));
+    height: min(68vh, 560px);
+    max-height: min(68vh, 560px);
   }
 
   .sh-iphone-frame {
-    padding: 5px;
-    border-radius: 32px;
+    padding: 6px;
+    border-radius: 36px;
   }
 
   .sh-iphone-screen {
-    border-radius: 27px;
+    border-radius: 30px;
+  }
+
+  .sh-ios-statusbar {
+    height: 30px;
+    padding: 6px 18px 3px;
+  }
+
+  .sh-ios-island {
+    width: 76px;
+    height: 20px;
+  }
+
+  .sh-ah-scene-bar.is-compact {
+    padding: 0 5px;
+    font-size: 11.5px;
   }
 }

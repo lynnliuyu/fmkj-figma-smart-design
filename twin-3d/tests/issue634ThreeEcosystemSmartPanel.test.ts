@@ -299,14 +299,17 @@ describe('Issue #634 / #636: 1:1 Authentic Mi Home, Apple Home & Home Assistant 
         onToggleEvCharger: vi.fn(),
       };
 
-      // Overview tab interactive controls
+      // Overview tab interactive controls: verify ALL 5 core whole-house scenes (Issue #655)
       const overviewVm = buildViewModel(engine, { activeTab: 'overview', ...spies });
       const overviewTree = SmartPanelEcoBody({ ecoStyle, vm: overviewVm });
 
-      const sceneBtn = collectElements(overviewTree, (el) => el.props['data-scene-id'] === 'cinema')[0];
-      expect(sceneBtn).toBeDefined();
-      (sceneBtn.props.onClick as () => void)();
-      expect(spies.onApplyScene).toHaveBeenCalledWith('cinema');
+      const expectedScenes = ['home', 'away', 'bright', 'cinema', 'night'] as const;
+      for (const sceneId of expectedScenes) {
+        const sceneBtn = collectElements(overviewTree, (el) => el.props['data-scene-id'] === sceneId)[0];
+        expect(sceneBtn, `${ecoStyle} must expose scene ${sceneId}`).toBeDefined();
+        (sceneBtn.props.onClick as () => void)();
+        expect(spies.onApplyScene).toHaveBeenCalledWith(sceneId);
+      }
 
       const lightControl = collectElements(overviewTree, (el) => el.props['data-device-kind'] === 'light')[0];
       expect(lightControl).toBeDefined();

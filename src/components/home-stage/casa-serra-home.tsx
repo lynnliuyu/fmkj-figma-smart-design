@@ -27,7 +27,6 @@ import {
   HOME_BACKDROP_STORAGE_KEY,
   PlaybackButton,
   SCENES,
-  SceneRailList,
   SmartControlRailButton,
   SolarTimePicker,
   WEATHER,
@@ -623,6 +622,7 @@ export function CasaSerraHome({
         data-curtain-state={curtainState}
         data-proposal-open={proposalOpen}
         data-wechat-open={wechatOpen}
+        data-time-open={activeRailPanel === 'time'}
         data-smart-panel-open={smartPanelOpen}
         data-view-mode={viewMode}
         onWheel={introPhase === 'hold_2d' || introPhase === 'morphing' ? yieldToUser : undefined}
@@ -716,13 +716,30 @@ export function CasaSerraHome({
           desktopAllowed={desktopAllowed}
           desktopReleases={desktopReleases}
         >
-          <section className="gallery-controls" aria-label="天气、演示与氛围音乐">
+          <section className="gallery-controls" aria-label="时间、天气、背景、演示与氛围音乐">
             {!failed && (
               <fieldset
                 className="gallery-controls-stage"
                 disabled={!ready}
-                aria-label="天气、背景与演示"
+                aria-label="时间、天气、背景与演示"
               >
+                <SolarTimePicker
+                  solarHour={solarHour}
+                  open={activeRailPanel === 'time'}
+                  onOpenChange={(next) => {
+                    if (next) {
+                      yieldToUser()
+                      setWechatOpen(false)
+                      if (smartPanelOpen) engine.current?.setSmartPanelOpen(false)
+                      setActiveRailPanel('time')
+                    } else {
+                      setActiveRailPanel((prev) => (prev === 'time' ? null : prev))
+                    }
+                  }}
+                  onPresetSelect={handlePresetTime}
+                  onSolarChange={handleSolarSliderChange}
+                  onSolarChangeEnd={handleSolarSliderEnd}
+                />
                 <WeatherCycleButton weather={weather} onCycle={cycleWeather} />
                 <BackdropCycleButton backdrop={backdropOption} onCycle={cycleBackdrop} />
                 <PlaybackButton
@@ -751,44 +768,12 @@ export function CasaSerraHome({
             className="gallery-rail"
             data-slot="gallery-rail"
             disabled={!ready}
-            aria-label="智控、时间与场景"
-            inert={proposalOpen || viewMode === '2d'}
+            aria-label="全屋智控"
+            inert={proposalOpen || viewMode === '2d' || smartPanelOpen}
           >
             <section className="gallery-rail-actions">
               <SmartControlRailButton open={smartPanelOpen} onToggle={toggleSmartPanel} />
-              <SolarTimePicker
-                solarHour={solarHour}
-                open={activeRailPanel === 'time'}
-                onOpenChange={(next) => {
-                  if (next) {
-                    yieldToUser()
-                    setWechatOpen(false)
-                    if (smartPanelOpen) engine.current?.setSmartPanelOpen(false)
-                    setActiveRailPanel('time')
-                  } else {
-                    setActiveRailPanel((prev) => (prev === 'time' ? null : prev))
-                  }
-                }}
-                onPresetSelect={handlePresetTime}
-                onSolarChange={handleSolarSliderChange}
-                onSolarChangeEnd={handleSolarSliderEnd}
-              />
             </section>
-            <SceneRailList
-              options={SCENES}
-              value={scene}
-              onSelect={(next) => {
-                yieldToUser()
-                setActiveRailPanel((prev) => (prev === 'time' ? null : prev))
-                setScene(next)
-                pushLog({
-                  category: '场景触发',
-                  title: `场景触发 · ${next.label}`,
-                  detail: next.summary,
-                  tone: 'scene',
-                })
-              }}
-            />
           </fieldset>
         )}
         {!failed && <TriggerLogFeed entries={triggerLogs} playing={playing || Boolean(preview)} />}

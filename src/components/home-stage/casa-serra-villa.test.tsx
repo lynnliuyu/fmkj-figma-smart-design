@@ -133,11 +133,6 @@ describe('homepage villa example', () => {
       expect(container.querySelector('main')?.dataset.weather).toBe(value)
       return
     }
-    if (label === '场景') {
-      // #595 场景取消折叠，直接在右侧纵列点击对应场景按钮
-      click(`.gallery-rail [data-slot="scene-list"] [data-value="${value}"]`)
-      return
-    }
     const field = Array.from(container.querySelectorAll<HTMLButtonElement>('.gallery-select')).find(
       (button) => button.querySelector('small')?.textContent === label,
     )!
@@ -145,71 +140,49 @@ describe('homepage villa example', () => {
     click(`[role="listbox"][aria-label="${label}"] [data-value="${value}"]`)
   }
 
-  it('右侧时间弹层支持键盘选择与点击画布收起；5 套场景常驻展开直点切换并顺手收起时间浮层 (#595)', () => {
-    const { frame, postMessage } = renderVilla()
+  it('顶部中央时间弹层支持键盘选择与点击画布收起；外部右侧不再渲染场景列表 (#655)', () => {
+    const { frame } = renderVilla()
     ready(frame)
     const key = (key: string) =>
       act(() => {
         document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
       })
     expect(container.querySelector('select')).toBeNull()
-    // 场景取消折叠：无 aria-haspopup 折叠按钮，5 套场景直接常驻可点击
-    expect(container.querySelector('[data-picker="scene"] [aria-haspopup="listbox"]')).toBeNull()
-    const sceneButtons = container.querySelectorAll<HTMLButtonElement>(
-      '.gallery-rail [data-slot="scene-list"] button',
-    )
-    expect(sceneButtons).toHaveLength(5)
-    expect(Array.from(sceneButtons, (btn) => btn.textContent?.trim())).toEqual([
-      '归家欢迎',
-      '亲友会客',
-      '家庭影院',
-      '柔和起夜',
-      '离家布防',
-    ])
-    expect(sceneButtons[0].getAttribute('aria-pressed')).toBe('true')
+    // #655：外部场景列表已彻底移除，全屋场景收口至钛金属 iPhone 手机内操控
+    expect(container.querySelector('[data-slot="scene-rail"]')).toBeNull()
+    expect(container.querySelector('[data-slot="scene-list"]')).toBeNull()
+    expect(container.querySelector('[data-picker="scene"]')).toBeNull()
+    expect(container.querySelector('.gallery-rail [data-picker="time"]')).toBeNull()
+    expect(container.querySelector('header [data-picker="time"]')).not.toBeNull()
 
-    click('.gallery-rail [data-picker="time"] .gallery-select')
+    click('header [data-picker="time"] .gallery-select')
+    expect(container.querySelector('main')?.dataset.timeOpen).toBe('true')
+    expect(container.querySelector('[data-slot="solar-time-popover"]')).not.toBeNull()
     expect(document.activeElement?.getAttribute('aria-selected')).toBe('true')
     key('ArrowDown')
     key('Enter')
     expect(container.querySelector('main')?.dataset.timeOfDay).toBe('dawn')
+    expect(container.querySelector('main')?.dataset.timeOpen).toBe('false')
     key('ArrowUp')
     key('ArrowUp')
     key('Escape')
     expect(document.activeElement?.getAttribute('aria-expanded')).toBe('false')
     expect(container.querySelector('main')?.dataset.timeOfDay).toBe('dawn')
 
-    // 时间浮层打开时直点常驻场景「家庭影院」：顺手收起时间浮层、切场景、高亮并同步触发日志
-    click('.gallery-rail [data-picker="time"] .gallery-select')
-    expect(container.querySelector('[data-slot="solar-time-popover"]')).not.toBeNull()
-    click('.gallery-rail [data-slot="scene-list"] [data-value="cinema"]')
-    expect(container.querySelector('[data-slot="solar-time-popover"]')).toBeNull()
-    expect(container.querySelector('main')?.dataset.standardScene).toBe('cinema')
-    expect(
-      container
-        .querySelector('.gallery-rail [data-slot="scene-list"] [data-value="cinema"]')
-        ?.getAttribute('aria-pressed'),
-    ).toBe('true')
-    expect(postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'eevee:set_scene', sceneId: 'cinema' }),
-      window.location.origin,
-    )
-    expect(container.querySelector('[data-slot="trigger-log-feed"]')?.textContent).toContain(
-      '场景触发 · 家庭影院',
-    )
-
-    // 再次打开时间浮层并点画布收起
-    click('.gallery-rail [data-picker="time"] .gallery-select')
+    // 再次打开顶栏时间浮层并点画布收起
+    click('header [data-picker="time"] .gallery-select')
     expect(container.querySelectorAll('[role="listbox"]')).toHaveLength(1)
     act(() => {
       frame.contentDocument!.dispatchEvent(new PointerEvent('pointerdown'))
     })
     expect(container.querySelector('[role="listbox"]')).toBeNull()
+    expect(container.querySelector('main')?.dataset.timeOpen).toBe('false')
   })
 
-  it('右侧纵列（智控 / 时间互斥 + 5 场景常驻）在 Esc、报价抽屉、2D 模式与跨帧回传全同步 (#589 / #595)', () => {
+  it('右侧智控与顶栏时间互斥，智控展开时右侧触发器隐退防重叠，Esc / 报价 / 2D 与跨帧全同步 (#655)', () => {
     const { frame, postMessage } = renderVilla()
-    ready(frame)
+    settleOpening(frame)
+    postMessage.mockClear()
     const smartBtn = () =>
       container.querySelector<HTMLButtonElement>(
         '.gallery-rail [data-action="smart-control-toggle"]',
@@ -223,38 +196,43 @@ describe('homepage villa example', () => {
 
     expect(smartBtn().getAttribute('aria-expanded')).toBe('false')
     expect(container.querySelector('main')?.dataset.smartPanelOpen).toBe('false')
+    expect(rail.inert).toBe(false)
 
-    // 点「智控」→ 发 open: true；再点「时间」→ 自动发 open: false 并切到时间浮层
+    // 点「智控」→ 发 open: true 且右侧触发器隐退防遮挡全尺寸 iPhone；再点顶栏「时间」→ 收起手机并展开居中时间浮层
     click('.gallery-rail [data-action="smart-control-toggle"]')
     expect(smartBtn().getAttribute('aria-expanded')).toBe('true')
+    expect(container.querySelector('main')?.dataset.smartPanelOpen).toBe('true')
+    expect(rail.inert).toBe(true)
     expect(sentSmart()).toEqual([true])
 
-    click('.gallery-rail [data-picker="time"] .gallery-select')
+    click('header [data-picker="time"] .gallery-select')
     expect(smartBtn().getAttribute('aria-expanded')).toBe('false')
+    expect(rail.inert).toBe(false)
     expect(container.querySelector('[data-slot="solar-time-popover"]')).not.toBeNull()
     expect(sentSmart()).toEqual([true, false])
 
-    // 在时间浮层打开时点「智控」→ 自动收起时间浮层并打开智控；5 套常驻场景仍可直接切换
+    // 在时间浮层打开时点「智控」→ 自动收起时间浮层并展开手机智控
     click('.gallery-rail [data-action="smart-control-toggle"]')
     expect(container.querySelector('[data-slot="solar-time-popover"]')).toBeNull()
     expect(smartBtn().getAttribute('aria-expanded')).toBe('true')
+    expect(rail.inert).toBe(true)
     expect(sentSmart()).toEqual([true, false, true])
 
-    click('.gallery-rail [data-slot="scene-list"] [data-value="night"]')
-    expect(container.querySelector('main')?.dataset.standardScene).toBe('night')
-
-    // Esc 关闭已展开的智控
+    // Esc 关闭已展开的智控并恢复右侧触发器
     act(() => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
     expect(smartBtn().getAttribute('aria-expanded')).toBe('false')
+    expect(rail.inert).toBe(false)
     expect(sentSmart()).toEqual([true, false, true, false])
 
-    // iframe 内部回传 eevee:smart_panel_state 同步宿主按钮激活态
+    // iframe 内部回传 eevee:smart_panel_state 同步宿主按钮激活态与隐退态
     sendFromFrame(frame, { kind: 'eevee:smart_panel_state', open: true })
     expect(smartBtn().getAttribute('aria-expanded')).toBe('true')
+    expect(rail.inert).toBe(true)
     sendFromFrame(frame, { kind: 'eevee:smart_panel_state', open: false })
     expect(smartBtn().getAttribute('aria-expanded')).toBe('false')
+    expect(rail.inert).toBe(false)
 
     // 打开报价抽屉时同步关闭智控并隐藏右侧纵列
     click('.gallery-rail [data-action="smart-control-toggle"]')
@@ -440,7 +418,7 @@ describe('homepage villa example', () => {
     expect(container.innerHTML).not.toMatch(noPrices)
   })
 
-  it('关闭标注并通过真实 iframe 协议切换四种时间、四种天气和五种场景', () => {
+  it('关闭标注并通过真实 iframe 协议切换四种时间与四种天气', () => {
     const { frame, postMessage } = renderVilla()
     const params = new URL(frame.src).searchParams
     expect(params.get('plan')).toBe(VILLA)
@@ -468,16 +446,6 @@ describe('homepage villa example', () => {
     for (const weather of ['cloudy', 'rain', 'snow', 'clear']) {
       select('天气', weather)
       sent({ kind: 'eevee:set_theme', weather, solarHour: 6.4 })
-    }
-    for (const [key, sceneId] of Object.entries({
-      guest: 'bright',
-      cinema: 'cinema',
-      night: 'night',
-      away: 'away',
-      welcome: 'home',
-    })) {
-      select('场景', key)
-      sent({ kind: 'eevee:set_scene', sceneId })
     }
     sendFromFrame(frame, {
       kind: 'twin:point_selected',
@@ -549,7 +517,7 @@ describe('homepage villa example', () => {
     },
   )
 
-  it.each(['暂停', '时间', '天气', '场景', '报价', '画布', '样板'])(
+  it.each(['暂停', '时间', '天气', '智控', '报价', '画布', '样板'])(
     '升维中途操作%s 后恢复完整 3D 并取消后续帧',
     (action) => {
       const { frame, postMessage } = renderVilla()
@@ -559,7 +527,7 @@ describe('homepage villa example', () => {
       act(() => vi.advanceTimersByTime(2600))
       if (action === '时间') select(action, 'day')
       if (action === '天气') select(action, 'rain')
-      if (action === '场景') select(action, 'away')
+      if (action === '智控') click('.gallery-rail [data-action="smart-control-toggle"]')
       if (action === '报价') click('[aria-haspopup="dialog"]')
       if (action === '暂停') click('[aria-label="暂停播放"]')
       if (action === '样板') click(`[data-demo-select="${RESIDENCE}"]`)
@@ -574,9 +542,7 @@ describe('homepage villa example', () => {
       const count = progress().length
       act(() => vi.advanceTimersByTime(10000))
       expect(progress()).toHaveLength(count)
-      expect(container.querySelector('main')?.dataset.standardScene).toBe(
-        action === '场景' ? 'away' : 'home',
-      )
+      expect(container.querySelector('main')?.dataset.standardScene).toBe('home')
     },
   )
 
@@ -627,7 +593,7 @@ describe('homepage villa example', () => {
     expect(container.innerHTML).not.toMatch(noPrices)
   })
 
-  it('平层剧本等新视口就绪后才依次发出，手选场景取消剩余步骤', () => {
+  it('平层剧本等新视口就绪后才依次发出，手机智控或手动设备操作取消剩余步骤', () => {
     const { frame } = renderVilla()
     ready(frame)
     click('[aria-haspopup="dialog"]')
@@ -643,7 +609,7 @@ describe('homepage villa example', () => {
     ready(residence, RESIDENCE)
     act(() => vi.advanceTimersByTime(1300))
     expect(commands()).toHaveLength(2)
-    select('场景', 'away')
+    sendFromFrame(residence, { kind: 'twin:device_toggled', actionText: '客厅主灯已关闭' })
     act(() => vi.advanceTimersByTime(5000))
     expect(commands()).toHaveLength(2)
   })

@@ -258,27 +258,27 @@ export const MiHomeAppView: React.FC<{ vm: SmartPanelViewModel }> = ({ vm }) => 
               </button>
             </div>
 
-            {/* 两枚超大饱满柔和雾白情景卡：离家 ｜ 回家（+ 影院 / 会客） */}
+            {/* 5 套全屋核心情景：上排两枚超大柔和雾白卡（离家 ｜ 回家），下排三枚常用场景（影院 ｜ 会客 ｜ 起夜） */}
             {onApplyScene && (
               <div className="sh-mi-scene-grid" role="group" aria-label="米家快捷情景">
                 <button
                   type="button"
                   data-scene-id="away"
                   aria-pressed={smartState.activeScene === 'away'}
-                  className={`sh-mi-scene-card ${smartState.activeScene === 'away' ? 'is-active' : ''}`}
+                  className={`sh-mi-scene-card sh-mi-scene-primary ${smartState.activeScene === 'away' ? 'is-active' : ''}`}
                   onClick={() => onApplyScene('away')}
                 >
-                  <LogOut size={16} className="sh-mi-scene-ico" />
+                  <LogOut size={18} className="sh-mi-scene-ico" />
                   <span>离家</span>
                 </button>
                 <button
                   type="button"
                   data-scene-id="home"
                   aria-pressed={smartState.activeScene === 'home'}
-                  className={`sh-mi-scene-card ${smartState.activeScene === 'home' ? 'is-active' : ''}`}
+                  className={`sh-mi-scene-card sh-mi-scene-primary ${smartState.activeScene === 'home' ? 'is-active' : ''}`}
                   onClick={() => onApplyScene('home')}
                 >
-                  <Home size={16} className="sh-mi-scene-ico" />
+                  <Home size={18} className="sh-mi-scene-ico" />
                   <span>回家</span>
                 </button>
                 <button
@@ -288,7 +288,7 @@ export const MiHomeAppView: React.FC<{ vm: SmartPanelViewModel }> = ({ vm }) => 
                   className={`sh-mi-scene-card sh-mi-scene-sub ${smartState.activeScene === 'cinema' ? 'is-active' : ''}`}
                   onClick={() => onApplyScene('cinema')}
                 >
-                  <Film size={14} className="sh-mi-scene-ico" />
+                  <Film size={15} className="sh-mi-scene-ico" />
                   <span>影院</span>
                 </button>
                 <button
@@ -298,8 +298,18 @@ export const MiHomeAppView: React.FC<{ vm: SmartPanelViewModel }> = ({ vm }) => 
                   className={`sh-mi-scene-card sh-mi-scene-sub ${smartState.activeScene === 'bright' ? 'is-active' : ''}`}
                   onClick={() => onApplyScene('bright')}
                 >
-                  <Sun size={14} className="sh-mi-scene-ico" />
+                  <Sun size={15} className="sh-mi-scene-ico" />
                   <span>会客</span>
+                </button>
+                <button
+                  type="button"
+                  data-scene-id="night"
+                  aria-pressed={smartState.activeScene === 'night'}
+                  className={`sh-mi-scene-card sh-mi-scene-sub ${smartState.activeScene === 'night' ? 'is-active' : ''}`}
+                  onClick={() => onApplyScene('night')}
+                >
+                  <Moon size={15} className="sh-mi-scene-ico" />
+                  <span>起夜</span>
                 </button>
               </div>
             )}
