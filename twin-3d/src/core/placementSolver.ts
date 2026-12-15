@@ -514,6 +514,12 @@ const ASSET_FALLBACK_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, readonly str
   [/(?:umbrella|parasol|sombrilla|遮阳伞|太阳伞|悬臂伞|罗马伞)/i, ['patio_umbrella']],
   [/(?:arch[\s_-]*column|structural[\s_-]*column|support[\s_-]*column|\bcolumn\b|\bpillar\b|columna|建筑方柱|支撑方柱|结构柱|露台柱|石材柱|立柱|方柱|柱子)/i, ['arch_column']],
   [/(?:garden[\s_-]*(?:light|lamp)|lawn[\s_-]*(?:light|lamp)|bollard[\s_-]*light|pathway[\s_-]*light|outdoor[\s_-]*(?:light|lamp)|farola|庭院灯|草坪灯|草坪柱灯|户外柱灯|景观灯|步道灯)/i, ['outdoor_garden_light', 'floor_lamp']],
+  // Issue #685: 160㎡ 大平层 5 款高定精模家具关键词优先路由
+  [/(?:screen[\s_-]*partition|fluted[\s_-]*glass[\s_-]*screen|entry[\s_-]*screen|art[\s_-]*screen|长虹玻璃(?:艺术)?(?:屏风|隔断)|玄关(?:艺术)?屏风|透光(?:玻璃)?屏风|艺术屏风)/i, ['screen_partition']],
+  [/(?:bay[\s_-]*window[\s_-]*seat|window[\s_-]*(?:bench|seat|nook)|深飘窗|飘窗(?:软垫|台|卡座|垫)|嵌入式飘窗)/i, ['bay_window_seat']],
+  [/(?:shared[\s_-]*long[\s_-]*desk|sofa[\s_-]*back[\s_-]*desk|long[\s_-]*study[\s_-]*desk|沙发背(?:共享)?(?:学习)?长?桌|共享学习长桌|多人书桌|双人学习长桌)/i, ['shared_long_desk', 'desk_study']],
+  [/(?:glass[\s_-]*display[\s_-]*cabinet|display[\s_-]*cabinet|showcase[\s_-]*cabinet|wine[\s_-]*display|figurine[\s_-]*cabinet|手办展示柜|发光玻璃(?:酒柜|展示柜)|黑玻展示(?:高)?柜|玻璃展示(?:高)?柜|展示高柜|发光酒柜)/i, ['glass_display_cabinet', 'bookshelf']],
+  [/(?:balcony[\s_-]*planter[\s_-]*strip|balcony[\s_-]*planter|linear[\s_-]*planter|阳台(?:整排|连续|石材)?(?:绿植)?花[池槽]|南向阳台花[池槽]|连续石材(?:绿植)?花池)/i, ['balcony_planter_strip', 'raised_garden_bed']],
   [/(?:raised[\s_-]*garden|garden[\s_-]*bed|planter[\s_-]*box|vegetable[\s_-]*bed|flower[\s_-]*bed|jardinera|huerto|种植箱|菜园|花池|花箱)/i, ['raised_garden_bed', 'indoor_planter', 'potted_plant']],
   [/(?:stepping[\s_-]*stones?|garden[\s_-]*pavers?|stone[\s_-]*path|flagstones?|piedras[\s_-]*paso|汀步|石板路|步道石|踏步石)/i, ['stepping_stones']],
   [/(?:(?:outdoor|patio|garden|terrace)[\s_-]*dining[\s_-]*table|teak[\s_-]*table|mesa[\s_-]*exterior|(?:户外|庭院|露台).*餐桌)/i, ['outdoor_dining_table', 'outdoor_table_round', 'dining_table']],

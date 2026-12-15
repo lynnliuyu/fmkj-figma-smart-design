@@ -35,7 +35,7 @@ describe('Issue #648 · 350㎡ 大平层 3 款高频建筑白模（私梯门 / �
       'closet_island',
       'activity_table',
     ]);
-    expect(ALL_ASSETS).toHaveLength(120);
+    expect(ALL_ASSETS).toHaveLength(125);
 
     const expectedSections: Record<string, string> = {
       elevator_door: 'living',

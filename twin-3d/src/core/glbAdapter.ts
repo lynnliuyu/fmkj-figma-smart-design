@@ -520,7 +520,9 @@ export function applyGlbMaterialMode(
       } else {
         const cloned = rawMat.clone();
         if (cloned instanceof THREE.MeshStandardMaterial) {
-          cloned.side = targetSide;
+          if (mapping.doubleSided !== undefined) {
+            cloned.side = targetSide;
+          }
           cloned.shadowSide = THREE.FrontSide;
           if (name.includes('cartire')) {
             cloned.color.setHex(0x16171a);
@@ -545,7 +547,8 @@ export function applyGlbMaterialMode(
             cloned.metalness = 0.08;
             cloned.roughness = 0.16;
           } else {
-            cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 0.55, 0.5);
+            // 完整保留 Blender Cycles 烘焙 AO / Clearcoat / Transmission / Emissive，并确保金属与胡桃木在暗夜/柔光箱下不黑死
+            cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 0.85, 0.85);
           }
           cloned.userData.glbPreservedMultiMaterial = true;
           cloned.needsUpdate = true;
@@ -1057,7 +1060,17 @@ const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.from
   glbSpec('courtyard_tree', 'foliage', true, false),
 ]);
 
+/** Issue #685: Windows 4080 Blender 5.2.3 产线 5 款 160㎡ 大平层高定精模家具（保留原生 PBR + Cycles OptiX AO 通道） */
+const BLENDER_5_FURNITURE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
+  glbSpec('screen_partition', undefined, true, true, { materialMode: 'preserve', doubleSided: true }),
+  glbSpec('bay_window_seat', undefined, false, true, { materialMode: 'preserve' }),
+  glbSpec('shared_long_desk', undefined, false, true, { materialMode: 'preserve' }),
+  glbSpec('glass_display_cabinet', undefined, false, true, { materialMode: 'preserve', doubleSided: true }),
+  glbSpec('balcony_planter_strip', undefined, false, true, { materialMode: 'preserve' }),
+]);
+
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {
   ...Object.assign(DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides, FINAL_APPLIANCE_GLB_OVERRIDES),
   ...DRACO_35_PACK_GLB_OVERRIDES,
+  ...BLENDER_5_FURNITURE_GLB_OVERRIDES,
 };

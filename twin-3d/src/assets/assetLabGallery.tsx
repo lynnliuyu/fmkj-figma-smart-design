@@ -32,14 +32,20 @@ import {
 
 type LabViewMode = 'showcase' | 'catalog' | 'hardware';
 
-function readInitialLabParams(): { view: LabViewMode; hardwareModelId: string | null } {
-  if (typeof window === 'undefined') return { view: 'showcase', hardwareModelId: null };
+function readInitialLabParams(): {
+  view: LabViewMode;
+  hardwareModelId: string | null;
+  catalogModelId: string | null;
+} {
+  if (typeof window === 'undefined') {
+    return { view: 'showcase', hardwareModelId: null, catalogModelId: null };
+  }
   const params = new URLSearchParams(window.location.search);
   const tab = params.get('tab');
   const model = params.get('model');
-  if (tab === 'hardware') return { view: 'hardware', hardwareModelId: model };
-  if (tab === 'catalog') return { view: 'catalog', hardwareModelId: null };
-  return { view: 'showcase', hardwareModelId: model };
+  if (tab === 'hardware') return { view: 'hardware', hardwareModelId: model, catalogModelId: null };
+  if (tab === 'catalog') return { view: 'catalog', hardwareModelId: null, catalogModelId: model };
+  return { view: 'showcase', hardwareModelId: model, catalogModelId: null };
 }
 
 interface Props {
@@ -91,16 +97,18 @@ export function AssetLabGallery({ onExitLab, slotCount, children }: Props) {
       <section className="asset-lab-view" hidden={view !== 'showcase'}>
         {children}
       </section>
-      {view === 'catalog' && <Catalog />}
+      {view === 'catalog' && <Catalog initialModelId={initial.catalogModelId} />}
       {view === 'hardware' && <BlenderHardwareGallery initialModelId={initial.hardwareModelId} />}
     </section>
   );
 }
 
-function Catalog() {
+function Catalog({ initialModelId }: { initialModelId: string | null }) {
   const [query, setQuery] = useState('');
   const [section, setSection] = useState<CatalogSection | 'all'>('all');
-  const [selection, setSelection] = useState(ALL_ASSETS[0]);
+  const [selection, setSelection] = useState(
+    () => (initialModelId ? ALL_ASSETS.find((item) => item.id === initialModelId) : undefined) ?? ALL_ASSETS[0]
+  );
   const groups = filterCatalog(query, section);
   const matches = groups.flatMap((group) => group.assets);
   const index = Math.max(0, matches.indexOf(selection));
@@ -238,6 +246,16 @@ function CatalogStage({
     studio.current?.select(asset, (next) => setLoaded({ id: asset.id, source: next }));
   }, [asset]);
 
+  useEffect(() => {
+    window.__CATALOG_LAB__ = {
+      assetId: asset.id,
+      source,
+    };
+    return () => {
+      delete window.__CATALOG_LAB__;
+    };
+  }, [asset.id, source]);
+
   return (
     <main className="catalog-stage" data-slot="catalog-stage" data-asset-id={asset.id} data-source={source}>
       <header>
@@ -306,6 +324,10 @@ function CatalogStage({
 
 declare global {
   interface Window {
+    __CATALOG_LAB__?: {
+      assetId: string;
+      source: ModelSource;
+    };
     __BLENDER_HARDWARE_LAB__?: {
       telemetry: HardwareStudioTelemetry;
       catalogIds: string[];
@@ -388,7 +410,7 @@ function BlenderHardwareGallery({ initialModelId }: { initialModelId: string | n
         <section className="asset-lab-list">
           <section className="asset-lab-group">
             <h2 className="asset-lab-group-title">
-              智能中控与墙壁开关 · {BLENDER_HARDWARE_GLBS.length}
+              智能中控 · 开关 · 窗帘电机 · {BLENDER_HARDWARE_GLBS.length}
             </h2>
             <section className="asset-lab-group-items">
               {BLENDER_HARDWARE_GLBS.map((item) => {

@@ -514,6 +514,50 @@ export const FURNITURE_FOOTPRINT_SPECS: Partial<
     maxWidth: 3600,
     maxDepth: 1300,
   },
+  // Issue #685: 5 款 160㎡ 大平层 Blender 高定精模家具真实平面尺度与区间护栏
+  screen_partition: {
+    width: 1200,
+    depth: 140,
+    minWidth: 800,
+    minDepth: 80,
+    maxWidth: 2400,
+    maxDepth: 280,
+  },
+  bay_window_seat: {
+    width: 2200,
+    depth: 900,
+    minWidth: 1200,
+    minDepth: 520,
+    maxWidth: 3600,
+    maxDepth: 1250,
+    wallBacked: true,
+  },
+  shared_long_desk: {
+    width: 2600,
+    depth: 720,
+    minWidth: 1800,
+    minDepth: 580,
+    maxWidth: 3800,
+    maxDepth: 1000,
+  },
+  glass_display_cabinet: {
+    width: 1200,
+    depth: 420,
+    minWidth: 750,
+    minDepth: 320,
+    maxWidth: 2400,
+    maxDepth: 620,
+    wallBacked: true,
+  },
+  balcony_planter_strip: {
+    width: 3200,
+    depth: 450,
+    minWidth: 1200,
+    minDepth: 320,
+    maxWidth: 6000,
+    maxDepth: 750,
+    wallBacked: true,
+  },
 }
 
 const OUTDOOR_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>(['terrace', 'porch', 'balcony', 'pool'])
@@ -532,6 +576,7 @@ const OUTDOOR_ASSET_IDS = new Set<string>([
   'outdoor_garden_light',
   'raised_garden_bed',
   'stepping_stones',
+  'balcony_planter_strip',
 ])
 const WALL_MOUNTED_ASSET_IDS = new Set<string>([
   'tv_wall',
