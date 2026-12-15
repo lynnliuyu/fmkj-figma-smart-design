@@ -668,6 +668,7 @@ export function createSmartEffectsController(
     downlightBeamTex,
   });
   root.add(archLightingFx.archStripsGroup);
+  root.add(archLightingFx.accentLightsGroup);
   root.add(archLightingFx.noMainLightingGroup);
 
   // =========================================================================
@@ -735,7 +736,23 @@ export function createSmartEffectsController(
 
   let initialized = false;
   let lastAcLightBg: boolean | null = null;
+  let wasHoldDark = false;
+  let wasPointShadowsFrozen = false;
   const baseboardTrack = createScalarEaseTrack(0, LIGHT_TRANSITION_DURATION_SEC);
+  const visualOnlyGroups: THREE.Object3D[] = [
+    baseboardGroup,
+    curtainsGroup,
+    acGroup,
+    securityFx.securityGroup,
+    modelSpecialsFx.deviceSpecialsGroup,
+    solarBeamsGroup,
+    archLightingFx.archStripsGroup,
+    archLightingFx.noMainLightingGroup,
+    floorHeatingFx.root,
+    wifiCoverageFx.hardwareLedGroup,
+    wifiCoverageFx.hardwareHaloGroup,
+    wifiCoverageFx.coverageGroup,
+  ];
 
   const update: SmartEffectsController['update'] = (
     state,
@@ -745,8 +762,47 @@ export function createSmartEffectsController(
     cutWallIds,
     solar,
     wifiCoverageVisible = true,
-    qualityTier
+    qualityTier,
+    morphOpts
   ) => {
+    const holdDark = Boolean(morphOpts?.holdDark);
+    const freezePointLightShadows = Boolean(morphOpts?.freezePointLightShadows);
+    if (holdDark) {
+      wasHoldDark = true;
+      for (const grp of visualOnlyGroups) grp.visible = false;
+      for (const rig of roomLightRigs) {
+        if (rig.pointLight) {
+          rig.pointLight.intensity = 0;
+          if (rig.pointLight.castShadow && freezePointLightShadows) {
+            rig.pointLight.shadow.autoUpdate = false;
+            rig.pointLight.shadow.needsUpdate = false;
+            wasPointShadowsFrozen = true;
+          }
+        }
+        if (rig.floorPoolMesh) rig.floorPoolMesh.visible = false;
+        if (rig.ceilingHaloMesh) rig.ceilingHaloMesh.visible = false;
+      }
+      for (const child of archLightingFx.accentLightsGroup.children) {
+        if (child instanceof THREE.PointLight) child.intensity = 0;
+      }
+      for (const child of modelSpecialsFx.tvGroup.children) {
+        let hasPointLight = false;
+        for (const sub of child.children) {
+          if (sub instanceof THREE.PointLight) {
+            sub.intensity = 0;
+            hasPointLight = true;
+          }
+        }
+        if (!hasPointLight) {
+          child.visible = false;
+        }
+      }
+      return;
+    }
+    if (wasHoldDark) {
+      wasHoldDark = false;
+      for (const grp of visualOnlyGroups) grp.visible = true;
+    }
     if (!heroMode && qualityTier !== undefined) {
       const nextBudget = resolveRoomShadowBudget(qualityTier);
       if (
@@ -865,7 +921,17 @@ export function createSmartEffectsController(
       }
     }
 
-    if (activeShadowBudget.maxShadowLights > 0 && isDark) {
+    if (freezePointLightShadows) {
+      // During active 2D<->3D morph: freeze castShadow assignment & pause 6-face cubemap shadow passes
+      // so NUM_POINT_LIGHT_SHADOWS stays invariant and no mid-morph 33ms cubemap bake drops occur (#665).
+      wasPointShadowsFrozen = true;
+      for (const rig of roomLightRigs) {
+        if (rig.pointLight && rig.pointLight.castShadow) {
+          rig.pointLight.shadow.autoUpdate = false;
+          rig.pointLight.shadow.needsUpdate = false;
+        }
+      }
+    } else if (activeShadowBudget.maxShadowLights > 0 && isDark) {
       shadowCandidates.length = 0;
       for (const rig of roomLightRigs) {
         if (rig.pointLight && rig.pointLight.visible && (rig.targetFactor > 0 || rig.currentIntensity > 0.05)) {
@@ -886,11 +952,20 @@ export function createSmartEffectsController(
         if (!rig.pointLight) continue;
         const shouldCast = shadowWinnerIds.has(rig.roomId);
         if (rig.pointLight.castShadow !== shouldCast) rig.pointLight.castShadow = shouldCast;
+        if (wasPointShadowsFrozen && shouldCast) {
+          rig.pointLight.shadow.autoUpdate = true;
+          rig.pointLight.shadow.needsUpdate = true;
+        }
       }
+      wasPointShadowsFrozen = false;
     } else {
       for (const rig of roomLightRigs) {
-        if (rig.pointLight && rig.pointLight.castShadow) rig.pointLight.castShadow = false;
+        if (rig.pointLight) {
+          if (rig.pointLight.castShadow) rig.pointLight.castShadow = false;
+          if (wasPointShadowsFrozen) rig.pointLight.shadow.autoUpdate = true;
+        }
       }
+      wasPointShadowsFrozen = false;
     }
 
     // 6. 窗帘

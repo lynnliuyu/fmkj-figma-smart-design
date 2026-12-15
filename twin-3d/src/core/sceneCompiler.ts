@@ -371,6 +371,10 @@ export interface BuiltThreeFloorPlan {
   ) => void;
   /** 3D 落定静态合批开关：在 p >= 0.96 全屋成型态按材质跨件合批为 ~15 个 Draw Calls，滚回演进态即时恢复单件动画 */
   setSettledBatchEnabled?: (enabled: boolean) => void;
+  /** 开场加载幕布下提前构建并缓存落定静态合批（不改变可见性与 toggleCount），彻底消除 p=1.0 同步合并 67–83ms 卡顿（#665） */
+  prewarmSettledBatch?: () => void;
+  /** 返回缓存的静态合批容器供 renderer.compile 提前预编译 Uber PBR 着色器 */
+  getSettledBatchGroup?: () => THREE.Group | null;
   /** 主题或半透明态变化后刷新落定合批的 PBR 顶点色缓存（零影响稳态巡航切换计数） */
   invalidateSettledBatch?: () => void;
   /** 返回当前静态合批状态与状态切换次数（供性能回归探针监测切场景/切机位零拆散） */
@@ -2032,6 +2036,14 @@ export function buildThreeFloorPlan(
     },
     setSettledBatchEnabled(enabled) {
       setSettledBatchEnabledInternal(enabled);
+    },
+    prewarmSettledBatch() {
+      if (settledBatchActive || settledBatchGroup) return;
+      setSettledBatchEnabledInternal(true, true);
+      setSettledBatchEnabledInternal(false, true);
+    },
+    getSettledBatchGroup() {
+      return settledBatchGroup;
     },
     invalidateSettledBatch() {
       invalidateSettledBatchVisuals();

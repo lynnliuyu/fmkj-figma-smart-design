@@ -59,6 +59,10 @@ export interface BlueprintMorphController {
   getViewMode: () => ViewDimensionMode;
   getStatus: () => BlueprintMorphStatus;
   getLaserScanlineState: () => LaserScanlineState;
+  /** 提前将当前主题 4K 2D 平面图纹理上传至 GPU 并生成 mipmap，消除首次 3D→2D 切入 125ms 长任务（#665） */
+  prewarmTextures?: (renderer: THREE.WebGLRenderer, theme: StudioTheme) => number;
+  /** 返回 2D 图纸网格列表，供 precompileCurrentScene 预编译着色器 */
+  getSheetMeshes?: () => THREE.Mesh[];
   update: (
     dt: number,
     theme: StudioTheme,
@@ -964,6 +968,25 @@ export function createBlueprintMorphController(
     root.clear();
   };
 
+  const prewarmTextures = (renderer: THREE.WebGLRenderer, theme: StudioTheme): number => {
+    syncThemePalette(theme);
+    const isDark = theme === 'night';
+    const activeTex = isDark ? darkPlanTex : lightPlanTex;
+    let uploaded = 0;
+    if (activeTex && typeof renderer.initTexture === 'function') {
+      try {
+        renderer.initTexture(activeTex);
+        uploaded += 1;
+      } catch {
+        /* headless WebGL mock */
+      }
+    }
+    return uploaded;
+  };
+
+  const getSheetMeshes = (): THREE.Mesh[] =>
+    paperStyle === 'apple' ? [normSheetMesh] : [sheetMesh];
+
   return {
     root, enter3D, exitTo2D, start, skip,
     getPlanCameraPose: () => ({ pos: planCamPos.clone(), target: planTarget.clone(), fov: planFov }),
@@ -971,6 +994,8 @@ export function createBlueprintMorphController(
     getViewMode: () => viewMode,
     getStatus: () => lastStatus,
     getLaserScanlineState: () => laserScanline.getState(),
+    prewarmTextures,
+    getSheetMeshes,
     update, applyHeroProgress, dispose,
   };
 }
