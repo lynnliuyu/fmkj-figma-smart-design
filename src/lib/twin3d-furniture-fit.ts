@@ -1,4 +1,10 @@
-import type { SupportedTwin3dFurnitureAssetId } from '@/lib/twin3d-assets'
+import { OUTDOOR_TWIN3D_ASSET_IDS, type SupportedTwin3dFurnitureAssetId } from '@/lib/twin3d-assets'
+import {
+  buildOpeningSpans,
+  polygonAreaMm2,
+  polygonBounds,
+  type OpeningSpan2D,
+} from '@/lib/twin3d-geometry'
 import type {
   Twin3dFurnitureSpec,
   Twin3dOpeningSpec,
@@ -17,567 +23,107 @@ export interface FurnitureFootprintDim {
   wallBacked?: boolean
 }
 
+type FootprintTuple = readonly [
+  width: number,
+  depth: number,
+  minWidth: number,
+  minDepth: number,
+  maxWidth: number,
+  maxDepth: number,
+  wallBacked?: 1,
+]
+
+const FOOTPRINT_TABLE: Partial<Record<SupportedTwin3dFurnitureAssetId, FootprintTuple>> = {
+  bed_master_king: [2000, 2200, 1500, 1900, 2400, 2500, 1],
+  bed_double: [1900, 2150, 1400, 1900, 2400, 2400, 1],
+  bed_guest_minimal: [1850, 2150, 1200, 1850, 2200, 2400, 1],
+  bed_single: [1050, 2000, 850, 1800, 1500, 2200, 1],
+  nightstand: [480, 420, 320, 300, 800, 550, 1],
+  wardrobe: [1800, 540, 700, 420, 4200, 750, 1],
+  wardrobe_l_corner: [1400, 1400, 900, 900, 2800, 2800, 1],
+  bed_bench: [1200, 420, 750, 320, 1800, 550],
+  desk_study: [1350, 620, 800, 450, 3000, 900, 1],
+  office_chair: [580, 580, 450, 450, 750, 750],
+  bookshelf: [1100, 350, 500, 240, 2400, 520, 1],
+  dressing_table: [1000, 450, 650, 360, 1600, 600, 1],
+  sofa_3seat: [2100, 880, 1400, 720, 3200, 1150, 1],
+  sofa_curved: [2400, 1050, 1600, 850, 4000, 1600, 1],
+  sofa_l_shape: [2600, 1550, 1800, 1200, 3800, 2200, 1],
+  armchair: [780, 780, 600, 600, 1050, 1050],
+  coffee_table_rect: [1150, 620, 650, 420, 1800, 1000],
+  coffee_table_round_set: [950, 750, 600, 500, 1400, 1200],
+  side_table_round: [450, 450, 320, 320, 750, 750],
+  tv_console: [1800, 420, 1000, 320, 3200, 580, 1],
+  sideboard: [1400, 420, 700, 320, 2600, 580, 1],
+  entry_cabinet: [1200, 380, 650, 300, 2600, 500, 1],
+  shoe_bench: [900, 380, 550, 300, 1600, 480, 1],
+  dining_table: [1600, 880, 1000, 700, 2800, 1200],
+  dining_table_round: [1250, 1250, 850, 850, 1800, 1800],
+  dining_chair: [460, 480, 380, 400, 620, 620],
+  bathtub: [1650, 760, 1250, 660, 2000, 1050, 1],
+  bathroom_vanity: [850, 480, 480, 380, 1800, 620, 1],
+  double_vanity: [1450, 500, 1100, 420, 2400, 650, 1],
+  toilet_standard: [400, 660, 340, 560, 500, 760, 1],
+  shower_set: [850, 850, 650, 650, 1400, 1400],
+  shower_enclosure: [950, 950, 750, 750, 1600, 1400, 1],
+  washer_dryer: [600, 600, 500, 480, 750, 750, 1],
+  wall_boiler: [480, 320, 350, 220, 700, 450, 1],
+  fridge_double: [900, 700, 580, 580, 1200, 850, 1],
+  kitchen_base_cabinet: [1100, 600, 400, 450, 3600, 800, 1],
+  kitchen_sink_cabinet: [900, 600, 550, 480, 1800, 750, 1],
+  kitchen_stove_cabinet: [900, 600, 550, 480, 1600, 750, 1],
+  kitchen_tall_cabinet: [650, 600, 450, 480, 1200, 750, 1],
+  kitchen_island: [1800, 880, 1000, 650, 3200, 1300],
+  staircase_u_shape: [2200, 3000, 1100, 1100, 4000, 4800],
+  staircase_straight: [1050, 3200, 750, 1600, 1800, 5200],
+  car_sedan: [1850, 4600, 1650, 4000, 2250, 5400],
+  pantry_shelving: [1200, 450, 600, 320, 2800, 650, 1],
+  entry_steps: [1800, 1100, 900, 600, 4200, 2200, 1],
+  swimming_pool: [6000, 3500, 2400, 1800, 14000, 9000],
+  garage_door_double: [5000, 260, 4200, 120, 6400, 500, 1],
+  patio_umbrella: [2400, 2400, 1400, 1400, 3800, 3800],
+  arch_column: [420, 420, 240, 240, 900, 900],
+  outdoor_garden_light: [260, 260, 150, 150, 600, 600],
+  raised_garden_bed: [2200, 900, 800, 450, 6000, 2600],
+  stepping_stones: [1800, 800, 600, 400, 6500, 3000],
+  island_dining_combo: [2800, 900, 1800, 720, 4200, 1250],
+  mirror_cabinet: [900, 160, 500, 120, 1800, 220, 1],
+  elevator_door: [1360, 180, 950, 110, 2200, 320, 1],
+  closet_island: [1650, 820, 950, 580, 2800, 1250],
+  activity_table: [2200, 960, 1500, 720, 3600, 1300],
+  // Issue #685: 5 款 160㎡ 大平层 Blender 高定精模家具真实平面尺度与区间护栏
+  screen_partition: [1200, 140, 800, 80, 2400, 280],
+  bay_window_seat: [2200, 900, 1200, 520, 3600, 1250, 1],
+  shared_long_desk: [2600, 720, 1800, 580, 3800, 1000],
+  glass_display_cabinet: [1200, 420, 750, 320, 2400, 620, 1],
+  balcony_planter_strip: [3200, 450, 1200, 320, 6000, 750, 1],
+}
+
 /**
  * 与 `twin-3d/src/assets/*` 对齐的标准家具平面默认尺寸与物理护栏范围（mm）。
  * 当 AI 识图未提供 `size` 时用于准确计算旋转 OBB，杜绝拿 900×900 假定尺寸掩盖 2000mm 穿墙。
  */
 export const FURNITURE_FOOTPRINT_SPECS: Partial<
   Record<SupportedTwin3dFurnitureAssetId, FurnitureFootprintDim>
-> = {
-  bed_master_king: {
-    width: 2000,
-    depth: 2200,
-    minWidth: 1500,
-    minDepth: 1900,
-    maxWidth: 2400,
-    maxDepth: 2500,
-    wallBacked: true,
-  },
-  bed_double: {
-    width: 1900,
-    depth: 2150,
-    minWidth: 1400,
-    minDepth: 1900,
-    maxWidth: 2400,
-    maxDepth: 2400,
-    wallBacked: true,
-  },
-  bed_guest_minimal: {
-    width: 1850,
-    depth: 2150,
-    minWidth: 1200,
-    minDepth: 1850,
-    maxWidth: 2200,
-    maxDepth: 2400,
-    wallBacked: true,
-  },
-  bed_single: {
-    width: 1050,
-    depth: 2000,
-    minWidth: 850,
-    minDepth: 1800,
-    maxWidth: 1500,
-    maxDepth: 2200,
-    wallBacked: true,
-  },
-  nightstand: {
-    width: 480,
-    depth: 420,
-    minWidth: 320,
-    minDepth: 300,
-    maxWidth: 800,
-    maxDepth: 550,
-    wallBacked: true,
-  },
-  wardrobe: {
-    width: 1800,
-    depth: 540,
-    minWidth: 700,
-    minDepth: 420,
-    maxWidth: 4200,
-    maxDepth: 750,
-    wallBacked: true,
-  },
-  wardrobe_l_corner: {
-    width: 1400,
-    depth: 1400,
-    minWidth: 900,
-    minDepth: 900,
-    maxWidth: 2800,
-    maxDepth: 2800,
-    wallBacked: true,
-  },
-  bed_bench: {
-    width: 1200,
-    depth: 420,
-    minWidth: 750,
-    minDepth: 320,
-    maxWidth: 1800,
-    maxDepth: 550,
-  },
-  desk_study: {
-    width: 1350,
-    depth: 620,
-    minWidth: 800,
-    minDepth: 450,
-    maxWidth: 3000,
-    maxDepth: 900,
-    wallBacked: true,
-  },
-  office_chair: {
-    width: 580,
-    depth: 580,
-    minWidth: 450,
-    minDepth: 450,
-    maxWidth: 750,
-    maxDepth: 750,
-  },
-  bookshelf: {
-    width: 1100,
-    depth: 350,
-    minWidth: 500,
-    minDepth: 240,
-    maxWidth: 2400,
-    maxDepth: 520,
-    wallBacked: true,
-  },
-  dressing_table: {
-    width: 1000,
-    depth: 450,
-    minWidth: 650,
-    minDepth: 360,
-    maxWidth: 1600,
-    maxDepth: 600,
-    wallBacked: true,
-  },
-  sofa_3seat: {
-    width: 2100,
-    depth: 880,
-    minWidth: 1400,
-    minDepth: 720,
-    maxWidth: 3200,
-    maxDepth: 1150,
-    wallBacked: true,
-  },
-  sofa_curved: {
-    width: 2400,
-    depth: 1050,
-    minWidth: 1600,
-    minDepth: 850,
-    maxWidth: 4000,
-    maxDepth: 1600,
-    wallBacked: true,
-  },
-  sofa_l_shape: {
-    width: 2600,
-    depth: 1550,
-    minWidth: 1800,
-    minDepth: 1200,
-    maxWidth: 3800,
-    maxDepth: 2200,
-    wallBacked: true,
-  },
-  armchair: {
-    width: 780,
-    depth: 780,
-    minWidth: 600,
-    minDepth: 600,
-    maxWidth: 1050,
-    maxDepth: 1050,
-  },
-  coffee_table_rect: {
-    width: 1150,
-    depth: 620,
-    minWidth: 650,
-    minDepth: 420,
-    maxWidth: 1800,
-    maxDepth: 1000,
-  },
-  coffee_table_round_set: {
-    width: 950,
-    depth: 750,
-    minWidth: 600,
-    minDepth: 500,
-    maxWidth: 1400,
-    maxDepth: 1200,
-  },
-  side_table_round: {
-    width: 450,
-    depth: 450,
-    minWidth: 320,
-    minDepth: 320,
-    maxWidth: 750,
-    maxDepth: 750,
-  },
-  tv_console: {
-    width: 1800,
-    depth: 420,
-    minWidth: 1000,
-    minDepth: 320,
-    maxWidth: 3200,
-    maxDepth: 580,
-    wallBacked: true,
-  },
-  sideboard: {
-    width: 1400,
-    depth: 420,
-    minWidth: 700,
-    minDepth: 320,
-    maxWidth: 2600,
-    maxDepth: 580,
-    wallBacked: true,
-  },
-  entry_cabinet: {
-    width: 1200,
-    depth: 380,
-    minWidth: 650,
-    minDepth: 300,
-    maxWidth: 2600,
-    maxDepth: 500,
-    wallBacked: true,
-  },
-  shoe_bench: {
-    width: 900,
-    depth: 380,
-    minWidth: 550,
-    minDepth: 300,
-    maxWidth: 1600,
-    maxDepth: 480,
-    wallBacked: true,
-  },
-  dining_table: {
-    width: 1600,
-    depth: 880,
-    minWidth: 1000,
-    minDepth: 700,
-    maxWidth: 2800,
-    maxDepth: 1200,
-  },
-  dining_table_round: {
-    width: 1250,
-    depth: 1250,
-    minWidth: 850,
-    minDepth: 850,
-    maxWidth: 1800,
-    maxDepth: 1800,
-  },
-  dining_chair: {
-    width: 460,
-    depth: 480,
-    minWidth: 380,
-    minDepth: 400,
-    maxWidth: 620,
-    maxDepth: 620,
-  },
-  bathtub: {
-    width: 1650,
-    depth: 760,
-    minWidth: 1250,
-    minDepth: 660,
-    maxWidth: 2000,
-    maxDepth: 1050,
-    wallBacked: true,
-  },
-  bathroom_vanity: {
-    width: 850,
-    depth: 480,
-    minWidth: 480,
-    minDepth: 380,
-    maxWidth: 1800,
-    maxDepth: 620,
-    wallBacked: true,
-  },
-  double_vanity: {
-    width: 1450,
-    depth: 500,
-    minWidth: 1100,
-    minDepth: 420,
-    maxWidth: 2400,
-    maxDepth: 650,
-    wallBacked: true,
-  },
-  toilet_standard: {
-    width: 400,
-    depth: 660,
-    minWidth: 340,
-    minDepth: 560,
-    maxWidth: 500,
-    maxDepth: 760,
-    wallBacked: true,
-  },
-  shower_set: {
-    width: 850,
-    depth: 850,
-    minWidth: 650,
-    minDepth: 650,
-    maxWidth: 1400,
-    maxDepth: 1400,
-  },
-  shower_enclosure: {
-    width: 950,
-    depth: 950,
-    minWidth: 750,
-    minDepth: 750,
-    maxWidth: 1600,
-    maxDepth: 1400,
-    wallBacked: true,
-  },
-  washer_dryer: {
-    width: 600,
-    depth: 600,
-    minWidth: 500,
-    minDepth: 480,
-    maxWidth: 750,
-    maxDepth: 750,
-    wallBacked: true,
-  },
-  wall_boiler: {
-    width: 480,
-    depth: 320,
-    minWidth: 350,
-    minDepth: 220,
-    maxWidth: 700,
-    maxDepth: 450,
-    wallBacked: true,
-  },
-  fridge_double: {
-    width: 900,
-    depth: 700,
-    minWidth: 580,
-    minDepth: 580,
-    maxWidth: 1200,
-    maxDepth: 850,
-    wallBacked: true,
-  },
-  kitchen_base_cabinet: {
-    width: 1100,
-    depth: 600,
-    minWidth: 400,
-    minDepth: 450,
-    maxWidth: 3600,
-    maxDepth: 800,
-    wallBacked: true,
-  },
-  kitchen_sink_cabinet: {
-    width: 900,
-    depth: 600,
-    minWidth: 550,
-    minDepth: 480,
-    maxWidth: 1800,
-    maxDepth: 750,
-    wallBacked: true,
-  },
-  kitchen_stove_cabinet: {
-    width: 900,
-    depth: 600,
-    minWidth: 550,
-    minDepth: 480,
-    maxWidth: 1600,
-    maxDepth: 750,
-    wallBacked: true,
-  },
-  kitchen_tall_cabinet: {
-    width: 650,
-    depth: 600,
-    minWidth: 450,
-    minDepth: 480,
-    maxWidth: 1200,
-    maxDepth: 750,
-    wallBacked: true,
-  },
-  kitchen_island: {
-    width: 1800,
-    depth: 880,
-    minWidth: 1000,
-    minDepth: 650,
-    maxWidth: 3200,
-    maxDepth: 1300,
-  },
-  staircase_u_shape: {
-    width: 2200,
-    depth: 3000,
-    minWidth: 1100,
-    minDepth: 1100,
-    maxWidth: 4000,
-    maxDepth: 4800,
-  },
-  staircase_straight: {
-    width: 1050,
-    depth: 3200,
-    minWidth: 750,
-    minDepth: 1600,
-    maxWidth: 1800,
-    maxDepth: 5200,
-  },
-  car_sedan: {
-    width: 1850,
-    depth: 4600,
-    minWidth: 1650,
-    minDepth: 4000,
-    maxWidth: 2250,
-    maxDepth: 5400,
-  },
-  pantry_shelving: {
-    width: 1200,
-    depth: 450,
-    minWidth: 600,
-    minDepth: 320,
-    maxWidth: 2800,
-    maxDepth: 650,
-    wallBacked: true,
-  },
-  entry_steps: {
-    width: 1800,
-    depth: 1100,
-    minWidth: 900,
-    minDepth: 600,
-    maxWidth: 4200,
-    maxDepth: 2200,
-    wallBacked: true,
-  },
-  swimming_pool: {
-    width: 6000,
-    depth: 3500,
-    minWidth: 2400,
-    minDepth: 1800,
-    maxWidth: 14000,
-    maxDepth: 9000,
-  },
-  garage_door_double: {
-    width: 5000,
-    depth: 260,
-    minWidth: 4200,
-    minDepth: 120,
-    maxWidth: 6400,
-    maxDepth: 500,
-    wallBacked: true,
-  },
-  patio_umbrella: {
-    width: 2400,
-    depth: 2400,
-    minWidth: 1400,
-    minDepth: 1400,
-    maxWidth: 3800,
-    maxDepth: 3800,
-  },
-  arch_column: {
-    width: 420,
-    depth: 420,
-    minWidth: 240,
-    minDepth: 240,
-    maxWidth: 900,
-    maxDepth: 900,
-  },
-  outdoor_garden_light: {
-    width: 260,
-    depth: 260,
-    minWidth: 150,
-    minDepth: 150,
-    maxWidth: 600,
-    maxDepth: 600,
-  },
-  raised_garden_bed: {
-    width: 2200,
-    depth: 900,
-    minWidth: 800,
-    minDepth: 450,
-    maxWidth: 6000,
-    maxDepth: 2600,
-  },
-  stepping_stones: {
-    width: 1800,
-    depth: 800,
-    minWidth: 600,
-    minDepth: 400,
-    maxWidth: 6500,
-    maxDepth: 3000,
-  },
-  island_dining_combo: {
-    width: 2800,
-    depth: 900,
-    minWidth: 1800,
-    minDepth: 720,
-    maxWidth: 4200,
-    maxDepth: 1250,
-  },
-  mirror_cabinet: {
-    width: 900,
-    depth: 160,
-    minWidth: 500,
-    minDepth: 120,
-    maxWidth: 1800,
-    maxDepth: 220,
-    wallBacked: true,
-  },
-  elevator_door: {
-    width: 1360,
-    depth: 180,
-    minWidth: 950,
-    minDepth: 110,
-    maxWidth: 2200,
-    maxDepth: 320,
-    wallBacked: true,
-  },
-  closet_island: {
-    width: 1650,
-    depth: 820,
-    minWidth: 950,
-    minDepth: 580,
-    maxWidth: 2800,
-    maxDepth: 1250,
-  },
-  activity_table: {
-    width: 2200,
-    depth: 960,
-    minWidth: 1500,
-    minDepth: 720,
-    maxWidth: 3600,
-    maxDepth: 1300,
-  },
-  // Issue #685: 5 款 160㎡ 大平层 Blender 高定精模家具真实平面尺度与区间护栏
-  screen_partition: {
-    width: 1200,
-    depth: 140,
-    minWidth: 800,
-    minDepth: 80,
-    maxWidth: 2400,
-    maxDepth: 280,
-  },
-  bay_window_seat: {
-    width: 2200,
-    depth: 900,
-    minWidth: 1200,
-    minDepth: 520,
-    maxWidth: 3600,
-    maxDepth: 1250,
-    wallBacked: true,
-  },
-  shared_long_desk: {
-    width: 2600,
-    depth: 720,
-    minWidth: 1800,
-    minDepth: 580,
-    maxWidth: 3800,
-    maxDepth: 1000,
-  },
-  glass_display_cabinet: {
-    width: 1200,
-    depth: 420,
-    minWidth: 750,
-    minDepth: 320,
-    maxWidth: 2400,
-    maxDepth: 620,
-    wallBacked: true,
-  },
-  balcony_planter_strip: {
-    width: 3200,
-    depth: 450,
-    minWidth: 1200,
-    minDepth: 320,
-    maxWidth: 6000,
-    maxDepth: 750,
-    wallBacked: true,
-  },
-}
+> = Object.fromEntries(
+  Object.entries(FOOTPRINT_TABLE).map(([id, row]) => {
+    const [width, depth, minWidth, minDepth, maxWidth, maxDepth, wallBacked] = row as FootprintTuple
+    return [
+      id,
+      {
+        width,
+        depth,
+        minWidth,
+        minDepth,
+        maxWidth,
+        maxDepth,
+        ...(wallBacked ? { wallBacked: true } : {}),
+      },
+    ]
+  }),
+)
 
 const OUTDOOR_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>(['terrace', 'porch', 'balcony', 'pool'])
-const OUTDOOR_ASSET_IDS = new Set<string>([
-  'courtyard_tree',
-  'pergola_slatted',
-  'outdoor_dining_table',
-  'outdoor_armchair',
-  'outdoor_table_round',
-  'patio_lounge_chair',
-  'entry_steps',
-  'swimming_pool',
-  'garage_door_double',
-  'patio_umbrella',
-  'arch_column',
-  'outdoor_garden_light',
-  'raised_garden_bed',
-  'stepping_stones',
-  'balcony_planter_strip',
-])
 const WALL_MOUNTED_ASSET_IDS = new Set<string>([
   'tv_wall',
   'artwork_frame',
@@ -660,30 +206,6 @@ export function pointInPolygonWithMargin(
     }
   }
   return inside
-}
-
-function polygonAreaMm2(polygon: readonly Twin3dVec2Mm[]): number {
-  let sum = 0
-  for (let i = 0; i < polygon.length; i++) {
-    const [ax, ay] = polygon[i]
-    const [bx, by] = polygon[(i + 1) % polygon.length]
-    sum += ax * by - ay * bx
-  }
-  return Math.abs(sum) * 0.5
-}
-
-function polygonBounds(polygon: readonly Twin3dVec2Mm[]) {
-  let minX = Infinity
-  let maxX = -Infinity
-  let minY = Infinity
-  let maxY = -Infinity
-  for (const [x, y] of polygon) {
-    if (x < minX) minX = x
-    if (x > maxX) maxX = x
-    if (y < minY) minY = y
-    if (y > maxY) maxY = y
-  }
-  return { minX, maxX, minY, maxY, spanX: maxX - minX, spanY: maxY - minY }
 }
 
 /** 计算给定中心点、朝向与尺寸下的 4 角 OBB（与 Three.js rotationY 严格一致） */
@@ -774,56 +296,31 @@ function obbAxisExtents(
   }
 }
 
-/** 计算多边形在给定 y 处包含 targetX 的连续水平弦区间 [xMin, xMax]（兼容 L 型异形房间） */
-function horizontalChordAtY(
+/** 计算多边形在给定轴坐标处包含 target 的连续弦区间（axis=0 水平弦，axis=1 竖直弦；兼容 L 型房间） */
+function axisChordAt(
   polygon: readonly Twin3dVec2Mm[],
-  y: number,
-  targetX: number,
+  axis: 0 | 1,
+  fixedVal: number,
+  target: number,
 ): [number, number] | null {
-  const xs: number[] = []
+  const fixedAxis = axis === 0 ? 1 : 0
+  const vals: number[] = []
   for (let i = 0; i < polygon.length; i++) {
-    const [ax, ay] = polygon[i]
-    const [bx, by] = polygon[(i + 1) % polygon.length]
-    if ((ay <= y && by > y) || (by <= y && ay > y)) {
-      xs.push(ax + ((y - ay) * (bx - ax)) / (by - ay))
+    const a = polygon[i]
+    const b = polygon[(i + 1) % polygon.length]
+    const fa = a[fixedAxis]
+    const fb = b[fixedAxis]
+    if ((fa <= fixedVal && fb > fixedVal) || (fb <= fixedVal && fa > fixedVal)) {
+      vals.push(a[axis] + ((fixedVal - fa) * (b[axis] - a[axis])) / (fb - fa))
     }
   }
-  xs.sort((a, b) => a - b)
+  vals.sort((a, b) => a - b)
   let best: [number, number] | null = null
   let bestDist = Infinity
-  for (let i = 0; i + 1 < xs.length; i += 2) {
-    const lo = xs[i]
-    const hi = xs[i + 1]
-    const dist = targetX < lo ? lo - targetX : targetX > hi ? targetX - hi : 0
-    if (dist < bestDist) {
-      bestDist = dist
-      best = [lo, hi]
-    }
-  }
-  return best
-}
-
-/** 计算多边形在给定 x 处包含 targetY 的连续竖直弦区间 [yMin, yMax] */
-function verticalChordAtX(
-  polygon: readonly Twin3dVec2Mm[],
-  x: number,
-  targetY: number,
-): [number, number] | null {
-  const ys: number[] = []
-  for (let i = 0; i < polygon.length; i++) {
-    const [ax, ay] = polygon[i]
-    const [bx, by] = polygon[(i + 1) % polygon.length]
-    if ((ax <= x && bx > x) || (bx <= x && ax > x)) {
-      ys.push(ay + ((x - ax) * (by - ay)) / (bx - ax))
-    }
-  }
-  ys.sort((a, b) => a - b)
-  let best: [number, number] | null = null
-  let bestDist = Infinity
-  for (let i = 0; i + 1 < ys.length; i += 2) {
-    const lo = ys[i]
-    const hi = ys[i + 1]
-    const dist = targetY < lo ? lo - targetY : targetY > hi ? targetY - hi : 0
+  for (let i = 0; i + 1 < vals.length; i += 2) {
+    const lo = vals[i]
+    const hi = vals[i + 1]
+    const dist = target < lo ? lo - target : target > hi ? target - hi : 0
     if (dist < bestDist) {
       bestDist = dist
       best = [lo, hi]
@@ -886,40 +383,15 @@ export function isObbClearInRoom(
   return true
 }
 
-/** 计算门洞与窗洞的 2D 线段（供靠实墙、避门窗评分使用） */
-interface OpeningSpan2D {
-  type: Twin3dOpeningSpec['type']
-  isDoor: boolean
-  wallId: string
-  start: Twin3dVec2Mm
-  end: Twin3dVec2Mm
-}
-
-function buildOpeningSpans(
-  walls: readonly Twin3dWallSpec[],
-  openings: readonly Twin3dOpeningSpec[],
-): OpeningSpan2D[] {
-  const byId = new Map(walls.map((w) => [w.id, w]))
-  const spans: OpeningSpan2D[] = []
-  for (const op of openings) {
-    const w = byId.get(op.wallId)
-    if (!w) continue
-    const dx = w.end[0] - w.start[0]
-    const dy = w.end[1] - w.start[1]
-    const len = Math.hypot(dx, dy)
-    if (len < 1) continue
-    const width = op.width ?? (op.type.includes('window') ? 1500 : 900)
-    const t0 = Math.max(0, op.offsetAlongWall - width * 0.5) / len
-    const t1 = Math.min(len, op.offsetAlongWall + width * 0.5) / len
-    spans.push({
-      type: op.type,
-      isDoor: !op.type.includes('window'),
-      wallId: op.wallId,
-      start: [w.start[0] + dx * t0, w.start[1] + dy * t0],
-      end: [w.start[0] + dx * t1, w.start[1] + dy * t1],
-    })
+function minDistToPolygonEdge(px: number, py: number, polygon: readonly Twin3dVec2Mm[]): number {
+  let minDist = Infinity
+  for (let i = 0; i < polygon.length; i++) {
+    const [ax, ay] = polygon[i]
+    const [bx, by] = polygon[(i + 1) % polygon.length]
+    const { dist } = pointToSegmentDist(px, py, ax, ay, bx, by)
+    if (dist < minDist) minDist = dist
   }
-  return spans
+  return minDist
 }
 
 /** 评估家具在指定位姿下背靠实墙、避开门窗的合理度得分（越高越好） */
@@ -942,25 +414,11 @@ export function scoreWallBackedPose(
 
   let score = 0
   if (wallBacked) {
-    // 离最近房间边界越近（尤其是背靠实墙 <= 180mm）加分
-    let minBackDist = Infinity
-    for (let i = 0; i < roomPolygon.length; i++) {
-      const [ax, ay] = roomPolygon[i]
-      const [bx, by] = roomPolygon[(i + 1) % roomPolygon.length]
-      const { dist } = pointToSegmentDist(backX, backY, ax, ay, bx, by)
-      if (dist < minBackDist) minBackDist = dist
-    }
+    const minBackDist = minDistToPolygonEdge(backX, backY, roomPolygon)
     if (minBackDist <= 180) score += 260
     else if (minBackDist <= 420) score += 110
 
-    // 正前方需要有留白（不要面朝墙贴死）
-    let minFrontDist = Infinity
-    for (let i = 0; i < roomPolygon.length; i++) {
-      const [ax, ay] = roomPolygon[i]
-      const [bx, by] = roomPolygon[(i + 1) % roomPolygon.length]
-      const { dist } = pointToSegmentDist(frontX, frontY, ax, ay, bx, by)
-      if (dist < minFrontDist) minFrontDist = dist
-    }
+    const minFrontDist = minDistToPolygonEdge(frontX, frontY, roomPolygon)
     if (minFrontDist < 260) score -= 220
     else if (minFrontDist >= 550) score += 80
   }
@@ -1033,7 +491,7 @@ function clampCenterAndSizeToRoom(
 
     for (let iter = 0; iter < 4; iter++) {
       // 先在当前 x 处修正 y（避免 L 型房间某侧突缘导致误判水平弦），再在当前 y 处修正 x
-      const vChordInit = verticalChordAtX(roomPolygon, x, y)
+      const vChordInit = axisChordAt(roomPolygon, 1, x, y)
       if (vChordInit) {
         const extYInit = obbAxisExtents(curW, curD, rotDeg).halfY
         const minYInit = vChordInit[0] + pad + extYInit
@@ -1046,7 +504,7 @@ function clampCenterAndSizeToRoom(
         }
       }
 
-      const hChord = horizontalChordAtY(roomPolygon, y, x) ?? [bounds.minX, bounds.maxX]
+      const hChord = axisChordAt(roomPolygon, 0, y, x) ?? [bounds.minX, bounds.maxX]
       const availX = Math.max(120, hChord[1] - hChord[0] - pad * 2)
       const extX0 = obbAxisExtents(curW, curD, rotDeg).halfX
       if (extX0 * 2 > availX) {
@@ -1061,7 +519,7 @@ function clampCenterAndSizeToRoom(
           ? Math.max(minAllowedX, Math.min(maxAllowedX, x))
           : (hChord[0] + hChord[1]) * 0.5
 
-      const vChord = verticalChordAtX(roomPolygon, x, y) ?? [bounds.minY, bounds.maxY]
+      const vChord = axisChordAt(roomPolygon, 1, x, y) ?? [bounds.minY, bounds.maxY]
       const availY = Math.max(120, vChord[1] - vChord[0] - pad * 2)
       const extY0 = obbAxisExtents(curW, curD, rotDeg).halfY
       if (extY0 * 2 > availY) {
@@ -1137,7 +595,7 @@ export function fitAndClampVisionFurniture(
 
   return furniture.map((item) => {
     if (item.placement.mode !== 'world') return item
-    if (OUTDOOR_ASSET_IDS.has(item.assetId) || item.assetId === 'car_sedan') return item
+    if (OUTDOOR_TWIN3D_ASSET_IDS.has(item.assetId) || item.assetId === 'car_sedan') return item
 
     const [origX, origY] = item.placement.position
     // 贴墙/嵌墙装饰件（如电视背景墙、壁挂炉、挂画）自带精确贴墙坐标且未越出建筑外墙时保持原位

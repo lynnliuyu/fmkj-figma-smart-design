@@ -652,7 +652,6 @@ html:has([data-warm-blueprint]) ::selection,
   background: var(--sidebar-active-bg, var(--sidebar-accent)) !important;
   color: var(--sidebar-accent-foreground) !important;
   font-weight: 500;
-  border-radius: 10px;
   box-shadow: light-dark(0 1px 2px rgb(0 0 0 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.08));
 }
 .desktop-sidebar .astryx-side-nav-item {
@@ -693,8 +692,7 @@ html:has([data-warm-blueprint]) ::selection,
     min-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
     padding 220ms ease;
 }
-.desktop-sidebar[data-collapsed='true'],
-.openui-sidebar[data-collapsed='true'] {
+:is(.desktop-sidebar, .openui-sidebar)[data-collapsed='true'] {
   width: 60px;
   min-width: 60px;
 }
@@ -715,8 +713,7 @@ html:has([data-warm-blueprint]) ::selection,
     box-shadow: var(--openui-shadow-card);
   }
 }
-.openui-workspace-stage[data-immersive='true'],
-.openui-main-card[data-immersive='true'] {
+:is(.openui-workspace-stage, .openui-main-card)[data-immersive='true'] {
   margin: 0 !important;
   border-radius: 0 !important;
   border: none !important;
@@ -785,20 +782,9 @@ html:has([data-warm-blueprint]) ::selection,
   padding-top: 38px;
 }
 /* macOS 收起态侧栏需完整包住左上角红绿灯安全区（x: 14..66，总宽 80px），避免红绿灯盖住主画布白卡片左上角与后退按钮 */
-[data-desktop-platform='darwin'] .desktop-sidebar[data-collapsed='true'],
-[data-desktop-platform='darwin'] .openui-sidebar[data-collapsed='true'] {
+[data-desktop-platform='darwin'] :is(.desktop-sidebar, .openui-sidebar)[data-collapsed='true'] {
   width: 80px;
   min-width: 80px;
-}
-@media (min-width: 768px) {
-  [data-desktop-platform='darwin'] .openui-shell[data-sidebar-collapsed='true'] .desktop-topbar {
-    padding-inline-start: 16px;
-  }
-}
-@media (max-width: 767px) {
-  [data-desktop-platform='darwin'] .desktop-topbar {
-    padding-inline-start: 84px;
-  }
 }
 [data-desktop-platform='darwin'] .desktop-login-header,
 [data-desktop-platform='darwin'] .desktop-print-toolbar,
@@ -819,9 +805,7 @@ html:has([data-warm-blueprint]) ::selection,
 [data-desktop-platform='win32'] .desktop-topbar {
   height: 40px;
   min-height: 40px;
-  padding-block: 0;
-  padding-inline-start: 8px;
-  padding-inline-end: calc(138px + 8px);
+  padding-inline: 8px calc(138px + 8px);
   border-bottom: none;
   background: var(--openui-shell-well);
 }
@@ -847,6 +831,9 @@ html:has([data-warm-blueprint]) ::selection,
   height: 40px;
 }
 @media (min-width: 768px) {
+  [data-desktop-platform='darwin'] .openui-shell[data-sidebar-collapsed='true'] .desktop-topbar {
+    padding-inline-start: 16px;
+  }
   [data-desktop-platform='win32'] .openui-main-card:not([data-immersive='true']) {
     margin: 0 8px 8px 0;
     border-radius: 22px;
@@ -855,6 +842,9 @@ html:has([data-warm-blueprint]) ::selection,
   }
 }
 @media (max-width: 767px) {
+  [data-desktop-platform='darwin'] .desktop-topbar {
+    padding-inline-start: 84px;
+  }
   [data-desktop-platform='win32'] .openui-main-card:not([data-immersive='true']) {
     border-top: 1px solid var(--border);
   }
@@ -1214,7 +1204,8 @@ dialog.command-palette-dialog {
     flex-shrink: 0;
     filter: drop-shadow(0 0 4px var(--halo));
   }
-  .gallery-header :is(button, a, nav, fieldset) {
+  .gallery-header :is(button, a, nav, fieldset),
+  .gallery-brand {
     pointer-events: auto;
   }
   :is(.gallery-header, .gallery-rail) :is(button, a) {
@@ -1236,12 +1227,6 @@ dialog.command-palette-dialog {
     align-items: center;
     gap: clamp(1rem, 1.8vw, 1.5rem);
     min-width: 0;
-  }
-  .gallery-brand {
-    pointer-events: auto;
-  }
-  .gallery-brand-mark {
-    color: var(--color-icon-accent);
   }
   .gallery-brand-title {
     font-size: 0.9375rem;
@@ -1282,8 +1267,7 @@ dialog.command-palette-dialog {
       opacity 160ms ease;
   }
   /* 底部 1.5px 指示线：选中 / 展开时出现，未选中时完全不可见 */
-  .gallery-demo::after,
-  .gallery-select::after {
+  :is(.gallery-demo, .gallery-select)::after {
     content: '';
     position: absolute;
     inset: auto 0 0.125rem;
@@ -1301,14 +1285,12 @@ dialog.command-palette-dialog {
     color: var(--color-text-secondary);
     opacity: 0.78;
   }
-  .gallery-demo:hover {
+  .gallery-demo:is(:hover, [aria-pressed='true']) {
     color: var(--color-text-primary);
     opacity: 1;
   }
   .gallery-demo[aria-pressed='true'] {
-    color: var(--color-text-primary);
     font-weight: 600;
-    opacity: 1;
   }
   .gallery-demo[aria-pressed='true']::after,
   .gallery-select[aria-expanded='true']::after {
@@ -1325,27 +1307,27 @@ dialog.command-palette-dialog {
     padding: 0;
     border: 0;
   }
-  .gallery-controls:disabled {
+  :is(.gallery-controls, .gallery-rail):disabled {
     opacity: 0.55;
   }
   .gallery-select,
   .gallery-weather {
     color: var(--color-text-primary);
   }
-  .gallery-select small,
-  .gallery-weather small {
+  :is(.gallery-select, .gallery-weather) small {
     font-size: 0.6875rem;
     letter-spacing: 0.12em;
     color: var(--color-text-secondary);
     opacity: 0.8;
     margin-inline-end: 0.125rem;
   }
+  .gallery-brand-mark,
   .gallery-select > svg:first-of-type,
-  .gallery-weather > svg {
+  .gallery-weather > svg,
+  .gallery-play svg {
     color: var(--color-icon-accent);
   }
-  .gallery-select strong,
-  .gallery-weather strong {
+  :is(.gallery-select, .gallery-weather) strong {
     font-weight: 500;
     letter-spacing: 0.02em;
   }
@@ -1360,10 +1342,6 @@ dialog.command-palette-dialog {
       rotate 180ms ease,
       opacity 160ms ease;
   }
-  .gallery-select:is(:hover, [aria-expanded='true']) strong,
-  .gallery-weather:hover strong {
-    color: var(--color-text-accent);
-  }
   .gallery-weather > svg {
     transition: rotate 320ms cubic-bezier(0.22, 1, 0.36, 1);
   }
@@ -1377,15 +1355,8 @@ dialog.command-palette-dialog {
     color: var(--color-text-primary);
     letter-spacing: 0.04em;
   }
-  .gallery-play svg {
-    color: var(--color-icon-accent);
-  }
   .gallery-play strong {
     font-weight: 500;
-  }
-  .gallery-play:hover,
-  .gallery-play[aria-pressed='true'] {
-    color: var(--color-text-accent);
   }
   .gallery-play-pulse {
     width: 0.4375rem;
@@ -1412,6 +1383,9 @@ dialog.command-palette-dialog {
       color 160ms ease,
       text-decoration-color 200ms ease;
   }
+  .gallery-select:is(:hover, [aria-expanded='true']) strong,
+  .gallery-weather:hover strong,
+  .gallery-play:is(:hover, [aria-pressed='true']),
   .gallery-link[data-tone='accent'] {
     color: var(--color-text-accent);
   }
@@ -1426,9 +1400,6 @@ dialog.command-palette-dialog {
   .gallery-download-caret {
     opacity: 0.7;
   }
-  .gallery-download-caret:hover {
-    opacity: 1;
-  }
   .home-gallery > footer {
     position: absolute;
     right: var(--edge);
@@ -1440,6 +1411,7 @@ dialog.command-palette-dialog {
     opacity: 0.62;
     text-shadow: 0 0 10px color-mix(in srgb, var(--color-background-body) 80%, transparent);
   }
+  .gallery-download-caret:hover,
   .home-gallery > footer:hover {
     opacity: 1;
   }
@@ -1454,7 +1426,6 @@ dialog.command-palette-dialog {
     flex-direction: column;
     align-items: flex-end;
     gap: 0.375rem;
-    min-width: 0;
     min-inline-size: 0;
     margin: 0;
     padding: 0;
@@ -1465,9 +1436,6 @@ dialog.command-palette-dialog {
       opacity 240ms ease,
       translate 320ms cubic-bezier(0.22, 1, 0.36, 1),
       visibility 0s linear 0s;
-  }
-  .gallery-rail:disabled {
-    opacity: 0.55;
   }
   .gallery-rail .gallery-select {
     justify-content: flex-end;
@@ -1547,8 +1515,7 @@ dialog.command-palette-dialog {
       justify-self: start;
       gap: 0.625rem;
     }
-    .gallery-select small,
-    .gallery-weather small {
+    :is(.gallery-select, .gallery-weather) small {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -1573,13 +1540,11 @@ dialog.command-palette-dialog {
     }
     .gallery-demo,
     .gallery-select,
+    .gallery-rail .gallery-select,
     .gallery-weather,
     .gallery-play,
     .gallery-link {
       gap: 0.3125rem;
-      padding-block: 0.4375rem;
-    }
-    .gallery-rail .gallery-select {
       padding-block: 0.4375rem;
     }
     .home-gallery > footer {
@@ -1589,9 +1554,7 @@ dialog.command-palette-dialog {
   }
   @media (max-width: 23rem) {
     .gallery-brand-mark,
-    .gallery-select > svg:first-of-type {
-      display: none;
-    }
+    .gallery-select > svg:first-of-type,
     .gallery-header-actions svg:not(.gallery-download-caret svg) {
       display: none;
     }

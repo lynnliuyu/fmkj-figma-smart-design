@@ -16,202 +16,75 @@ const anyOf =
 const LIGHT = cat('lighting')
 const CONTROL = (t: string) => cat('switch')(t) || t === 'touch-panel'
 
-const need = (
-  label: string,
-  match: (t: string) => boolean,
-  level: Level,
-  reason: string,
-): Need => ({
+const LEVEL_CODE: Record<string, Level> = { c: 'core', r: 'recommended', o: 'optional' }
+const MATCHERS: Record<string, (t: string) => boolean> = {
+  light: LIGHT,
+  control: CONTROL,
+  ctrlOrMotion: (t) => CONTROL(t) || t === 'motion-sensor',
+}
+const matchOf = (spec: string) => MATCHERS[spec] ?? anyOf(...spec.split(','))
+
+const need = (label: string, matchSpec: string, level: Level, reason: string): Need => ({
   label,
-  match,
+  match: matchOf(matchSpec),
   level,
   reason,
 })
-const light = (reason = '基础照明与氛围照明') => need('照明', LIGHT, 'core', reason)
-const control = (reason = '灯光可本地控制，也能接入场景') =>
-  need('智能开关 / 面板', CONTROL, 'core', reason)
-const motion = (reason: string, level: Level = 'recommended') =>
-  need('人体传感器', anyOf('motion-sensor'), level, reason)
-const water = (reason: string) => need('水浸传感器', anyOf('water-sensor'), 'recommended', reason)
-const curtain = (reason: string, level: Level = 'recommended') =>
-  need('电动窗帘', anyOf('curtain-track'), level, reason)
 
-const RULES: Record<AreaType, { needs: Need[]; scenes: string[] }> = {
-  terrace: {
-    needs: [light('露台夜间照明'), control()],
-    scenes: ['露台用餐：开启餐桌和通道照明'],
-  },
-  porch: {
-    needs: [light('照亮入户台阶和门口'), control()],
-    scenes: ['门廊迎宾：访客到达后点亮门口照明'],
-  },
-  laundry: {
-    needs: [light('洗烘和整理衣物时的操作照明'), water('洗衣机或排水口漏水及时告警')],
-    scenes: ['洗衣防漏：检测到积水时推送告警'],
-  },
-  entrance: {
-    needs: [
-      need('智能门锁', anyOf('smart-lock'), 'core', '指纹 / 人脸开门，开锁即触发回家模式'),
-      light('进门第一盏灯'),
-      motion('进门自动亮灯，离开后自动关闭'),
-      need('场景面板', CONTROL, 'recommended', '门口一键「回家 / 离家」'),
-      need(
-        '门铃 / 摄像头',
-        anyOf('doorbell', 'camera', 'contact-sensor'),
-        'optional',
-        '访客识别、入户门状态提醒',
-      ),
-    ],
-    scenes: [
-      '回家模式：开锁后玄关灯、客厅主灯依次亮起，窗帘自动打开',
-      '离家模式：一键关闭全屋灯光和窗帘，摄像头开始布防',
-    ],
-  },
-  living: {
-    needs: [
-      light('主照明 + 筒射灯 + 灯带，分组控制营造层次'),
-      control('分回路控制，支持会客、观影等场景'),
-      curtain('观影、起床场景联动窗帘开合'),
-      need(
-        '中控屏 / 智能音箱',
-        anyOf('touch-panel', 'speaker'),
-        'recommended',
-        '集中控制和语音控制全屋设备',
-      ),
-      need(
-        '温湿度 / 空调控制',
-        anyOf('temp-sensor', 'vrf-controller'),
-        'optional',
-        '按温湿度自动调节空调',
-      ),
-    ],
-    scenes: ['会客模式：主灯与筒灯全亮，窗帘打开', '观影模式：主灯关闭，灯带 30% 暖光，窗帘闭合'],
-  },
-  dining: {
-    needs: [
-      light('餐吊灯或筒灯，显色好、可调光'),
-      control(),
-      need('智能音箱', anyOf('speaker'), 'optional', '用餐背景音乐'),
-    ],
-    scenes: ['用餐模式：餐吊灯 80% 暖光，其余区域灯光调暗'],
-  },
-  kitchen: {
-    needs: [
-      light('操作台面无阴影照明'),
-      control(),
-      need('烟雾 / 燃气报警', anyOf('smoke-sensor'), 'core', '火情、燃气泄漏早期报警'),
-      water('水槽下方漏水及时告警'),
-      motion('双手占用时人来灯亮', 'optional'),
-    ],
-    scenes: ['安全联动：烟雾或燃气报警时推送手机，并联动声光提醒'],
-  },
-  bedroom: {
-    needs: [
-      light('主灯 + 床头阅读 + 夜灯'),
-      control('门口与床头双控'),
-      curtain('定时开合，起床自然光唤醒'),
-      motion('起夜自动亮起低亮度夜灯'),
-      need(
-        '温湿度 / 空调控制',
-        anyOf('temp-sensor', 'vrf-controller'),
-        'optional',
-        '睡眠时自动调节空调',
-      ),
-    ],
-    scenes: [
-      '睡眠模式：关闭全部灯光，窗帘闭合，空调切换睡眠温度',
-      '起夜模式：感应到有人起身，夜灯 10% 亮起，躺回后自动关闭',
-    ],
-  },
-  kids: {
-    needs: [
-      light('护眼、无频闪照明'),
-      control(),
-      need('温湿度传感器', anyOf('temp-sensor'), 'recommended', '关注孩子房间温湿度'),
-      curtain('午睡、晚睡定时闭合', 'optional'),
-    ],
-    scenes: ['学习模式：书桌区域 4000K 中性光，亮度 80%', '晚安模式：21:30 灯光渐暗，窗帘闭合'],
-  },
-  study: {
-    needs: [light('工作照明 + 氛围照明'), control(), curtain('视频会议时一键遮光', 'optional')],
-    scenes: ['专注模式：主灯 4000K 全亮，音箱静音'],
-  },
-  bathroom: {
-    needs: [
-      light('镜前与淋浴区照明'),
-      need(
-        '感应或开关控制',
-        (t) => CONTROL(t) || t === 'motion-sensor',
-        'core',
-        '人来灯亮，人走自动关闭',
-      ),
-      water('地漏、洗衣机漏水告警'),
-      need('浴霸 / 换气', anyOf('other'), 'optional', '洗浴前远程预热'),
-    ],
-    scenes: [
-      '人来灯亮：感应到有人自动亮灯，无人 3 分钟后关闭',
-      '夜间如厕：23:00 后亮度自动降到 20%',
-    ],
-  },
-  balcony: {
-    needs: [
-      light(),
-      curtain('遮阳、隐私，随日照自动开合'),
-      need('智能晾衣架', anyOf('other'), 'optional', '一键升降、烘干'),
-    ],
-    scenes: ['日落模式：日落后阳台灯自动亮起，22:00 关闭'],
-  },
-  corridor: {
-    needs: [
-      light(),
-      motion('夜间经过自动亮灯，不用摸黑找开关'),
-      need('开关', CONTROL, 'optional', '两端双控'),
-    ],
-    scenes: ['夜间通行：22:00 后感应亮灯，亮度 30%'],
-  },
-  stairs: {
-    needs: [
-      light('踏步灯 + 筒灯'),
-      motion('踏步灯逐级点亮，30 秒后熄灭'),
-      need('上下双控', CONTROL, 'optional', '楼上楼下都能控制'),
-    ],
-    scenes: ['感应照明：有人上下楼时踏步灯逐级点亮，无人后自动熄灭'],
-  },
-  closet: {
-    needs: [light('柜内灯带 + 顶灯'), motion('进门即亮，离开即关')],
-    scenes: ['进门即亮：感应到有人时柜内灯带亮起'],
-  },
-  theater: {
-    needs: [
-      light('可调光的氛围照明'),
-      control(),
-      curtain('观影一键遮光'),
-      need('中控屏', anyOf('touch-panel'), 'recommended', '影音、灯光、窗帘集中控制'),
-    ],
-    scenes: ['影院模式：灯光渐暗至 5%，窗帘闭合，投影开启'],
-  },
-  leisure: {
-    needs: [light(), control(), need('智能音箱', anyOf('speaker'), 'optional', '背景音乐')],
-    scenes: ['休闲模式：氛围灯 50%，播放背景音乐'],
-  },
-  garage: {
-    needs: [
-      light(),
-      motion('停车自动亮灯'),
-      need('摄像头', anyOf('camera'), 'recommended', '车辆与出入安全'),
-    ],
-    scenes: ['到家联动：车库门打开时灯光自动亮起'],
-  },
-  utility: {
-    needs: [
-      light(),
-      water('热水器、洗衣机漏水告警'),
-      need('烟雾报警', anyOf('smoke-sensor'), 'optional', '设备间火情报警'),
-    ],
-    scenes: ['漏水告警：检测到漏水立即推送手机'],
-  },
-  other: { needs: [light()], scenes: [] },
+const SHORTHAND_NEEDS: Record<string, [string, string, Level, string]> = {
+  L: ['照明', 'light', 'core', '基础照明与氛围照明'],
+  C: ['智能开关 / 面板', 'control', 'core', '灯光可本地控制，也能接入场景'],
+  M: ['人体传感器', 'motion-sensor', 'recommended', ''],
+  W: ['水浸传感器', 'water-sensor', 'recommended', ''],
+  K: ['电动窗帘', 'curtain-track', 'recommended', ''],
 }
+
+/** 每行：`areaType :: need1 ; need2 ... :: scene1 ; scene2 ...`；need 可用简写 `L/C/M/W/K[:reason[:level]]` 或 `label|matchSpec|level|reason` */
+const RULES_SPEC = `
+terrace::L:露台夜间照明;C::露台用餐：开启餐桌和通道照明
+porch::L:照亮入户台阶和门口;C::门廊迎宾：访客到达后点亮门口照明
+laundry::L:洗烘和整理衣物时的操作照明;W:洗衣机或排水口漏水及时告警::洗衣防漏：检测到积水时推送告警
+entrance::智能门锁|smart-lock|c|指纹 / 人脸开门，开锁即触发回家模式;L:进门第一盏灯;M:进门自动亮灯，离开后自动关闭;场景面板|control|r|门口一键「回家 / 离家」;门铃 / 摄像头|doorbell,camera,contact-sensor|o|访客识别、入户门状态提醒::回家模式：开锁后玄关灯、客厅主灯依次亮起，窗帘自动打开;离家模式：一键关闭全屋灯光和窗帘，摄像头开始布防
+living::L:主照明 + 筒射灯 + 灯带，分组控制营造层次;C:分回路控制，支持会客、观影等场景;K:观影、起床场景联动窗帘开合;中控屏 / 智能音箱|touch-panel,speaker|r|集中控制和语音控制全屋设备;温湿度 / 空调控制|temp-sensor,vrf-controller|o|按温湿度自动调节空调::会客模式：主灯与筒灯全亮，窗帘打开;观影模式：主灯关闭，灯带 30% 暖光，窗帘闭合
+dining::L:餐吊灯或筒灯，显色好、可调光;C;智能音箱|speaker|o|用餐背景音乐::用餐模式：餐吊灯 80% 暖光，其余区域灯光调暗
+kitchen::L:操作台面无阴影照明;C;烟雾 / 燃气报警|smoke-sensor|c|火情、燃气泄漏早期报警;W:水槽下方漏水及时告警;M:双手占用时人来灯亮:o::安全联动：烟雾或燃气报警时推送手机，并联动声光提醒
+bedroom::L:主灯 + 床头阅读 + 夜灯;C:门口与床头双控;K:定时开合，起床自然光唤醒;M:起夜自动亮起低亮度夜灯;温湿度 / 空调控制|temp-sensor,vrf-controller|o|睡眠时自动调节空调::睡眠模式：关闭全部灯光，窗帘闭合，空调切换睡眠温度;起夜模式：感应到有人起身，夜灯 10% 亮起，躺回后自动关闭
+kids::L:护眼、无频闪照明;C;温湿度传感器|temp-sensor|r|关注孩子房间温湿度;K:午睡、晚睡定时闭合:o::学习模式：书桌区域 4000K 中性光，亮度 80%;晚安模式：21:30 灯光渐暗，窗帘闭合
+study::L:工作照明 + 氛围照明;C;K:视频会议时一键遮光:o::专注模式：主灯 4000K 全亮，音箱静音
+bathroom::L:镜前与淋浴区照明;感应或开关控制|ctrlOrMotion|c|人来灯亮，人走自动关闭;W:地漏、洗衣机漏水告警;浴霸 / 换气|other|o|洗浴前远程预热::人来灯亮：感应到有人自动亮灯，无人 3 分钟后关闭;夜间如厕：23:00 后亮度自动降到 20%
+balcony::L;K:遮阳、隐私，随日照自动开合;智能晾衣架|other|o|一键升降、烘干::日落模式：日落后阳台灯自动亮起，22:00 关闭
+corridor::L;M:夜间经过自动亮灯，不用摸黑找开关;开关|control|o|两端双控::夜间通行：22:00 后感应亮灯，亮度 30%
+stairs::L:踏步灯 + 筒灯;M:踏步灯逐级点亮，30 秒后熄灭;上下双控|control|o|楼上楼下都能控制::感应照明：有人上下楼时踏步灯逐级点亮，无人后自动熄灭
+closet::L:柜内灯带 + 顶灯;M:进门即亮，离开即关::进门即亮：感应到有人时柜内灯带亮起
+theater::L:可调光的氛围照明;C;K:观影一键遮光;中控屏|touch-panel|r|影音、灯光、窗帘集中控制::影院模式：灯光渐暗至 5%，窗帘闭合，投影开启
+leisure::L;C;智能音箱|speaker|o|背景音乐::休闲模式：氛围灯 50%，播放背景音乐
+garage::L;M:停车自动亮灯;摄像头|camera|r|车辆与出入安全::到家联动：车库门打开时灯光自动亮起
+utility::L;W:热水器、洗衣机漏水告警;烟雾报警|smoke-sensor|o|设备间火情报警::漏水告警：检测到漏水立即推送手机
+other::L::
+`.trim()
+
+function parseNeedToken(token: string): Need {
+  const short = SHORTHAND_NEEDS[token[0]]
+  if (short && (token.length === 1 || token[1] === ':')) {
+    const [, reason, lvl] = token.split(':')
+    return need(short[0], short[1], lvl ? LEVEL_CODE[lvl] : short[2], reason || short[3])
+  }
+  const [label, matchSpec, lvl, reason] = token.split('|')
+  return need(label, matchSpec, LEVEL_CODE[lvl], reason)
+}
+
+const RULES = Object.fromEntries(
+  RULES_SPEC.split('\n').map((line) => {
+    const [areaType, needsRaw, scenesRaw] = line.split('::')
+    return [
+      areaType,
+      {
+        needs: needsRaw.split(';').map(parseNeedToken),
+        scenes: scenesRaw ? scenesRaw.split(';') : [],
+      },
+    ]
+  }),
+) as Record<AreaType, { needs: Need[]; scenes: string[] }>
 
 export const LEVEL_LABEL: Record<Level, string> = {
   core: '必备',

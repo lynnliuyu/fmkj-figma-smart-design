@@ -92,159 +92,82 @@ const ALLOWED_SMART_POINT_TYPES = new Set<string>([
   ...SMART_POINTS_LIGHTING_TYPES,
 ])
 
-const DEVICE_TYPE_ALIASES: Record<string, string> = {
-  smart_lock: 'smart-lock',
-  door_lock: 'smart-lock',
-  lock: 'smart-lock',
-  contact_sensor: 'contact-sensor',
-  door_sensor: 'contact-sensor',
-  door_contact: 'contact-sensor',
-  window_sensor: 'contact-sensor',
-  curtain: 'curtain-track',
-  curtain_track: 'curtain-track',
-  curtain_motor: 'curtain-track',
-  electric_curtain: 'curtain-track',
-  ceiling_ap: 'ceiling-ap',
-  ap_node: 'ap-node',
-  wall_ap: 'ap-node',
-  wifi_ap: 'ap-node',
-  ap: 'ap-node',
-  mesh_ap: 'ap-node',
-  network_panel: 'network-panel',
-  lan_panel: 'network-panel',
-  ac_router: 'ac-router',
-  router: 'ac-router',
-  touch_panel: 'touch-panel',
-  control_panel: 'touch-panel',
-  central_panel: 'touch-panel',
-  smart_panel: 'touch-panel',
-  vrf_controller: 'vrf-controller',
-  vrf: 'vrf-controller',
-  hvac_controller: 'vrf-controller',
-  ac_controller: 'vrf-controller',
-  hub: 'gateway',
-  smart_gateway: 'gateway',
-  central_gateway: 'gateway',
-  smart_speaker: 'speaker',
-  motion_sensor: 'motion-sensor',
-  presence_sensor: 'motion-sensor',
-  human_sensor: 'motion-sensor',
-  radar_sensor: 'motion-sensor',
-  smoke_sensor: 'smoke-sensor',
-  smoke_detector: 'smoke-sensor',
-  water_sensor: 'water-sensor',
-  water_leak_sensor: 'water-sensor',
-  leak_sensor: 'water-sensor',
-  temp_sensor: 'temp-sensor',
-  temperature_sensor: 'temp-sensor',
-  switch: 'switch-1',
-  switch_1: 'switch-1',
-  switch1: 'switch-1',
-  single_switch: 'switch-1',
-  switch_2: 'switch-2',
-  switch2: 'switch-2',
-  double_switch: 'switch-2',
-  switch_3: 'switch-3',
-  switch3: 'switch-3',
-  triple_switch: 'switch-3',
-  switch_4: 'switch-4',
-  switch4: 'switch-4',
-  quad_switch: 'switch-4',
-  scene_switch: 'switch-3',
-  recessed_light: 'downlight',
-  ceiling_light: 'ceiling-light',
-  pendant_light: 'pendant-light',
-  chandelier: 'pendant-light',
-  light_strip: 'light-strip',
-  led_strip: 'light-strip',
-  strip_light: 'light-strip',
-  linear_light: 'light-strip',
-  ambient_light: 'light-strip',
-  track_light: 'track-light',
-  wall_light: 'wall-light',
-  step_light: 'wall-light',
-  panel_light: 'panel-light',
-  garage_door_ctrl: 'garage-door-ctrl',
-  garage_door: 'garage-door-ctrl',
-  garage_opener: 'garage-door-ctrl',
-  garage_controller: 'garage-door-ctrl',
-  garage_gate: 'garage-door-ctrl',
-  ev_charger: 'ev-charger',
-  ev_charger_wallbox: 'ev-charger',
-  ev_wallbox: 'ev-charger',
-  car_charger: 'ev-charger',
-  wallbox: 'ev-charger',
-  cargador: 'ev-charger',
+function expandAliasGroups<T extends string>(groups: Record<T, string>): Record<string, T> {
+  const out: Record<string, T> = {}
+  for (const [target, raw] of Object.entries(groups)) {
+    for (const alias of (raw as string).trim().split(/\s+/)) out[alias] = target as T
+  }
+  return out
 }
+
+const DEVICE_TYPE_ALIASES = expandAliasGroups<string>({
+  'smart-lock': 'smart_lock door_lock lock',
+  'contact-sensor': 'contact_sensor door_sensor door_contact window_sensor',
+  'curtain-track': 'curtain curtain_track curtain_motor electric_curtain',
+  'ceiling-ap': 'ceiling_ap',
+  'ap-node': 'ap_node wall_ap wifi_ap ap mesh_ap',
+  'network-panel': 'network_panel lan_panel',
+  'ac-router': 'ac_router router',
+  'touch-panel': 'touch_panel control_panel central_panel smart_panel',
+  'vrf-controller': 'vrf_controller vrf hvac_controller ac_controller',
+  gateway: 'hub smart_gateway central_gateway',
+  speaker: 'smart_speaker',
+  'motion-sensor': 'motion_sensor presence_sensor human_sensor radar_sensor',
+  'smoke-sensor': 'smoke_sensor smoke_detector',
+  'water-sensor': 'water_sensor water_leak_sensor leak_sensor',
+  'temp-sensor': 'temp_sensor temperature_sensor',
+  'switch-1': 'switch switch_1 switch1 single_switch',
+  'switch-2': 'switch_2 switch2 double_switch',
+  'switch-3': 'switch_3 switch3 triple_switch scene_switch',
+  'switch-4': 'switch_4 switch4 quad_switch',
+  downlight: 'recessed_light',
+  'ceiling-light': 'ceiling_light',
+  'pendant-light': 'pendant_light chandelier',
+  'light-strip': 'light_strip led_strip strip_light linear_light ambient_light',
+  'track-light': 'track_light',
+  'wall-light': 'wall_light step_light',
+  'panel-light': 'panel_light',
+  'garage-door-ctrl': 'garage_door_ctrl garage_door garage_opener garage_controller garage_gate',
+  'ev-charger': 'ev_charger ev_charger_wallbox ev_wallbox car_charger wallbox cargador',
+})
 
 export function normalizeSmartPointDeviceType(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
   const trimmed = raw.trim().toLowerCase()
   if (!trimmed) return null
-  const direct = ALLOWED_SMART_POINT_TYPES.has(trimmed) ? trimmed : null
-  if (direct) return direct
+  if (ALLOWED_SMART_POINT_TYPES.has(trimmed)) return trimmed
   const normalizedKey = trimmed.replace(/[\s-]+/g, '_')
   const aliased = DEVICE_TYPE_ALIASES[normalizedKey] ?? DEVICE_TYPE_ALIASES[trimmed]
   if (aliased && ALLOWED_SMART_POINT_TYPES.has(aliased)) return aliased
   const hyphenated = trimmed.replace(/[\s_]+/g, '-')
-  if (ALLOWED_SMART_POINT_TYPES.has(hyphenated) && isDeviceType(hyphenated)) return hyphenated
-  return null
+  return ALLOWED_SMART_POINT_TYPES.has(hyphenated) && isDeviceType(hyphenated) ? hyphenated : null
 }
 
-const DRAWING_TYPE_ALIASES: Record<string, SmartPointDrawingType> = {
-  plain_floorplan: 'plain_floorplan',
-  plain: 'plain_floorplan',
-  floorplan: 'plain_floorplan',
-  architectural_plan: 'plain_floorplan',
-  lighting_plan: 'lighting_plan',
-  lighting: 'lighting_plan',
-  lamp_plan: 'lighting_plan',
-  ceiling_lighting_plan: 'lighting_plan',
-  electrical_plan: 'electrical_plan',
-  electrical: 'electrical_plan',
-  switch_plan: 'electrical_plan',
-  wiring_plan: 'electrical_plan',
-  socket_plan: 'electrical_plan',
-  smart_plan: 'smart_plan',
-  smart_home_plan: 'smart_plan',
-  smart: 'smart_plan',
-}
+const DRAWING_TYPE_ALIASES = expandAliasGroups<SmartPointDrawingType>({
+  plain_floorplan: 'plain_floorplan plain floorplan architectural_plan',
+  lighting_plan: 'lighting_plan lighting lamp_plan ceiling_lighting_plan',
+  electrical_plan: 'electrical_plan electrical switch_plan wiring_plan socket_plan',
+  smart_plan: 'smart_plan smart_home_plan smart',
+})
 
-export function normalizeSmartPointDrawingType(raw: unknown): SmartPointDrawingType {
-  if (typeof raw !== 'string') return 'plain_floorplan'
-  const key = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, '_')
-  return DRAWING_TYPE_ALIASES[key] ?? 'plain_floorplan'
-}
+const ORIGIN_ALIASES = expandAliasGroups<SmartPointOrigin>({
+  original_plan: 'original_plan original existing existing_plan from_original',
+  ai_supplement: 'ai_supplement supplement ai ai_generated generated',
+})
 
-export function normalizeSmartPointOrigin(raw: unknown): SmartPointOrigin | null {
-  if (typeof raw !== 'string') return null
-  const key = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, '_')
-  if (
-    key === 'original_plan' ||
-    key === 'original' ||
-    key === 'existing' ||
-    key === 'existing_plan' ||
-    key === 'from_original'
-  ) {
-    return 'original_plan'
-  }
-  if (
-    key === 'ai_supplement' ||
-    key === 'supplement' ||
-    key === 'ai' ||
-    key === 'ai_generated' ||
-    key === 'generated'
-  ) {
-    return 'ai_supplement'
-  }
-  return null
-}
+const normSnake = (raw: unknown) =>
+  typeof raw === 'string'
+    ? raw
+        .trim()
+        .toLowerCase()
+        .replace(/[\s-]+/g, '_')
+    : ''
+
+export const normalizeSmartPointDrawingType = (raw: unknown): SmartPointDrawingType =>
+  DRAWING_TYPE_ALIASES[normSnake(raw)] ?? 'plain_floorplan'
+
+export const normalizeSmartPointOrigin = (raw: unknown): SmartPointOrigin | null =>
+  ORIGIN_ALIASES[normSnake(raw)] ?? null
 
 /** 格式化前端提示与日志用的中文摘要文案。 */
 export function formatAnnotationSummaryToast(

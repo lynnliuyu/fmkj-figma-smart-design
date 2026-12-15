@@ -1,32 +1,23 @@
 import type { AiToolSpec } from '@/plugins/ai-types'
 
-import { arr, num, obj, str } from './schema'
+import { arr, num, obj, str, toolSpec } from './schema'
 
 /** 点位图逐点位编辑工具（list_point_map / edit_point_map）。 */
 export const pointMapToolSpecs: AiToolSpec[] = [
-  {
-    name: 'list_point_map',
-    title: '查看点位图',
-    description:
-      '读取图纸、房间和点位摘要及真实 ID。修改前用本工具获取 ID；坐标为编辑器场景中的点位中心。',
-    creditCost: 0.2,
-    permissions: ['point-map:read'],
-    scope: 'project',
-    mutates: false,
-    projectArg: 'projectId',
-    parameters: obj({ projectId: str('项目 ID（可选，不传则读取当前关联项目）') }),
-  },
-  {
-    name: 'edit_point_map',
-    title: '编辑点位图',
-    description:
-      '按 list_point_map 或新增结果的 ID 批量编辑点位或房间。坐标为点位中心。可组合新增、移动、删除、修改，最多 50 条，逐条返回结果。',
-    creditCost: 1,
-    permissions: ['point-map:write'],
-    scope: 'project',
-    mutates: true,
-    projectArg: 'projectId',
-    parameters: obj({
+  toolSpec(
+    'list_point_map',
+    '查看点位图',
+    '读取图纸、房间和点位摘要及真实 ID。修改前用本工具获取 ID；坐标为编辑器场景中的点位中心。',
+    ['point-map:read'],
+    obj({ projectId: str('项目 ID（可选，不传则读取当前关联项目）') }),
+    { creditCost: 0.2, projectArg: 'projectId' },
+  ),
+  toolSpec(
+    'edit_point_map',
+    '编辑点位图',
+    '按 list_point_map 或新增结果的 ID 批量编辑点位或房间。坐标为点位中心。可组合新增、移动、删除、修改，最多 50 条，逐条返回结果。',
+    ['point-map:write'],
+    obj({
       projectId: str('项目 ID（可选，不传则修改当前关联项目）'),
       add: arr(
         obj(
@@ -86,5 +77,6 @@ export const pointMapToolSpecs: AiToolSpec[] = [
         '修改点位名称/类型/型号，或修改房间名称/类型/多边形',
       ),
     }),
-  },
+    { creditCost: 1, mutates: true, projectArg: 'projectId' },
+  ),
 ]

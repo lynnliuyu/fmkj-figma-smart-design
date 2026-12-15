@@ -27,7 +27,6 @@
   width: min(20.5rem, calc(100vw - 2rem));
   padding: 0.75rem 0.875rem;
   max-height: min(64dvh, 27rem);
-  overflow-y: auto;
 }
 
 .gallery-solar-spectrum {
@@ -180,12 +179,17 @@
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.06);
 }
 
-.gallery-wechat-qr-img {
+.gallery-wechat-qr-img,
+.proposal-wechat-thumb-img,
+.proposal-wechat-expanded-img {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: calc(var(--radius-element) - 2px);
   object-fit: contain;
+}
+
+.gallery-wechat-qr-img {
+  border-radius: calc(var(--radius-element) - 2px);
 }
 
 .gallery-menu :is(li, a) {
@@ -345,11 +349,9 @@
 
 .gallery-audio-bar:nth-child(1) {
   height: 68%;
-  animation-delay: 0ms;
 }
 
 .gallery-audio-bar:nth-child(2) {
-  height: 100%;
   animation-delay: 280ms;
 }
 
@@ -374,12 +376,6 @@
     0 0 1px var(--log-halo),
     0 1px 2px var(--log-halo),
     0 0 14px var(--log-halo);
-}
-
-.home-trigger-log-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 .home-trigger-log-item {
@@ -444,8 +440,7 @@
   background: var(--color-success);
 }
 
-.home-trigger-item-dot[data-tone='scene'],
-.home-trigger-item-dot[data-tone='environment'] {
+.home-trigger-item-dot:is([data-tone='scene'], [data-tone='environment']) {
   background: var(--color-warning);
 }
 
@@ -542,6 +537,7 @@
   border: 1px solid var(--color-border);
 }
 
+.home-trigger-log-list,
 .proposal-line-list,
 .proposal-script-list,
 .proposal-script-steps {
@@ -602,10 +598,7 @@
 }
 
 .proposal-wechat-thumb-img {
-  display: block;
-  width: 100%;
   height: 100%;
-  object-fit: contain;
 }
 
 .proposal-wechat-expanded {
@@ -617,13 +610,6 @@
   background: #ffffff;
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-medium);
-}
-
-.proposal-wechat-expanded-img {
-  display: block;
-  width: 100%;
-  height: auto;
-  object-fit: contain;
 }
 
 @media (max-width: 64rem) {
@@ -649,8 +635,6 @@
   .gallery-header .gallery-solar-popover {
     position: fixed;
     top: calc(max(env(safe-area-inset-top), 0.75rem) + 6.75rem);
-    left: 50%;
-    translate: -50% 0;
   }
   .gallery-wechat-popover {
     position: fixed;

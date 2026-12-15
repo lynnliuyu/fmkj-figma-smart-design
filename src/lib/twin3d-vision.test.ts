@@ -13,10 +13,26 @@ vi.mock('@/plugins/ai-copilot/vision', () => ({
   loadImageBuffer: vi.fn(async () => null),
 }))
 
-import { encodeDoc } from '@/board/packs/smart-home/codec'
-import { createArea, createPoint, createSheet } from '@/board/packs/smart-home/ops'
 import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
-import { compactScene, type StoredScene } from '@/lib/point-scene'
+import {
+  buildBoardSceneFixture,
+  flatFurnRows,
+  makeInspectedArea,
+  makeInspectedSheet,
+  makeSimpleRectVisionJson,
+  openingRows,
+  openingSpec,
+  rectPoly,
+  rectRoomRows,
+  rectRoomSpec,
+  rectWalls,
+  segOpeningRows,
+  wallFurnSpec,
+  wallRows,
+  wallSpec,
+  worldFurnRows,
+  worldFurnSpec,
+} from '@/test-utils/twin3d-fixtures'
 import {
   resolveTwin3dFurnitureAssetId,
   SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS,
@@ -60,35 +76,42 @@ function compileTransportedProject(payload: ReturnType<typeof buildEeveeProjectT
   return compileEeveeProjectToFloorPlan(transported)
 }
 
-function makeRealFloorplanScene(): StoredScene {
-  let doc = createSheet({ objects: [] }, { name: '一层平面图', fileId: 'sheet-media-1' }).doc
-  doc = createArea(doc, { x: 100, y: 100, w: 500, h: 400 }, 'living', '客厅').doc
-  doc = createArea(doc, { x: 600, y: 100, w: 400, h: 400 }, 'bedroom', '主卧').doc
-  doc = createPoint(
-    doc,
-    { symbolId: 'ceiling-light', sizeCm: null, real: false, data: { deviceType: 'ceiling-light' } },
-    { x: 320, y: 280 },
-  ).doc
-  doc = createPoint(
-    doc,
-    { symbolId: 'switch-2', sizeCm: null, real: false, data: { deviceType: 'switch-2' } },
-    { x: 760, y: 260 },
-  ).doc
-
-  const scene = compactScene(encodeDoc(doc), {
-    'sheet-media-1': {
-      id: 'sheet-media-1',
-      dataURL: '/api/media/file/sheet-real-apt.png',
-      mimeType: 'image/png',
-    },
+const makeRealFloorplanScene = () =>
+  buildBoardSceneFixture({
+    sheetName: '一层平面图',
+    fileId: 'sheet-media-1',
+    imageUrl: '/api/media/file/sheet-real-apt.png',
+    mediaId: 'media-real-1',
+    mmPerUnit: 10,
+    areas: [
+      { x: 100, y: 100, w: 500, h: 400, type: 'living', name: '客厅' },
+      { x: 600, y: 100, w: 400, h: 400, type: 'bedroom', name: '主卧' },
+    ],
+    points: [
+      { symbolId: 'ceiling-light', x: 320, y: 280 },
+      { symbolId: 'switch-2', x: 760, y: 260 },
+    ],
   })
-  const sheetEl = scene.elements.find((e) => e.customData?.kind === 'sheet')
-  if (sheetEl?.customData) {
-    sheetEl.customData.mediaId = 'media-real-1'
-    sheetEl.customData.mmPerUnit = 10
-  }
-  return scene
-}
+
+const GEMINI_MODEL = { id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true } as never
+const ASTRA_MODEL = { id: 'gpt-6.3-astra', name: 'GPT 6.3 Astra', enabled: true } as never
+const TWO_CANDIDATES = [GEMINI_MODEL, ASTRA_MODEL]
+const VALID_EMPTY_FURN_JSON = makeSimpleRectVisionJson()
+const extractBase = (
+  sheet: NonNullable<ReturnType<typeof inspectProjectFloorplan>['sheet']>,
+  overrides: Partial<Parameters<typeof extractTwin3dShellFromFloorplan>[0]> = {},
+) =>
+  extractTwin3dShellFromFloorplan({
+    userId: 'u1',
+    sheet,
+    areas: [],
+    imageBuffer: Buffer.from('fake-png'),
+    sourceWidth: 2400,
+    sourceHeight: 1600,
+    backdropImageUrl: '/api/media/file/sheet-real-apt.png',
+    models: [GEMINI_MODEL],
+    ...overrides,
+  })
 
 describe('twin3d-credits & twin3d-vision', () => {
   it('覆盖全量 55 件收集精模（52 非 MEP 家具 + 3 MEP 对账），排除普通机电点位', () => {
@@ -290,78 +313,25 @@ describe('twin3d-credits & twin3d-vision', () => {
       lightingDesignMode: 'no_main_light',
       acDesignMode: 'central',
       walls: [
-        { id: 'W_N', start: [200, 100], end: [10200, 100], type: 'exterior' },
-        { id: 'W_E', start: [10200, 100], end: [10200, 6100], type: 'exterior' },
-        { id: 'W_S', start: [10200, 6100], end: [200, 6100], type: 'exterior' },
-        { id: 'W_W', start: [200, 6100], end: [200, 100], type: 'exterior' },
-        { id: 'W_MID', start: [5700, 100], end: [5700, 6100], type: 'interior' },
+        ...rectWalls(10000, 6000, { x0: 200, y0: 100, ids: ['W_N', 'W_E', 'W_S', 'W_W'] }),
+        wallSpec('W_MID', 5700, 100, 5700, 6100, 'interior'),
       ],
-      openings: [
-        { id: 'D_ENTRY', wallId: 'W_S', type: 'entry_door', offsetAlongWall: 2200, width: 1000 },
-        { id: 'D_BED', wallId: 'W_MID', type: 'interior_door', offsetAlongWall: 2600, width: 900 },
-        { id: 'WIN_1', wallId: 'W_N', type: 'floor_window', offsetAlongWall: 3000, width: 2200 },
-        { id: 'BAD_OPENING', wallId: 'W_MISSING', type: 'interior_door', offsetAlongWall: 500 },
-      ],
+      openings: openingRows(`
+        D_ENTRY W_S entry_door 2200 1000
+        D_BED W_MID interior_door 2600 900
+        WIN_1 W_N floor_window 3000 2200
+        BAD_OPENING W_MISSING interior_door 500
+      `),
       rooms: [
-        {
-          id: inspected.areas[0]!.id,
-          name: '客厅',
-          type: 'living',
-          polygon: [
-            [300, 200],
-            [5600, 200],
-            [5600, 6000],
-            [300, 6000],
-          ],
-        },
-        {
-          id: inspected.areas[1]!.id,
-          name: '主卧',
-          type: 'master_bedroom',
-          polygon: [
-            [5800, 200],
-            [10100, 200],
-            [10100, 6000],
-            [5800, 6000],
-          ],
-        },
+        rectRoomSpec(inspected.areas[0]!.id, '客厅', 'living', 300, 200, 5600, 6000),
+        rectRoomSpec(inspected.areas[1]!.id, '主卧', 'master_bedroom', 5800, 200, 10100, 6000),
       ],
       furniture: [
-        {
-          id: 'f_sofa',
-          assetId: 'sofa_3seat',
-          label: '客厅沙发',
-          roomId: inspected.areas[0]!.id,
-          placement: {
-            mode: 'wall_attach',
-            wallId: 'W_W',
-            roomId: inspected.areas[0]!.id,
-            anchor: 'center',
-          },
-        },
-        {
-          id: 'f_bed',
-          assetId: 'bed_double',
-          label: '主卧双人床',
-          roomId: inspected.areas[1]!.id,
-          placement: {
-            mode: 'wall_attach',
-            wallId: 'W_N',
-            roomId: inspected.areas[1]!.id,
-            anchor: 'center',
-          },
-        },
+        wallFurnSpec('f_sofa', 'sofa_3seat', inspected.areas[0]!.id, 'W_W', { label: '客厅沙发' }),
+        wallFurnSpec('f_bed', 'bed_double', inspected.areas[1]!.id, 'W_N', { label: '主卧双人床' }),
         // 不允许的 MEP 与虚构资产应被自动过滤
-        {
-          id: 'bad_mep',
-          assetId: 'downlight_fixture',
-          placement: { mode: 'world', position: [1200, 1200] },
-        },
-        {
-          id: 'bad_fake',
-          assetId: 'flying_car_3000',
-          placement: { mode: 'world', position: [1200, 1200] },
-        },
+        worldFurnSpec('bad_mep', 'downlight_fixture', 1200, 1200),
+        worldFurnSpec('bad_fake', 'flying_car_3000', 1200, 1200),
       ],
     })
 
@@ -470,238 +440,40 @@ describe('twin3d-credits & twin3d-vision', () => {
         {
           id: 'col_top_left',
           type: 'shear_wall_column',
-          polygon: [
-            [0.0, 0.0],
-            [0.59, 0.0],
-            [0.59, 0.28],
-            [0.0, 0.28],
-          ],
+          polygon: rectPoly(0, 0, 0.59, 0.28),
           height: 2.8,
         },
       ],
-      walls: [
-        {
-          id: 'wall_ext_north',
-          type: 'exterior',
-          start: [0.0, 0.14],
-          end: [10.5, 0.14],
-          thickness: 0.24,
-          height: 2.8,
-        },
-        {
-          id: 'wall_ext_west',
-          type: 'exterior',
-          start: [0.12, 0.0],
-          end: [0.12, 7.02],
-          thickness: 0.24,
-          height: 2.8,
-        },
-        {
-          id: 'wall_ext_living_east',
-          type: 'exterior',
-          start: [10.34, 0.14],
-          end: [10.34, 2.53],
-          thickness: 0.24,
-          height: 2.8,
-        },
-        {
-          id: 'wall_ext_foyer_north',
-          type: 'exterior',
-          start: [10.34, 2.41],
-          end: [12.4, 2.41],
-          thickness: 0.24,
-          height: 2.8,
-        },
-        {
-          id: 'wall_ext_foyer_east',
-          type: 'exterior',
-          start: [12.28, 2.29],
-          end: [12.28, 4.95],
-          thickness: 0.24,
-          height: 2.8,
-        },
-        {
-          id: 'wall_ext_foyer_south',
-          type: 'exterior',
-          start: [10.9, 4.82],
-          end: [12.4, 4.82],
-          thickness: 0.24,
-          height: 2.8,
-        },
-        {
-          id: 'wall_ext_bedroom_east',
-          type: 'exterior',
-          start: [11.02, 4.82],
-          end: [11.02, 7.98],
-          thickness: 0.24,
-          height: 2.8,
-        },
-        {
-          id: 'wall_ext_south_east',
-          type: 'exterior',
-          start: [5.54, 7.98],
-          end: [11.65, 7.98],
-          thickness: 0.24,
-          height: 2.8,
-        },
-        {
-          id: 'wall_ext_bathroom_west',
-          type: 'exterior',
-          start: [5.66, 6.9],
-          end: [5.66, 7.98],
-          thickness: 0.24,
-          height: 2.8,
-        },
-        {
-          id: 'wall_ext_south_west',
-          type: 'exterior',
-          start: [0.0, 7.02],
-          end: [5.66, 7.02],
-          thickness: 0.24,
-          height: 2.8,
-        },
-        {
-          id: 'wall_int_living_south_west',
-          type: 'interior',
-          start: [0.12, 4.75],
-          end: [5.54, 4.75],
-          thickness: 0.18,
-          height: 2.8,
-        },
-        {
-          id: 'wall_int_tv_partition',
-          type: 'interior',
-          start: [5.54, 4.9],
-          end: [10.9, 4.9],
-          thickness: 0.24,
-          height: 2.8,
-        },
-        {
-          id: 'wall_int_utility_east',
-          type: 'interior',
-          start: [1.17, 4.75],
-          end: [1.17, 7.02],
-          thickness: 0.14,
-          height: 2.8,
-        },
-        {
-          id: 'wall_int_bathroom_north',
-          type: 'interior',
-          start: [5.66, 6.06],
-          end: [7.6, 6.06],
-          thickness: 0.12,
-          height: 2.8,
-        },
-        {
-          id: 'wall_int_bedroom_west',
-          type: 'interior',
-          start: [7.61, 4.9],
-          end: [7.61, 7.98],
-          thickness: 0.14,
-          height: 2.8,
-        },
-      ],
-      openings: [
-        {
-          id: 'win_north_west',
-          wall_id: 'wall_ext_north',
-          type: 'window',
-          start: [2.0, 0.14],
-          end: [5.54, 0.14],
-          sill_height: 0.45,
-          height: 2.05,
-        },
-        {
-          id: 'win_north_east',
-          wall_id: 'wall_ext_north',
-          type: 'window',
-          start: [5.88, 0.14],
-          end: [10.18, 0.14],
-          sill_height: 0.45,
-          height: 2.05,
-        },
-        {
-          id: 'win_west_north',
-          wall_id: 'wall_ext_west',
-          type: 'window',
-          start: [0.12, 0.53],
-          end: [0.12, 2.34],
-          sill_height: 0.45,
-          height: 2.05,
-        },
-        {
-          id: 'win_west_south',
-          wall_id: 'wall_ext_west',
-          type: 'window',
-          start: [0.12, 2.78],
-          end: [0.12, 4.65],
-          sill_height: 0.45,
-          height: 2.05,
-        },
-        {
-          id: 'win_living_east',
-          wall_id: 'wall_ext_living_east',
-          type: 'window',
-          start: [10.34, 0.4],
-          end: [10.34, 2.29],
-          sill_height: 0.45,
-          height: 2.05,
-        },
-        {
-          id: 'door_main_entry',
-          wall_id: 'wall_ext_foyer_north',
-          type: 'entry_door',
-          start: [10.6, 2.41],
-          end: [11.6, 2.41],
-          sill_height: 0.0,
-          height: 2.2,
-        },
-        {
-          id: 'win_bedroom_east',
-          wall_id: 'wall_ext_bedroom_east',
-          type: 'window',
-          start: [11.02, 5.25],
-          end: [11.02, 7.7],
-          sill_height: 0.45,
-          height: 2.05,
-        },
-        {
-          id: 'door_corridor_west',
-          wall_id: 'wall_int_living_south_west',
-          type: 'door_opening',
-          start: [1.48, 4.75],
-          end: [2.3, 4.75],
-          sill_height: 0.0,
-          height: 2.2,
-        },
-        {
-          id: 'door_utility_west',
-          wall_id: 'wall_int_utility_east',
-          type: 'door_opening',
-          start: [1.17, 4.95],
-          end: [1.17, 5.75],
-          sill_height: 0.0,
-          height: 2.1,
-        },
-        {
-          id: 'door_bathroom',
-          wall_id: 'wall_int_bathroom_north',
-          type: 'interior_door',
-          start: [5.85, 6.06],
-          end: [6.6, 6.06],
-          sill_height: 0.0,
-          height: 2.1,
-        },
-        {
-          id: 'door_bedroom_se',
-          wall_id: 'wall_int_bedroom_west',
-          type: 'interior_door',
-          start: [7.61, 5.15],
-          end: [7.61, 6.0],
-          sill_height: 0.0,
-          height: 2.1,
-        },
-      ],
+      walls: wallRows(`
+        wall_ext_north 0 0.14 10.5 0.14 exterior 0.24 2.8
+        wall_ext_west 0.12 0 0.12 7.02 exterior 0.24 2.8
+        wall_ext_living_east 10.34 0.14 10.34 2.53 exterior 0.24 2.8
+        wall_ext_foyer_north 10.34 2.41 12.4 2.41 exterior 0.24 2.8
+        wall_ext_foyer_east 12.28 2.29 12.28 4.95 exterior 0.24 2.8
+        wall_ext_foyer_south 10.9 4.82 12.4 4.82 exterior 0.24 2.8
+        wall_ext_bedroom_east 11.02 4.82 11.02 7.98 exterior 0.24 2.8
+        wall_ext_south_east 5.54 7.98 11.65 7.98 exterior 0.24 2.8
+        wall_ext_bathroom_west 5.66 6.9 5.66 7.98 exterior 0.24 2.8
+        wall_ext_south_west 0 7.02 5.66 7.02 exterior 0.24 2.8
+        wall_int_living_south_west 0.12 4.75 5.54 4.75 interior 0.18 2.8
+        wall_int_tv_partition 5.54 4.9 10.9 4.9 interior 0.24 2.8
+        wall_int_utility_east 1.17 4.75 1.17 7.02 interior 0.14 2.8
+        wall_int_bathroom_north 5.66 6.06 7.6 6.06 interior 0.12 2.8
+        wall_int_bedroom_west 7.61 4.9 7.61 7.98 interior 0.14 2.8
+      `),
+      openings: segOpeningRows(`
+        win_north_west wall_ext_north window 2 0.14 5.54 0.14 0.45 2.05
+        win_north_east wall_ext_north window 5.88 0.14 10.18 0.14 0.45 2.05
+        win_west_north wall_ext_west window 0.12 0.53 0.12 2.34 0.45 2.05
+        win_west_south wall_ext_west window 0.12 2.78 0.12 4.65 0.45 2.05
+        win_living_east wall_ext_living_east window 10.34 0.4 10.34 2.29 0.45 2.05
+        door_main_entry wall_ext_foyer_north entry_door 10.6 2.41 11.6 2.41 0 2.2
+        win_bedroom_east wall_ext_bedroom_east window 11.02 5.25 11.02 7.7 0.45 2.05
+        door_corridor_west wall_int_living_south_west door_opening 1.48 4.75 2.3 4.75 0 2.2
+        door_utility_west wall_int_utility_east door_opening 1.17 4.95 1.17 5.75 0 2.1
+        door_bathroom wall_int_bathroom_north interior_door 5.85 6.06 6.6 6.06 0 2.1
+        door_bedroom_se wall_int_bedroom_west interior_door 7.61 5.15 7.61 6 0 2.1
+      `),
       rooms: [
         {
           id: 'room_living_dining',
@@ -717,138 +489,23 @@ describe('twin3d-credits & twin3d-vision', () => {
           ],
           ceiling_height: 2.8,
         },
-        {
-          id: 'room_entry_porch',
-          name: '入户外廊',
-          type: 'entry_porch',
-          polygon: [
-            [10.46, 0.26],
-            [12.4, 0.26],
-            [12.4, 2.29],
-            [10.46, 2.29],
-          ],
-          ceiling_height: 2.7,
-        },
-        {
-          id: 'room_entry_foyer',
-          name: '入户玄关',
-          type: 'entry_foyer',
-          polygon: [
-            [10.22, 2.53],
-            [12.16, 2.53],
-            [12.16, 4.65],
-            [10.22, 4.65],
-          ],
-          ceiling_height: 2.65,
-        },
-        {
-          id: 'room_utility_west',
-          name: '西南功能间',
-          type: 'utility',
-          polygon: [
-            [0.24, 4.85],
-            [1.09, 4.85],
-            [1.09, 6.9],
-            [0.24, 6.9],
-          ],
-          ceiling_height: 2.6,
-        },
-        {
-          id: 'room_corridor_west',
-          name: '西侧过道',
-          type: 'corridor',
-          polygon: [
-            [1.25, 4.85],
-            [5.54, 4.85],
-            [5.54, 6.9],
-            [1.25, 6.9],
-          ],
-          ceiling_height: 2.65,
-        },
-        {
-          id: 'room_hallway_center',
-          name: '中部过厅',
-          type: 'hallway',
-          polygon: [
-            [5.54, 5.07],
-            [7.54, 5.07],
-            [7.54, 6.0],
-            [5.54, 6.0],
-          ],
-          ceiling_height: 2.6,
-        },
-        {
-          id: 'room_bathroom',
-          name: '卫生间',
-          type: 'bathroom',
-          polygon: [
-            [5.78, 6.12],
-            [7.54, 6.12],
-            [7.54, 7.86],
-            [5.78, 7.86],
-          ],
-          ceiling_height: 2.4,
-        },
-        {
-          id: 'room_bedroom_se',
-          name: '东南卧室',
-          type: 'bedroom',
-          polygon: [
-            [7.68, 5.07],
-            [10.9, 5.07],
-            [10.9, 7.86],
-            [7.68, 7.86],
-          ],
-          ceiling_height: 2.7,
-        },
+        ...rectRoomRows(`
+          room_entry_porch|入户外廊|entry_porch|10.46 0.26 12.4 2.29|2.7
+          room_entry_foyer|入户玄关|entry_foyer|10.22 2.53 12.16 4.65|2.65
+          room_utility_west|西南功能间|utility|0.24 4.85 1.09 6.9|2.6
+          room_corridor_west|西侧过道|corridor|1.25 4.85 5.54 6.9|2.65
+          room_hallway_center|中部过厅|hallway|5.54 5.07 7.54 6|2.6
+          room_bathroom|卫生间|bathroom|5.78 6.12 7.54 7.86|2.4
+          room_bedroom_se|东南卧室|bedroom|7.68 5.07 10.9 7.86|2.7
+        `),
       ],
-      furniture: [
-        {
-          id: 'furn_living_south_console',
-          room_id: 'room_living_dining',
-          name: '客厅南侧矮柜',
-          category: 'cabinet',
-          position: [3.55, 4.5],
-          size: [1.5, 0.3, 0.6],
-          rotation_deg: 0,
-        },
-        {
-          id: 'furn_tv_wall_cabinet',
-          room_id: 'room_living_dining',
-          name: '电视背景墙及组合柜',
-          category: 'tv_wall_cabinet',
-          position: [8.1, 4.52],
-          size: [3.8, 0.45, 2.4],
-          rotation_deg: 0,
-        },
-        {
-          id: 'furn_foyer_cabinet',
-          room_id: 'room_entry_foyer',
-          name: '玄关收纳柜',
-          category: 'built_in_cabinet',
-          position: [11.15, 4.46],
-          size: [1.4, 0.42, 2.5],
-          rotation_deg: 0,
-        },
-        {
-          id: 'furn_utility_block',
-          room_id: 'room_utility_west',
-          name: '西南功能间底部设备柜',
-          category: 'utility_cabinet',
-          position: [0.66, 6.62],
-          size: [0.72, 0.56, 0.85],
-          rotation_deg: 0,
-        },
-        {
-          id: 'furn_bathroom_vanity',
-          room_id: 'room_bathroom',
-          name: '卫生间南侧台盆/设备区',
-          category: 'bathroom_vanity',
-          position: [7.1, 7.68],
-          size: [0.85, 0.35, 0.82],
-          rotation_deg: 0,
-        },
-      ],
+      furniture: flatFurnRows(`
+        furn_living_south_console|room_living_dining|客厅南侧矮柜|cabinet|3.55 4.5|1.5 0.3 0.6|0
+        furn_tv_wall_cabinet|room_living_dining|电视背景墙及组合柜|tv_wall_cabinet|8.1 4.52|3.8 0.45 2.4|0
+        furn_foyer_cabinet|room_entry_foyer|玄关收纳柜|built_in_cabinet|11.15 4.46|1.4 0.42 2.5|0
+        furn_utility_block|room_utility_west|西南功能间底部设备柜|utility_cabinet|0.66 6.62|0.72 0.56 0.85|0
+        furn_bathroom_vanity|room_bathroom|卫生间南侧台盆/设备区|bathroom_vanity|7.1 7.68|0.85 0.35 0.82|0
+      `),
       ceiling_features: [{ id: 'ceil_living_main_cove', room_id: 'room_living_dining' }],
       smart_devices_observed: [{ id: 'dev_porch_panel_light', label: '人体感应平板灯' }],
     }
@@ -934,33 +591,13 @@ describe('twin3d-credits & twin3d-vision', () => {
       JSON.stringify({
         metadata: { unit: 'cm' },
         walls: [
-          { id: 'w1', start: [0, 0], end: [600, 0], type: 'exterior', thickness: 24, height: 280 },
-          { id: 'w2', start: [600, 0], end: [600, 400], type: 'exterior' },
-          { id: 'w3', start: [600, 400], end: [0, 400], type: 'exterior' },
-          { id: 'w4', start: [0, 400], end: [0, 0], type: 'exterior' },
+          wallSpec('w1', 0, 0, 600, 0, 'exterior', 24, 280),
+          ...rectWalls(600, 400, { prefix: 'w' }).slice(1),
         ],
         openings: [{ id: 'd1', wall_id: 'w3', type: 'door', start: [200, 400], end: [300, 400] }],
-        rooms: [
-          {
-            id: 'r1',
-            name: '客厅',
-            type: 'living',
-            polygon: [
-              [20, 20],
-              [580, 20],
-              [580, 380],
-              [20, 380],
-            ],
-            ceiling_height: 280,
-          },
-        ],
+        rooms: [rectRoomSpec('r1', '客厅', 'living', 20, 20, 580, 380, { ceiling_height: 280 })],
       }),
-      {
-        imageUrl: '/demo-plans/gy-1f-light.png',
-        sourceWidth: 2400,
-        sourceHeight: 1600,
-        areas: [],
-      },
+      { imageUrl: '/demo-plans/gy-1f-light.png', sourceWidth: 2400, sourceHeight: 1600, areas: [] },
     )
     expect(cmShell.walls[0]).toMatchObject({
       start: [0, 0],
@@ -989,18 +626,7 @@ describe('twin3d-credits & twin3d-vision', () => {
       durationMs: 12_345,
     })
 
-    await expect(
-      extractTwin3dShellFromFloorplan({
-        userId: 'u1',
-        sheet: inspected.sheet!,
-        areas: inspected.areas,
-        imageBuffer: Buffer.from('fake-png'),
-        sourceWidth: 2400,
-        sourceHeight: 1600,
-        backdropImageUrl: '/api/media/file/sheet-real-apt.png',
-        models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true } as never],
-      }),
-    ).rejects.toMatchObject({
+    await expect(extractBase(inspected.sheet!, { areas: inspected.areas })).rejects.toMatchObject({
       status: 502,
       message: expect.stringContaining('30 积分已全额退还'),
     })
@@ -1030,18 +656,9 @@ describe('twin3d-credits & twin3d-vision', () => {
       durationMs: 4321,
     })
 
-    await expect(
-      extractTwin3dShellFromFloorplan({
-        userId: 'u1',
-        sheet: inspected.sheet!,
-        areas: inspected.areas,
-        imageBuffer: Buffer.from('fake-png'),
-        sourceWidth: 2400,
-        sourceHeight: 1600,
-        backdropImageUrl: '/api/media/file/sheet-real-apt.png',
-        models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true } as never],
-      }),
-    ).rejects.toMatchObject({ status: 502 })
+    await expect(extractBase(inspected.sheet!, { areas: inspected.areas })).rejects.toMatchObject({
+      status: 502,
+    })
 
     expect(warnSpy).toHaveBeenCalledWith(
       '[twin3d-vision] parse failed',
@@ -1057,36 +674,8 @@ describe('twin3d-credits & twin3d-vision', () => {
     // 识图成功时通过 console.info('[twin3d-vision] ok', ...) 输出耗时与几何计数（零隐私/图片/密钥）
     callVisionMock.mockReset()
     infoSpy.mockClear()
-    const validVisionText = JSON.stringify({
-      outerBoundsNorm: { west: 0.24, east: 0.78, north: 0.11, south: 0.86 },
-      walls: [
-        { id: 'W1', start: [0, 0], end: [8000, 0], type: 'exterior' },
-        { id: 'W2', start: [8000, 0], end: [8000, 6000], type: 'exterior' },
-        { id: 'W3', start: [8000, 6000], end: [0, 6000], type: 'exterior' },
-        { id: 'W4', start: [0, 6000], end: [0, 0], type: 'exterior' },
-      ],
-      openings: [{ id: 'OP1', wallId: 'W1', type: 'standard_window', offsetAlongWall: 3000 }],
-      rooms: [
-        {
-          id: 'R1',
-          name: '客厅',
-          type: 'living',
-          polygon: [
-            [200, 200],
-            [7800, 200],
-            [7800, 5800],
-            [200, 5800],
-          ],
-        },
-      ],
-      furniture: [
-        {
-          id: 'F1',
-          assetId: 'sofa_3seat',
-          roomId: 'R1',
-          placement: { mode: 'world', position: [3000, 2400], rotationDeg: 0 },
-        },
-      ],
+    const validVisionText = makeSimpleRectVisionJson({
+      furniture: [worldFurnSpec('F1', 'sofa_3seat', 3000, 2400, { roomId: 'R1', rotationDeg: 0 })],
     })
     callVisionMock.mockResolvedValueOnce({
       text: validVisionText,
@@ -1095,16 +684,7 @@ describe('twin3d-credits & twin3d-vision', () => {
       durationMs: 188_400,
     })
 
-    const okResult = await extractTwin3dShellFromFloorplan({
-      userId: 'u1',
-      sheet: inspected.sheet!,
-      areas: [],
-      imageBuffer: Buffer.from('fake-png'),
-      sourceWidth: 2400,
-      sourceHeight: 1600,
-      backdropImageUrl: '/api/media/file/sheet-real-apt.png',
-      models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true } as never],
-    })
+    const okResult = await extractBase(inspected.sheet!)
     expect(okResult.durationMs).toBe(188_400)
     expect(okResult.usedFallback).toBe(false)
     expect(okResult.attempts).toEqual([{ modelId: 'gemini-4-neon', durationMs: 188_400, ok: true }])
@@ -1154,16 +734,7 @@ describe('twin3d-credits & twin3d-vision', () => {
         model: { id: 'model-backup', name: 'Backup', enabled: true },
         durationMs: 15_000,
       })
-    const fallbackRes = await extractTwin3dShellFromFloorplan({
-      userId: 'u1',
-      sheet: inspected.sheet!,
-      areas: [],
-      imageBuffer: Buffer.from('fake-png'),
-      sourceWidth: 2400,
-      sourceHeight: 1600,
-      backdropImageUrl: '/api/media/file/sheet-real-apt.png',
-      models: twoModels,
-    })
+    const fallbackRes = await extractBase(inspected.sheet!, { models: twoModels })
     expect(fallbackRes.modelId).toBe('model-backup')
     expect(fallbackRes.usedFallback).toBe(true)
     expect(fallbackRes.attempts).toEqual([
@@ -1184,18 +755,10 @@ describe('twin3d-credits & twin3d-vision', () => {
       fakeNow += 305_000
       return null
     })
-    await expect(
-      extractTwin3dShellFromFloorplan({
-        userId: 'u1',
-        sheet: inspected.sheet!,
-        areas: [],
-        imageBuffer: Buffer.from('fake-png'),
-        sourceWidth: 2400,
-        sourceHeight: 1600,
-        backdropImageUrl: '/api/media/file/sheet-real-apt.png',
-        models: twoModels,
-      }),
-    ).rejects.toMatchObject({ status: 502, code: 'VISION_FAILED' })
+    await expect(extractBase(inspected.sheet!, { models: twoModels })).rejects.toMatchObject({
+      status: 502,
+      code: 'VISION_FAILED',
+    })
     expect(callVisionMock).toHaveBeenCalledTimes(1)
 
     nowSpy.mockRestore()
@@ -1211,34 +774,8 @@ describe('twin3d-credits & twin3d-vision', () => {
     const inspected = inspectProjectFloorplan(makeRealFloorplanScene())
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
-    const validVisionText = JSON.stringify({
-      outerBoundsNorm: { west: 0.24, east: 0.78, north: 0.11, south: 0.86 },
-      walls: [
-        { id: 'W1', start: [0, 0], end: [8000, 0], type: 'exterior' },
-        { id: 'W2', start: [8000, 0], end: [8000, 6000], type: 'exterior' },
-        { id: 'W3', start: [8000, 6000], end: [0, 6000], type: 'exterior' },
-        { id: 'W4', start: [0, 6000], end: [0, 0], type: 'exterior' },
-      ],
-      openings: [{ id: 'OP1', wallId: 'W1', type: 'standard_window', offsetAlongWall: 3000 }],
-      rooms: [
-        {
-          id: 'R1',
-          name: '客厅',
-          type: 'living',
-          polygon: [
-            [200, 200],
-            [7800, 200],
-            [7800, 5800],
-            [200, 5800],
-          ],
-        },
-      ],
-      furniture: [],
-    })
-    const twoCandidates = [
-      { id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true },
-      { id: 'gpt-6.3-astra', name: 'GPT 6.3 Astra', enabled: true },
-    ] as never[]
+    const validVisionText = VALID_EMPTY_FURN_JSON
+    const twoCandidates = TWO_CANDIDATES
 
     vi.useFakeTimers()
     try {
@@ -1263,16 +800,7 @@ describe('twin3d-credits & twin3d-vision', () => {
           }
         })
 
-      const task = extractTwin3dShellFromFloorplan({
-        userId: 'u1',
-        sheet: inspected.sheet!,
-        areas: [],
-        imageBuffer: Buffer.from('fake-png'),
-        sourceWidth: 2400,
-        sourceHeight: 1600,
-        backdropImageUrl: '/api/media/file/sheet-real-apt.png',
-        models: twoCandidates,
-      })
+      const task = extractBase(inspected.sheet!, { models: twoCandidates })
 
       await vi.advanceTimersByTimeAsync(169_999)
       expect(callVisionMock).toHaveBeenCalledTimes(1)
@@ -1356,16 +884,7 @@ describe('twin3d-credits & twin3d-vision', () => {
             )
           }),
       )
-      const singleTask = extractTwin3dShellFromFloorplan({
-        userId: 'u1',
-        sheet: inspected.sheet!,
-        areas: [],
-        imageBuffer: Buffer.from('fake-png'),
-        sourceWidth: 2400,
-        sourceHeight: 1600,
-        backdropImageUrl: '/api/media/file/sheet-real-apt.png',
-        models: [twoCandidates[0]],
-      })
+      const singleTask = extractBase(inspected.sheet!, { models: [twoCandidates[0]] })
       await vi.advanceTimersByTimeAsync(170_000)
       expect(singleSignal?.aborted).toBe(false)
       await vi.advanceTimersByTimeAsync(40_000)
@@ -1387,34 +906,8 @@ describe('twin3d-credits & twin3d-vision', () => {
     const inspected = inspectProjectFloorplan(makeRealFloorplanScene())
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
-    const validVisionText = JSON.stringify({
-      outerBoundsNorm: { west: 0.24, east: 0.78, north: 0.11, south: 0.86 },
-      walls: [
-        { id: 'W1', start: [0, 0], end: [8000, 0], type: 'exterior' },
-        { id: 'W2', start: [8000, 0], end: [8000, 6000], type: 'exterior' },
-        { id: 'W3', start: [8000, 6000], end: [0, 6000], type: 'exterior' },
-        { id: 'W4', start: [0, 6000], end: [0, 0], type: 'exterior' },
-      ],
-      openings: [{ id: 'OP1', wallId: 'W1', type: 'standard_window', offsetAlongWall: 3000 }],
-      rooms: [
-        {
-          id: 'R1',
-          name: '客厅',
-          type: 'living',
-          polygon: [
-            [200, 200],
-            [7800, 200],
-            [7800, 5800],
-            [200, 5800],
-          ],
-        },
-      ],
-      furniture: [],
-    })
-    const twoCandidates = [
-      { id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true },
-      { id: 'gpt-6.3-astra', name: 'GPT 6.3 Astra', enabled: true },
-    ] as never[]
+    const validVisionText = VALID_EMPTY_FURN_JSON
+    const twoCandidates = TWO_CANDIDATES
 
     let fakeNow = 2_000_000
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => fakeNow)
@@ -1438,16 +931,7 @@ describe('twin3d-credits & twin3d-vision', () => {
           durationMs: 18_500,
         })
 
-      const res = await extractTwin3dShellFromFloorplan({
-        userId: 'u1',
-        sheet: inspected.sheet!,
-        areas: [],
-        imageBuffer: Buffer.from('fake-png'),
-        sourceWidth: 2400,
-        sourceHeight: 1600,
-        backdropImageUrl: '/api/media/file/sheet-real-apt.png',
-        models: twoCandidates,
-      })
+      const res = await extractBase(inspected.sheet!, { models: twoCandidates })
 
       expect(res.modelId).toBe('gpt-6.3-astra')
       expect(res.usedFallback).toBe(true)
@@ -1481,16 +965,7 @@ describe('twin3d-credits & twin3d-vision', () => {
         durationMs: 94_200,
       })
 
-      const repairedRes = await extractTwin3dShellFromFloorplan({
-        userId: 'u1',
-        sheet: inspected.sheet!,
-        areas: [],
-        imageBuffer: Buffer.from('fake-png'),
-        sourceWidth: 2400,
-        sourceHeight: 1600,
-        backdropImageUrl: '/api/media/file/sheet-real-apt.png',
-        models: twoCandidates,
-      })
+      const repairedRes = await extractBase(inspected.sheet!, { models: twoCandidates })
       expect(repairedRes.modelId).toBe('gemini-4-neon')
       expect(repairedRes.usedFallback).toBe(false)
       expect(repairedRes.shell.walls).toHaveLength(4)
@@ -1508,18 +983,9 @@ describe('twin3d-credits & twin3d-vision', () => {
           durationMs: 305_000,
         }
       })
-      await expect(
-        extractTwin3dShellFromFloorplan({
-          userId: 'u1',
-          sheet: inspected.sheet!,
-          areas: [],
-          imageBuffer: Buffer.from('fake-png'),
-          sourceWidth: 2400,
-          sourceHeight: 1600,
-          backdropImageUrl: '/api/media/file/sheet-real-apt.png',
-          models: twoCandidates,
-        }),
-      ).rejects.toMatchObject({ status: 502 })
+      await expect(extractBase(inspected.sheet!, { models: twoCandidates })).rejects.toMatchObject({
+        status: 502,
+      })
       expect(callVisionMock).toHaveBeenCalledTimes(1)
     } finally {
       nowSpy.mockRestore()
@@ -1532,30 +998,7 @@ describe('twin3d-credits & twin3d-vision', () => {
     const inspected = inspectProjectFloorplan(makeRealFloorplanScene())
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
-    const validVisionText = JSON.stringify({
-      outerBoundsNorm: { west: 0.24, east: 0.78, north: 0.11, south: 0.86 },
-      walls: [
-        { id: 'W1', start: [0, 0], end: [8000, 0], type: 'exterior' },
-        { id: 'W2', start: [8000, 0], end: [8000, 6000], type: 'exterior' },
-        { id: 'W3', start: [8000, 6000], end: [0, 6000], type: 'exterior' },
-        { id: 'W4', start: [0, 6000], end: [0, 0], type: 'exterior' },
-      ],
-      openings: [{ id: 'OP1', wallId: 'W1', type: 'standard_window', offsetAlongWall: 3000 }],
-      rooms: [
-        {
-          id: 'R1',
-          name: '客厅',
-          type: 'living',
-          polygon: [
-            [200, 200],
-            [7800, 200],
-            [7800, 5800],
-            [200, 5800],
-          ],
-        },
-      ],
-      furniture: [],
-    })
+    const validVisionText = VALID_EMPTY_FURN_JSON
     callVisionMock.mockReset()
     callVisionMock
       .mockImplementationOnce(
@@ -1571,18 +1014,8 @@ describe('twin3d-credits & twin3d-vision', () => {
         durationMs: 12,
       })
     try {
-      const res = await extractTwin3dShellFromFloorplan({
-        userId: 'u1',
-        sheet: inspected.sheet!,
-        areas: [],
-        imageBuffer: Buffer.from('fake-png'),
-        sourceWidth: 2400,
-        sourceHeight: 1600,
-        backdropImageUrl: '/api/media/file/sheet-real-apt.png',
-        models: [
-          { id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true } as never,
-          { id: 'gpt-6.3-astra', name: 'GPT 6.3 Astra', enabled: true } as never,
-        ],
+      const res = await extractBase(inspected.sheet!, {
+        models: TWO_CANDIDATES,
         timeoutMs: 500,
         primaryTimeoutMs: 30,
         minFallbackBudgetMs: 20,
@@ -1801,21 +1234,14 @@ describe('twin3d-credits & twin3d-vision', () => {
 
     // Prompt 含全量 58 资产 + 竖长画幅 outerBoundsNorm + half 矮墙与内部隔墙指导
     const prompt = buildTwin3dVisionPrompt({
-      sheet: {
+      sheet: makeInspectedSheet({
         id: 'sheet-villa',
         name: '一层庭院别墅',
         imageUrl: '/demo-plans/villa.png',
         fileId: 'f-villa',
         mediaId: 'm-villa',
-        x: 0,
-        y: 0,
-        width: 2400,
-        height: 1600,
         mmPerUnit: null,
-        sourceWidth: 2400,
-        sourceHeight: 1600,
-        contentBox: null,
-      },
+      }),
       areas: [],
       sourceWidth: 2400,
       sourceHeight: 1600,
@@ -1841,85 +1267,27 @@ describe('twin3d-credits & twin3d-vision', () => {
     // 竖长狭长户型嵌入 2400x1600 横图 + snake_case outer_bounds_norm + half 矮围墙 (220mm) + 16 资产全量编译
     const villaRaw = JSON.stringify({
       outer_bounds_norm: { west: 0.34, east: 0.44, north: 0.05, south: 0.95 },
-      walls: [
-        { id: 'W_YARD', start: [0, 0], end: [8200, 0], type: 'half', thickness: 200, height: 220 },
-        {
-          id: 'W_EXT_E',
-          start: [8200, 0],
-          end: [8200, 17500],
-          type: 'exterior',
-          thickness: 240,
-          height: 2800,
-        },
-        {
-          id: 'W_EXT_S',
-          start: [8200, 17500],
-          end: [0, 17500],
-          type: 'exterior',
-          thickness: 240,
-          height: 2800,
-        },
-        {
-          id: 'W_EXT_W',
-          start: [0, 17500],
-          end: [0, 0],
-          type: 'exterior',
-          thickness: 240,
-          height: 2800,
-        },
-        {
-          id: 'W_BATH',
-          start: [4600, 8000],
-          end: [8200, 8000],
-          type: 'partition',
-          thickness: 120,
-          height: 2800,
-        },
-      ],
-      openings: [
-        {
-          id: 'D_GARAGE',
-          wallId: 'W_EXT_S',
-          type: 'sliding_door',
-          offsetAlongWall: 3000,
-          width: 2600,
-        },
-      ],
-      rooms: [
-        {
-          id: 'R_YARD',
-          name: '南庭院',
-          type: 'balcony',
-          polygon: [
-            [0, 0],
-            [8200, 0],
-            [8200, 6000],
-            [0, 6000],
-          ],
-        },
-        {
-          id: 'R_MAIN',
-          name: '餐厨客厅与车库',
-          type: 'living',
-          polygon: [
-            [0, 6000],
-            [8200, 6000],
-            [8200, 17500],
-            [0, 17500],
-          ],
-        },
-      ],
-      furniture: new16Ids.map((assetId, idx) => ({
-        id: `F_${idx + 1}`,
-        assetId,
-        label: assetId,
-        roomId: idx < 5 ? 'R_YARD' : 'R_MAIN',
-        placement: {
-          mode: 'world',
-          position: [1200 + (idx % 3) * 2400, 1600 + Math.floor(idx / 3) * 2600],
-          rotationDeg: 0,
-        },
-      })),
+      walls: wallRows(`
+        W_YARD 0 0 8200 0 half 200 220
+        W_EXT_E 8200 0 8200 17500 exterior 240 2800
+        W_EXT_S 8200 17500 0 17500 exterior 240 2800
+        W_EXT_W 0 17500 0 0 exterior 240 2800
+        W_BATH 4600 8000 8200 8000 partition 120 2800
+      `),
+      openings: [openingSpec('D_GARAGE', 'W_EXT_S', 'sliding_door', 3000, 2600)],
+      rooms: rectRoomRows(`
+        R_YARD|南庭院|balcony|0 0 8200 6000
+        R_MAIN|餐厨客厅与车库|living|0 6000 8200 17500
+      `),
+      furniture: new16Ids.map((assetId, idx) =>
+        worldFurnSpec(
+          `F_${idx + 1}`,
+          assetId,
+          1200 + (idx % 3) * 2400,
+          1600 + Math.floor(idx / 3) * 2600,
+          { label: assetId, roomId: idx < 5 ? 'R_YARD' : 'R_MAIN', rotationDeg: 0 },
+        ),
+      ),
     })
 
     const shell = parseAndAlignTwin3dVisionResult(villaRaw, {
@@ -1956,68 +1324,17 @@ describe('twin3d-credits & twin3d-vision', () => {
   })
 
   it('多卧室与功能区缺省摆件严格按房型差异化分配 4 款收集床型并优先选用收集精模 (#440)', () => {
-    const rect = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [
-      [x0, y0],
-      [x1, y0],
-      [x1, y1],
-      [x0, y1],
-    ]
-    const rooms = [
-      {
-        id: 'r_master',
-        name: '主卧套房',
-        type: 'master_bedroom' as const,
-        polygon: rect(0, 0, 4200, 4500),
-      },
-      {
-        id: 'r_bed1',
-        name: '南次卧',
-        type: 'bedroom' as const,
-        polygon: rect(4400, 0, 8200, 3800),
-      },
-      {
-        id: 'r_bed2',
-        name: '北次卧',
-        type: 'bedroom' as const,
-        polygon: rect(8400, 0, 12200, 3800),
-      },
-      {
-        id: 'r_small',
-        name: '小次卧',
-        type: 'bedroom' as const,
-        polygon: rect(0, 4700, 3000, 7700),
-      }, // 9㎡ < 10㎡
-      {
-        id: 'r_narrow',
-        name: '狭长卧',
-        type: 'bedroom' as const,
-        polygon: rect(3200, 4700, 5600, 9200),
-      }, // 2.4m < 2.6m
-      {
-        id: 'r_study_bed',
-        name: '多功能书房兼卧',
-        type: 'study' as const,
-        polygon: rect(5800, 4700, 9200, 8200),
-      },
-      {
-        id: 'r_study',
-        name: '独立书房',
-        type: 'study' as const,
-        polygon: rect(9400, 4700, 13200, 8200),
-      },
-      {
-        id: 'r_dining',
-        name: '餐厅',
-        type: 'dining' as const,
-        polygon: rect(0, 9400, 4600, 13400),
-      },
-      {
-        id: 'r_entry',
-        name: '入户玄关',
-        type: 'entry' as const,
-        polygon: rect(4800, 9400, 8200, 12400),
-      },
-    ]
+    const rooms = rectRoomRows(`
+      r_master|主卧套房|master_bedroom|0 0 4200 4500
+      r_bed1|南次卧|bedroom|4400 0 8200 3800
+      r_bed2|北次卧|bedroom|8400 0 12200 3800
+      r_small|小次卧|bedroom|0 4700 3000 7700
+      r_narrow|狭长卧|bedroom|3200 4700 5600 9200
+      r_study_bed|多功能书房兼卧|study|5800 4700 9200 8200
+      r_study|独立书房|study|9400 4700 13200 8200
+      r_dining|餐厅|dining|0 9400 4600 13400
+      r_entry|入户玄关|entry|4800 9400 8200 12400
+    `)
 
     expect(selectBedroomBedAsset(rooms[0]!, 0)).toBe('bed_master_king')
     expect(selectBedroomBedAsset(rooms[1]!, 0)).toBe('bed_double')
@@ -2049,7 +1366,7 @@ describe('twin3d-credits & twin3d-vision', () => {
   it('Issue #584：落地玻璃推拉门强映射 sliding_door、新增 pantry_shelving / entry_steps 识别与外缘杂块过滤', () => {
     // 1. 提示词必须显式包含落地玻璃推拉门、pantry_shelving、entry_steps、ev_charger_wallbox 与 garage_door 约束
     const prompt = buildTwin3dVisionPrompt({
-      sheet: {
+      sheet: makeInspectedSheet({
         id: 'sh-villa',
         name: '西班牙独栋一层',
         imageUrl: '/api/media/file/villa-std.png',
@@ -2057,13 +1374,10 @@ describe('twin3d-credits & twin3d-vision', () => {
         mediaId: 'm1',
         width: 1600,
         height: 1100,
-        x: 0,
-        y: 0,
         mmPerUnit: 12,
         sourceWidth: 1600,
         sourceHeight: 1100,
-        contentBox: null,
-      },
+      }),
       areas: [],
       sourceWidth: 1600,
       sourceHeight: 1100,
@@ -2095,196 +1409,38 @@ describe('twin3d-credits & twin3d-vision', () => {
     //    - 储藏间（Despensa）无家具时兜底摆放 pantry_shelving；室外玄关 entry_steps 保留不误删
     const villaVisionOutput = JSON.stringify({
       outerBoundsNorm: { west: 0.1, east: 0.9, north: 0.1, south: 0.9 },
-      walls: [
-        // 客厅 + 露台 + 主卧 + 储藏间 + 车库外框与隔墙
-        { id: 'w_north', start: [0, 0], end: [12000, 0], type: 'exterior', thickness: 240 },
-        { id: 'w_east', start: [12000, 0], end: [12000, 8000], type: 'exterior', thickness: 240 },
-        {
-          id: 'w_south_living',
-          start: [0, 5000],
-          end: [6000, 5000],
-          type: 'exterior',
-          thickness: 240,
-        },
-        {
-          id: 'w_south_terrace',
-          start: [0, 8000],
-          end: [6000, 8000],
-          type: 'half',
-          thickness: 200,
-          height: 1000,
-        },
-        {
-          id: 'w_terrace_west',
-          start: [0, 5000],
-          end: [0, 8000],
-          type: 'half',
-          thickness: 200,
-          height: 1000,
-        },
-        { id: 'w_west', start: [0, 0], end: [0, 5000], type: 'exterior', thickness: 240 },
-        {
-          id: 'w_living_master',
-          start: [6000, 0],
-          end: [6000, 5000],
-          type: 'interior',
-          thickness: 200,
-        },
-        {
-          id: 'w_south_master',
-          start: [6000, 5000],
-          end: [9000, 5000],
-          type: 'exterior',
-          thickness: 240,
-        },
-        {
-          id: 'w_master_garage',
-          start: [9000, 0],
-          end: [9000, 8000],
-          type: 'interior',
-          thickness: 200,
-        },
-        {
-          id: 'w_garage_south',
-          start: [9000, 8000],
-          end: [12000, 8000],
-          type: 'exterior',
-          thickness: 240,
-        },
-        {
-          id: 'w_pantry_south',
-          start: [6000, 8000],
-          end: [9000, 8000],
-          type: 'exterior',
-          thickness: 240,
-        },
-      ],
-      openings: [
-        // 客厅朝向露台 2400mm 落地玻璃移门被错标为 hinged → 必须纠正为 sliding_door
-        {
-          id: 'op_living_patio',
-          wallId: 'w_south_living',
-          type: 'hinged',
-          offsetAlongWall: 2200,
-          width: 2400,
-        },
-        // 主卧朝北庭院外墙 2200mm 落地玻璃门被错标为 interior_door → 必须纠正为 sliding_door
-        {
-          id: 'op_master_patio',
-          wallId: 'w_north',
-          type: 'interior_door',
-          offsetAlongWall: 7500,
-          width: 2200,
-        },
-        // 客厅与主卧之间的普通室内门 850mm → 必须保持 interior_door
-        {
-          id: 'op_bed_normal',
-          wallId: 'w_living_master',
-          type: 'interior_door',
-          offsetAlongWall: 2500,
-          width: 850,
-        },
-        // 车库外墙 2800mm 车库门被错标为 interior_door → 必须纠正为 garage_door
-        {
-          id: 'op_garage_wide',
-          wallId: 'w_garage_south',
-          type: 'interior_door',
-          offsetAlongWall: 1500,
-          width: 2800,
-        },
-      ],
-      rooms: [
-        {
-          id: 'r_living',
-          name: '客厅',
-          type: 'living',
-          polygon: [
-            [200, 200],
-            [5800, 200],
-            [5800, 4800],
-            [200, 4800],
-          ],
-        },
-        {
-          id: 'r_terrace',
-          name: '南露台',
-          type: 'terrace',
-          polygon: [
-            [200, 5200],
-            [5800, 5200],
-            [5800, 7800],
-            [200, 7800],
-          ],
-        },
-        {
-          id: 'r_master',
-          name: '主卧',
-          type: 'master_bedroom',
-          polygon: [
-            [6200, 200],
-            [8800, 200],
-            [8800, 4800],
-            [6200, 4800],
-          ],
-        },
-        {
-          id: 'r_pantry',
-          name: 'Despensa 储藏间',
-          type: 'utility',
-          polygon: [
-            [6200, 5200],
-            [8800, 5200],
-            [8800, 7800],
-            [6200, 7800],
-          ],
-        },
-        {
-          id: 'r_garage',
-          name: 'PARQUEO 车库',
-          type: 'garage',
-          polygon: [
-            [9200, 200],
-            [11800, 200],
-            [11800, 7800],
-            [9200, 7800],
-          ],
-        },
-        // 图例框伪房间：必须被外缘杂块过滤剔除
-        {
-          id: 'r_legend',
-          name: 'INSTALACIONES ELECTRICAS 图例',
-          type: 'utility',
-          polygon: [
-            [12500, 6000],
-            [15000, 6000],
-            [15000, 8000],
-            [12500, 8000],
-          ],
-        },
-      ],
-      furniture: [
-        {
-          id: 'f_steps',
-          assetId: 'entry_steps',
-          label: '室外入户台阶',
-          placement: { mode: 'world', position: [3000, -500], rotationDeg: 180 },
-          size: { width: 1800, depth: 900 },
-        },
-        {
-          id: 'f_ev_wrong',
-          assetId: 'ev_charger_wallbox',
-          label: '充电桩',
-          roomId: 'r_garage',
-          placement: { mode: 'world', position: [9400, 3000], rotationDeg: 90 },
-        },
-        {
-          id: 'f_outer_clutter',
-          assetId: 'sideboard',
-          label: '图例杂块误识别柜',
-          placement: { mode: 'world', position: [14800, 7000], rotationDeg: 0 },
-          size: { width: 1200, depth: 450 },
-        },
-      ],
+      walls: wallRows(`
+        w_north 0 0 12000 0 exterior 240
+        w_east 12000 0 12000 8000 exterior 240
+        w_south_living 0 5000 6000 5000 exterior 240
+        w_south_terrace 0 8000 6000 8000 half 200 1000
+        w_terrace_west 0 5000 0 8000 half 200 1000
+        w_west 0 0 0 5000 exterior 240
+        w_living_master 6000 0 6000 5000 interior 200
+        w_south_master 6000 5000 9000 5000 exterior 240
+        w_master_garage 9000 0 9000 8000 interior 200
+        w_garage_south 9000 8000 12000 8000 exterior 240
+        w_pantry_south 6000 8000 9000 8000 exterior 240
+      `),
+      openings: openingRows(`
+        op_living_patio w_south_living hinged 2200 2400
+        op_master_patio w_north interior_door 7500 2200
+        op_bed_normal w_living_master interior_door 2500 850
+        op_garage_wide w_garage_south interior_door 1500 2800
+      `),
+      rooms: rectRoomRows(`
+        r_living|客厅|living|200 200 5800 4800
+        r_terrace|南露台|terrace|200 5200 5800 7800
+        r_master|主卧|master_bedroom|6200 200 8800 4800
+        r_pantry|Despensa 储藏间|utility|6200 5200 8800 7800
+        r_garage|PARQUEO 车库|garage|9200 200 11800 7800
+        r_legend|INSTALACIONES ELECTRICAS 图例|utility|12500 6000 15000 8000
+      `),
+      furniture: worldFurnRows(`
+        f_steps|entry_steps||室外入户台阶|3000 -500|180|1800 900
+        f_ev_wrong|ev_charger_wallbox|r_garage|充电桩|9400 3000|90
+        f_outer_clutter|sideboard||图例杂块误识别柜|14800 7000|0|1200 450
+      `),
     })
 
     const shell = parseAndAlignTwin3dVisionResult(villaVisionOutput, {
@@ -2312,42 +1468,27 @@ describe('twin3d-credits & twin3d-vision', () => {
 
   it('Issue #615：3D 识图提示词彻底移除 2D 矩形框 normBox，要求 100% 忠实还原全部真实墙体与无家具辅助空间', () => {
     const roughAreas: InspectedSheetArea[] = [
-      {
-        id: 'area-2d-rough-utility-615',
-        name: '粗画偏小杂物框',
-        areaType: 'utility',
-        rx0: 0.12,
-        ry0: 0.52,
-        rx1: 0.24,
-        ry1: 0.68,
-      },
-      {
-        id: 'area-2d-stray-615',
-        name: '随手多画幽灵框',
-        areaType: 'other',
-        rx0: 0.01,
-        ry0: 0.01,
-        rx1: 0.08,
-        ry1: 0.08,
-      },
+      makeInspectedArea(
+        'area-2d-rough-utility-615',
+        '粗画偏小杂物框',
+        'utility',
+        0.12,
+        0.52,
+        0.24,
+        0.68,
+      ),
+      makeInspectedArea('area-2d-stray-615', '随手多画幽灵框', 'other', 0.01, 0.01, 0.08, 0.08),
     ]
     const prompt = buildTwin3dVisionPrompt({
-      sheet: {
+      sheet: makeInspectedSheet({
         id: 'sh-350',
         name: '夜测A-350平大平层',
         imageUrl: '/api/media/file/350-std.png',
         fileId: 'f-350',
         mediaId: 'm-350',
-        width: 2400,
-        height: 1600,
-        x: 0,
-        y: 0,
         mmPerUnit: 12,
         scaleSource: 'manual',
-        sourceWidth: 2400,
-        sourceHeight: 1600,
-        contentBox: null,
-      },
+      }),
       areas: roughAreas,
       sourceWidth: 2400,
       sourceHeight: 1600,
@@ -2387,212 +1528,69 @@ describe('twin3d-credits & twin3d-vision', () => {
       [2200, 9600],
       [200, 9600],
     ]
-    const smallElevPoly: [number, number][] = [
-      [200, 2800],
-      [2200, 2800],
-      [2200, 4400],
-      [200, 4400],
-    ]
-    const mainElevPoly: [number, number][] = [
-      [3200, 200],
-      [5200, 200],
-      [5200, 2600],
-      [3200, 2600],
-    ]
+    const smallElevPoly = rectPoly(200, 2800, 2200, 4400)
+    const mainElevPoly = rectPoly(3200, 200, 5200, 2600)
 
     const visionJson350 = JSON.stringify({
       outerBoundsNorm: { west: 0.1, east: 0.9, north: 0.1, south: 0.9 },
       lightingDesignMode: 'no_main_light',
       acDesignMode: 'central',
       walls: [
-        { id: 'W_N', start: [0, 0], end: [16000, 0], type: 'exterior', thickness: 240 },
-        { id: 'W_E', start: [16000, 0], end: [16000, 10000], type: 'exterior', thickness: 240 },
-        { id: 'W_S', start: [16000, 10000], end: [0, 10000], type: 'exterior', thickness: 240 },
-        { id: 'W_W', start: [0, 10000], end: [0, 0], type: 'exterior', thickness: 240 },
-        { id: 'W_CORE_E', start: [5300, 0], end: [5300, 10000], type: 'interior', thickness: 200 },
-        { id: 'W_STAIR_S', start: [0, 2700], end: [5300, 2700], type: 'interior', thickness: 200 },
-        { id: 'W_STAIR_E', start: [3100, 0], end: [3100, 2700], type: 'interior', thickness: 200 },
-        { id: 'W_ELEV_S', start: [0, 4500], end: [4500, 4500], type: 'interior', thickness: 200 },
-        {
-          id: 'W_ELEV_E',
-          start: [2300, 2700],
-          end: [2300, 4500],
-          type: 'interior',
-          thickness: 200,
-        },
-        {
-          id: 'W_LIV_S',
-          start: [5300, 5300],
-          end: [16000, 5300],
-          type: 'interior',
-          thickness: 200,
-        },
-        {
-          id: 'W_BED_E',
-          start: [11300, 5300],
-          end: [11300, 10000],
-          type: 'interior',
-          thickness: 200,
-        },
+        ...rectWalls(16000, 10000, { ids: ['W_N', 'W_E', 'W_S', 'W_W'], thickness: 240 }),
+        ...wallRows(`
+          W_CORE_E 5300 0 5300 10000 interior 200
+          W_STAIR_S 0 2700 5300 2700 interior 200
+          W_STAIR_E 3100 0 3100 2700 interior 200
+          W_ELEV_S 0 4500 4500 4500 interior 200
+          W_ELEV_E 2300 2700 2300 4500 interior 200
+          W_LIV_S 5300 5300 16000 5300 interior 200
+          W_BED_E 11300 5300 11300 10000 interior 200
+        `),
       ],
-      openings: [
-        { id: 'OP_ENTRY', wallId: 'W_S', type: 'entry_door', offsetAlongWall: 8000, width: 1000 },
-        {
-          id: 'OP_UTIL',
-          wallId: 'W_CORE_E',
-          type: 'interior_door',
-          offsetAlongWall: 5600,
-          width: 850,
-        },
-        {
-          id: 'OP_ELEV',
-          wallId: 'W_ELEV_E',
-          type: 'interior_door',
-          offsetAlongWall: 900,
-          width: 850,
-        },
-      ],
+      openings: openingRows(`
+        OP_ENTRY W_S entry_door 8000 1000
+        OP_UTIL W_CORE_E interior_door 5600 850
+        OP_ELEV W_ELEV_E interior_door 900 850
+      `),
       rooms: [
-        {
-          id: 'R_stair',
-          name: '楼梯间',
-          type: 'hallway',
-          polygon: [
-            [200, 200],
-            [3000, 200],
-            [3000, 2600],
-            [200, 2600],
-          ],
-        },
+        rectRoomSpec('R_stair', '楼梯间', 'hallway', 200, 200, 3000, 2600),
         { id: 'R_main_elev', name: '电梯井', type: '', polygon: mainElevPoly },
         { id: 'R_small_elev', name: '小电梯/储藏间', type: '', polygon: smallElevPoly },
         { id: 'R_utility_l', name: '杂物设备间', type: 'utility', polygon: lShapeUtilityPoly },
-        {
-          id: 'R_living',
-          name: '客厅',
-          type: 'living',
-          polygon: [
-            [5400, 200],
-            [15800, 200],
-            [15800, 5200],
-            [5400, 5200],
-          ],
-        },
-        {
-          id: 'R_master',
-          name: '主卧',
-          type: 'master_bedroom',
-          polygon: [
-            [5400, 5400],
-            [11200, 5400],
-            [11200, 9600],
-            [5400, 9600],
-          ],
-        },
-        {
-          id: 'R_generic_study',
-          name: '房间7',
-          type: '',
-          polygon: [
-            [11400, 5400],
-            [15800, 5400],
-            [15800, 9600],
-            [11400, 9600],
-          ],
-        },
+        ...rectRoomRows(`
+          R_living|客厅|living|5400 200 15800 5200
+          R_master|主卧|master_bedroom|5400 5400 11200 9600
+          R_generic_study|房间7||11400 5400 15800 9600
+        `),
       ],
-      furniture: [
-        {
-          id: 'F_UTIL_BOILER',
-          assetId: 'wall_boiler',
-          label: '设备机柜',
-          roomId: 'R_utility_l',
-          placement: { mode: 'world', position: [900, 7800], rotationDeg: 90 },
-        },
-        {
-          id: 'F_LIVING_SOFA',
-          assetId: 'sofa_l_shape',
-          label: '客厅大沙发',
-          roomId: 'R_living',
-          placement: { mode: 'world', position: [10500, 2600], rotationDeg: 0 },
-        },
-      ],
+      furniture: worldFurnRows(`
+        F_UTIL_BOILER|wall_boiler|R_utility_l|设备机柜|900 7800|90
+        F_LIVING_SOFA|sofa_l_shape|R_living|客厅大沙发|10500 2600|0
+      `),
     })
 
     // 将 mm 坐标映射回 0~1 图纸归一化坐标（与 outerBoundsNorm 0.1~0.9 一致）
     const toNormX = (mm: number) => Number((0.1 + (mm / 16000) * 0.8).toFixed(4))
     const toNormY = (mm: number) => Number((0.1 + (mm / 10000) * 0.8).toFixed(4))
 
-    // 2D 点位图区域框：
-    // - 漏画了「电梯井」与「小电梯/储藏间」
-    // - 「杂物设备间」被粗画成偏小偏偏移的矩形框（其中心 (2600, 7000) 甚至落在 L 型凹口外部！）
-    // - 「客厅」被用户拆成南北两个 2D 框（仅主框绑定客厅，副框不生成幽灵叠层地板）
-    // - 额外包含一个画歪在建筑外留白处的幽灵框 area-2d-stray
+    // 2D 点位图区域框：漏画电梯井/储藏间、粗画偏小杂物框、拆分客厅、图外幽灵框
+    const mmArea = (
+      id: string,
+      name: string,
+      type: string,
+      x0: number,
+      y0: number,
+      x1: number,
+      y1: number,
+    ) => makeInspectedArea(id, name, type, toNormX(x0), toNormY(y0), toNormX(x1), toNormY(y1))
     const sheetAreas: InspectedSheetArea[] = [
-      {
-        id: 'area-2d-stair',
-        name: '楼梯间',
-        areaType: 'stairs',
-        rx0: toNormX(200),
-        ry0: toNormY(200),
-        rx1: toNormX(3000),
-        ry1: toNormY(2600),
-      },
-      {
-        id: 'area-2d-utility',
-        name: '杂物间',
-        areaType: 'utility',
-        // 中心位于 (2600, 7000) —— 落在 L 型凹角 [2200..4400, 6600..9600] 之外，旧逻辑会直接用矩形覆写 L 型！
-        rx0: toNormX(800),
-        ry0: toNormY(4800),
-        rx1: toNormX(4400),
-        ry1: toNormY(9200),
-      },
-      {
-        id: 'area-2d-living',
-        name: '客厅',
-        areaType: 'living',
-        rx0: toNormX(5600),
-        ry0: toNormY(400),
-        rx1: toNormX(15400),
-        ry1: toNormY(4200),
-      },
-      {
-        id: 'area-2d-living-south-split',
-        name: '客厅休闲区',
-        areaType: 'living',
-        rx0: toNormX(6200),
-        ry0: toNormY(4200),
-        rx1: toNormX(12000),
-        ry1: toNormY(5100),
-      },
-      {
-        id: 'area-2d-master',
-        name: '主卧',
-        areaType: 'bedroom',
-        rx0: toNormX(5600),
-        ry0: toNormY(5600),
-        rx1: toNormX(11000),
-        ry1: toNormY(9400),
-      },
-      {
-        id: 'area-2d-study',
-        name: '书房',
-        areaType: 'study',
-        rx0: toNormX(11600),
-        ry0: toNormY(5600),
-        rx1: toNormX(15600),
-        ry1: toNormY(9400),
-      },
-      {
-        id: 'area-2d-stray',
-        name: '图外随手框',
-        areaType: 'other',
-        rx0: 0.01,
-        ry0: 0.01,
-        rx1: 0.08,
-        ry1: 0.08,
-      },
+      mmArea('area-2d-stair', '楼梯间', 'stairs', 200, 200, 3000, 2600),
+      mmArea('area-2d-utility', '杂物间', 'utility', 800, 4800, 4400, 9200),
+      mmArea('area-2d-living', '客厅', 'living', 5600, 400, 15400, 4200),
+      mmArea('area-2d-living-south-split', '客厅休闲区', 'living', 6200, 4200, 12000, 5100),
+      mmArea('area-2d-master', '主卧', 'bedroom', 5600, 5600, 11000, 9400),
+      mmArea('area-2d-study', '书房', 'study', 11600, 5600, 15600, 9400),
+      makeInspectedArea('area-2d-stray', '图外随手框', 'other', 0.01, 0.01, 0.08, 0.08),
     ]
 
     const shell = parseAndAlignTwin3dVisionResult(visionJson350, {
@@ -2703,24 +1701,11 @@ describe('twin3d-credits & twin3d-vision', () => {
   })
 
   it('Issue #615（退化兜底）：仅当视觉模型未输出任何房间时才回退使用 2D areas；缺失 outerBoundsNorm 时才降级参考 areas', () => {
-    const fallbackAreas: InspectedSheetArea[] = [
-      {
-        id: 'area-fallback-living',
-        name: '客厅',
-        areaType: 'living',
-        rx0: 0.15,
-        ry0: 0.2,
-        rx1: 0.85,
-        ry1: 0.8,
-      },
+    const fallbackAreas = [
+      makeInspectedArea('area-fallback-living', '客厅', 'living', 0.15, 0.2, 0.85, 0.8),
     ]
     const emptyRoomsVision = JSON.stringify({
-      walls: [
-        { id: 'W1', start: [0, 0], end: [8000, 0], type: 'exterior' },
-        { id: 'W2', start: [8000, 0], end: [8000, 6000], type: 'exterior' },
-        { id: 'W3', start: [8000, 6000], end: [0, 6000], type: 'exterior' },
-        { id: 'W4', start: [0, 6000], end: [0, 0], type: 'exterior' },
-      ],
+      walls: rectWalls(8000, 6000),
       openings: [],
       rooms: [],
     })
@@ -2770,21 +1755,12 @@ describe('twin3d-credits & twin3d-vision', () => {
 
     // 3) 提示词明确列出 3 款大平层白模 + 餐岛一体 + 防误配矮茶几规则
     const prompt = buildTwin3dVisionPrompt({
-      sheet: {
+      sheet: makeInspectedSheet({
         id: 'sh-648',
         name: '350㎡大平层',
         imageUrl: '/350.png',
         fileId: null,
-        mediaId: null,
-        width: 2400,
-        height: 1600,
-        x: 0,
-        y: 0,
-        mmPerUnit: 10,
-        sourceWidth: 2400,
-        sourceHeight: 1600,
-        contentBox: null,
-      },
+      }),
       areas: [],
       sourceWidth: 2400,
       sourceHeight: 1600,
@@ -2812,201 +1788,44 @@ describe('twin3d-credits & twin3d-vision', () => {
     const vision350 = JSON.stringify({
       outerBoundsNorm: { west: 0.08, east: 0.92, north: 0.08, south: 0.92 },
       walls: [
-        { id: 'W_N', start: [0, 0], end: [16000, 0], type: 'exterior', thickness: 240 },
-        { id: 'W_E', start: [16000, 0], end: [16000, 10000], type: 'exterior', thickness: 240 },
-        { id: 'W_S', start: [16000, 10000], end: [0, 10000], type: 'exterior', thickness: 240 },
-        { id: 'W_W', start: [0, 10000], end: [0, 0], type: 'exterior', thickness: 240 },
-        { id: 'W_MID_H', start: [0, 5000], end: [16000, 5000], type: 'interior', thickness: 200 },
-        { id: 'W_V1', start: [5000, 0], end: [5000, 10000], type: 'interior', thickness: 200 },
-        { id: 'W_V2', start: [10000, 0], end: [10000, 10000], type: 'interior', thickness: 200 },
-        {
-          id: 'W_BATH_DIV',
-          start: [12000, 5000],
-          end: [12000, 10000],
-          type: 'interior',
-          thickness: 160,
-        },
-        {
-          id: 'W_BATH_DIV2',
-          start: [14000, 5000],
-          end: [14000, 10000],
-          type: 'interior',
-          thickness: 160,
-        },
+        ...rectWalls(16000, 10000, { ids: ['W_N', 'W_E', 'W_S', 'W_W'], thickness: 240 }),
+        ...wallRows(`
+          W_MID_H 0 5000 16000 5000 interior 200
+          W_V1 5000 0 5000 10000 interior 200
+          W_V2 10000 0 10000 10000 interior 200
+          W_BATH_DIV 12000 5000 12000 10000 interior 160
+          W_BATH_DIV2 14000 5000 14000 10000 interior 160
+        `),
       ],
-      openings: [
-        { id: 'OP_1', wallId: 'W_S', type: 'entry_door', offsetAlongWall: 2500, width: 1000 },
-      ],
-      rooms: [
-        {
-          id: 'r_dining_island',
-          name: '餐厅带岛台',
-          type: 'dining',
-          polygon: [
-            [120, 120],
-            [4900, 120],
-            [4900, 4900],
-            [120, 4900],
-          ],
-        },
-        {
-          id: 'r_activity',
-          name: '多功能房',
-          type: '',
-          polygon: [
-            [5100, 120],
-            [9900, 120],
-            [9900, 4900],
-            [5100, 4900],
-          ],
-        },
-        {
-          id: 'r_living',
-          name: '客厅',
-          type: 'living',
-          polygon: [
-            [10100, 120],
-            [15880, 120],
-            [15880, 4900],
-            [10100, 4900],
-          ],
-        },
-        {
-          id: 'r_closet',
-          name: '主卧衣帽间',
-          type: 'closet',
-          polygon: [
-            [120, 5100],
-            [4900, 5100],
-            [4900, 9880],
-            [120, 9880],
-          ],
-        },
-        {
-          id: 'r_study',
-          name: '书房',
-          type: 'study',
-          polygon: [
-            [5100, 5100],
-            [9900, 5100],
-            [9900, 9880],
-            [5100, 9880],
-          ],
-        },
-        {
-          id: 'r_south_bath',
-          name: '南次卫',
-          type: 'bathroom',
-          polygon: [
-            [10100, 5100],
-            [11920, 5100],
-            [11920, 7600],
-            [10100, 7600],
-          ],
-        },
-        {
-          id: 'r_master_bath',
-          name: '主卫',
-          type: 'bathroom',
-          polygon: [
-            [12080, 5100],
-            [13920, 5100],
-            [13920, 9880],
-            [12080, 9880],
-          ],
-        },
-        {
-          id: 'r_guest_bath',
-          name: '外卫',
-          type: 'bathroom',
-          polygon: [
-            [14080, 5100],
-            [15880, 5100],
-            [15880, 7600],
-            [14080, 7600],
-          ],
-        },
-      ],
+      openings: [openingSpec('OP_1', 'W_S', 'entry_door', 2500, 1000)],
+      rooms: rectRoomRows(`
+        r_dining_island|餐厅带岛台|dining|120 120 4900 4900
+        r_activity|多功能房||5100 120 9900 4900
+        r_living|客厅|living|10100 120 15880 4900
+        r_closet|主卧衣帽间|closet|120 5100 4900 9880
+        r_study|书房|study|5100 5100 9900 9880
+        r_south_bath|南次卫|bathroom|10100 5100 11920 7600
+        r_master_bath|主卫|bathroom|12080 5100 13920 9880
+        r_guest_bath|外卫|bathroom|14080 5100 15880 7600
+      `),
       furniture: [
-        {
-          id: 'f_dining',
-          assetId: 'dining_table',
-          label: '餐岛桌',
-          roomId: 'r_dining_island',
-          placement: { mode: 'world', position: [2500, 2500], rotationDeg: 0 },
-          size: { width: 2800, depth: 900 },
-        },
-        {
-          id: 'f_activity_wrong',
-          assetId: 'coffee_table_rect',
-          label: '中心桌',
-          roomId: 'r_activity',
-          placement: { mode: 'world', position: [7500, 2500], rotationDeg: 0 },
-          size: { width: 2200, depth: 950 },
-        },
-        {
-          id: 'f_study_wrong',
-          assetId: 'coffee_table_rect',
-          label: '写字台',
-          roomId: 'r_study',
-          placement: { mode: 'world', position: [7500, 7200], rotationDeg: 0 },
-          size: { width: 1350, depth: 650 },
-        },
-        {
-          id: 'f_living_coffee',
-          assetId: 'coffee_table_rect',
-          label: '客厅茶几',
-          roomId: 'r_living',
-          placement: { mode: 'world', position: [13000, 2500], rotationDeg: 0 },
-          size: { width: 1200, depth: 620 },
-        },
-        {
-          id: 'f_closet_wrong',
-          assetId: 'kitchen_island',
-          label: '衣帽间中岛',
-          roomId: 'r_closet',
-          placement: { mode: 'world', position: [2500, 7500], rotationDeg: 0 },
-          size: { width: 1650, depth: 820 },
-        },
-        {
-          id: 'f_south_vanity',
-          assetId: 'bathroom_vanity',
-          label: '南次卫台盆',
-          roomId: 'r_south_bath',
-          placement: { mode: 'world', position: [11000, 5360], rotationDeg: 0 },
-          size: { width: 820, depth: 480 },
-        },
-        {
-          id: 'f_master_vanity',
-          assetId: 'double_vanity',
-          label: '主卫双台盆',
-          roomId: 'r_master_bath',
-          placement: { mode: 'world', position: [13000, 5370], rotationDeg: 0 },
-          size: { width: 1450, depth: 500 },
-        },
-        {
-          id: 'f_guest_vanity',
-          assetId: 'bathroom_vanity',
-          label: '外卫台盆',
-          roomId: 'r_guest_bath',
-          placement: { mode: 'world', position: [15000, 5360], rotationDeg: 0 },
-          size: { width: 780, depth: 480 },
-        },
-        {
-          id: 'f_guest_mirror_existing',
-          assetId: 'mirror_cabinet',
+        ...worldFurnRows(`
+          f_dining|dining_table|r_dining_island|餐岛桌|2500 2500|0|2800 900
+          f_activity_wrong|coffee_table_rect|r_activity|中心桌|7500 2500|0|2200 950
+          f_study_wrong|coffee_table_rect|r_study|写字台|7500 7200|0|1350 650
+          f_living_coffee|coffee_table_rect|r_living|客厅茶几|13000 2500|0|1200 620
+          f_closet_wrong|kitchen_island|r_closet|衣帽间中岛|2500 7500|0|1650 820
+          f_south_vanity|bathroom_vanity|r_south_bath|南次卫台盆|11000 5360|0|820 480
+          f_master_vanity|double_vanity|r_master_bath|主卫双台盆|13000 5370|0|1450 500
+          f_guest_vanity|bathroom_vanity|r_guest_bath|外卫台盆|15000 5360|0|780 480
+        `),
+        wallFurnSpec('f_guest_mirror_existing', 'mirror_cabinet', 'r_guest_bath', 'W_MID_H', {
           label: '外卫镜柜',
-          roomId: 'r_guest_bath',
-          placement: {
-            mode: 'wall_attach',
-            wallId: 'W_MID_H',
-            roomId: 'r_guest_bath',
-            anchor: 'start',
-            offsetAlongWall: 15000,
-            elevation: 1320,
-          },
+          anchor: 'start',
+          offsetAlongWall: 15000,
+          elevation: 1320,
           size: { width: 780, depth: 160, height: 750 },
-        },
+        }),
       ],
     })
 
@@ -3065,30 +1884,10 @@ describe('twin3d-credits & twin3d-vision', () => {
     expect(guestMirrors[0]!.id).toBe('f_guest_mirror_existing')
 
     // 空房兜底：空「餐岛一体」餐厅优先配 island_dining_combo，空「多功能房」配 activity_table
-    const fallbackRooms: import('@/lib/twin3d-payload').Twin3dRoomSpec[] = [
-      {
-        id: 'empty_island_dining',
-        name: '餐岛一体餐厅',
-        type: 'dining',
-        polygon: [
-          [200, 200],
-          [5200, 200],
-          [5200, 4200],
-          [200, 4200],
-        ],
-      },
-      {
-        id: 'empty_activity',
-        name: '家庭活动室',
-        type: 'study',
-        polygon: [
-          [5600, 200],
-          [10400, 200],
-          [10400, 4200],
-          [5600, 4200],
-        ],
-      },
-    ]
+    const fallbackRooms = rectRoomRows(`
+      empty_island_dining|餐岛一体餐厅|dining|200 200 5200 4200
+      empty_activity|家庭活动室|study|5600 200 10400 4200
+    `)
     const fallbackPlaced = furnishEmptyTwin3dRooms(fallbackRooms, [], [], [])
     expect(
       fallbackPlaced.some(
@@ -3168,82 +1967,24 @@ describe('twin3d-credits & twin3d-vision', () => {
     const vision160 = JSON.stringify({
       outerBoundsNorm: { west: 0.08, east: 0.92, north: 0.08, south: 0.92 },
       walls: [
-        { id: 'W_N', start: [0, 0], end: [12000, 0], type: 'exterior', thickness: 240 },
-        { id: 'W_E', start: [12000, 0], end: [12000, 9000], type: 'exterior', thickness: 240 },
-        { id: 'W_S', start: [12000, 9000], end: [0, 9000], type: 'exterior', thickness: 240 },
-        { id: 'W_W', start: [0, 9000], end: [0, 0], type: 'exterior', thickness: 240 },
-        { id: 'W_BAL', start: [0, 7200], end: [12000, 7200], type: 'interior', thickness: 180 },
+        ...rectWalls(12000, 9000, { ids: ['W_N', 'W_E', 'W_S', 'W_W'], thickness: 240 }),
+        wallSpec('W_BAL', 0, 7200, 12000, 7200, 'interior', 180),
       ],
-      openings: [
-        { id: 'D_ENTRY', wallId: 'W_N', type: 'entry_door', offsetAlongWall: 2000, width: 1000 },
-        { id: 'D_BAL', wallId: 'W_BAL', type: 'sliding_door', offsetAlongWall: 6000, width: 3200 },
-      ],
-      rooms: [
-        {
-          id: 'living_hall',
-          name: '大横厅',
-          type: 'living',
-          polygon: [
-            [120, 120],
-            [11880, 120],
-            [11880, 7110],
-            [120, 7110],
-          ],
-        },
-        {
-          id: 'south_balcony',
-          name: '南向阳台',
-          type: 'balcony',
-          polygon: [
-            [120, 7290],
-            [11880, 7290],
-            [11880, 8880],
-            [120, 8880],
-          ],
-        },
-      ],
-      furniture: [
-        {
-          id: 'f_screen',
-          assetId: 'art_screen',
-          label: '玄关长虹玻璃隔断',
-          roomId: 'living_hall',
-          size: { width: 1200, depth: 140 },
-          placement: { mode: 'world', position: [2400, 1600], rotationDeg: 0 },
-        },
-        {
-          id: 'f_bay',
-          assetId: 'window_bench',
-          label: '深飘窗台',
-          roomId: 'living_hall',
-          size: { width: 2200, depth: 900 },
-          placement: { mode: 'world', position: [10800, 3200], rotationDeg: 270 },
-        },
-        {
-          id: 'f_desk',
-          assetId: 'desk_study',
-          label: '沙发背共享学习长桌',
-          roomId: 'living_hall',
-          size: { width: 2600, depth: 720 },
-          placement: { mode: 'world', position: [6200, 2600], rotationDeg: 0 },
-        },
-        {
-          id: 'f_cab',
-          assetId: 'bookshelf',
-          label: '发光玻璃酒柜高柜',
-          roomId: 'living_hall',
-          size: { width: 1200, depth: 420 },
-          placement: { mode: 'world', position: [9400, 600], rotationDeg: 0 },
-        },
-        {
-          id: 'f_planter',
-          assetId: 'raised_garden_bed',
-          label: '阳台整排绿植花池',
-          roomId: 'south_balcony',
-          size: { width: 3200, depth: 450 },
-          placement: { mode: 'world', position: [5600, 8500], rotationDeg: 180 },
-        },
-      ],
+      openings: openingRows(`
+        D_ENTRY W_N entry_door 2000 1000
+        D_BAL W_BAL sliding_door 6000 3200
+      `),
+      rooms: rectRoomRows(`
+        living_hall|大横厅|living|120 120 11880 7110
+        south_balcony|南向阳台|balcony|120 7290 11880 8880
+      `),
+      furniture: worldFurnRows(`
+        f_screen|art_screen|living_hall|玄关长虹玻璃隔断|2400 1600|0|1200 140
+        f_bay|window_bench|living_hall|深飘窗台|10800 3200|270|2200 900
+        f_desk|desk_study|living_hall|沙发背共享学习长桌|6200 2600|0|2600 720
+        f_cab|bookshelf|living_hall|发光玻璃酒柜高柜|9400 600|0|1200 420
+        f_planter|raised_garden_bed|south_balcony|阳台整排绿植花池|5600 8500|180|3200 450
+      `),
     })
     const parsed160 = parseAndAlignTwin3dVisionResult(vision160, {
       imageUrl: '/160.png',

@@ -6,6 +6,7 @@ import {
   BALCONY_PLANTER_LABEL_RE,
   GLASS_DISPLAY_CABINET_LABEL_RE,
   ISLAND_DINING_LABEL_RE,
+  OUTDOOR_TWIN3D_ASSET_IDS,
   SHARED_LONG_DESK_LABEL_RE,
   STUDY_DESK_LABEL_RE,
   normalizeFurnitureAssetId,
@@ -16,6 +17,7 @@ import {
 } from '@/lib/twin3d-assets'
 import { clampParsedFurnitureSize, fitAndClampVisionFurniture } from '@/lib/twin3d-furniture-fit'
 import { furnishEmptyTwin3dRooms, pointInTwin3dPolygon } from '@/lib/twin3d-furnishing-fallback'
+import { polygonBounds as pointsBounds } from '@/lib/twin3d-geometry'
 import { calibrateTwin3dGeometryByPhysicalAnchors } from '@/lib/twin3d-scale-guard'
 
 export { normalizeFurnitureAssetId }
@@ -90,20 +92,6 @@ function allocUniqueId(raw: unknown, prefix: string, idx: number, used: Set<stri
   if (used.has(id)) id = `${id}_${idx + 1}`
   used.add(id)
   return id
-}
-
-function pointsBounds(points: Iterable<readonly [number, number]>) {
-  let minX = Infinity
-  let maxX = -Infinity
-  let minY = Infinity
-  let maxY = -Infinity
-  for (const [x, y] of points) {
-    if (x < minX) minX = x
-    if (x > maxX) maxX = x
-    if (y < minY) minY = y
-    if (y > maxY) maxY = y
-  }
-  return { minX, maxX, minY, maxY, spanX: maxX - minX, spanY: maxY - minY }
 }
 
 type WallMeasure = { wall: Twin3dWallSpec; length: number }
@@ -232,23 +220,7 @@ function refineVisionFurnitureAssetByRoomAndSize(opts: {
 
   return assetId
 }
-const OUTDOOR_CLUTTER_EXEMPT_ASSETS = new Set<string>([
-  'courtyard_tree',
-  'pergola_slatted',
-  'outdoor_dining_table',
-  'outdoor_armchair',
-  'outdoor_table_round',
-  'patio_lounge_chair',
-  'entry_steps',
-  'swimming_pool',
-  'garage_door_double',
-  'patio_umbrella',
-  'arch_column',
-  'outdoor_garden_light',
-  'raised_garden_bed',
-  'stepping_stones',
-  'balcony_planter_strip',
-])
+const OUTDOOR_CLUTTER_EXEMPT_ASSETS = OUTDOOR_TWIN3D_ASSET_IDS
 
 function detectUnitScale(raw: Record<string, unknown>, rawWalls: unknown[]): number {
   const meta =

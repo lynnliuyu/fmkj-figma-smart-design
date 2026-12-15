@@ -332,6 +332,26 @@ export function inferDownloadTarget(hrefOrFile: string): DownloadTarget {
   return 'other'
 }
 
+const META_ENUM_RULES: ReadonlyArray<
+  readonly [keyof AnalyticsEventMeta, ReadonlySet<string>, string]
+> = [
+  ['target', VALID_DOWNLOAD_TARGETS, '非法的下载目标 target'],
+  ['step', VALID_FUNNEL_STEPS, '非法的漏斗步骤 step'],
+  ['action', VALID_SEMANTIC_ACTIONS, '非法的业务动作 action'],
+  ['aiAction', VALID_AI_ACTIONS, '非法的 AI 动作类型 aiAction'],
+]
+
+const META_PATTERN_RULES: ReadonlyArray<
+  readonly [keyof AnalyticsEventMeta, RegExp, string, number?, string?, boolean?]
+> = [
+  ['file', SAFE_FILE_RE, '非法的文件名 file', 120, '文件名包含敏感字段'],
+  ['version', APP_VERSION_RE, '非法的版本号 version'],
+  ['errorName', SAFE_ERROR_NAME_RE, '非法的错误类型名 errorName'],
+  ['fingerprint', FINGERPRINT_RE, '非法的错误指纹 fingerprint', undefined, undefined, true],
+  ['reasonCode', SAFE_REASON_CODE_RE, '非法的原因码 reasonCode', 48, '原因码包含敏感字段'],
+  ['source', SAFE_SOURCE_RE, '非法的来源标记 source', 40, '来源标记包含敏感字段'],
+]
+
 function parseMeta(
   raw: unknown,
 ): { ok: true; value?: AnalyticsEventMeta } | { ok: false; error: string } {
@@ -340,47 +360,30 @@ function parseMeta(
     return { ok: false, error: 'meta 必须是 JSON 对象' }
   }
   const src = raw as Record<string, unknown>
-  const out: AnalyticsEventMeta = {}
+  const out: Record<string, unknown> = {}
 
-  if (src.target !== undefined) {
-    if (typeof src.target !== 'string' || !VALID_DOWNLOAD_TARGETS.has(src.target)) {
-      return { ok: false, error: '非法的下载目标 target' }
-    }
-    out.target = src.target as DownloadTarget
+  for (const [key, allowed, err] of META_ENUM_RULES) {
+    const val = src[key]
+    if (val === undefined) continue
+    if (typeof val !== 'string' || !allowed.has(val)) return { ok: false, error: err }
+    out[key] = val
   }
-
-  if (src.file !== undefined) {
-    if (typeof src.file !== 'string' || !SAFE_FILE_RE.test(src.file.trim())) {
-      return { ok: false, error: '非法的文件名 file' }
+  for (const [key, re, err, redactMax, sensitiveErr, lower] of META_PATTERN_RULES) {
+    const val = src[key]
+    if (val === undefined) continue
+    if (typeof val !== 'string' || !re.test(val.trim())) return { ok: false, error: err }
+    const clean = val.trim()
+    if (redactMax && redactAnalyticsText(clean, redactMax) !== clean) {
+      return { ok: false, error: sensitiveErr! }
     }
-    const cleanFile = src.file.trim()
-    if (redactAnalyticsText(cleanFile, 120) !== cleanFile) {
-      return { ok: false, error: '文件名包含敏感字段' }
-    }
-    out.file = cleanFile
+    out[key] = lower ? clean.toLowerCase() : clean
   }
-
-  if (src.version !== undefined) {
-    if (typeof src.version !== 'string' || !APP_VERSION_RE.test(src.version.trim())) {
-      return { ok: false, error: '非法的版本号 version' }
-    }
-    out.version = src.version.trim()
-  }
-
-  if (src.step !== undefined) {
-    if (typeof src.step !== 'string' || !VALID_FUNNEL_STEPS.has(src.step)) {
-      return { ok: false, error: '非法的漏斗步骤 step' }
-    }
-    out.step = src.step as FunnelStep
-  }
-
   if (src.durationMs !== undefined) {
     if (typeof src.durationMs !== 'number' || !Number.isFinite(src.durationMs)) {
       return { ok: false, error: '非法的耗时 durationMs' }
     }
     out.durationMs = Math.max(0, Math.min(600_000, Math.round(src.durationMs)))
   }
-
   if (src.errorSummary !== undefined) {
     if (typeof src.errorSummary !== 'string') {
       return { ok: false, error: '非法的错误摘要 errorSummary' }
@@ -389,57 +392,7 @@ function parseMeta(
     if (sanitized) out.errorSummary = sanitized
   }
 
-  if (src.errorName !== undefined) {
-    if (typeof src.errorName !== 'string' || !SAFE_ERROR_NAME_RE.test(src.errorName.trim())) {
-      return { ok: false, error: '非法的错误类型名 errorName' }
-    }
-    out.errorName = src.errorName.trim()
-  }
-
-  if (src.fingerprint !== undefined) {
-    if (typeof src.fingerprint !== 'string' || !FINGERPRINT_RE.test(src.fingerprint.trim())) {
-      return { ok: false, error: '非法的错误指纹 fingerprint' }
-    }
-    out.fingerprint = src.fingerprint.trim().toLowerCase()
-  }
-
-  if (src.action !== undefined) {
-    if (typeof src.action !== 'string' || !VALID_SEMANTIC_ACTIONS.has(src.action)) {
-      return { ok: false, error: '非法的业务动作 action' }
-    }
-    out.action = src.action as AnalyticsSemanticAction
-  }
-
-  if (src.aiAction !== undefined) {
-    if (typeof src.aiAction !== 'string' || !VALID_AI_ACTIONS.has(src.aiAction)) {
-      return { ok: false, error: '非法的 AI 动作类型 aiAction' }
-    }
-    out.aiAction = src.aiAction as AiActionKey
-  }
-
-  if (src.reasonCode !== undefined) {
-    if (typeof src.reasonCode !== 'string' || !SAFE_REASON_CODE_RE.test(src.reasonCode.trim())) {
-      return { ok: false, error: '非法的原因码 reasonCode' }
-    }
-    const cleanReason = src.reasonCode.trim()
-    if (redactAnalyticsText(cleanReason, 48) !== cleanReason) {
-      return { ok: false, error: '原因码包含敏感字段' }
-    }
-    out.reasonCode = cleanReason
-  }
-
-  if (src.source !== undefined) {
-    if (typeof src.source !== 'string' || !SAFE_SOURCE_RE.test(src.source.trim())) {
-      return { ok: false, error: '非法的来源标记 source' }
-    }
-    const cleanSource = src.source.trim()
-    if (redactAnalyticsText(cleanSource, 40) !== cleanSource) {
-      return { ok: false, error: '来源标记包含敏感字段' }
-    }
-    out.source = cleanSource
-  }
-
-  return { ok: true, value: Object.keys(out).length > 0 ? out : undefined }
+  return { ok: true, value: Object.keys(out).length > 0 ? (out as AnalyticsEventMeta) : undefined }
 }
 
 function inferStepFromAiAction(aiAction?: AiActionKey): FunnelStep {

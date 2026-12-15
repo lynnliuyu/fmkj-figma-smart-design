@@ -18,6 +18,23 @@
  * 其余工具如果需要，用户在 HA 侧直接用官方客户端即可；本插件不做中转。
  */
 import type { PluginAiSpec } from '@/plugins/ai-types'
+import { bool, num, obj, str, toolSpec } from '@/plugins/ai-copilot/tools/schema'
+
+const haTool = (
+  name: string,
+  title: string,
+  description: string,
+  parameters: Record<string, unknown>,
+  mutates = false,
+) =>
+  toolSpec(
+    name,
+    title,
+    description,
+    [mutates ? 'smart-home:write' : 'smart-home:read'],
+    parameters,
+    { scope: 'workspace', mutates },
+  )
 
 export const haMcpAiSpec: PluginAiSpec = {
   permissions: ['smart-home:read', 'smart-home:write'],
@@ -41,111 +58,67 @@ export const haMcpAiSpec: PluginAiSpec = {
     },
   ],
   tools: [
-    {
-      name: 'ha_get_overview',
-      title: '读取智能家居总览',
-      description:
-        '读取客户现场 Home Assistant 的总览：楼层与区域清单、各区域的设备数量、当前有多少实体处于「开」状态、最近有问题的实体。用于在报价或验收前快速了解现场规模。',
-      creditCost: 0,
-      permissions: ['smart-home:read'],
-      scope: 'workspace',
-      mutates: false,
-      parameters: {
-        type: 'object',
-        properties: {
-          include_states: {
-            type: 'boolean',
-            description: '是否附带各区域的活跃实体列表（默认 false，只给统计）',
-          },
+    haTool(
+      'ha_get_overview',
+      '读取智能家居总览',
+      '读取客户现场 Home Assistant 的总览：楼层与区域清单、各区域的设备数量、当前有多少实体处于「开」状态、最近有问题的实体。用于在报价或验收前快速了解现场规模。',
+      obj({
+        include_states: bool('是否附带各区域的活跃实体列表（默认 false，只给统计）'),
+      }),
+    ),
+    haTool(
+      'ha_search_entities',
+      '搜索智能家居实体',
+      '按关键词或区域搜索现场设备实体（灯、开关、窗帘、传感器、空调…），返回实体 ID、当前状态与所属区域。用于确认「客户说的那盏灯」到底是哪个实体。',
+      obj(
+        {
+          query: str('关键词，例如「客厅吊灯」「主卧窗帘」'),
+          area: str('限定区域名，可选'),
+          domain: str('限定设备类型，如 light / switch / cover / sensor，可选'),
+          limit: num('最多返回多少条，默认 20'),
         },
-      },
-    },
-    {
-      name: 'ha_search_entities',
-      title: '搜索智能家居实体',
-      description:
-        '按关键词或区域搜索现场设备实体（灯、开关、窗帘、传感器、空调…），返回实体 ID、当前状态与所属区域。用于确认「客户说的那盏灯」到底是哪个实体。',
-      creditCost: 0,
-      permissions: ['smart-home:read'],
-      scope: 'workspace',
-      mutates: false,
-      parameters: {
-        type: 'object',
-        properties: {
-          query: { type: 'string', description: '关键词，例如「客厅吊灯」「主卧窗帘」' },
-          area: { type: 'string', description: '限定区域名，可选' },
-          domain: {
-            type: 'string',
-            description: '限定设备类型，如 light / switch / cover / sensor，可选',
-          },
-          limit: { type: 'number', description: '最多返回多少条，默认 20' },
+        ['query'],
+      ),
+    ),
+    haTool(
+      'ha_list_areas',
+      '读取区域与楼层',
+      '读取 Home Assistant 里的楼层、区域清单及其包含的实体数量。用于把现场区域与本仓项目的「房间区域」对齐。',
+      obj({}),
+    ),
+    haTool(
+      'ha_get_history',
+      '读取设备历史',
+      '读取指定实体在过去一段时间内的状态变化。用于排查「这个自动化为什么没生效」「昨晚这盏灯几点被关的」。',
+      obj(
+        {
+          entity_id: str('实体 ID，如 light.living_room_main'),
+          hours: num('往前查多少小时，默认 24'),
         },
-        required: ['query'],
-      },
-    },
-    {
-      name: 'ha_list_areas',
-      title: '读取区域与楼层',
-      description:
-        '读取 Home Assistant 里的楼层、区域清单及其包含的实体数量。用于把现场区域与本仓项目的「房间区域」对齐。',
-      creditCost: 0,
-      permissions: ['smart-home:read'],
-      scope: 'workspace',
-      mutates: false,
-      parameters: { type: 'object', properties: {} },
-    },
-    {
-      name: 'ha_get_history',
-      title: '读取设备历史',
-      description:
-        '读取指定实体在过去一段时间内的状态变化。用于排查「这个自动化为什么没生效」「昨晚这盏灯几点被关的」。',
-      creditCost: 0,
-      permissions: ['smart-home:read'],
-      scope: 'workspace',
-      mutates: false,
-      parameters: {
-        type: 'object',
-        properties: {
-          entity_id: { type: 'string', description: '实体 ID，如 light.living_room_main' },
-          hours: { type: 'number', description: '往前查多少小时，默认 24' },
+        ['entity_id'],
+      ),
+    ),
+    haTool(
+      'ha_get_system_health',
+      '检查 Home Assistant 健康',
+      '检查现场 Home Assistant 的运行健康度：核心版本、集成报错、离线设备数量。交付验收前用它确认「现场本身没问题」。',
+      obj({}),
+    ),
+    haTool(
+      'ha_call_service',
+      '控制智能家居设备',
+      '调用 Home Assistant 服务控制真实设备（开灯、关灯、调亮度、开合窗帘、执行场景）。⚠️ 会改变客户家里的实际设备状态，调用前必须先确认实体 ID 与动作。',
+      obj(
+        {
+          domain: str('服务域，如 light / switch / cover / scene'),
+          service: str('服务名，如 turn_on / turn_off / toggle'),
+          entity_id: str('目标实体 ID'),
+          data: { type: 'object', description: '附加参数，例如 {"brightness_pct": 60}' },
         },
-        required: ['entity_id'],
-      },
-    },
-    {
-      name: 'ha_get_system_health',
-      title: '检查 Home Assistant 健康',
-      description:
-        '检查现场 Home Assistant 的运行健康度：核心版本、集成报错、离线设备数量。交付验收前用它确认「现场本身没问题」。',
-      creditCost: 0,
-      permissions: ['smart-home:read'],
-      scope: 'workspace',
-      mutates: false,
-      parameters: { type: 'object', properties: {} },
-    },
-    {
-      name: 'ha_call_service',
-      title: '控制智能家居设备',
-      description:
-        '调用 Home Assistant 服务控制真实设备（开灯、关灯、调亮度、开合窗帘、执行场景）。⚠️ 会改变客户家里的实际设备状态，调用前必须先确认实体 ID 与动作。',
-      creditCost: 0,
-      permissions: ['smart-home:write'],
-      scope: 'workspace',
-      mutates: true,
-      parameters: {
-        type: 'object',
-        properties: {
-          domain: { type: 'string', description: '服务域，如 light / switch / cover / scene' },
-          service: { type: 'string', description: '服务名，如 turn_on / turn_off / toggle' },
-          entity_id: { type: 'string', description: '目标实体 ID' },
-          data: {
-            type: 'object',
-            description: '附加参数，例如 {"brightness_pct": 60}',
-          },
-        },
-        required: ['domain', 'service', 'entity_id'],
-      },
-    },
+        ['domain', 'service', 'entity_id'],
+      ),
+      true,
+    ),
   ],
   skills: [
     {

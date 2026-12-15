@@ -2,7 +2,7 @@ import { PRODUCT_PLATFORMS } from '@/collections/Products'
 import { DEVICE_TYPE_OPTIONS, isDeviceType } from '@/lib/device-types'
 import type { AiToolSpec } from '@/plugins/ai-types'
 
-import { arrOf, bool, enm, num, obj, str } from './schema'
+import { arrOf, bool, enm, num, obj, str, strList, toolSpec } from './schema'
 
 /**
  * AI 助手的「日常管理」工具规格与纯校验函数（无 Payload 服务端依赖，可被 ai-catalog 与客户端安全引用）。
@@ -448,41 +448,39 @@ const sharedProductParams = {
     '适用平台（可选，传空数组清空）',
   ),
   description: str('产品说明（可选，传空字符串清空）'),
-  tags: arrOf({ type: 'string' }, '标签（可选）'),
+  tags: strList('标签（可选）'),
   status: enm(['active', 'inactive'], '状态：active 在售（默认）/ inactive 下架'),
   image: str('产品图片 media ID（可选，传空字符串清空）'),
 }
 
+const adminTool = (
+  pluginId: AdminToolSpec['pluginId'],
+  ...args: Parameters<typeof toolSpec>
+): AdminToolSpec => ({ pluginId, ...toolSpec(...args) })
+
 export const adminToolSpecs: AdminToolSpec[] = [
-  {
-    pluginId: null,
-    name: 'create_product',
-    title: '新增产品',
-    description:
-      '在产品库新增一款产品。当用户说「产品库里新增一款 Aqara 面板」「把这款新品加进产品库」时调用。成员可以新增/修改产品与售价；删除产品仍只允许后台管理员。必须提供产品名称、型号/SKU、设备类型、品牌（已有品牌名称或 ID）和售价。品牌不会自动新建，找不到时应提示用户先在后台品牌库创建。',
-    creditCost: 1,
-    permissions: ['catalog:write'],
-    scope: 'workspace',
-    mutates: true,
-    parameters: obj({ ...sharedProductParams, price: num('售价（元）') }, [
+  adminTool(
+    null,
+    'create_product',
+    '新增产品',
+    '在产品库新增一款产品。当用户说「产品库里新增一款 Aqara 面板」「把这款新品加进产品库」时调用。成员可以新增/修改产品与售价；删除产品仍只允许后台管理员。必须提供产品名称、型号/SKU、设备类型、品牌（已有品牌名称或 ID）和售价。品牌不会自动新建，找不到时应提示用户先在后台品牌库创建。',
+    ['catalog:write'],
+    obj({ ...sharedProductParams, price: num('售价（元）') }, [
       'name',
       'sku',
       'deviceType',
       'brand',
       'price',
     ]),
-  },
-  {
-    pluginId: null,
-    name: 'update_product',
-    title: '修改产品与改价',
-    description:
-      '修改产品库中已有产品的资料或售价。当用户说「Aqara 那款面板涨到 399」「把这个产品调到 299」「产品改名为…」时调用。先用 search_products 按品牌/型号/关键词找到 productId，再传入要改的字段；改价必须显式传 price（元），不会根据文字猜测。成员可以新增/修改产品与售价；删除产品仍只允许后台管理员。',
-    creditCost: 0.5,
-    permissions: ['catalog:write'],
-    scope: 'workspace',
-    mutates: true,
-    parameters: obj(
+    { creditCost: 1, scope: 'workspace', mutates: true },
+  ),
+  adminTool(
+    null,
+    'update_product',
+    '修改产品与改价',
+    '修改产品库中已有产品的资料或售价。当用户说「Aqara 那款面板涨到 399」「把这个产品调到 299」「产品改名为…」时调用。先用 search_products 按品牌/型号/关键词找到 productId，再传入要改的字段；改价必须显式传 price（元），不会根据文字猜测。成员可以新增/修改产品与售价；删除产品仍只允许后台管理员。',
+    ['catalog:write'],
+    obj(
       {
         productId: str('要修改的产品 ID（先用 search_products 获取）'),
         price: num('新售价（元，显式传入才会改价）'),
@@ -490,20 +488,15 @@ export const adminToolSpecs: AdminToolSpec[] = [
       },
       ['productId'],
     ),
-  },
-  {
-    pluginId: null,
-    name: 'update_project_archive_settings',
-    title: '交付物与分享设置',
-    description:
-      '设置项目的交付资料和业主分享链接。当用户说「交付资料用这份报价」「方案模板换成 XX」「把业主分享链接关掉」「分享链接加个密码/设个有效期」时调用。finalQuoteId 必须是本项目里的报价；proposalTemplate 必须是可用的业主方案模板标识；分享密码传空字符串表示清除，shareExpiresAt 传 null 表示永不过期。',
-    creditCost: 0.5,
-    permissions: ['projects:write'],
-    scope: 'project',
-    mutates: true,
-    projectArg: 'projectId',
-    allowArchived: true,
-    parameters: obj({
+    { creditCost: 0.5, scope: 'workspace', mutates: true },
+  ),
+  adminTool(
+    null,
+    'update_project_archive_settings',
+    '交付物与分享设置',
+    '设置项目的交付资料和业主分享链接。当用户说「交付资料用这份报价」「方案模板换成 XX」「把业主分享链接关掉」「分享链接加个密码/设个有效期」时调用。finalQuoteId 必须是本项目里的报价；proposalTemplate 必须是可用的业主方案模板标识；分享密码传空字符串表示清除，shareExpiresAt 传 null 表示永不过期。',
+    ['projects:write'],
+    obj({
       projectId: projectIdParam,
       finalQuoteId: str('定稿报价 ID（必须是本项目的报价；传空字符串表示不指定，自动选择）'),
       proposalTemplate: str('交付方案模板标识（如 qixu、noir；传空字符串恢复默认）'),
@@ -514,33 +507,24 @@ export const adminToolSpecs: AdminToolSpec[] = [
       ),
       sharePassword: str('访问密码（至少 4 位；传空字符串表示清除密码）'),
     }),
-  },
-  {
-    pluginId: 'after-sales',
-    name: 'list_after_sales',
-    title: '查看售后维保记录',
-    description:
-      '读取项目的售后维保台账：全部维保记录、合同质保期、下次回访日期与统计。当用户问「这个项目质保到什么时候」「售后记录有哪些」「上次检修是什么时候」「下次回访是哪天」时调用。',
-    creditCost: 0.3,
-    permissions: ['projects:read', 'contracts:read'],
-    scope: 'project',
-    mutates: false,
-    projectArg: 'projectId',
-    parameters: obj({ projectId: projectIdParam }),
-  },
-  {
-    pluginId: 'after-sales',
-    name: 'save_after_sales_record',
-    title: '登记售后维保记录',
-    description:
-      '当用户说「售后记录里加一条」「把检修标记完成」时调用。新增必须提供 title；传 recordId 时只改提供的字段，包括用 status 标记处理状态。记录 ID 可用 list_after_sales 查询。配置备份由系统生成。',
-    creditCost: 0.5,
-    permissions: ['projects:write'],
-    scope: 'project',
-    mutates: true,
-    projectArg: 'projectId',
-    allowArchived: true,
-    parameters: obj({
+    { creditCost: 0.5, mutates: true, projectArg: 'projectId', allowArchived: true },
+  ),
+  adminTool(
+    'after-sales',
+    'list_after_sales',
+    '查看售后维保记录',
+    '读取项目的售后维保台账：全部维保记录、合同质保期、下次回访日期与统计。当用户问「这个项目质保到什么时候」「售后记录有哪些」「上次检修是什么时候」「下次回访是哪天」时调用。',
+    ['projects:read', 'contracts:read'],
+    obj({ projectId: projectIdParam }),
+    { creditCost: 0.3, projectArg: 'projectId' },
+  ),
+  adminTool(
+    'after-sales',
+    'save_after_sales_record',
+    '登记售后维保记录',
+    '当用户说「售后记录里加一条」「把检修标记完成」时调用。新增必须提供 title；传 recordId 时只改提供的字段，包括用 status 标记处理状态。记录 ID 可用 list_after_sales 查询。配置备份由系统生成。',
+    ['projects:write'],
+    obj({
       projectId: projectIdParam,
       recordId: str('要修改的已有记录 ID（不传则新增）'),
       type: enm(
@@ -560,34 +544,24 @@ export const adminToolSpecs: AdminToolSpec[] = [
       technician: str('服务人员（可选）'),
       nextVisitAt: str('下次回访日期 YYYY-MM-DD（可选）'),
     }),
-  },
-  {
-    pluginId: 'after-sales',
-    name: 'delete_after_sales_record',
-    title: '删除售后维保记录',
-    description:
-      '永久删除一条售后维保记录。当用户明确说「删掉那条售后记录」「这条巡检记录不要了」时调用。需要 recordId；可先用 list_after_sales 找到记录 ID。操作不可撤销。',
-    creditCost: 0.5,
-    permissions: ['projects:write'],
-    scope: 'project',
-    mutates: true,
-    projectArg: 'projectId',
-    allowArchived: true,
-    parameters: obj({ projectId: projectIdParam, recordId: str('要删除的售后记录 ID') }, [
-      'recordId',
-    ]),
-  },
-  {
-    pluginId: null,
-    name: 'update_company_settings',
-    title: '修改公司设置',
-    description:
-      '修改当前账号的公司抬头与默认展示内容。当用户说「公司名改成…」「口号换成…」「报价单上的电话改成…」「报价备注/合同条款加上…」「打印报价单不要显示产品图」时调用。只允许名称、口号、电话、邮箱、地址、报价备注、合同条款、是否打印产品图；不能通过 AI 修改插件开关、文档模板、Logo/二维码、成本设置或任何密钥。',
-    creditCost: 0.5,
-    permissions: ['settings:write'],
-    scope: 'workspace',
-    mutates: true,
-    parameters: obj({
+    { creditCost: 0.5, mutates: true, projectArg: 'projectId', allowArchived: true },
+  ),
+  adminTool(
+    'after-sales',
+    'delete_after_sales_record',
+    '删除售后维保记录',
+    '永久删除一条售后维保记录。当用户明确说「删掉那条售后记录」「这条巡检记录不要了」时调用。需要 recordId；可先用 list_after_sales 找到记录 ID。操作不可撤销。',
+    ['projects:write'],
+    obj({ projectId: projectIdParam, recordId: str('要删除的售后记录 ID') }, ['recordId']),
+    { creditCost: 0.5, mutates: true, projectArg: 'projectId', allowArchived: true },
+  ),
+  adminTool(
+    null,
+    'update_company_settings',
+    '修改公司设置',
+    '修改当前账号的公司抬头与默认展示内容。当用户说「公司名改成…」「口号换成…」「报价单上的电话改成…」「报价备注/合同条款加上…」「打印报价单不要显示产品图」时调用。只允许名称、口号、电话、邮箱、地址、报价备注、合同条款、是否打印产品图；不能通过 AI 修改插件开关、文档模板、Logo/二维码、成本设置或任何密钥。',
+    ['settings:write'],
+    obj({
       name: str('公司 / 抬头名称（最多 60 字）'),
       slogan: str('副标题 / 口号（最多 80 字）'),
       phone: str('联系电话（最多 30 字）'),
@@ -597,5 +571,6 @@ export const adminToolSpecs: AdminToolSpec[] = [
       contractTerms: str('合同默认条款（最多 5000 字）'),
       printProductImages: bool('打印报价单时是否显示产品图片'),
     }),
-  },
+    { creditCost: 0.5, scope: 'workspace', mutates: true },
+  ),
 ]

@@ -118,10 +118,6 @@ vi.mock('@/lib/twin3d-server', async (importOriginal) => {
   }
 })
 
-import { encodeDoc } from '@/board/packs/smart-home/codec'
-import { createArea, createPoint, createSheet } from '@/board/packs/smart-home/ops'
-import { applyBackdropUpdateToBoard } from '@/lib/floorplan-backdrop'
-import { compactScene } from '@/lib/point-scene'
 import { POST as postGenerate } from '@/app/api/projects/[id]/twin-3d/generate/route'
 import { PUT as putData } from '@/app/api/projects/[id]/twin-3d/data/route'
 import { generateProjectTwin3d } from '@/lib/twin3d-generate'
@@ -130,73 +126,47 @@ import {
   parseAndAlignTwin3dVisionResult,
   Twin3dGenerateError,
 } from '@/lib/twin3d-vision'
+import {
+  buildBoardSceneFixture,
+  makeSimpleRectVisionJson,
+  ONE_PIXEL_PNG,
+  openingSpec,
+  wallFurnSpec,
+} from '@/test-utils/twin3d-fixtures'
 
-function buildRealScene(standardized = true) {
-  let doc = createSheet({ objects: [] }, { name: '一层图', fileId: 'sh-1' }).doc
-  doc = createArea(doc, { x: 100, y: 100, w: 600, h: 420 }, 'living', '客厅').doc
-  doc = createPoint(
-    doc,
-    { symbolId: 'downlight', sizeCm: null, real: false, data: { deviceType: 'downlight' } },
-    { x: 350, y: 280 },
-  ).doc
-  const files = {
-    'sh-1': { id: 'sh-1', dataURL: '/demo-plans/gy-1f-light.png', mimeType: 'image/png' },
-  }
-  if (!standardized) {
-    return compactScene(encodeDoc(doc), files)
-  }
-  const sheetObj = doc.objects.find((o) => o.kind === 'sheet')!
-  const updated = applyBackdropUpdateToBoard({
-    doc,
-    files,
-    sheetId: sheetObj.sheetId,
-    mode: 'standardized',
-    url: '/api/media/file/std-plan.png',
-    mediaId: 'std-1',
-    originalImageUrl: '/demo-plans/gy-1f-light.png',
-    originalMediaId: null,
-    standardizedImageUrl: '/api/media/file/std-plan.png',
-    standardizedMediaId: 'std-1',
-  })!
-  return compactScene(encodeDoc(updated.doc), updated.files)
-}
+const buildRealScene = (standardized = true) =>
+  buildBoardSceneFixture({
+    sheetName: '一层图',
+    fileId: 'sh-1',
+    imageUrl: '/demo-plans/gy-1f-light.png',
+    areas: [{ x: 100, y: 100, w: 600, h: 420, type: 'living', name: '客厅' }],
+    points: [{ symbolId: 'downlight', x: 350, y: 280 }],
+    ...(standardized
+      ? { standardized: { url: '/api/media/file/std-plan.png', mediaId: 'std-1' } }
+      : {}),
+  })
 
-const VALID_VISION_JSON = JSON.stringify({
+const VALID_VISION_JSON = makeSimpleRectVisionJson({
+  w: 9000,
+  h: 6800,
+  inset: 120,
+  roomId: 'living_1',
   outerBoundsNorm: { west: 0.08, east: 0.9, north: 0.12, south: 0.85 },
-  walls: [
-    { id: 'W1', start: [0, 0], end: [9000, 0], type: 'exterior' },
-    { id: 'W2', start: [9000, 0], end: [9000, 6800], type: 'exterior' },
-    { id: 'W3', start: [9000, 6800], end: [0, 6800], type: 'exterior' },
-    { id: 'W4', start: [0, 6800], end: [0, 0], type: 'exterior' },
-  ],
-  openings: [{ id: 'D1', wallId: 'W3', type: 'entry_door', offsetAlongWall: 3000, width: 1000 }],
-  rooms: [
-    {
-      id: 'living_1',
-      name: '客厅',
-      type: 'living',
-      polygon: [
-        [120, 120],
-        [8880, 120],
-        [8880, 6680],
-        [120, 6680],
-      ],
-    },
-  ],
-  furniture: [
-    {
-      id: 'sofa1',
-      assetId: 'sofa_3seat',
-      roomId: 'living_1',
-      placement: { mode: 'wall_attach', wallId: 'W4', roomId: 'living_1', anchor: 'center' },
-    },
-  ],
+  openings: [openingSpec('D1', 'W3', 'entry_door', 3000, 1000)],
+  furniture: [wallFurnSpec('sofa1', 'sofa_3seat', 'living_1', 'W4')],
 })
 
-const ONE_PIXEL_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-  'base64',
-)
+const makeProj = (id: string, name: string, overrides: Record<string, unknown> = {}) => ({
+  id,
+  name,
+  status: 'active',
+  owner: 'user-owner',
+  collaborators: [],
+  pointMap: buildRealScene(),
+  twin3d: null,
+  isDemoTemplate: false,
+  ...overrides,
+})
 
 const makeImageLoader =
   () =>
@@ -248,56 +218,13 @@ beforeEach(() => {
   state.projects = new Map([
     [
       'proj-1',
-      {
-        id: 'proj-1',
-        name: '真实户型项目 A',
-        status: 'active',
-        owner: 'user-owner',
+      makeProj('proj-1', '真实户型项目 A', {
         collaborators: [{ user: 'user-reader', role: 'read' }],
-        pointMap: buildRealScene(),
-        twin3d: null,
-        isDemoTemplate: false,
-      },
+      }),
     ],
-    [
-      'proj-no-sheet',
-      {
-        id: 'proj-no-sheet',
-        name: '未传图纸项目',
-        status: 'active',
-        owner: 'user-owner',
-        collaborators: [],
-        pointMap: null,
-        twin3d: null,
-        isDemoTemplate: false,
-      },
-    ],
-    [
-      'proj-archived',
-      {
-        id: 'proj-archived',
-        name: '已归档项目',
-        status: 'archived',
-        owner: 'user-owner',
-        collaborators: [],
-        pointMap: buildRealScene(),
-        twin3d: null,
-        isDemoTemplate: false,
-      },
-    ],
-    [
-      'proj-2',
-      {
-        id: 'proj-2',
-        name: '真实户型项目 B',
-        status: 'active',
-        owner: 'user-owner',
-        collaborators: [],
-        pointMap: buildRealScene(),
-        twin3d: null,
-        isDemoTemplate: false,
-      },
-    ],
+    ['proj-no-sheet', makeProj('proj-no-sheet', '未传图纸项目', { pointMap: null })],
+    ['proj-archived', makeProj('proj-archived', '已归档项目', { status: 'archived' })],
+    ['proj-2', makeProj('proj-2', '真实户型项目 B')],
   ])
   state.currentUser = { id: 'user-owner', aiCredits: 200 }
 })
@@ -463,16 +390,10 @@ describe('POST /api/projects/[id]/twin-3d/generate 与积分/权限契约', () =
   })
 
   it('未完成规范复刻返回 400 FLOORPLAN_NOT_STANDARDIZED 且 0 扣费；切回原图仍强制使用规范化底图', async () => {
-    state.projects.set('proj-unstd', {
-      id: 'proj-unstd',
-      name: '未规范复刻项目',
-      status: 'active',
-      owner: 'user-owner',
-      collaborators: [],
-      pointMap: buildRealScene(false),
-      twin3d: null,
-      isDemoTemplate: false,
-    })
+    state.projects.set(
+      'proj-unstd',
+      makeProj('proj-unstd', '未规范复刻项目', { pointMap: buildRealScene(false) }),
+    )
 
     const loadSpy = vi.fn(makeImageLoader())
     const extractSpy = vi.fn(makeExtractor())
@@ -493,34 +414,23 @@ describe('POST /api/projects/[id]/twin-3d/generate 与积分/权限契约', () =
     expect(extractSpy).not.toHaveBeenCalled()
 
     // 已规范复刻但 2D 画布切回查看原图时，3D 识图依然强制使用规范化底图
-    let doc = createSheet({ objects: [] }, { name: '一层图', fileId: 'sh-raw' }).doc
-    doc = createArea(doc, { x: 100, y: 100, w: 600, h: 420 }, 'living', '客厅').doc
-    const baseFiles = {
-      'sh-raw': { id: 'sh-raw', dataURL: '/demo-plans/raw-noisy.png', mimeType: 'image/png' },
-    }
-    const sheetObj = doc.objects.find((o) => o.kind === 'sheet')!
-    const toggled = applyBackdropUpdateToBoard({
-      doc,
-      files: baseFiles,
-      sheetId: sheetObj.sheetId,
-      mode: 'original',
-      url: '/demo-plans/raw-noisy.png',
-      mediaId: 'orig-1',
-      originalImageUrl: '/demo-plans/raw-noisy.png',
-      originalMediaId: 'orig-1',
-      standardizedImageUrl: '/api/media/file/std-forced.png',
-      standardizedMediaId: 'std-forced-1',
-    })!
-    state.projects.set('proj-toggled', {
-      id: 'proj-toggled',
-      name: '切回原图但已复刻项目',
-      status: 'active',
-      owner: 'user-owner',
-      collaborators: [],
-      pointMap: compactScene(encodeDoc(toggled.doc), toggled.files),
-      twin3d: null,
-      isDemoTemplate: false,
-    })
+    state.projects.set(
+      'proj-toggled',
+      makeProj('proj-toggled', '切回原图但已复刻项目', {
+        pointMap: buildBoardSceneFixture({
+          sheetName: '一层图',
+          fileId: 'sh-raw',
+          imageUrl: '/demo-plans/raw-noisy.png',
+          mediaId: 'orig-1',
+          areas: [{ x: 100, y: 100, w: 600, h: 420, type: 'living', name: '客厅' }],
+          standardized: {
+            mode: 'original',
+            url: '/api/media/file/std-forced.png',
+            mediaId: 'std-forced-1',
+          },
+        }),
+      }),
+    )
 
     const loadToggled = vi.fn(makeImageLoader())
     const extractToggled = vi.fn(makeExtractor())
@@ -544,16 +454,10 @@ describe('POST /api/projects/[id]/twin-3d/generate 与积分/权限契约', () =
   })
 
   it('Issue #681 P0-2：未规范复刻底图显式 allowOriginalFallback=true 放行 3D 生成（扣 30 / 失败全额退 30 / 保留原图）', async () => {
-    state.projects.set('proj-unstd-fb', {
-      id: 'proj-unstd-fb',
-      name: '原图兜底 3D 项目',
-      status: 'active',
-      owner: 'user-owner',
-      collaborators: [],
-      pointMap: buildRealScene(false),
-      twin3d: null,
-      isDemoTemplate: false,
-    })
+    state.projects.set(
+      'proj-unstd-fb',
+      makeProj('proj-unstd-fb', '原图兜底 3D 项目', { pointMap: buildRealScene(false) }),
+    )
 
     // 1. 失败场景：放行后扣 30，识图异常自动全额退还 30
     const failRes = await generateProjectTwin3d({
