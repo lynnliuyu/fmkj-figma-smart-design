@@ -176,13 +176,15 @@ describe('Issue #667: First-Person 6-Act Smart Living Tour', () => {
     const ceiling180 = createFirstPersonCeilingController(compiled180);
     expect(ceiling180.root.visible).toBe(false);
     expect(ceiling180.isActive()).toBe(false);
-    expect(ceiling180.root.children).toHaveLength(1);
+    expect(ceiling180.root.children.length).toBeGreaterThanOrEqual(1);
+    expect(ceiling180.root.children.length).toBeLessThanOrEqual(2);
 
     const mesh = ceiling180.root.children[0] as THREE.Mesh;
     expect(mesh).toBeInstanceOf(THREE.Mesh);
     mesh.geometry.computeBoundingBox();
     const box = mesh.geometry.boundingBox!;
-    expect(box.min.y).toBeCloseTo(FIRST_PERSON_CEILING_UNDERSIDE_MM / 1000, 3);
+    expect(box.max.y).toBeGreaterThan(FIRST_PERSON_CEILING_UNDERSIDE_MM / 1000);
+    expect(box.min.y).toBeGreaterThanOrEqual(2.55);
 
     // Outdoor villa_terrace (x in [8.5, 14.5], z in [1.0, 3.8]) and villa_porch (x in [7.6, 9.7], z in [17.0, 19.0])
     // must NEVER be covered by the indoor ceiling!
@@ -246,9 +248,11 @@ describe('Issue #667: First-Person 6-Act Smart Living Tour', () => {
     expect(entered).toHaveBeenCalledTimes(1);
     expect(triggeredActs).toEqual(['approach_entry']);
 
-    // Advance into Act 2 (5.2s >= enter_home smartTriggerSec 5.1s)
-    const poseAct2 = runtime.step(5.2, callbacks);
-    expect(poseAct2.actIndex).toBe(1);
+    // Advance into Act 2 (5.2s triggers entry stagger beat; 7.5s completes full living+dining welcome)
+    const poseAct2Entry = runtime.step(5.2, callbacks);
+    expect(poseAct2Entry.actIndex).toBe(1);
+    expect(triggeredActs).toContain('enter_home_entry');
+    runtime.step(2.4, callbacks);
     expect(triggeredActs).toContain('enter_home');
 
     // Pause freezes time

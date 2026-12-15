@@ -148,7 +148,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     item('living_curved_sofa', 'sofa_curved', '客厅弧形模块化沙发', 'living_room', atWorld(9320, 4220, -34), [2450, 1050, 760]),
     item('living_coffee_set', 'coffee_table_round_set', '客厅组合子母圆茶几', 'living_room', atWorld(8320, 5620, 10), [1040, 840, 380]),
     item('living_armchair_nw', 'armchair', '休闲单椅 A', 'living_room', atWorld(7180, 4350, 52), [700, 700, 760]),
-    item('living_armchair_sw', 'armchair', '休闲单椅 B', 'living_room', atWorld(6840, 5920, 112), [700, 700, 760]),
+    item('living_armchair_sw', 'armchair', '休闲单椅 B', 'living_room', atWorld(6920, 5820, 114), [700, 700, 760]),
     item('living_armchair_e', 'armchair', '休闲单椅 C', 'living_room', atWorld(9960, 6100, -75), [700, 700, 760]),
     item('living_side_table', 'side_table_round', '休闲角边几', 'living_room', atWorld(7480, 6220), [400, 400, 520]),
     item('living_tv_console', 'tv_console', '客厅长条悬浮电视柜', 'living_room', onWall('W_TV_DIV', 'living_room', 'center'), [2450, 400, 420]),

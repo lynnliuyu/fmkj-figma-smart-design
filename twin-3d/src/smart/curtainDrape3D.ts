@@ -251,13 +251,13 @@ export interface LuxuryCurtainPalette {
   sheerOpacity: number;
 }
 
-const CURTAIN_PAL_MASTER_NIGHT: LuxuryCurtainPalette = { mainColor: 0x564f47, sheenColor: 0x8d8276, sheerColor: 0xa4aab3, sheerOpacity: 0.34 };
-const CURTAIN_PAL_MASTER_SUNSET: LuxuryCurtainPalette = { mainColor: 0x9b8d7e, sheenColor: 0xcab8a4, sheerColor: 0xf4e8d8, sheerOpacity: 0.42 };
-const CURTAIN_PAL_MASTER_DAY: LuxuryCurtainPalette = { mainColor: 0xcabfaf, sheenColor: 0xe6ddd0, sheerColor: 0xf3f0ea, sheerOpacity: 0.46 };
-const CURTAIN_PAL_BED_NIGHT: LuxuryCurtainPalette = { mainColor: 0x4f5450, sheenColor: 0x808982, sheerColor: 0x9ea7ad, sheerOpacity: 0.33 };
-const CURTAIN_PAL_BED_SUNSET: LuxuryCurtainPalette = { mainColor: 0x8f928a, sheenColor: 0xbfc2b8, sheerColor: 0xefe9df, sheerOpacity: 0.41 };
-const CURTAIN_PAL_BED_DAY: LuxuryCurtainPalette = { mainColor: 0xc2c6bf, sheenColor: 0xe0e4de, sheerColor: 0xf1f2ee, sheerOpacity: 0.45 };
-const CURTAIN_PAL_PUB_NIGHT: LuxuryCurtainPalette = { mainColor: 0x5d574f, sheenColor: 0x958c80, sheerColor: 0xa8aeb7, sheerOpacity: 0.35 };
+const CURTAIN_PAL_MASTER_NIGHT: LuxuryCurtainPalette = { mainColor: 0x3b483f, sheenColor: 0x6f8074, sheerColor: 0xdce4f0, sheerOpacity: 0.38 };
+const CURTAIN_PAL_MASTER_SUNSET: LuxuryCurtainPalette = { mainColor: 0x5c685e, sheenColor: 0x8e9b90, sheerColor: 0xf4ece0, sheerOpacity: 0.44 };
+const CURTAIN_PAL_MASTER_DAY: LuxuryCurtainPalette = { mainColor: 0x7a857c, sheenColor: 0xaab4ac, sheerColor: 0xf5f2ec, sheerOpacity: 0.48 };
+const CURTAIN_PAL_BED_NIGHT: LuxuryCurtainPalette = { mainColor: 0x454f49, sheenColor: 0x758279, sheerColor: 0xd4dde9, sheerOpacity: 0.36 };
+const CURTAIN_PAL_BED_SUNSET: LuxuryCurtainPalette = { mainColor: 0x7f857e, sheenColor: 0xb1b8b0, sheerColor: 0xf0eae0, sheerOpacity: 0.42 };
+const CURTAIN_PAL_BED_DAY: LuxuryCurtainPalette = { mainColor: 0xb2b8b1, sheenColor: 0xd6dcd5, sheerColor: 0xf3f4f0, sheerOpacity: 0.46 };
+const CURTAIN_PAL_PUB_NIGHT: LuxuryCurtainPalette = { mainColor: 0x5c5348, sheenColor: 0x948778, sheerColor: 0xdbe3ee, sheerOpacity: 0.39 };
 const CURTAIN_PAL_PUB_SUNSET: LuxuryCurtainPalette = { mainColor: 0xa59889, sheenColor: 0xd4c3ae, sheerColor: 0xf7ebd9, sheerOpacity: 0.44 };
 const CURTAIN_PAL_PUB_DAY: LuxuryCurtainPalette = { mainColor: 0xd1c8bc, sheenColor: 0xebe4da, sheerColor: 0xf4f2ec, sheerOpacity: 0.48 };
 
@@ -373,6 +373,7 @@ export interface ResidentialCurtainSubsystem {
   curtainsGroup: THREE.Group;
   curtainRigs: ResidentialCurtainRig[];
   curtainRigByOpeningId: Map<string, ResidentialCurtainRig>;
+  setFirstPersonMode: (active: boolean) => void;
   trackMat: THREE.MeshStandardMaterial;
   motorMat: THREE.MeshStandardMaterial;
   update: (params: {
@@ -684,11 +685,15 @@ export function createResidentialCurtainSubsystem(
     sheerScaleX: 1, sheerScaleZ: 1, sheerZOffsetM: 0, swayRad: 0,
   };
   let lastAppliedTheme: StudioTheme | null = null;
+  let firstPersonMode = false;
 
   return {
     curtainsGroup,
     curtainRigs,
     curtainRigByOpeningId,
+    setFirstPersonMode(active: boolean) {
+      firstPersonMode = active;
+    },
     trackMat: dualTrackMat,
     motorMat,
     update({
@@ -731,17 +736,18 @@ export function createResidentialCurtainSubsystem(
 
         const prevOpen = curtain.currentOpenPercent;
         const targetOpen = clamp(cState.openPercent, 0, 100);
+        const effTransDur = firstPersonMode ? Math.min(transDur, 1.15) : transDur;
         curtain.currentOpenPercent = stepTrack(
           curtain.openTrack,
           targetOpen,
           dtSec,
-          transDur,
+          effTransDur,
           isFirstFrame
         );
         const openFrac = curtain.currentOpenPercent / 100;
         const vel = dtSec > 1e-4 ? (curtain.currentOpenPercent - prevOpen) / (dtSec * 35) : 0;
 
-        // 1. 高定双层蛇形帘物理收拢运动学（水平滑移 + Z 轴褶皱增厚堆叠 + 柔和微摆）
+        // 1. 高定双层蛇形帘物理收拢运动学（第一人称全闭 0% 时略微重叠 1.055x 实现 0 透光缝）
         const kin = computeSerpentineCurtainKinematics(
           openFrac,
           curtain.mainAmplitudeM,
@@ -750,8 +756,10 @@ export function createResidentialCurtainSubsystem(
           vel,
           kinScratch
         );
-        curtain.leftPivot.scale.set(kin.mainScaleX, 1, kin.mainScaleZ);
-        curtain.rightPivot.scale.set(kin.mainScaleX, 1, kin.mainScaleZ);
+        const fpCloseSeal = firstPersonMode ? Math.max(0, 1 - openFrac * 22) * 0.055 : 0;
+        const mainScaleX = kin.mainScaleX + fpCloseSeal;
+        curtain.leftPivot.scale.set(mainScaleX, 1, kin.mainScaleZ);
+        curtain.rightPivot.scale.set(mainScaleX, 1, kin.mainScaleZ);
         curtain.leftPivot.position.z = curtain.mainBaseZ + kin.mainZOffsetM;
         curtain.rightPivot.position.z = curtain.mainBaseZ + kin.mainZOffsetM;
         curtain.leftPivot.rotation.z = kin.swayRad;

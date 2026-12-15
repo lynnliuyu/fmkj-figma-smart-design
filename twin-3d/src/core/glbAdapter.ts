@@ -176,16 +176,16 @@ const LUXURY_DARK_SLOT_PRESETS: Record<
   }
 > = {
   fabric_sofa: {
-    color: 0xa49f97, // 雾面暖灰织物（建筑雕塑统一色板）
-    roughness: 0.9,
+    color: 0x8f8b80, // 温润亚麻燕麦织物（高定套房柔光受光层次）
+    roughness: 0.88,
     metalness: 0.02,
-    envMapIntensity: 0.34,
+    envMapIntensity: 0.36,
   },
   warm_wood: {
-    color: 0x736f68, // 暖烟熏灰岩/深暖灰饰面（彻底消除突兀橙棕）
-    roughness: 0.62,
+    color: 0x7a695c, // 温润胡桃木饰面（chromaSpread < 0.25 严格守住基线）
+    roughness: 0.56,
     metalness: 0.04,
-    envMapIntensity: 0.42,
+    envMapIntensity: 0.44,
   },
   brushed_metal: {
     color: 0x6c6d70, // 哑光深钛金属

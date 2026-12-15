@@ -14,6 +14,12 @@ export type FirstPersonTourActKey =
   | 'master_welcome'
   | 'bed_sleep';
 
+/** 含第 2 幕「归家欢迎」玄关 → 餐厅 → 客厅顺序错峰逐屋渐亮（对标参考 2） */
+export type FirstPersonTourSmartCueKey =
+  | FirstPersonTourActKey
+  | 'enter_home_entry'
+  | 'enter_home_dining';
+
 export interface FirstPersonTourActSpec {
   index: number;
   badge: string;
@@ -72,6 +78,9 @@ export interface FirstPersonTourPose {
 export interface FirstPersonTourHudSnapshot {
   active: boolean;
   status: FirstPersonTourStatus;
+  mode?: 'story' | 'freewalk';
+  activeRoomId?: 'entry' | 'living' | 'dining' | 'master' | null;
+  roomJumps?: ReadonlyArray<{ id: 'entry' | 'living' | 'dining' | 'master'; label: string }>;
   actIndex: number;
   actBadge: string;
   actTitle: string;
@@ -102,11 +111,11 @@ const STANDARD_TOUR_ACTS: readonly FirstPersonTourActSpec[] = [
     index: 1,
     badge: '②',
     key: 'enter_home',
-    title: '推门入户 · 归家欢迎',
-    subtitle: '智能门锁解锁推门 · 客餐暖光与窗帘开启',
+    title: '推门入户 · 逐屋渐亮',
+    subtitle: '智能门锁推门 · 玄关 → 餐厅 → 客厅错峰暖光渐亮',
     startSec: 4.5,
     endSec: 9.5,
-    smartTriggerSec: 5.1,
+    smartTriggerSec: 7.35,
   },
   {
     index: 2,
@@ -475,9 +484,9 @@ export function evaluateFirstPersonTour(
   };
 }
 
-/** 构建单幕对应的智能家居联动指令（确保每一幕灯/帘/电视/门锁变化精准可感知） */
+/** 构建单幕/分拍对应的智能家居联动指令（支持第 2 幕玄关→餐厅→客厅错峰逐屋渐亮） */
 export function buildTourActCommands(
-  actKey: FirstPersonTourActKey,
+  actKey: FirstPersonTourSmartCueKey,
   compiled: CompiledFloorPlan,
   smartState: SmartHomeState,
 ): EeveeDeviceCommand[] {
@@ -544,15 +553,51 @@ export function buildTourActCommands(
       return cmds;
     }
 
+    case 'enter_home_entry': {
+      // ②-a 推门瞬间（4.95s）：门锁解锁，玄关首先点亮 2850K 归家迎宾暖光
+      cmds.push({ type: 'security.arm', armMode: 'disarmed' });
+      setEntryLocks(false);
+      setLightsByPredicate((_roomId, rt) => {
+        if (rt === 'entry') return { on: true, brightness: 88, kelvin: 2850 };
+        return { on: false };
+      });
+      setTvs(false);
+      setStrips((zone) =>
+        zone === 'cabinet_under' ? { on: true, brightness: 68, kelvin: 2850 } : { on: false },
+      );
+      cmds.push({ type: 'baseboard', on: true, brightness: 36 });
+      return cmds;
+    }
+
+    case 'enter_home_dining': {
+      // ②-b 步入玄关（6.15s）：餐厅/过道与飞碟吊灯顺次点亮暖金，客厅留待下一步渐亮
+      cmds.push({ type: 'security.arm', armMode: 'disarmed' });
+      setEntryLocks(false);
+      setLightsByPredicate((_roomId, rt) => {
+        if (rt === 'entry') return { on: true, brightness: 86, kelvin: 2900 };
+        if (rt === 'dining' || rt === 'hallway') return { on: true, brightness: 84, kelvin: 2950 };
+        return { on: false };
+      });
+      setCurtains(32);
+      setTvs(false);
+      setStrips((zone) =>
+        zone === 'ceiling_cove' || zone === 'cabinet_under'
+          ? { on: true, brightness: 74, kelvin: 2900 }
+          : { on: false },
+      );
+      cmds.push({ type: 'baseboard', on: true, brightness: 42 });
+      return cmds;
+    }
+
     case 'enter_home': {
-      // ② 推门进屋 · 归家欢迎：门锁解锁，玄关与客餐厅暖光/灯带渐亮、落地窗帘拉开
+      // ②-c 迈向客餐厅（7.35s）：客厅暖光、电视壁灯与落地窗帘全开，完成全屋归家迎宾渐亮
       cmds.push({ type: 'scene', sceneId: 'home' });
       cmds.push({ type: 'security.arm', armMode: 'disarmed' });
       setEntryLocks(false);
       setLightsByPredicate((_roomId, rt) => {
-        if (rt === 'entry') return { on: true, brightness: 86, kelvin: 3000 };
+        if (rt === 'entry') return { on: true, brightness: 86, kelvin: 2950 };
         if (rt === 'living' || rt === 'living_dining' || rt === 'dining' || rt === 'hallway') {
-          return { on: true, brightness: 82, kelvin: 3000 };
+          return { on: true, brightness: 84, kelvin: 2950 };
         }
         return { on: false };
       });
@@ -560,10 +605,10 @@ export function buildTourActCommands(
       setTvs(false);
       setStrips((zone) =>
         zone === 'ceiling_cove' || zone === 'cabinet_under' || zone === 'tv_backdrop'
-          ? { on: true, brightness: 76, kelvin: 2950 }
+          ? { on: true, brightness: 78, kelvin: 2900 }
           : { on: false },
       );
-      cmds.push({ type: 'baseboard', on: true, brightness: 42 });
+      cmds.push({ type: 'baseboard', on: true, brightness: 44 });
       return cmds;
     }
 
