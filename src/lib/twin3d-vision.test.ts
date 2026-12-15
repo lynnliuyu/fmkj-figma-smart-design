@@ -21,6 +21,8 @@ import {
   resolveTwin3dFurnitureAssetId,
   SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS,
   TWIN3D_BED_ASSET_IDS,
+  TWIN3D_BLENDER_FURNITURE_GLB_IDS,
+  TWIN3D_BLENDER_FURNITURE_SPECS,
   TWIN3D_GLB_ALL_IDS,
   TWIN3D_GLB_FURNISHING_IDS,
   TWIN3D_GLB_MEP_IDS,
@@ -1573,8 +1575,8 @@ describe('twin3d-credits & twin3d-vision', () => {
       'dressing_table',
     ] as const
 
-    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(77)
-    expect(new Set(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).size).toBe(77)
+    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(82)
+    expect(new Set(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).size).toBe(82)
     for (const id of [...new16Ids, 'bed_master_king', 'bed_guest_minimal']) {
       expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toContain(id)
       expect(resolveTwin3dFurnitureAssetId({ assetId: id })).toBe(id)
@@ -2642,6 +2644,11 @@ describe('twin3d-credits & twin3d-vision', () => {
     expect(prompt).toContain('activity_table')
     expect(prompt).toContain('island_dining_combo')
     expect(prompt).toContain('严禁错配成矮茶几 coffee_table_rect')
+    expect(prompt).toContain('screen_partition')
+    expect(prompt).toContain('bay_window_seat')
+    expect(prompt).toContain('shared_long_desk')
+    expect(prompt).toContain('glass_display_cabinet')
+    expect(prompt).toContain('balcony_planter_strip')
 
     // 4) 端到端 350㎡ 解析与兜底验证：
     //    - 私梯电梯厅配 elevator_door；
@@ -2941,5 +2948,164 @@ describe('twin3d-credits & twin3d-vision', () => {
     expect(
       fallbackPlaced.some((f) => f.roomId === 'empty_activity' && f.assetId === 'activity_table'),
     ).toBe(true)
+  })
+
+  it('Issue #685：5 款 160㎡ 大平层 Blender 精模家具精确别名映射、尺寸元数据与 52 件契约无回归', () => {
+    // 1) 严格保留 52 件既有 GLB 契约 + 独立新增 5 款高定精模家具
+    expect(TWIN3D_GLB_FURNISHING_IDS).toHaveLength(52)
+    expect(TWIN3D_BLENDER_FURNITURE_GLB_IDS).toEqual([
+      'screen_partition',
+      'bay_window_seat',
+      'shared_long_desk',
+      'glass_display_cabinet',
+      'balcony_planter_strip',
+    ])
+    expect(TWIN3D_BLENDER_FURNITURE_SPECS.screen_partition.sizeMm).toEqual({
+      width: 1200,
+      depth: 140,
+      height: 2400,
+    })
+    expect(TWIN3D_BLENDER_FURNITURE_SPECS.bay_window_seat.sizeMm).toEqual({
+      width: 2200,
+      depth: 900,
+      height: 560,
+    })
+    expect(TWIN3D_BLENDER_FURNITURE_SPECS.shared_long_desk.sizeMm).toEqual({
+      width: 2600,
+      depth: 720,
+      height: 750,
+    })
+    expect(TWIN3D_BLENDER_FURNITURE_SPECS.glass_display_cabinet.sizeMm).toEqual({
+      width: 1200,
+      depth: 420,
+      height: 2350,
+    })
+    expect(TWIN3D_BLENDER_FURNITURE_SPECS.balcony_planter_strip.sizeMm).toEqual({
+      width: 3200,
+      depth: 450,
+      height: 520,
+    })
+
+    // 2) 5 款新资产中英别名、标签关键词及二次纠偏映射全覆盖
+    const mappingCases: ReadonlyArray<readonly [Record<string, unknown>, string]> = [
+      [{ assetId: 'screen_partition' }, 'screen_partition'],
+      [{ label: '玄关艺术屏风' }, 'screen_partition'],
+      [{ label: '长虹玻璃隔断' }, 'screen_partition'],
+      [{ assetId: 'entry_cabinet', label: '玄关长虹玻璃艺术屏风' }, 'screen_partition'],
+      [{ assetId: 'fluted_glass_screen' }, 'screen_partition'],
+      [{ assetId: 'bay_window_seat' }, 'bay_window_seat'],
+      [{ label: '深飘窗' }, 'bay_window_seat'],
+      [{ label: '主卧大理石飘窗台' }, 'bay_window_seat'],
+      [{ assetId: 'window_bench' }, 'bay_window_seat'],
+      [{ assetId: 'shared_long_desk' }, 'shared_long_desk'],
+      [{ label: '沙发背共享学习长桌' }, 'shared_long_desk'],
+      [{ label: '多人书桌' }, 'shared_long_desk'],
+      [{ assetId: 'desk_study', label: '大横厅沙发背共享学习长桌' }, 'shared_long_desk'],
+      [{ assetId: 'glass_display_cabinet' }, 'glass_display_cabinet'],
+      [{ label: '手办展示柜' }, 'glass_display_cabinet'],
+      [{ label: '发光玻璃酒柜高柜' }, 'glass_display_cabinet'],
+      [{ assetId: 'bookshelf', label: '落地铝框黑玻手办展示柜' }, 'glass_display_cabinet'],
+      [{ assetId: 'balcony_planter_strip' }, 'balcony_planter_strip'],
+      [{ label: '阳台整排绿植花池' }, 'balcony_planter_strip'],
+      [{ label: '南向阳台花槽' }, 'balcony_planter_strip'],
+      [{ assetId: 'raised_garden_bed', label: '阳台连续石材绿植花池' }, 'balcony_planter_strip'],
+    ]
+    for (const [input, expected] of mappingCases) {
+      expect(resolveTwin3dFurnitureAssetId(input), JSON.stringify(input)).toBe(expected)
+    }
+
+    // 3) 端到端 160㎡ 解析：阳台宽花池不被户外杂物滤除，5 款新精模全部保留精确尺寸与正确 assetId
+    const vision160 = JSON.stringify({
+      outerBoundsNorm: { west: 0.08, east: 0.92, north: 0.08, south: 0.92 },
+      walls: [
+        { id: 'W_N', start: [0, 0], end: [12000, 0], type: 'exterior', thickness: 240 },
+        { id: 'W_E', start: [12000, 0], end: [12000, 9000], type: 'exterior', thickness: 240 },
+        { id: 'W_S', start: [12000, 9000], end: [0, 9000], type: 'exterior', thickness: 240 },
+        { id: 'W_W', start: [0, 9000], end: [0, 0], type: 'exterior', thickness: 240 },
+        { id: 'W_BAL', start: [0, 7200], end: [12000, 7200], type: 'interior', thickness: 180 },
+      ],
+      openings: [
+        { id: 'D_ENTRY', wallId: 'W_N', type: 'entry_door', offsetAlongWall: 2000, width: 1000 },
+        { id: 'D_BAL', wallId: 'W_BAL', type: 'sliding_door', offsetAlongWall: 6000, width: 3200 },
+      ],
+      rooms: [
+        {
+          id: 'living_hall',
+          name: '大横厅',
+          type: 'living',
+          polygon: [
+            [120, 120],
+            [11880, 120],
+            [11880, 7110],
+            [120, 7110],
+          ],
+        },
+        {
+          id: 'south_balcony',
+          name: '南向阳台',
+          type: 'balcony',
+          polygon: [
+            [120, 7290],
+            [11880, 7290],
+            [11880, 8880],
+            [120, 8880],
+          ],
+        },
+      ],
+      furniture: [
+        {
+          id: 'f_screen',
+          assetId: 'art_screen',
+          label: '玄关长虹玻璃隔断',
+          roomId: 'living_hall',
+          size: { width: 1200, depth: 140 },
+          placement: { mode: 'world', position: [2400, 1600], rotationDeg: 0 },
+        },
+        {
+          id: 'f_bay',
+          assetId: 'window_bench',
+          label: '深飘窗台',
+          roomId: 'living_hall',
+          size: { width: 2200, depth: 900 },
+          placement: { mode: 'world', position: [10800, 3200], rotationDeg: 270 },
+        },
+        {
+          id: 'f_desk',
+          assetId: 'desk_study',
+          label: '沙发背共享学习长桌',
+          roomId: 'living_hall',
+          size: { width: 2600, depth: 720 },
+          placement: { mode: 'world', position: [6200, 2600], rotationDeg: 0 },
+        },
+        {
+          id: 'f_cab',
+          assetId: 'bookshelf',
+          label: '发光玻璃酒柜高柜',
+          roomId: 'living_hall',
+          size: { width: 1200, depth: 420 },
+          placement: { mode: 'world', position: [9400, 600], rotationDeg: 0 },
+        },
+        {
+          id: 'f_planter',
+          assetId: 'raised_garden_bed',
+          label: '阳台整排绿植花池',
+          roomId: 'south_balcony',
+          size: { width: 3200, depth: 450 },
+          placement: { mode: 'world', position: [5600, 8500], rotationDeg: 180 },
+        },
+      ],
+    })
+    const parsed160 = parseAndAlignTwin3dVisionResult(vision160, {
+      imageUrl: '/160.png',
+      areas: [],
+      sourceWidth: 2400,
+      sourceHeight: 1600,
+    })
+    const byId = new Map((parsed160.furniture ?? []).map((f) => [f.id, f]))
+    expect(byId.get('f_screen')?.assetId).toBe('screen_partition')
+    expect(byId.get('f_bay')?.assetId).toBe('bay_window_seat')
+    expect(byId.get('f_desk')?.assetId).toBe('shared_long_desk')
+    expect(byId.get('f_cab')?.assetId).toBe('glass_display_cabinet')
+    expect(byId.get('f_planter')?.assetId).toBe('balcony_planter_strip')
   })
 })

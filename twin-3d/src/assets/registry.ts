@@ -1,4 +1,5 @@
 import { BEDROOM_STUDY_ASSETS } from './bedroomStudy';
+import { BLENDER_FURNITURE_ASSETS } from './blenderFurnitureAssets';
 import { KITCHEN_BATH_ASSETS } from './kitchenBath';
 import { LIVING_DINING_ASSETS } from './livingDining';
 import { LUXURY_PENTHOUSE_ASSETS } from './luxuryPenthouseAssets';
@@ -13,6 +14,7 @@ export const ALL_ASSETS: AssetDefinition[] = [
   ...KITCHEN_BATH_ASSETS,
   ...OUTDOOR_ARCH_ASSETS,
   ...LUXURY_PENTHOUSE_ASSETS,
+  ...BLENDER_FURNITURE_ASSETS,
   ...MEP_ASSETS,
 ];
 

@@ -67,6 +67,61 @@ export const TWIN3D_GLB_MEP_IDS = ['ev_charger_wallbox', 'pendant_light', 'smart
 /** 全量 55 件收集精模清单（52 件非 MEP 家具/车辆/洁具/露台 + 3 件 MEP 精模）。 */
 export const TWIN3D_GLB_ALL_IDS = [...TWIN3D_GLB_FURNISHING_IDS, ...TWIN3D_GLB_MEP_IDS] as const
 
+/** Issue #685: Windows 4080 Blender 5.2.3 产线新增 5 款 160㎡ 大平层高定精模家具 GLB（独立增量导出，不破坏既有 52 件模型契约）。 */
+export const TWIN3D_BLENDER_FURNITURE_GLB_IDS = [
+  'screen_partition',
+  'bay_window_seat',
+  'shared_long_desk',
+  'glass_display_cabinet',
+  'balcony_planter_strip',
+] as const
+
+export type Twin3dBlenderFurnitureGlbId = (typeof TWIN3D_BLENDER_FURNITURE_GLB_IDS)[number]
+
+/** 5 款新增 160㎡ 大平层高定精模家具的精确真实尺寸（mm）与默认放置分类。 */
+export const TWIN3D_BLENDER_FURNITURE_SPECS: Readonly<
+  Record<
+    Twin3dBlenderFurnitureGlbId,
+    {
+      nameZh: string
+      defaultCategory: 'entry' | 'bedroom' | 'living' | 'balcony'
+      placementMode: 'freestanding' | 'wall_backed'
+      sizeMm: { width: number; depth: number; height: number }
+    }
+  >
+> = {
+  screen_partition: {
+    nameZh: '玄关长虹玻璃艺术屏风',
+    defaultCategory: 'entry',
+    placementMode: 'freestanding',
+    sizeMm: { width: 1200, depth: 140, height: 2400 },
+  },
+  bay_window_seat: {
+    nameZh: '深飘窗大理石软垫台',
+    defaultCategory: 'bedroom',
+    placementMode: 'wall_backed',
+    sizeMm: { width: 2200, depth: 900, height: 560 },
+  },
+  shared_long_desk: {
+    nameZh: '沙发背共享学习长桌',
+    defaultCategory: 'living',
+    placementMode: 'freestanding',
+    sizeMm: { width: 2600, depth: 720, height: 750 },
+  },
+  glass_display_cabinet: {
+    nameZh: '铝框黑玻发光展示高柜',
+    defaultCategory: 'living',
+    placementMode: 'wall_backed',
+    sizeMm: { width: 1200, depth: 420, height: 2350 },
+  },
+  balcony_planter_strip: {
+    nameZh: '阳台连续石材绿植花池',
+    defaultCategory: 'balcony',
+    placementMode: 'wall_backed',
+    sizeMm: { width: 3200, depth: 450, height: 520 },
+  },
+}
+
 /** 按卧室角色差异化分配的 4 款收集床型精模。 */
 export const TWIN3D_BED_ASSET_IDS = [
   'bed_master_king',
@@ -107,11 +162,12 @@ export const TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS = [
 ] as const
 
 /**
- * `public/twin-3d` 实际支持的非 MEP 纯白模家具与硬装/庭院资产 ID 白名单（52 件收集 GLB + 25 件程序化建筑/橱柜/庭院/大平层构件 = 77 件）。
+ * `public/twin-3d` 实际支持的非 MEP 纯白模家具与硬装/庭院资产 ID 白名单（52 件基础收集 GLB + 5 件 160㎡ 大平层高定精模 GLB + 25 件程序化建筑/橱柜/庭院/大平层构件 = 82 件）。
  * 普通强弱电设备点位由 `pointMap` 单源投影。白模可包含图纸可见的独立家电实体与庭院景观构件。
  */
 export const SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS = [
   ...TWIN3D_GLB_FURNISHING_IDS,
+  ...TWIN3D_BLENDER_FURNITURE_GLB_IDS,
   ...TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS,
 ] as const
 
@@ -342,6 +398,69 @@ const FURNITURE_ASSET_ID_ALIASES: Record<string, SupportedTwin3dFurnitureAssetId
   中岛餐桌: 'island_dining_combo',
   水吧岛台餐桌: 'island_dining_combo',
   餐岛: 'island_dining_combo',
+  // Issue #685: 160㎡ 大平层 5 款高定精模家具确定性别名
+  art_screen: 'screen_partition',
+  entry_screen: 'screen_partition',
+  fluted_glass_screen: 'screen_partition',
+  fluted_glass_partition: 'screen_partition',
+  glass_screen: 'screen_partition',
+  glass_partition: 'screen_partition',
+  room_divider: 'screen_partition',
+  玄关艺术屏风: 'screen_partition',
+  玄关屏风: 'screen_partition',
+  长虹玻璃隔断: 'screen_partition',
+  长虹玻璃屏风: 'screen_partition',
+  长虹玻璃艺术屏风: 'screen_partition',
+  艺术屏风: 'screen_partition',
+  透光玻璃屏风: 'screen_partition',
+  bay_window_bench: 'bay_window_seat',
+  bay_window_nook: 'bay_window_seat',
+  window_seat: 'bay_window_seat',
+  window_bench: 'bay_window_seat',
+  深飘窗: 'bay_window_seat',
+  飘窗台: 'bay_window_seat',
+  飘窗软垫: 'bay_window_seat',
+  飘窗卡座: 'bay_window_seat',
+  嵌入式飘窗: 'bay_window_seat',
+  大理石飘窗台: 'bay_window_seat',
+  sofa_back_desk: 'shared_long_desk',
+  long_study_desk: 'shared_long_desk',
+  shared_study_desk: 'shared_long_desk',
+  shared_desk: 'shared_long_desk',
+  double_study_desk: 'shared_long_desk',
+  沙发背共享学习长桌: 'shared_long_desk',
+  共享学习长桌: 'shared_long_desk',
+  沙发背长桌: 'shared_long_desk',
+  多人书桌: 'shared_long_desk',
+  双人学习长桌: 'shared_long_desk',
+  共享书桌: 'shared_long_desk',
+  display_cabinet: 'glass_display_cabinet',
+  showcase_cabinet: 'glass_display_cabinet',
+  glass_showcase: 'glass_display_cabinet',
+  glass_showcase_cabinet: 'glass_display_cabinet',
+  wine_display_cabinet: 'glass_display_cabinet',
+  wine_cabinet: 'glass_display_cabinet',
+  figurine_cabinet: 'glass_display_cabinet',
+  手办展示柜: 'glass_display_cabinet',
+  发光玻璃酒柜: 'glass_display_cabinet',
+  发光玻璃酒柜高柜: 'glass_display_cabinet',
+  黑玻展示高柜: 'glass_display_cabinet',
+  铝框黑玻展示柜: 'glass_display_cabinet',
+  玻璃展示高柜: 'glass_display_cabinet',
+  玻璃酒柜: 'glass_display_cabinet',
+  展示高柜: 'glass_display_cabinet',
+  balcony_planter: 'balcony_planter_strip',
+  balcony_flower_box: 'balcony_planter_strip',
+  linear_planter: 'balcony_planter_strip',
+  planter_strip: 'balcony_planter_strip',
+  planter_trough: 'balcony_planter_strip',
+  阳台整排绿植花池: 'balcony_planter_strip',
+  阳台绿植花池: 'balcony_planter_strip',
+  阳台花池: 'balcony_planter_strip',
+  阳台花槽: 'balcony_planter_strip',
+  南向阳台花池: 'balcony_planter_strip',
+  连续石材花池: 'balcony_planter_strip',
+  绿植花槽: 'balcony_planter_strip',
   // 大平层高频建筑构件：私梯门 / 衣帽间玻璃首饰中岛 / 多功能房圆弧长桌（Issue #648）
   elevator: 'elevator_door',
   private_elevator: 'elevator_door',
@@ -517,6 +636,27 @@ const FURNITURE_ASSET_ID_ALIASES: Record<string, SupportedTwin3dFurnitureAssetId
 }
 
 const FURNITURE_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, SupportedTwin3dFurnitureAssetId]> = [
+  // Issue #685: 160㎡ 大平层 5 款高定精模家具关键词优先规则（早于通用书桌/书柜/花池/玄关柜匹配）
+  [
+    /(?:screen[_\s-]*partition|fluted[_\s-]*glass[_\s-]*(?:screen|partition)|(?:entry|art|glass)[_\s-]*screen|room[_\s-]*divider|长虹玻璃(?:艺术)?(?:屏风|隔断)|玄关(?:艺术)?(?:屏风|隔断)|透光(?:玻璃)?屏风|艺术屏风)/iu,
+    'screen_partition',
+  ],
+  [
+    /(?:bay[_\s-]*window[_\s-]*(?:seat|bench|nook)|window[_\s-]*(?:seat|bench|nook)|深飘窗|飘窗(?:软垫|台面?|卡座|垫)|嵌入式飘窗|大理石飘窗)/iu,
+    'bay_window_seat',
+  ],
+  [
+    /(?:shared[_\s-]*long[_\s-]*desk|sofa[_\s-]*back[_\s-]*(?:long[_\s-]*)?desk|long[_\s-]*study[_\s-]*desk|shared[_\s-]*(?:study[_\s-]*)?desk|double[_\s-]*study[_\s-]*desk|沙发背(?:共享)?(?:学习)?长?桌|共享(?:学习)?(?:长桌|书桌)|多人(?:学习)?书桌|双人(?:学习)?长?桌)/iu,
+    'shared_long_desk',
+  ],
+  [
+    /(?:glass[_\s-]*display[_\s-]*cabinet|(?:display|showcase|figurine|wine)[_\s-]*cabinet|glass[_\s-]*showcase|手办展示柜|发光(?:玻璃)?(?:酒柜|展示(?:高)?柜)|(?:铝框)?黑玻(?:发光)?展示(?:高)?柜|玻璃(?:展示(?:高)?柜|酒柜)|展示高柜|酒柜高柜)/iu,
+    'glass_display_cabinet',
+  ],
+  [
+    /(?:balcony[_\s-]*planter[_\s-]*strip|balcony[_\s-]*(?:planter|flower[_\s-]*box)|linear[_\s-]*planter|planter[_\s-]*(?:strip|trough)|阳台(?:整排|连续|石材)?(?:绿植)?花[池槽]|南向阳台(?:连续)?(?:石材)?(?:绿植)?花[池槽]|连续石材(?:绿植)?花池|整排绿植花[池槽])/iu,
+    'balcony_planter_strip',
+  ],
   // 泳池、双车库门与庭院专项（Issue #591 / #592）
   [/(?:swimming[_\s-]*pool|\bpool\b|piscina|游泳池|泳池|戏水池)/iu, 'swimming_pool'],
   [
@@ -667,7 +807,22 @@ const FURNITURE_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, SupportedTwin3dFu
 ]
 
 const FURNITURE_MEP_SAFE_NOUN_RE =
-  /(?:cabinet|console|vanity|table|chair|bed|sofa|pool|umbrella|column|planter|stone|elevator|lift|island|garden[_\s-]*light|landscape[_\s-]*light|pathway[_\s-]*light|bollard[_\s-]*light|lawn[_\s-]*light|courtyard[_\s-]*light|floor[_\s-]*lamp|柜|桌|床|沙发|泳池|伞|柱|花坛|汀步|电梯|私梯|餐岛|中岛|岛台|首饰|庭院灯|景观灯|草坪灯|落地灯)/i
+  /(?:cabinet|console|vanity|table|chair|bed|sofa|pool|umbrella|column|planter|stone|elevator|lift|island|screen|partition|bay[_\s-]*window|showcase|display|desk|garden[_\s-]*light|landscape[_\s-]*light|pathway[_\s-]*light|bollard[_\s-]*light|lawn[_\s-]*light|courtyard[_\s-]*light|floor[_\s-]*lamp|柜|桌|床|沙发|泳池|伞|柱|花坛|花池|花槽|汀步|电梯|私梯|餐岛|中岛|岛台|首饰|屏风|隔断|飘窗|手办|酒柜|庭院灯|景观灯|草坪灯|落地灯)/i
+
+export const SCREEN_PARTITION_LABEL_RE =
+  /(?:screen[_\s-]*partition|fluted[_\s-]*glass[_\s-]*(?:screen|partition)|(?:entry|art|glass)[_\s-]*screen|长虹玻璃(?:艺术)?(?:屏风|隔断)|玄关(?:艺术)?(?:屏风|隔断)|透光(?:玻璃)?屏风|艺术屏风)/iu
+
+export const BAY_WINDOW_SEAT_LABEL_RE =
+  /(?:bay[_\s-]*window[_\s-]*(?:seat|bench|nook)|window[_\s-]*(?:seat|bench|nook)|深飘窗|飘窗(?:软垫|台面?|卡座|垫)|嵌入式飘窗)/iu
+
+export const SHARED_LONG_DESK_LABEL_RE =
+  /(?:shared[_\s-]*long[_\s-]*desk|sofa[_\s-]*back[_\s-]*(?:long[_\s-]*)?desk|long[_\s-]*study[_\s-]*desk|shared[_\s-]*(?:study[_\s-]*)?desk|沙发背(?:共享)?(?:学习)?长?桌|共享(?:学习)?(?:长桌|书桌)|多人(?:学习)?书桌|双人(?:学习)?长?桌)/iu
+
+export const GLASS_DISPLAY_CABINET_LABEL_RE =
+  /(?:glass[_\s-]*display[_\s-]*cabinet|(?:display|showcase|figurine|wine)[_\s-]*cabinet|手办展示柜|发光(?:玻璃)?(?:酒柜|展示(?:高)?柜)|(?:铝框)?黑玻(?:发光)?展示(?:高)?柜|玻璃(?:展示(?:高)?柜|酒柜)|展示高柜|酒柜高柜)/iu
+
+export const BALCONY_PLANTER_LABEL_RE =
+  /(?:balcony[_\s-]*planter[_\s-]*strip|balcony[_\s-]*(?:planter|flower[_\s-]*box)|linear[_\s-]*planter|阳台(?:整排|连续|石材)?(?:绿植)?花[池槽]|南向阳台(?:连续)?(?:石材)?(?:绿植)?花[池槽]|连续石材(?:绿植)?花池|整排绿植花[池槽])/iu
 
 export const ISLAND_DINING_LABEL_RE =
   /(?:island[_\s-]*dining|dining[_\s-]*island|dining[_\s-]*(?:table[_\s-]*)?with[_\s-]*island|island[_\s-]*with[_\s-]*dining|餐岛一体|餐岛|岛台餐桌|餐厅带岛台|岛台带餐桌|中岛餐桌|餐厅中岛|水吧岛台餐桌)/iu
@@ -699,6 +854,44 @@ function refineResolvedFurnitureAssetId(
     CLOSET_ISLAND_LABEL_RE.test(labelStr)
   ) {
     return 'closet_island'
+  }
+  if (
+    (resolved === 'entry_cabinet' || resolved === 'art_pedestal') &&
+    SCREEN_PARTITION_LABEL_RE.test(labelStr)
+  ) {
+    return 'screen_partition'
+  }
+  if (
+    (resolved === 'sofa_3seat' || resolved === 'bed_bench' || resolved === 'shoe_bench') &&
+    BAY_WINDOW_SEAT_LABEL_RE.test(labelStr)
+  ) {
+    return 'bay_window_seat'
+  }
+  if (
+    (resolved === 'desk_study' ||
+      resolved === 'activity_table' ||
+      resolved === 'coffee_table_rect' ||
+      resolved === 'dining_table') &&
+    SHARED_LONG_DESK_LABEL_RE.test(labelStr)
+  ) {
+    return 'shared_long_desk'
+  }
+  if (
+    (resolved === 'bookshelf' ||
+      resolved === 'sideboard' ||
+      resolved === 'wardrobe' ||
+      resolved === 'kitchen_tall_cabinet') &&
+    GLASS_DISPLAY_CABINET_LABEL_RE.test(labelStr)
+  ) {
+    return 'glass_display_cabinet'
+  }
+  if (
+    (resolved === 'potted_plant' ||
+      resolved === 'indoor_planter' ||
+      resolved === 'raised_garden_bed') &&
+    BALCONY_PLANTER_LABEL_RE.test(labelStr)
+  ) {
+    return 'balcony_planter_strip'
   }
   if (resolved === 'coffee_table_rect') {
     if (STUDY_DESK_LABEL_RE.test(labelStr)) return 'desk_study'

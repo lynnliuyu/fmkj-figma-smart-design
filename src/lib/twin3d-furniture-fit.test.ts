@@ -385,4 +385,40 @@ describe('Issue #533 Layer 1 & Layer 2 · AI 尺寸提示、护栏校验与 OBB 
       depth: 320,
     })
   })
+
+  it('Issue #685：新增 5 款 160㎡ 大平层 Blender 精模家具具备精确默认尺寸与区间护栏', () => {
+    expect(getDefaultFurnitureFootprint('screen_partition')).toMatchObject({
+      width: 1200,
+      depth: 140,
+    })
+    expect(getDefaultFurnitureFootprint('bay_window_seat')).toMatchObject({
+      width: 2200,
+      depth: 900,
+      wallBacked: true,
+    })
+    expect(getDefaultFurnitureFootprint('shared_long_desk')).toMatchObject({
+      width: 2600,
+      depth: 720,
+      minWidth: 1800,
+      maxWidth: 3800,
+    })
+    expect(getDefaultFurnitureFootprint('glass_display_cabinet')).toMatchObject({
+      width: 1200,
+      depth: 420,
+      wallBacked: true,
+    })
+    expect(getDefaultFurnitureFootprint('balcony_planter_strip')).toMatchObject({
+      width: 3200,
+      depth: 450,
+      wallBacked: true,
+    })
+    expect(clampParsedFurnitureSize('shared_long_desk', { width: 2600, depth: 720 })).toEqual({
+      width: 2600,
+      depth: 720,
+    })
+    expect(clampParsedFurnitureSize('balcony_planter_strip', { width: 800, depth: 900 })).toEqual({
+      width: 1200,
+      depth: 750,
+    })
+  })
 })

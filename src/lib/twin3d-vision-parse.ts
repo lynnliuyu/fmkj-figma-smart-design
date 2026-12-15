@@ -3,7 +3,10 @@ import { SHEET } from '@/lib/sheet-spec'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import {
   ACTIVITY_TABLE_LABEL_RE,
+  BALCONY_PLANTER_LABEL_RE,
+  GLASS_DISPLAY_CABINET_LABEL_RE,
   ISLAND_DINING_LABEL_RE,
+  SHARED_LONG_DESK_LABEL_RE,
   STUDY_DESK_LABEL_RE,
   normalizeFurnitureAssetId,
   resolveTwin3dFurnitureAssetId,
@@ -173,6 +176,31 @@ function refineVisionFurnitureAssetByRoomAndSize(opts: {
     return 'closet_island'
   }
 
+  // 2.5) Issue #685: 阳台连续花池 / 客厅沙发背共享学习长桌 / 发光玻璃展示高柜结合房间与尺度纠偏
+  if (
+    (assetId === 'raised_garden_bed' ||
+      assetId === 'indoor_planter' ||
+      assetId === 'potted_plant') &&
+    room?.type === 'balcony' &&
+    ((label && BALCONY_PLANTER_LABEL_RE.test(label)) || rawLengthMm >= 1600)
+  ) {
+    return 'balcony_planter_strip'
+  }
+  if (
+    (assetId === 'desk_study' || assetId === 'activity_table' || assetId === 'coffee_table_rect') &&
+    label &&
+    SHARED_LONG_DESK_LABEL_RE.test(label)
+  ) {
+    return 'shared_long_desk'
+  }
+  if (
+    (assetId === 'bookshelf' || assetId === 'sideboard' || assetId === 'wardrobe') &&
+    label &&
+    GLASS_DISPLAY_CABINET_LABEL_RE.test(label)
+  ) {
+    return 'glass_display_cabinet'
+  }
+
   // 3) 多功能房 / 家庭活动室 / 书房 / 大尺寸长桌（length >= 1.6m）杜绝错配成矮茶几 coffee_table_rect
   if (assetId === 'coffee_table_rect') {
     const isMultiPurposeRoom = Boolean(room && ACTIVITY_ROOM_NAME_RE.test(room.name))
@@ -219,6 +247,7 @@ const OUTDOOR_CLUTTER_EXEMPT_ASSETS = new Set<string>([
   'outdoor_garden_light',
   'raised_garden_bed',
   'stepping_stones',
+  'balcony_planter_strip',
 ])
 
 function detectUnitScale(raw: Record<string, unknown>, rawWalls: unknown[]): number {

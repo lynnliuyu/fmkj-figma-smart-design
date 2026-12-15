@@ -42,15 +42,35 @@ export function createCatalogStudio(host: HTMLElement) {
   room.dispose();
   pmrem.dispose();
   scene.environment = env.texture;
-  scene.environmentIntensity = 0.62;
-  const key = new THREE.DirectionalLight(0xfff1df, 1.85);
+  scene.environmentIntensity = 0.84;
+  const key = new THREE.DirectionalLight(0xfff5e8, 2.0);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
   key.shadow.bias = -0.0004;
   key.shadow.radius = 4;
-  const fill = new THREE.HemisphereLight(0xe1edff, 0x938b82, 0.8);
-  const rim = new THREE.DirectionalLight(0xdbe9ff, 2);
+  const fill = new THREE.HemisphereLight(0xeef5ff, 0x9c948b, 0.92);
+  const rim = new THREE.DirectionalLight(0xe4f0ff, 2.1);
   rim.position.set(1, 2, -3);
+  const createTransmissionBackdropTexture = (): THREE.CanvasTexture | null => {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const grad = ctx.createRadialGradient(256, 236, 18, 256, 256, 320);
+    grad.addColorStop(0, '#363d4a');
+    grad.addColorStop(0.52, '#1f2531');
+    grad.addColorStop(1, '#121721');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 512);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+  const transmissionBackdropTex = createTransmissionBackdropTexture();
+  const transmissionBackdropFallback = new THREE.Color(0x1f2531);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.24 }));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
@@ -186,6 +206,22 @@ export function createCatalogStudio(host: HTMLElement) {
           rig.setActive(active);
           scene.add(rig.root);
         }
+        // Three.js MeshPhysicalMaterial transmission refracts scene.background; provide a luminous
+        // neutral studio backdrop color whenever a transmissive GLB (e.g. fluted glass screen /
+        // smoked glass cabinet) is mounted so transparent alpha canvas never refracts pitch black.
+        let hasTransmission = false;
+        model.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh)) return;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m instanceof THREE.MeshPhysicalMaterial && m.transmission > 0) {
+              hasTransmission = true;
+            }
+          }
+        });
+        scene.background = hasTransmission
+          ? (transmissionBackdropTex ?? transmissionBackdropFallback)
+          : null;
         report(source);
         fit(true);
       });
@@ -221,6 +257,7 @@ export function createCatalogStudio(host: HTMLElement) {
       ground.material.dispose();
       key.shadow.dispose();
       materials.dispose();
+      transmissionBackdropTex?.dispose();
       env.dispose();
       renderer.dispose();
       renderer.domElement.remove();

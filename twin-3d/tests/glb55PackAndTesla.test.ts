@@ -71,8 +71,9 @@ describe('Issue #439: 55 GLB catalog expansion, 4 bed variants, and articulated 
     expect(fs.existsSync(path.join(modelsDir, 'CREDITS.md'))).toBe(true);
 
     const diskGlbs = fs.readdirSync(modelsDir).filter((f) => f.endsWith('.glb')).sort();
-    expect(diskGlbs.length).toBe(55);
-    expect(Object.keys(GLB_ASSET_OVERRIDES).length).toBe(55);
+    // 原 55 件全屋精模 + Issue #685 新增 5 款 160㎡ 大平层 Blender 精模家具 = 60 件
+    expect(diskGlbs.length).toBe(60);
+    expect(Object.keys(GLB_ASSET_OVERRIDES).length).toBe(60);
 
     for (const [assetId, mapping] of Object.entries(GLB_ASSET_OVERRIDES)) {
       const diskPath = path.resolve(__dirname, '../public', mapping.url.replace(/^\.\//, ''));
