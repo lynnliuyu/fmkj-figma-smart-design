@@ -332,12 +332,6 @@
   gap: 10px;
 }
 
-@media (max-width: 560px) {
-  .fmkj-ops-funnel-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 .fmkj-ops-funnel-step {
   padding: 12px 13px;
   gap: 6px;
@@ -528,6 +522,12 @@
     grid-template-columns: 1fr;
   }
   .fmkj-ops-quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .fmkj-ops-funnel-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

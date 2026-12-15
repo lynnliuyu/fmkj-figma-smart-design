@@ -139,7 +139,7 @@ export function mapEeveeAreaTypeToTwinRoomType(
   }
   if (ALLOWED_ROOM_TYPES.has(lower as Twin3dRoomSpec['type']))
     return lower as Twin3dRoomSpec['type']
-  if (LOWER_ROOM_ALIASES[lower]) return LOWER_ROOM_ALIASES[lower]
+  if (Object.hasOwn(LOWER_ROOM_ALIASES, lower)) return LOWER_ROOM_ALIASES[lower]
   if (inferred === 'entrance' || /entry|foyer/i.test(hint)) return 'entry'
   if (
     inferred === 'corridor' ||

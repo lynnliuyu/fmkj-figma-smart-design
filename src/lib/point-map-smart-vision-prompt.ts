@@ -93,7 +93,7 @@ const ALLOWED_SMART_POINT_TYPES = new Set<string>([
 ])
 
 function expandAliasGroups<T extends string>(groups: Record<T, string>): Record<string, T> {
-  const out: Record<string, T> = {}
+  const out: Record<string, T> = Object.create(null)
   for (const [target, raw] of Object.entries(groups)) {
     for (const alias of (raw as string).trim().split(/\s+/)) out[alias] = target as T
   }
