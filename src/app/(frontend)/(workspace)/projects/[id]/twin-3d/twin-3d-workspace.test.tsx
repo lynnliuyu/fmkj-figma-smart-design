@@ -966,4 +966,93 @@ describe('Twin3dWorkspace 交互与 30 积分规则', () => {
     })
     expect(host.querySelector('[data-slot="twin3d-fullscreen-shell"]')).not.toBeNull()
   })
+
+  it('Issue #691 P3：3D 规范复刻弹窗在正常态与报错态均仅渲染 1 个「跳过规范复刻，直接基于原图继续」按钮', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ok: false,
+          error: '规范复刻服务暂时不可用，请稍后重试（本次扣除的 2 积分已全额退还）',
+        }),
+        { status: 502, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    act(() => {
+      root.render(
+        React.createElement(Twin3dWorkspace, {
+          projectId: 'proj-std-dedup',
+          projectName: '3D 复刻弹窗去重测试',
+          readOnly: false,
+          archived: false,
+          pluginEnabled: true,
+          initialPayload: null,
+          sheetPreview: {
+            hasSheet: true,
+            isStandardized: false,
+            sheetId: 'sh-raw',
+            sheetName: '原始户型图',
+            imageUrl: '/api/media/file/raw-160.jpg',
+            areaCount: 0,
+            pointCount: 0,
+            areaNames: [],
+          },
+          generateCost: 30,
+          standardizeCost: 2,
+          initialCredits: 200,
+        }),
+      )
+    })
+
+    // 打开 3D 页规范复刻确认弹窗
+    const openStdBtn = host.querySelector<HTMLButtonElement>(
+      '[data-slot="twin3d-standardize-button"]',
+    )
+    expect(openStdBtn).not.toBeNull()
+    act(() => {
+      openStdBtn!.click()
+    })
+
+    const countSkipButtons = () =>
+      [...document.body.querySelectorAll('dialog[open] button')].filter((b) =>
+        b.textContent?.includes('跳过规范复刻，直接基于原图继续'),
+      )
+
+    // 正常态：仅底栏 1 枚按钮
+    expect(countSkipButtons()).toHaveLength(1)
+    expect(
+      document.body.querySelector(
+        'dialog[open] [data-slot="twin3d-modal-footer-skip-standardize"]',
+      ),
+    ).not.toBeNull()
+    expect(
+      document.body.querySelector(
+        'dialog[open] [data-slot="twin3d-modal-skip-standardize-fallback"]',
+      ),
+    ).toBeNull()
+
+    // 触发复刻 502 报错后：仅错误引导卡展示 1 枚按钮，底栏不再重复渲染
+    const confirmStdBtn = document.body.querySelector<HTMLButtonElement>(
+      'dialog[open] [data-slot="twin3d-confirm-standardize"]',
+    )
+    expect(confirmStdBtn).not.toBeNull()
+    await act(async () => {
+      confirmStdBtn!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(countSkipButtons()).toHaveLength(1)
+    expect(
+      document.body.querySelector(
+        'dialog[open] [data-slot="twin3d-modal-skip-standardize-fallback"]',
+      ),
+    ).not.toBeNull()
+    expect(
+      document.body.querySelector(
+        'dialog[open] [data-slot="twin3d-modal-footer-skip-standardize"]',
+      ),
+    ).toBeNull()
+  })
 })

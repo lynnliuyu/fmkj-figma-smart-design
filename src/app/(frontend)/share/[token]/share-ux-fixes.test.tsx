@@ -1080,4 +1080,108 @@ describe('Issue #691 P1: 分享页本层设备小计与全屋报价合计严格�
     expect(html).toContain('标准筒灯')
     expect(html).toContain('高显指防眩筒灯 Pro')
   })
+
+  it('同设备类型「已定价 + 待定价」混排时，pendingByProductId 不被类型兜底截胡，本层小计与悬停价签均准确', () => {
+    const mixedPricing = makeShowcase({
+      sheets: [
+        {
+          id: 'sh-1',
+          name: '一层',
+          floor: '一层',
+          url: '/demo-plans/gy-1f-light.png',
+          points: [
+            {
+              id: 'cam-indoor',
+              type: 'camera',
+              code: 'V1',
+              rx: 0.3,
+              ry: 0.4,
+              room: '客厅',
+              productId: 'prod-indoor-cam',
+            },
+            {
+              id: 'cam-pending',
+              type: 'camera',
+              code: 'V2',
+              rx: 0.7,
+              ry: 0.4,
+              room: '庭院',
+              productId: 'prod-outdoor-0yuan',
+            },
+          ],
+          areas: [
+            { id: 'a-1', name: '客厅', x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.6 },
+            { id: 'a-2', name: '庭院', x0: 0.5, y0: 0.1, x1: 0.9, y1: 0.6 },
+          ],
+        },
+      ],
+      pointCount: 2,
+      roomCount: 2,
+      quote: {
+        title: '同类型已定价与待定价混排测试',
+        status: 'draft',
+        lines: [
+          {
+            type: 'camera',
+            name: '小米智能摄像机 3 云台版',
+            sku: 'XIAOMI-CAM3-PTZ',
+            unit: '台',
+            price: 249,
+            qty: 1,
+            image: null,
+            productId: 'prod-indoor-cam',
+          },
+        ],
+        pendingPriceLines: [
+          {
+            type: 'camera',
+            name: '定制室外三摄枪机（待报价）',
+            sku: 'CUSTOM-OUTDOOR-CAM',
+            unit: '台',
+            quantity: 1,
+            productId: 'prod-outdoor-0yuan',
+          },
+        ],
+        fees: [],
+        discount: 0,
+        productTotal: 249,
+        total: 249,
+        quoteCount: 1,
+      },
+    })
+
+    // 1. 静态渲染：本层设备小计严格等于 quote.productTotal（¥249，绝不虚增为 ¥498），且待定价行正常显示待报价徽标
+    const html = renderToStaticMarkup(React.createElement(PlanDemo, { data: mixedPricing }))
+    expect(html).toContain('本层设备小计</span><span class="font-medium tabular-nums">¥249</span>')
+    expect(html).not.toContain('¥498')
+    expect(html).toContain('定制室外三摄枪机（待报价）')
+    expect(html).toContain(PENDING_QUOTE_PRICE_BADGE)
+
+    // 2. 交互验证：点击待定价点位 V2 时，悬浮价签展示待定价机型而非错显室内机 ¥249
+    const host = document.createElement('div')
+    document.body.append(host)
+    const r = createRoot(host)
+    try {
+      act(() => {
+        r.render(React.createElement(PlanDemo, { data: mixedPricing }))
+      })
+      const markers = host.querySelectorAll('svg > g')
+      expect(markers).toHaveLength(2)
+      act(() => {
+        markers[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      const ticket = host.querySelector('#plan-canvas [role="status"]')
+      expect(ticket?.textContent).toContain('定制室外三摄枪机（待报价）')
+      expect(ticket?.textContent).toContain(PENDING_QUOTE_PRICE_BADGE)
+      expect(ticket?.textContent).not.toContain('¥249')
+    } finally {
+      act(() => r.unmount())
+      host.remove()
+    }
+
+    // 3. groupShareQuoteByRoom 待定价行透传 productId
+    const groups = groupShareQuoteByRoom(mixedPricing)
+    const pendingRow = groups.flatMap((g) => g.rows).find((row) => row.pendingPrice)
+    expect(pendingRow?.productId).toBe('prod-outdoor-0yuan')
+  })
 })

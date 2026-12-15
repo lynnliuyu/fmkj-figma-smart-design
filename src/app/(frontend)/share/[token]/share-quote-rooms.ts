@@ -222,7 +222,7 @@ export function groupShareQuoteByRoom(data: LandingShowcase): ShareQuoteRoomGrou
       price: null,
       subtotal: null,
       pendingPrice: true,
-      productId: null,
+      productId: pending.productId ?? null,
       hasJdLink: false,
     }))
   })

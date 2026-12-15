@@ -31,7 +31,7 @@ import {
   buildLineByProductId,
   buildLineByType,
   deviceTypeName,
-  resolveShowcaseLineForPoint,
+  resolveShowcasePointQuote,
 } from './showcase-shared'
 
 /** 点位图坐标系：标准图纸 3:2 */
@@ -119,6 +119,25 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
     [visible],
   )
 
+  const quoteLookup = useMemo(
+    () => ({
+      lines: quote?.lines,
+      lineByProductId,
+      lineByType: lineOf,
+      pendingLines: quote?.pendingPriceLines,
+      pendingByProductId,
+      pendingByType: pendingLineOf,
+    }),
+    [
+      quote?.lines,
+      quote?.pendingPriceLines,
+      lineByProductId,
+      lineOf,
+      pendingByProductId,
+      pendingLineOf,
+    ],
+  )
+
   const { rows, floorTotal } = useMemo(() => {
     const grouped = new Map<
       string,
@@ -130,15 +149,7 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
       }
     >()
     for (const p of visible) {
-      const line = resolveShowcaseLineForPoint(p, quote?.lines, lineByProductId, lineOf)
-      const pendingLine = !line
-        ? resolveShowcaseLineForPoint(
-            p,
-            quote?.pendingPriceLines,
-            pendingByProductId,
-            pendingLineOf,
-          )
-        : null
+      const { line, pendingLine } = resolveShowcasePointQuote(p, quoteLookup)
       const identity = line
         ? (line.productId ?? `${line.sku}|${line.name}|${line.price}`)
         : pendingLine
@@ -164,15 +175,7 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
       .sort((a, b) => catOrder(a.type) - catOrder(b.type) || b.subtotal - a.subtotal)
     const total = Math.round(list.reduce((s, r) => s + r.subtotal, 0) * 100) / 100
     return { rows: list, floorTotal: total }
-  }, [
-    visible,
-    quote?.lines,
-    quote?.pendingPriceLines,
-    lineByProductId,
-    lineOf,
-    pendingByProductId,
-    pendingLineOf,
-  ])
+  }, [visible, quoteLookup])
 
   if (!sheet) return null
   const vw = sheet.width && sheet.width > 0 ? sheet.width : VW
@@ -196,18 +199,9 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
       else next.add(slug)
       return next
     })
-  const ticketLine = ticket
-    ? resolveShowcaseLineForPoint(ticket, quote?.lines, lineByProductId, lineOf)
-    : null
-  const ticketPendingLine =
-    ticket && !ticketLine
-      ? resolveShowcaseLineForPoint(
-          ticket,
-          quote?.pendingPriceLines,
-          pendingByProductId,
-          pendingLineOf,
-        )
-      : null
+  const { line: ticketLine, pendingLine: ticketPendingLine } = ticket
+    ? resolveShowcasePointQuote(ticket, quoteLookup)
+    : { line: null, pendingLine: null }
 
   return (
     <div
