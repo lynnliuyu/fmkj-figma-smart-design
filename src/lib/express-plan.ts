@@ -56,64 +56,24 @@ export type ExpressSubsystemOption = {
   defaultInLight: boolean
 }
 
-export const EXPRESS_SUBSYSTEM_OPTIONS: readonly ExpressSubsystemOption[] = [
-  {
-    key: 'wifi',
-    label: '全屋 WiFi 覆盖',
-    description: '面板 AP、吸顶 AP 与网络面板，保障全屋稳定漫游',
-    defaultInFull: true,
-    defaultInLight: true,
-  },
-  {
-    key: 'switch',
-    label: '智能开关面板',
-    description: '各房间单开/双开/三开智能面板，支持本地控灯与场景联动',
-    defaultInFull: true,
-    defaultInLight: true,
-  },
-  {
-    key: 'lighting',
-    label: '智能照明灯光',
-    description: '主灯、筒射灯与灯带组合布点',
-    defaultInFull: true,
-    defaultInLight: true,
-  },
-  {
-    key: 'sensor',
-    label: '安防与传感',
-    description: '人体存在、烟雾、水浸、温湿度传感器与看护摄像头',
-    defaultInFull: true,
-    defaultInLight: true,
-  },
-  {
-    key: 'lock',
-    label: '智能门锁',
-    description: '入户门锁与回家/离家安防联动',
-    defaultInFull: true,
-    defaultInLight: true,
-  },
-  {
-    key: 'vrf',
-    label: '暖通与空调控制',
-    description: 'VRF 中央空调/地暖控制联动',
-    defaultInFull: true,
-    defaultInLight: false,
-  },
-  {
-    key: 'curtain',
-    label: '智能窗帘电机',
-    description: '客厅/卧室电动窗帘轨道与日出/观影场景联动',
-    defaultInFull: true,
-    defaultInLight: false,
-  },
-  {
-    key: 'gateway',
-    label: '中枢网关与交互',
-    description: '智能网关、中控屏与语音音箱',
-    defaultInFull: true,
-    defaultInLight: true,
-  },
-] as const
+export const EXPRESS_SUBSYSTEM_OPTIONS: readonly ExpressSubsystemOption[] = (
+  [
+    ['wifi', '全屋 WiFi 覆盖', '面板 AP、吸顶 AP 与网络面板，保障全屋稳定漫游', true],
+    ['switch', '智能开关面板', '各房间单开/双开/三开智能面板，支持本地控灯与场景联动', true],
+    ['lighting', '智能照明灯光', '主灯、筒射灯与灯带组合布点', true],
+    ['sensor', '安防与传感', '人体存在、烟雾、水浸、温湿度传感器与看护摄像头', true],
+    ['lock', '智能门锁', '入户门锁与回家/离家安防联动', true],
+    ['vrf', '暖通与空调控制', 'VRF 中央空调/地暖控制联动', false],
+    ['curtain', '智能窗帘电机', '客厅/卧室电动窗帘轨道与日出/观影场景联动', false],
+    ['gateway', '中枢网关与交互', '智能网关、中控屏与语音音箱', true],
+  ] as const
+).map(([key, label, description, defaultInLight]) => ({
+  key,
+  label,
+  description,
+  defaultInFull: true,
+  defaultInLight,
+}))
 
 const LIGHT_DEFAULT_SET = new Set<ExpressSubsystem>(
   EXPRESS_SUBSYSTEM_OPTIONS.filter((o) => o.defaultInLight).map((o) => o.key),
@@ -578,57 +538,7 @@ export function serializeExpressQuoteView(opts: {
     const catProduct = productId ? opts.catalogById.get(productId) : undefined
     const quantity =
       typeof row.quantity === 'number' && Number.isFinite(row.quantity) ? row.quantity : 0
-
-    if (opts.role === 'integrator') {
-      return {
-        id: row.id ? String(row.id) : null,
-        productId,
-        deviceType: row.deviceType ?? catProduct?.deviceType ?? null,
-        imageUrl: catProduct?.image?.url ?? null,
-        name: row.name || catProduct?.name || '智能设备',
-        shortName: row.shortName ?? catProduct?.shortName ?? null,
-        sku: row.sku ?? catProduct?.sku ?? '',
-        unit: row.unit ?? catProduct?.unit ?? '个',
-        quantity,
-        unitPrice: null,
-        subtotal: null,
-        priceLabel: '待定价',
-        hasJdLink: false,
-        jdRedirectPath: null,
-      }
-    }
-
-    const hasPositiveStoredPrice =
-      typeof row.price === 'number' && Number.isFinite(row.price) && row.price > 0
-    if (row.pricePending === true && !hasPositiveStoredPrice) {
-      const hasJdLink = Boolean(productId && catProduct?.hasJdLink)
-      return {
-        id: row.id ? String(row.id) : null,
-        productId,
-        deviceType: row.deviceType ?? catProduct?.deviceType ?? null,
-        imageUrl: catProduct?.image?.url ?? null,
-        name: row.name || catProduct?.name || '智能设备',
-        shortName: row.shortName ?? catProduct?.shortName ?? null,
-        sku: row.sku ?? catProduct?.sku ?? '',
-        unit: row.unit ?? catProduct?.unit ?? '个',
-        quantity,
-        unitPrice: null,
-        subtotal: null,
-        priceLabel: '待报价',
-        hasJdLink,
-        jdRedirectPath: hasJdLink && productId ? `/go/p/${productId}` : null,
-      }
-    }
-
-    const storedPrice = hasPositiveStoredPrice
-      ? round2(row.price!)
-      : catProduct
-        ? pickOwnerCatalogUnitPrice(catProduct)
-        : 0
-    const subtotal = round2(storedPrice * quantity)
-    const hasJdLink = Boolean(productId && catProduct?.hasJdLink)
-
-    return {
+    const base = {
       id: row.id ? String(row.id) : null,
       productId,
       deviceType: row.deviceType ?? catProduct?.deviceType ?? null,
@@ -638,43 +548,67 @@ export function serializeExpressQuoteView(opts: {
       sku: row.sku ?? catProduct?.sku ?? '',
       unit: row.unit ?? catProduct?.unit ?? '个',
       quantity,
-      unitPrice: storedPrice,
-      subtotal,
-      priceLabel: storedPrice > 0 ? `¥${storedPrice.toLocaleString('zh-CN')}` : '待报价',
+    }
+    if (opts.role === 'integrator') {
+      return {
+        ...base,
+        unitPrice: null,
+        subtotal: null,
+        priceLabel: '待定价',
+        hasJdLink: false,
+        jdRedirectPath: null,
+      }
+    }
+    const hasJdLink = Boolean(productId && catProduct?.hasJdLink)
+    const jdFields = {
       hasJdLink,
       jdRedirectPath: hasJdLink && productId ? `/go/p/${productId}` : null,
     }
+    const hasPositiveStoredPrice =
+      typeof row.price === 'number' && Number.isFinite(row.price) && row.price > 0
+    if (row.pricePending === true && !hasPositiveStoredPrice) {
+      return { ...base, unitPrice: null, subtotal: null, priceLabel: '待报价', ...jdFields }
+    }
+    const storedPrice = hasPositiveStoredPrice
+      ? round2(row.price!)
+      : catProduct
+        ? pickOwnerCatalogUnitPrice(catProduct)
+        : 0
+    return {
+      ...base,
+      unitPrice: storedPrice,
+      subtotal: round2(storedPrice * quantity),
+      priceLabel: storedPrice > 0 ? `¥${storedPrice.toLocaleString('zh-CN')}` : '待报价',
+      ...jdFields,
+    }
   })
 
+  const baseView = {
+    id: String(opts.quote.id),
+    title: opts.quote.title,
+    status: opts.quote.status ?? 'draft',
+    pendingSelectionCount: opts.pendingSelectionCount ?? 0,
+    notes: opts.quote.notes ?? null,
+    items,
+  }
   if (opts.role === 'integrator') {
     return {
-      id: String(opts.quote.id),
-      title: opts.quote.title,
+      ...baseView,
       role: 'integrator',
-      status: opts.quote.status ?? 'draft',
       pricingStatus: 'unpriced',
       productTotal: null,
       total: null,
       totalLabel: '待定价',
-      pendingSelectionCount: opts.pendingSelectionCount ?? 0,
-      notes: opts.quote.notes ?? null,
-      items,
     }
   }
-
   const productTotal = round2(items.reduce((sum, item) => sum + (item.subtotal ?? 0), 0))
   return {
-    id: String(opts.quote.id),
-    title: opts.quote.title,
+    ...baseView,
     role: 'owner',
-    status: opts.quote.status ?? 'draft',
     pricingStatus: 'priced',
     productTotal,
     total: productTotal,
     totalLabel: `¥${productTotal.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-    pendingSelectionCount: opts.pendingSelectionCount ?? 0,
-    notes: opts.quote.notes ?? null,
-    items,
   }
 }
 

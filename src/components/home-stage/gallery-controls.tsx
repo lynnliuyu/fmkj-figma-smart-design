@@ -1,30 +1,21 @@
 'use client'
 
-import { Badge } from '@astryxdesign/core/Badge'
-import { Divider } from '@astryxdesign/core/Divider'
 import { Heading } from '@astryxdesign/core/Heading'
-import { Slider } from '@astryxdesign/core/Slider'
 import { HStack, VStack } from '@astryxdesign/core/Stack'
 import { Text } from '@astryxdesign/core/Text'
 import {
   ArrowDownToLine,
   ArrowUpRight,
   Box,
-  Check,
   ChevronDown,
   Cloud,
   CloudRain,
   CloudSnow,
-  Film,
   Footprints,
-  House,
   MessageCircle,
-  MoonStar,
   Pause,
   Play,
-  ShieldCheck,
   Smartphone,
-  Sparkles,
   Sun,
   VolumeX,
   X,
@@ -39,21 +30,18 @@ import {
   pickDesktopAsset,
   type DesktopReleaseManifest,
 } from '@/lib/desktop-release-shared'
-import { STANDARD_TWIN3D_SCENES } from '@/lib/twin3d-standard-scenes'
 
+import { TIMES, formatSolarHour, resolveSolarPeriod, type SolarTimePreset } from './solar-time'
 import {
-  SOLAR_MAX_HOUR,
-  SOLAR_MIN_HOUR,
-  SOLAR_STEP,
-  TIMES,
-  formatSolarHour,
-  isDarkSolarTheme,
-  resolveSolarPeriod,
-  type SolarTimePreset,
-} from './solar-time'
+  SolarTimePopover,
+  STANDARD_SCENE_OPTIONS,
+  type StandardSceneOption,
+} from './solar-time-popover'
 import { HOME_DEMOS, type HomeDemoId } from './villa-stage-data'
 
 export { TIMES }
+export const SCENES = STANDARD_SCENE_OPTIONS
+export type SceneOption = StandardSceneOption
 
 export const WEATHER = [
   { id: 'clear', label: '晴', detail: '澄澈天光 · 物理日影清晰投射', icon: Sun },
@@ -69,26 +57,6 @@ export function nextWeather(current: WeatherOption): WeatherOption {
   const index = WEATHER.findIndex((option) => option.id === current.id)
   return WEATHER[(index + 1) % WEATHER.length]
 }
-
-const sceneIcons = {
-  home: House,
-  sparkles: Sparkles,
-  film: Film,
-  moon: MoonStar,
-  shield: ShieldCheck,
-}
-
-export const SCENES = STANDARD_TWIN3D_SCENES.map((scene) => ({
-  ...scene,
-  icon: sceneIcons[scene.iconKey],
-}))
-
-const SOLAR_MARKS = [
-  { value: 6, label: '06:00' },
-  { value: 12, label: '12:00' },
-  { value: 18, label: '18:00' },
-  { value: 23.5, label: '23:30' },
-]
 
 function useOutsideDismiss(
   open: boolean,
@@ -169,7 +137,6 @@ export function SolarTimePicker({
   const list = useRef<HTMLUListElement>(null)
   const listId = useId()
   const period = resolveSolarPeriod(solarHour)
-  const isDark = isDarkSolarTheme(period.theme)
   const timeText = formatSolarHour(solarHour)
   const PeriodIcon = period.icon
 
@@ -212,108 +179,30 @@ export function SolarTimePicker({
       </button>
 
       {open && (
-        <section
-          ref={panel}
-          data-slot="solar-time-popover"
-          className="gallery-menu gallery-solar-popover"
-          onKeyDown={(event) => {
+        <SolarTimePopover
+          solarHour={solarHour}
+          listId={listId}
+          listRef={list}
+          panelRef={panel}
+          panelClassName="gallery-menu gallery-solar-popover"
+          spectrumClassName="gallery-solar-spectrum"
+          listClassName="gallery-solar-presets"
+          listAriaLabel="时间"
+          onPresetSelect={onPresetSelect}
+          onSolarChange={onSolarChange}
+          onSolarChangeEnd={onSolarChangeEnd}
+          onClose={close}
+          onPanelKeyDown={(event) => {
             if (event.key === 'Escape') {
               event.preventDefault()
               close()
             }
           }}
-        >
-          <VStack gap={3} padding={1.5}>
-            <HStack vAlign="center" hAlign="between" gap={2}>
-              <VStack gap={0.5}>
-                <Text type="supporting" color="secondary" weight="medium">
-                  24h 日照轨迹
-                </Text>
-                <Text type="large" weight="semibold" hasTabularNumbers>
-                  {timeText}
-                </Text>
-              </VStack>
-              <Badge variant={isDark ? 'blue' : 'orange'} label={period.label} />
-            </HStack>
-
-            <VStack gap={1.5} className="pb-3">
-              <i aria-hidden className="gallery-solar-spectrum" />
-              <Slider
-                label="日照时间"
-                isLabelHidden
-                value={solarHour}
-                min={SOLAR_MIN_HOUR}
-                max={SOLAR_MAX_HOUR}
-                step={SOLAR_STEP}
-                formatValue={formatSolarHour}
-                valueDisplay="none"
-                marks={SOLAR_MARKS}
-                onChange={(val: number) => {
-                  onSolarChange(val)
-                }}
-                onChangeEnd={(val: number) => {
-                  onSolarChangeEnd(val)
-                }}
-              />
-            </VStack>
-          </VStack>
-
-          <Divider />
-
-          <ul
-            ref={list}
-            id={listId}
-            className="gallery-solar-presets"
-            role="listbox"
-            aria-label="时间"
-          >
-            {TIMES.map((option, index) => (
-              <li
-                role="option"
-                tabIndex={-1}
-                key={option.id}
-                data-value={option.id}
-                aria-selected={option.id === period.id}
-                onClick={() => {
-                  close()
-                  onPresetSelect(option)
-                }}
-                onKeyDown={(event) => {
-                  const { key } = event
-                  if (key === 'Escape') close()
-                  else if (key === 'Enter' || key === ' ') event.currentTarget.click()
-                  else if (key === 'ArrowUp' || key === 'ArrowDown') {
-                    const step = key === 'ArrowUp' ? -1 : 1
-                    const next = (index + step + TIMES.length) % TIMES.length
-                    list.current?.querySelectorAll<HTMLElement>('[role="option"]')[next]?.focus()
-                  } else return
-                  event.preventDefault()
-                }}
-              >
-                <option.icon aria-hidden size={16} strokeWidth={1.6} />
-                <Text type="label" color="inherit">
-                  {option.label}
-                </Text>
-                <Text
-                  type="code"
-                  size="sm"
-                  color="secondary"
-                  hasTabularNumbers
-                  className="ms-auto text-[11px]"
-                >
-                  {formatSolarHour(option.solarHour)}
-                </Text>
-                {option.id === period.id && <Check aria-hidden size={14} strokeWidth={2} />}
-              </li>
-            ))}
-          </ul>
-        </section>
+        />
       )}
     </section>
   )
 }
-
-export type SceneOption = (typeof SCENES)[number]
 
 /**
  * 顶栏无框「天气」：点击即按 晴 → 阴 → 雨 → 雪 循环切换，不再弹出下拉菜单。

@@ -1,21 +1,17 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import { Download, Loader2, Sparkles } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Sparkles } from 'lucide-react'
 
 import { Button } from '@astryxdesign/core/Button'
-import { cn } from '@/lib/utils'
+
+import { AiImageResultPane, useAiImageTask, type AiImageBaseResult } from './image-result-pane'
 
 type Model = { id: string; name: string; description: string; sizes: string[]; cost: number }
-type Result = {
+type Result = AiImageBaseResult & {
   mediaId: string
-  url: string
-  width: number
-  height: number
   model: string
   size: string
-  cost: number
-  balance: number | null
 }
 
 const EXAMPLES = [
@@ -30,39 +26,11 @@ export function ImageGenerator({ models, configured }: { models: Model[]; config
   const model = useMemo(() => models.find((m) => m.id === modelId) ?? models[0], [modelId, models])
   const [size, setSize] = useState(model?.sizes[0] ?? '1024*1024')
   const [prompt, setPrompt] = useState(EXAMPLES[0])
-  const [busy, setBusy] = useState(false)
-  const [elapsed, setElapsed] = useState(0)
-  const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<Result | null>(null)
+  const { busy, elapsed, error, result, setResult, run } = useAiImageTask<Result>('/api/ai/images')
 
-  useEffect(() => {
-    if (!busy) return
-    const t = setInterval(() => setElapsed((n) => n + 1), 1000)
-    return () => clearInterval(t)
-  }, [busy])
-
-  const generate = async () => {
+  const generate = () => {
     if (!prompt.trim() || busy) return
-    setBusy(true)
-    setElapsed(0)
-    setError(null)
-    setResult(null)
-    try {
-      const res = await fetch('/api/ai/images', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, model: modelId, size }),
-      })
-      const data = (await res.json().catch(() => null)) as
-        | (Result & { ok?: boolean; error?: string })
-        | null
-      if (!res.ok || !data?.ok) throw new Error(data?.error || '生成失败')
-      setResult(data)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '生成失败，请稍后重试')
-    } finally {
-      setBusy(false)
-    }
+    void run({ prompt, model: modelId, size })
   }
 
   return (
@@ -145,63 +113,24 @@ export function ImageGenerator({ models, configured }: { models: Model[]; config
         </p>
       </div>
 
-      <div className="flex min-h-[420px] flex-col rounded-2xl border bg-muted/25 p-4">
-        {busy ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
-            <Loader2 className="size-7 animate-spin text-primary" />
-            <p>正在生成，已等待 {elapsed}s</p>
-            <p className="text-xs">qwen-image 通常需要 1–3 分钟，请勿关闭页面</p>
-          </div>
-        ) : result ? (
-          <div className="flex h-full flex-col gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={result.url}
-              alt="AI 生成图片"
-              className="max-h-[420px] w-full rounded-xl border bg-white object-contain"
-            />
-            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>
-                {result.width}×{result.height} · {result.size.replace('*', ' × ')}
-              </span>
-              <span>
-                {result.balance != null ? `余额 ${result.balance} 积分` : `扣 ${result.cost} 积分`}
-              </span>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                className="gap-1.5"
-                href={result.url}
-                icon={<Download />}
-                label="下载原图"
-              />
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setResult(null)}
-                label="再生成一张"
-              />
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
-            <Sparkles className="size-8 text-muted-foreground/60" />
-            <p>生成结果会在这里显示</p>
-            <p className="text-xs">建议描述空间、风格、材质、光线和镜头</p>
-          </div>
-        )}
-        {error ? (
-          <p
-            className={cn(
-              'mt-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive',
-            )}
-          >
-            {error}
-          </p>
-        ) : null}
-      </div>
+      <AiImageResultPane
+        busy={busy}
+        elapsed={elapsed}
+        error={error}
+        result={result}
+        onReset={() => setResult(null)}
+        className="min-h-[420px]"
+        imgAlt="AI 生成图片"
+        imgClassName="max-h-[420px]"
+        metaLeft={
+          result ? `${result.width}×${result.height} · ${result.size.replace('*', ' × ')}` : null
+        }
+        busyTitle="正在生成，已等待 {elapsed}s"
+        busyHint="qwen-image 通常需要 1–3 分钟，请勿关闭页面"
+        emptyIcon={<Sparkles className="size-8 text-muted-foreground/60" />}
+        emptyTitle="生成结果会在这里显示"
+        emptyHint="建议描述空间、风格、材质、光线和镜头"
+      />
     </div>
   )
 }

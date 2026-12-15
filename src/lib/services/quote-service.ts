@@ -16,7 +16,6 @@ import {
   inferScopeFromTitle,
   inPointScope,
   isPointScope,
-  POINT_SCOPES,
   type PointScope,
 } from '@/lib/point-scopes'
 import {
@@ -28,6 +27,12 @@ import {
 } from '@/lib/quotes'
 import type { User } from '@/payload-types'
 
+import {
+  buildMergedSyncQuoteItems,
+  formatScopedQuoteTitle,
+  scopeSuffix,
+  type PreservedQuoteRow,
+} from './quote-sync-merge'
 import { deleteDocById, finiteNum, serviceFailure, trimText } from './service-helpers'
 
 /**
@@ -41,9 +46,6 @@ export const quoteFailure = (error: unknown, fallback: string) =>
     forbidden: '没有权限修改该报价',
     notFound: '报价不存在或已被删除',
   })
-
-const scopeSuffix = (scope: PointScope) =>
-  scope === 'all' ? '' : `（${POINT_SCOPES.find((s) => s.value === scope)!.label}）`
 
 /** 新报价的默认名称：「项目名 智能家居报价」，第二份起加「第 N 版」（打印报价单的标题直接用它） */
 function defaultQuoteTitle(projectName: string | null | undefined, n: number) {
@@ -208,6 +210,11 @@ export async function syncQuoteWithPointMap(
   user: User,
   quoteId: string,
   explicitScope?: unknown,
+  options?: {
+    preservedRows?: readonly PreservedQuoteRow[]
+    preserveUnmatchedInScope?: boolean
+    skipUnchangedWrite?: boolean
+  },
 ): Promise<
   | { ok: true; quoteId: string; pending: number; total: number; scope: PointScope }
   | { ok: false; error: string }
@@ -236,90 +243,26 @@ export async function syncQuoteWithPointMap(
     scope,
   )
 
-  const storedItems = quote.items ?? []
-  const byProductId = new Map<string, (typeof storedItems)[number]>()
-  const unmatchedByType = new Map<string, (typeof storedItems)[number] | null>()
-  const manualItems: typeof storedItems = []
-  for (const row of storedItems) {
-    const pid = relId(row.product)
-    if (pid && requiresManualQuotePrice(byId.get(pid))) {
-      manualItems.push(row)
-      continue
-    }
-    if (pid && !byProductId.has(pid)) byProductId.set(pid, row)
-    const type = row.deviceType ?? (pid ? byId.get(pid)?.deviceType : null)
-    if (type && (!pid || !summary.products.has(pid))) {
-      unmatchedByType.set(type, unmatchedByType.has(type) ? null : row)
-    }
-  }
-
-  // 先保留精确匹配。只在剩下一对同类型号时推断换型，避免把多个图纸型号合并到同一报价行。
-  const unmatchedProductsPerType = new Map<string, number>()
-  for (const [id, row] of summary.products) {
-    if (byProductId.has(id)) continue
-    unmatchedProductsPerType.set(
-      row.deviceType,
-      (unmatchedProductsPerType.get(row.deviceType) ?? 0) + 1,
-    )
-  }
-
-  const nextItems = entries.map(({ p, row }) => {
-    const keep =
-      byProductId.get(p.id) ??
-      (unmatchedProductsPerType.get(row.deviceType) === 1
-        ? unmatchedByType.get(row.deviceType)
-        : null)
-    if (keep) {
-      const keepProductId = relId(keep.product)
-      const isSameProduct = keepProductId === p.id
-      const keepProduct = keepProductId ? byId.get(keepProductId) : undefined
-      // 历史报价行手工换过同类型号 B（keepProductId !== p.id）或原绑定产品已从产品库删除
-      // （keepProductId === null 或 byId 中已无该产品）时，缺失字段只能回退该历史行快照或其原产品 keepProduct，
-      // 绝不把点位型号 A（p）的 name / shortName / sku / price / product 混写到 B 行（#282, #373）。
-      const fallbackProduct = isSameProduct ? (keepProduct ?? p) : keepProduct
-      const keepName = typeof keep.name === 'string' && keep.name.trim() ? keep.name : null
-      const keepShortName =
-        typeof keep.shortName === 'string' && keep.shortName.trim() ? keep.shortName : null
-      const keepPrice =
-        typeof keep.price === 'number' && Number.isFinite(keep.price) ? keep.price : null
-      const skuTag = typeof keep.sku === 'string' && keep.sku.trim() ? keep.sku.trim() : null
-      const missingCatalogName = (skuTag ? `已删除产品（${skuTag}）` : '已删除产品').slice(0, 200)
-      const keepWasPending =
-        (keep as { pricePending?: unknown }).pricePending === true ||
-        isPendingQuotePrice(keep, fallbackProduct)
-      const fallbackPrice =
-        keepPrice ??
-        (fallbackProduct && hasCatalogPositivePrice(fallbackProduct)
-          ? fallbackProduct.price
-          : isSameProduct && hasCatalogPositivePrice(p)
-            ? p.price
-            : null)
-      const pricePending = isPositiveQuotePrice(fallbackPrice)
-        ? false
-        : keepWasPending || fallbackPrice === null
-      return {
-        ...(keep.id ? { id: keep.id } : {}),
-        product: keepProductId ?? null,
-        deviceType: (keep.deviceType ?? fallbackProduct?.deviceType ?? row.deviceType) as never,
-        image: relId(keep.image) ?? fallbackProduct?.image?.id ?? null,
-        name: keepName ?? fallbackProduct?.name ?? (isSameProduct ? p.name : missingCatalogName),
-        shortName: keepShortName ?? (fallbackProduct?.shortName?.trim() || null),
-        sku: keep.sku ?? fallbackProduct?.sku ?? null,
-        unit: keep.unit ?? fallbackProduct?.unit ?? null,
-        price: pricePending ? 0 : (fallbackPrice ?? 0),
-        pricePending,
-        quantity: row.count,
-      }
-    }
-    return toQuoteItem(p, row.deviceType, row.count)
+  const { items: nextItems, changed } = buildMergedSyncQuoteItems({
+    storedItems: quote.items ?? [],
+    entries,
+    summaryProducts: summary.products,
+    byId,
+    scope,
+    preservedRows: options?.preservedRows,
+    preserveUnmatchedInScope: options?.preserveUnmatchedInScope ?? false,
   })
+  const nextTitle = formatScopedQuoteTitle(quote.title, scope)
 
-  const baseTitle = (quote.title ?? '报价').replace(/（(全部|不含灯具|仅开关|开关\+灯光)）/g, '')
+  if (options?.skipUnchangedWrite && !changed && nextTitle === (quote.title ?? '')) {
+    return { ok: true, quoteId, pending: summary.pendingTotal, total: quote.total ?? 0, scope }
+  }
+
   try {
     const updated = await payload.update({
       collection: 'quotes',
       id: quoteId,
-      data: { title: `${baseTitle}${scopeSuffix(scope)}`, items: [...nextItems, ...manualItems] },
+      data: { title: nextTitle, items: nextItems as never },
       user,
       overrideAccess: false,
       depth: 0,

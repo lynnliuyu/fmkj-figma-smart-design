@@ -1,21 +1,16 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Download, ImagePlus, Loader2, Palette, Upload } from 'lucide-react'
+import { ImagePlus, Palette, Upload } from 'lucide-react'
 
 import { Button } from '@astryxdesign/core/Button'
 import { STYLE_TRANSFER_HANDOFF_KEY, type StyleTransferHandoff } from '@/lib/style-templates'
 import { cn } from '@/lib/utils'
 
+import { AiImageResultPane, useAiImageTask, type AiImageBaseResult } from '../image-result-pane'
+
 type Template = { id: string; name: string; description: string; file: string }
-type Result = {
-  url: string
-  width: number
-  height: number
-  cost: number
-  balance: number | null
-  usedStyle: string
-}
+type Result = AiImageBaseResult & { usedStyle: string }
 
 export function StyleTransfer({
   templates,
@@ -36,10 +31,8 @@ export function StyleTransfer({
   const [sourceName, setSourceName] = useState('')
   const [styleId, setStyleId] = useState(templates[0]?.id ?? '')
   const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [elapsed, setElapsed] = useState(0)
-  const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<Result | null>(null)
+  const { busy, elapsed, error, setError, result, setResult, run } =
+    useAiImageTask<Result>('/api/ai/images/style')
   const inputRef = useRef<HTMLInputElement>(null)
 
   const pick = (file: File | null) => {
@@ -153,30 +146,9 @@ export function StyleTransfer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const generate = async () => {
+  const generate = () => {
     if (!source || !styleId || busy) return
-    setBusy(true)
-    setElapsed(0)
-    setError(null)
-    setResult(null)
-    const timer = setInterval(() => setElapsed((n) => n + 1), 1000)
-    try {
-      const res = await fetch('/api/ai/images/style', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sourceImage: source, styleId, note }),
-      })
-      const data = (await res.json().catch(() => null)) as
-        | (Result & { ok?: boolean; error?: string })
-        | null
-      if (!res.ok || !data?.ok) throw new Error(data?.error || '生成失败')
-      setResult(data)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '生成失败，请稍后重试')
-    } finally {
-      clearInterval(timer)
-      setBusy(false)
-    }
+    void run({ sourceImage: source, styleId, note })
   }
 
   return (
@@ -285,68 +257,21 @@ export function StyleTransfer({
         </p>
       </div>
 
-      <div
-        className={cn(
-          'flex flex-col rounded-2xl border bg-muted/25 p-4',
-          compact ? 'min-h-[320px]' : 'min-h-[480px]',
-        )}
-      >
-        {busy ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
-            <Loader2 className="size-8 animate-spin text-primary" />
-            <p>正在按模板风格重绘，已等待 {elapsed}s</p>
-            <p className="text-xs">保留墙体 mask，生成后请检查布局</p>
-          </div>
-        ) : result ? (
-          <div className="flex h-full flex-col gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={result.url}
-              alt="风格化户型图"
-              className="max-h-[560px] w-full rounded-xl border bg-white object-contain"
-            />
-            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>
-                {result.width}×{result.height}
-              </span>
-              <span>
-                {result.balance != null ? `余额 ${result.balance} 积分` : `扣 ${result.cost} 积分`}
-              </span>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                className="gap-1.5"
-                href={result.url}
-                icon={<Download />}
-                label="下载原图"
-              />
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setResult(null)}
-                label="再生成一张"
-              />
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
-            <Upload className="size-8 text-muted-foreground/60" />
-            <p>风格化结果会在这里显示</p>
-            <p className="text-xs">上传户型图 → 选择模板 → 生成</p>
-          </div>
-        )}
-        {error ? (
-          <p
-            className={cn(
-              'mt-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive',
-            )}
-          >
-            {error}
-          </p>
-        ) : null}
-      </div>
+      <AiImageResultPane
+        busy={busy}
+        elapsed={elapsed}
+        error={error}
+        result={result}
+        onReset={() => setResult(null)}
+        className={compact ? 'min-h-[320px]' : 'min-h-[480px]'}
+        imgAlt="风格化户型图"
+        imgClassName="max-h-[560px]"
+        busyTitle="正在按模板风格重绘，已等待 {elapsed}s"
+        busyHint="保留墙体 mask，生成后请检查布局"
+        emptyIcon={<Upload className="size-8 text-muted-foreground/60" />}
+        emptyTitle="风格化结果会在这里显示"
+        emptyHint="上传户型图 → 选择模板 → 生成"
+      />
     </div>
   )
 }

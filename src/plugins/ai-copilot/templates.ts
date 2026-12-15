@@ -6,10 +6,12 @@ import {
   AI_PROVIDER_CHANNELS,
   AI_PROVIDER_CHANNEL_LIST,
   CUSTOM_KEY_ENV_RE,
+  filterEnabledModels,
   isAiProviderChannelId,
   isVisionCapableModel,
   normalizeCustomBaseUrl,
   parseCustomChannels,
+  parseModelEntryBase,
   VISION_MODEL_RE,
   visionScore,
   type AiCustomChannel,
@@ -116,34 +118,16 @@ export function parseAiModels(
   if (!Array.isArray(value) || value.length === 0) return DEFAULT_AI_MODELS.map((m) => ({ ...m }))
   const out: AiModelConfig[] = []
   const seen = new Set<string>()
+  const num = (v: unknown) => {
+    const n = Number(v)
+    return Number.isFinite(n) && n >= 0 ? n : 0
+  }
   for (const raw of value) {
-    if (!raw || typeof raw !== 'object') continue
-    const r = raw as Record<string, unknown>
-    const name = cleanStr(r.name, 80)
-    const apiModel = cleanStr(r.apiModel, 120)
-    const rawId = cleanStr(r.id, 60) || apiModel
-    const id = rawId.replace(/[^a-zA-Z0-9._:-]/g, '-')
-    const custom =
-      r.channelId === 'custom' ? customChannels.find((c) => c.key === r.customChannel) : undefined
-    // 指向不存在（或校验未通过）的自定义渠道时跳过该模型
-    if (r.channelId === 'custom' && !custom) continue
-    const channelId: AiProviderChannelId | 'custom' = custom
-      ? 'custom'
-      : isAiProviderChannelId(r.channelId)
-        ? r.channelId
-        : 'deepseek'
-    const channel = custom
-      ? { label: custom.label, baseUrl: custom.baseUrl, apiKeyEnv: custom.apiKeyEnv }
-      : AI_PROVIDER_CHANNELS[channelId as AiProviderChannelId]
-    if (!id || !name || !apiModel || seen.has(id)) continue
-    seen.add(id)
+    const parsed = parseModelEntryBase(raw, customChannels, seen)
+    if (!parsed) continue
+    const { base, record: r } = parsed
     const costNum = Number(r.cost)
     const validCost = Number.isInteger(costNum) && costNum >= 0 && costNum <= 100 ? costNum : 1
-    const isReasoning = Boolean(r.reasoning)
-    const num = (v: unknown) => {
-      const n = Number(v)
-      return Number.isFinite(n) && n >= 0 ? n : 0
-    }
     const peak = {
       input: num(r.peakInputPrice),
       output: num(r.peakOutputPrice),
@@ -158,21 +142,10 @@ export function parseAiModels(
       offPeakRaw.input || offPeakRaw.output || offPeakRaw.cachedInput ? offPeakRaw : peak
     const pricing = peak.input || peak.output || peak.cachedInput ? { peak, offPeak } : null
     out.push({
-      id,
-      name,
-      provider: channel.label,
-      channelId,
-      ...(custom ? { customChannel: custom.key } : {}),
+      ...base,
       tag: cleanStr(r.tag, 40, '工具调用'),
       cost: validCost,
-      description: cleanStr(r.description, 200, `${name}（${apiModel}）`),
-      reasoning: isReasoning,
-      apiModel,
-      // 内置渠道用固定 baseUrl 与 apiKeyEnv；自定义渠道用后台已校验的地址与 AI_ 前缀变量名
-      baseUrl: channel.baseUrl,
-      apiKeyEnv: channel.apiKeyEnv,
-      enabled: r.enabled !== false,
-      isDefault: Boolean(r.isDefault),
+      description: cleanStr(r.description, 200, `${base.name}（${base.apiModel}）`),
       pricing,
     })
   }
@@ -190,11 +163,8 @@ export function enabledAiModels(
   models: AiModelConfig[],
   options?: { includeAuto?: boolean },
 ): AiModelConfig[] {
-  const active = models.filter((m) => m.enabled && m.id !== 'auto')
-  const list = active.length ? active : [models[0] ?? DEFAULT_AI_MODELS[0]]
-  const sorted = [...list].sort((a, b) => (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0))
-  if (options?.includeAuto === false) return sorted
-  return [AUTO_AI_MODEL, ...sorted]
+  const sorted = filterEnabledModels(models, DEFAULT_AI_MODELS)
+  return options?.includeAuto === false ? sorted : [AUTO_AI_MODEL, ...sorted]
 }
 
 export type AiPromptTemplate = {

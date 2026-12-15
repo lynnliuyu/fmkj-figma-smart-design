@@ -11,6 +11,8 @@ import { useToast } from '@astryxdesign/core/Toast'
 
 import type { CatalogProduct } from '@/lib/cached-data'
 
+import { AdminSyncDetailsShell } from './admin-sync-shell'
+
 type SyncApiResponse =
   | {
       ok: true
@@ -83,15 +85,12 @@ export function AdminJdSyncPanel({
   }
 
   return (
-    <details
-      className="rounded-lg border border-dashed border-border bg-subtle/40 p-3"
-      data-slot="admin-jd-sync"
+    <AdminSyncDetailsShell
+      slot="admin-jd-sync"
+      title="京东联盟同步（仅管理员）"
+      error={error}
+      hint={hint}
     >
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-semibold text-foreground [&::-webkit-details-marker]:hidden">
-        <span>京东联盟同步（仅管理员）</span>
-        <span className="text-[11px] font-normal text-muted-foreground">点击展开配置</span>
-      </summary>
-
       <form onSubmit={handleSync} className="mt-3 flex flex-col gap-3">
         <TextInput
           label="联盟链接或 itemId"
@@ -117,24 +116,6 @@ export function AdminJdSyncPanel({
           onChange={setOverwriteImage}
         />
 
-        {error ? (
-          <p
-            role="alert"
-            className="rounded-md bg-destructive/10 px-2.5 py-2 text-xs text-destructive"
-          >
-            {error}
-          </p>
-        ) : null}
-
-        {hint ? (
-          <p
-            role="status"
-            className="rounded-md bg-muted px-2.5 py-2 text-xs text-muted-foreground"
-          >
-            {hint}
-          </p>
-        ) : null}
-
         <div className="flex justify-end">
           <Button
             type="submit"
@@ -147,6 +128,6 @@ export function AdminJdSyncPanel({
           />
         </div>
       </form>
-    </details>
+    </AdminSyncDetailsShell>
   )
 }

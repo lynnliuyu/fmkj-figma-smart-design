@@ -12,6 +12,8 @@ import { useToast } from '@astryxdesign/core/Toast'
 import type { CatalogProduct } from '@/lib/cached-data'
 import { formatStamp } from '@/lib/product-display'
 
+import { AdminSyncDetailsShell } from './admin-sync-shell'
+
 type TbAdminGetResponse =
   | {
       ok: true
@@ -137,17 +139,14 @@ export function AdminTbSyncPanel({
   }
 
   return (
-    <details
-      className="rounded-lg border border-dashed border-border bg-subtle/40 p-3"
-      data-slot="admin-tb-sync"
+    <AdminSyncDetailsShell
+      slot="admin-tb-sync"
+      title="淘宝与淘口令配置（仅管理员）"
       open={expanded}
-      onToggle={(e) => setExpanded(e.currentTarget.open)}
+      onToggle={setExpanded}
+      error={error}
+      hint={hint}
     >
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-semibold text-foreground [&::-webkit-details-marker]:hidden">
-        <span>淘宝与淘口令配置（仅管理员）</span>
-        <span className="text-[11px] font-normal text-muted-foreground">点击展开配置</span>
-      </summary>
-
       <div className="mt-3 flex flex-col gap-3">
         <TextInput
           label="淘宝/天猫商品 ID"
@@ -188,24 +187,6 @@ export function AdminTbSyncPanel({
           </p>
         ) : null}
 
-        {error ? (
-          <p
-            role="alert"
-            className="rounded-md bg-destructive/10 px-2.5 py-2 text-xs text-destructive"
-          >
-            {error}
-          </p>
-        ) : null}
-
-        {hint ? (
-          <p
-            role="status"
-            className="rounded-md bg-muted px-2.5 py-2 text-xs text-muted-foreground"
-          >
-            {hint}
-          </p>
-        ) : null}
-
         <div className="flex flex-wrap justify-end gap-2">
           <Button
             type="button"
@@ -228,6 +209,6 @@ export function AdminTbSyncPanel({
           />
         </div>
       </div>
-    </details>
+    </AdminSyncDetailsShell>
   )
 }

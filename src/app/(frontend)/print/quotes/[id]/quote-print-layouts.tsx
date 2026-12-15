@@ -1,3 +1,4 @@
+import { PrintTable } from '@/app/(frontend)/print/_components/project-print-shell'
 import { BrandLogo } from '@/components/brand-logo'
 import { PlanFigure } from '@/components/plan-figure'
 import { PlanLegend } from '@/components/plan-legend'
@@ -145,87 +146,75 @@ function QuoteItemsTable({
   const numCell = cn(t.td, isSystem && 'py-1.5', 'text-right whitespace-nowrap tabular-nums')
 
   return (
-    <table
+    <PrintTable
+      table={t}
       className={cn(
-        'w-full border-collapse',
         isSystem && 'table-fixed',
         variant === 'compact' ? 'text-[11px]' : 'text-[12px]',
       )}
+      columns={[
+        ['序号', 'w-10'],
+        ...(showImages ? ([['图片', 'w-14']] as const) : []),
+        ['产品'],
+        ['型号', isSystem ? 'w-36' : undefined],
+        ['单价', isSystem ? 'w-20 text-right' : 'min-w-[64px] text-right'],
+        ['数量', isSystem ? 'w-16 text-right' : 'min-w-[48px] text-right'],
+        ['金额', isSystem ? 'w-24 text-right' : 'min-w-[76px] text-right'],
+      ]}
     >
-      <thead>
-        <tr className={t.head}>
-          <th className={cn(t.th, 'w-10')}>序号</th>
-          {showImages ? <th className={cn(t.th, 'w-14')}>图片</th> : null}
-          <th className={t.th}>产品</th>
-          <th className={cn(t.th, isSystem && 'w-36')}>型号</th>
-          <th className={cn(t.th, isSystem ? 'w-20 text-right' : 'min-w-[64px] text-right')}>
-            单价
-          </th>
-          <th className={cn(t.th, isSystem ? 'w-16 text-right' : 'min-w-[48px] text-right')}>
-            数量
-          </th>
-          <th className={cn(t.th, isSystem ? 'w-24 text-right' : 'min-w-[76px] text-right')}>
-            金额
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map(({ item, i }, k) => {
-          const img = showImages ? imageOf(item) : null
-          return (
-            <tr key={item.id ?? i} className={t.row(k)}>
-              <td className={cn(t.td, 'tabular-nums', rowPad)}>{i + 1}</td>
-              {showImages ? (
-                <td className={cn(t.td, isSystem ? 'py-1' : 'py-1.5')}>
-                  {img || isSystem ? (
-                    <ProductThumb
-                      src={img}
-                      alt={item.name}
-                      className={isSystem ? 'size-9' : 'size-10'}
-                    />
-                  ) : (
-                    <PointMarker
-                      type={item.deviceType ?? 'other'}
-                      className="size-10 rounded-doc bg-doc-soft p-1"
-                    />
-                  )}
-                </td>
-              ) : null}
-              <td
-                className={cn(t.td, rowPad, !isSystem && 'max-w-[210px] [overflow-wrap:anywhere]')}
-              >
-                {item.name}
-              </td>
-              <td
-                className={cn(
-                  t.td,
-                  isSystem
-                    ? 'py-1.5 break-all text-doc-muted'
-                    : 'max-w-[150px] text-doc-muted [overflow-wrap:anywhere]',
+      {rows.map(({ item, i }, k) => {
+        const img = showImages ? imageOf(item) : null
+        return (
+          <tr key={item.id ?? i} className={t.row(k)}>
+            <td className={cn(t.td, 'tabular-nums', rowPad)}>{i + 1}</td>
+            {showImages ? (
+              <td className={cn(t.td, isSystem ? 'py-1' : 'py-1.5')}>
+                {img || isSystem ? (
+                  <ProductThumb
+                    src={img}
+                    alt={item.name}
+                    className={isSystem ? 'size-9' : 'size-10'}
+                  />
+                ) : (
+                  <PointMarker
+                    type={item.deviceType ?? 'other'}
+                    className="size-10 rounded-doc bg-doc-soft p-1"
+                  />
                 )}
-              >
-                {item.sku}
               </td>
-              <td className={numCell}>{yuan(item.price)}</td>
-              <td className={numCell}>
-                {item.quantity}
-                {item.unit ? ` ${item.unit}` : ''}
-              </td>
-              <td className={numCell}>{yuan(item.price * item.quantity)}</td>
-            </tr>
-          )
-        })}
-        {fees.map((fee, i) => (
-          <tr key={fee.id ?? `fee-${i}`} className={t.row(rows.length + i)}>
-            <td className={cn(t.td, 'py-2 tabular-nums')}>{rows.length + i + 1}</td>
-            <td className={cn(t.td, 'py-2')} colSpan={showImages ? 5 : 4}>
-              {fee.name}
+            ) : null}
+            <td className={cn(t.td, rowPad, !isSystem && 'max-w-[210px] [overflow-wrap:anywhere]')}>
+              {item.name}
             </td>
-            <td className={cn(t.td, 'py-2 text-right tabular-nums')}>{yuan(fee.amount)}</td>
+            <td
+              className={cn(
+                t.td,
+                isSystem
+                  ? 'py-1.5 break-all text-doc-muted'
+                  : 'max-w-[150px] text-doc-muted [overflow-wrap:anywhere]',
+              )}
+            >
+              {item.sku}
+            </td>
+            <td className={numCell}>{yuan(item.price)}</td>
+            <td className={numCell}>
+              {item.quantity}
+              {item.unit ? ` ${item.unit}` : ''}
+            </td>
+            <td className={numCell}>{yuan(item.price * item.quantity)}</td>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        )
+      })}
+      {fees.map((fee, i) => (
+        <tr key={fee.id ?? `fee-${i}`} className={t.row(rows.length + i)}>
+          <td className={cn(t.td, 'py-2 tabular-nums')}>{rows.length + i + 1}</td>
+          <td className={cn(t.td, 'py-2')} colSpan={showImages ? 5 : 4}>
+            {fee.name}
+          </td>
+          <td className={cn(t.td, 'py-2 text-right tabular-nums')}>{yuan(fee.amount)}</td>
+        </tr>
+      ))}
+    </PrintTable>
   )
 }
 
@@ -240,42 +229,41 @@ export function QuoteSystemLayout({ ctx }: { ctx: QuotePrintContext }) {
           title="系统汇总"
           note={`${systems.length} 个系统 · ${items.length} 行设备`}
         />
-        <table className="w-full border-collapse text-[12px]">
-          <thead>
-            <tr className={t.head}>
-              <th className={t.th}>系统</th>
-              <th className={cn(t.th, 'w-20 text-right')}>设备行数</th>
-              <th className={cn(t.th, 'w-20 text-right')}>数量</th>
-              <th className={cn(t.th, 'w-28 text-right')}>小计</th>
-              <th className={cn(t.th, 'w-36')}>占比</th>
-            </tr>
-          </thead>
-          <tbody>
-            {systems.map((g, i) => (
-              <tr key={g.key} className={t.row(i)}>
-                <td className={cn(t.td, 'py-1.5')}>
-                  <SystemDot color={g.color} label={g.name} />
-                </td>
-                <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>{g.rows.length}</td>
-                <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>{g.quantity}</td>
-                <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>{yuan(g.subtotal)}</td>
-                <td className={cn(t.td, 'py-1.5')}>
-                  <span className="flex items-center gap-2">
-                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-doc-stripe">
-                      <span
-                        className="block h-full rounded-full"
-                        style={{ width: share(g.subtotal), backgroundColor: g.color }}
-                      />
-                    </span>
-                    <span className="w-9 text-right text-[11px] text-doc-muted tabular-nums">
-                      {share(g.subtotal)}
-                    </span>
+        <PrintTable
+          table={t}
+          className="text-[12px]"
+          columns={[
+            ['系统'],
+            ['设备行数', 'w-20 text-right'],
+            ['数量', 'w-20 text-right'],
+            ['小计', 'w-28 text-right'],
+            ['占比', 'w-36'],
+          ]}
+        >
+          {systems.map((g, i) => (
+            <tr key={g.key} className={t.row(i)}>
+              <td className={cn(t.td, 'py-1.5')}>
+                <SystemDot color={g.color} label={g.name} />
+              </td>
+              <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>{g.rows.length}</td>
+              <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>{g.quantity}</td>
+              <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>{yuan(g.subtotal)}</td>
+              <td className={cn(t.td, 'py-1.5')}>
+                <span className="flex items-center gap-2">
+                  <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-doc-stripe">
+                    <span
+                      className="block h-full rounded-full"
+                      style={{ width: share(g.subtotal), backgroundColor: g.color }}
+                    />
                   </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  <span className="w-9 text-right text-[11px] text-doc-muted tabular-nums">
+                    {share(g.subtotal)}
+                  </span>
+                </span>
+              </td>
+            </tr>
+          ))}
+        </PrintTable>
       </section>
       {systems.map((g) => (
         <section key={g.key}>
@@ -399,28 +387,25 @@ export function QuoteBudgetLayout({
               title="各楼层设备"
               note="按点位图统计"
             />
-            <table className="w-full border-collapse text-[12px]">
-              <thead>
-                <tr className={t.head}>
-                  <th className={t.th}>楼层</th>
-                  <th className={cn(t.th, 'text-right')}>房间</th>
-                  <th className={cn(t.th, 'text-right')}>点位</th>
-                  <th className={cn(t.th, 'text-right')}>设备金额</th>
+            <PrintTable
+              table={t}
+              className="text-[12px]"
+              columns={[
+                ['楼层'],
+                ['房间', 'text-right'],
+                ['点位', 'text-right'],
+                ['设备金额', 'text-right'],
+              ]}
+            >
+              {floors.map((f, i) => (
+                <tr key={f.sheetId} className={t.row(i)}>
+                  <td className={cn(t.td, 'py-1.5')}>{f.floorName}</td>
+                  <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>{f.rooms.length}</td>
+                  <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>{f.pointCount}</td>
+                  <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>{yuan(f.subtotal)}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {floors.map((f, i) => (
-                  <tr key={f.sheetId} className={t.row(i)}>
-                    <td className={cn(t.td, 'py-1.5')}>{f.floorName}</td>
-                    <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>{f.rooms.length}</td>
-                    <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>{f.pointCount}</td>
-                    <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>
-                      {yuan(f.subtotal)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              ))}
+            </PrintTable>
           </section>
         ) : null}
       </div>

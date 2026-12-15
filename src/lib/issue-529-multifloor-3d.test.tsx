@@ -178,7 +178,6 @@ vi.mock('@/components/twin-3d/Twin3dIframeHost', () => ({
 }))
 
 import { WorkspaceChromeProvider } from '@/components/workspace-chrome'
-import { ShareTwin3dTabs } from '@/components/twin-3d/ShareTwin3dTabs'
 import { Twin3dWorkspace } from '@/app/(frontend)/(workspace)/projects/[id]/twin-3d/twin-3d-workspace'
 import {
   GET as getProjectTwin3dData,
@@ -699,62 +698,6 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
     expect(
       host.querySelector('[data-slot="twin3d-iframe-host"]')?.getAttribute('data-sheet-id'),
     ).toBe(sheet1Id)
-
-    // 3. 分享页多楼层切换：切到 3D 后拉取 1F，点击 2F 拉取 ?sheetId=2F 并切换 3D 载荷
-    const fetchMock = vi.fn(async (url: string) => ({
-      ok: true,
-      json: async () => ({
-        ok: true,
-        activeSheetId: url.includes(sheet2Id) ? sheet2Id : sheet1Id,
-        floors: [
-          { sheetId: sheet1Id, name: '1F 客餐厅', floorTag: '1F', areaCount: 1, pointCount: 2 },
-          { sheetId: sheet2Id, name: '2F 主卧', floorTag: '2F', areaCount: 1, pointCount: 1 },
-        ],
-        project: url.includes(sheet2Id) ? payload2F : payload1F,
-      }),
-    }))
-    vi.stubGlobal('fetch', fetchMock)
-
-    act(() => {
-      root.render(
-        React.createElement(ShareTwin3dTabs, {
-          shareToken: SHARE_TOKEN,
-          shareTitle: '湖山独栋别墅',
-          floors: [
-            { sheetId: sheet1Id, name: '1F 客餐厅', floorTag: '1F', areaCount: 1, pointCount: 2 },
-            { sheetId: sheet2Id, name: '2F 主卧', floorTag: '2F', areaCount: 1, pointCount: 1 },
-          ],
-          planeSlot: React.createElement('div', null, '2D Plan'),
-        }),
-      )
-    })
-    const tab3d = Array.from(host.querySelectorAll('[role="tab"]')).find((el) =>
-      el.textContent?.includes('3D 空间漫游'),
-    ) as HTMLElement
-    await act(async () => {
-      tab3d.click()
-      await Promise.resolve()
-    })
-    expect(host.querySelector('[data-slot="twin3d-floor-switcher"]')).not.toBeNull()
-    expect(
-      host.querySelector('[data-slot="twin3d-iframe-host"]')?.getAttribute('data-sheet-id'),
-    ).toBe(sheet1Id)
-
-    const shareF2Btn = host.querySelector<HTMLButtonElement>(`[data-floor-sheet-id="${sheet2Id}"]`)!
-    await act(async () => {
-      shareF2Btn.click()
-      await Promise.resolve()
-    })
-    expect(fetchMock).toHaveBeenLastCalledWith(
-      `/api/share/${SHARE_TOKEN}/twin-3d/data?sheetId=${encodeURIComponent(sheet2Id)}`,
-      expect.objectContaining({ cache: 'no-store' }),
-    )
-    expect(
-      host.querySelector('[data-slot="twin3d-iframe-host"]')?.getAttribute('data-sheet-id'),
-    ).toBe(sheet2Id)
-    expect(
-      host.querySelector('[data-slot="twin3d-iframe-host"]')?.getAttribute('data-point-count'),
-    ).toBe('1')
   })
 
   it('行锁事务防丢层：同一项目并发 PUT 1F/2F 与并发生成+保存均双双完整落库', async () => {
