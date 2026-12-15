@@ -20,9 +20,11 @@ const DEMO_PLAN_PREFIX = '/demo-plans/'
 const BLANK_SHEET_PATH = '/blank-sheet.svg'
 /** 显式拦截 ASCII 控制字符（含 NUL / CR / LF），防止路径与响应头注入 */
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
-const SAFE_DATA_IMAGE_RE =
-  /^data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=\s]+$/i
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i
 const RAW_TRAVERSAL_RE = /(?:^|[\\/])\.\.(?:[\\/]|$)|%2e%2e|%2f|%5c/i
+const HTTP_SCHEME_RE = /^https?:\/\//i
+/** 合并路径内重复斜杠（对齐反向代理 merge_slashes），防止 `https://host//api/media/file/...` 绕过前缀校验。 */
+const collapseSlashes = (pathname: string) => pathname.replace(/\/{2,}/g, '/')
 
 export type ShareIndexedProject = Pick<Project, 'id'> & {
   shareConfig?: unknown
@@ -161,25 +163,27 @@ export async function resolveShareProjectAccess<
   }
 }
 
-/** 从站内媒体 URL 中安全提取单一文件名（拒绝路径穿越、多段路径与控制字符）。 */
+/** 从站内媒体 URL 中安全提取单一文件名（拒绝路径穿越、多段路径、协议相对双斜杠与控制字符）。 */
 export function extractMediaFilenameFromUrl(rawUrl: string | null | undefined): string | null {
   if (typeof rawUrl !== 'string') return null
   const trimmed = rawUrl.trim()
   if (!trimmed) return null
   let pathname = trimmed
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+  if (HTTP_SCHEME_RE.test(trimmed)) {
     try {
-      pathname = new URL(trimmed).pathname
+      pathname = collapseSlashes(new URL(trimmed).pathname)
     } catch {
       return null
     }
   } else {
+    if (pathname.startsWith('//')) return null
     const q = pathname.indexOf('?')
     if (q >= 0) pathname = pathname.slice(0, q)
     const h = pathname.indexOf('#')
     if (h >= 0) pathname = pathname.slice(0, h)
+    pathname = collapseSlashes(pathname)
   }
-  if (!pathname.startsWith(MEDIA_FILE_PREFIX)) return null
+  if (!pathname.toLowerCase().startsWith(MEDIA_FILE_PREFIX)) return null
   const encoded = pathname.slice(MEDIA_FILE_PREFIX.length)
   if (!encoded) return null
   let decoded: string
@@ -205,8 +209,19 @@ export function extractMediaFilenameFromUrl(rawUrl: string | null | undefined): 
 /** 从 `/demo-plans/<file>` 安全提取单一文件名（解码后严格拦截路径穿越、多段路径与控制字符）。 */
 export function extractDemoPlanFilename(rawUrl: string | null | undefined): string | null {
   if (typeof rawUrl !== 'string') return null
-  const trimmed = rawUrl.trim().split(/[?#]/, 1)[0] ?? ''
-  if (!trimmed.startsWith(DEMO_PLAN_PREFIX)) return null
+  const raw = rawUrl.trim()
+  if (!raw || raw.startsWith('//')) return null
+  let trimmed = raw
+  if (HTTP_SCHEME_RE.test(raw)) {
+    try {
+      trimmed = collapseSlashes(new URL(raw).pathname)
+    } catch {
+      return null
+    }
+  } else {
+    trimmed = collapseSlashes(raw.split(/[?#]/, 1)[0] ?? '')
+  }
+  if (!trimmed.toLowerCase().startsWith(DEMO_PLAN_PREFIX)) return null
   const encoded = trimmed.slice(DEMO_PLAN_PREFIX.length)
   if (!encoded) return null
   let name: string
@@ -231,10 +246,10 @@ export function extractDemoPlanFilename(rawUrl: string | null | undefined): stri
 
 /**
  * 分享页底图 URL 安全校验与代理改写（默认拒绝）：
- * - 拒绝控制字符、`javascript:` / `data:text/html` / 协议相对 `//` 及任何编码路径穿越；
- * - 对 `/api/media/file/*` 必须通过单一文件名提取；其中归属当前项目的私有图纸（`mcp-floor-<projectId>-*`）
- *   改写为带 share token 校验的只读代理路由，跨项目引用污染直接返回 `null` 阻断；
- * - 仅放行通过校验的公开媒体、`/demo-plans/<file>`、`/blank-sheet.svg`、`data:image/*;base64,...` 及合法 http(s) URL。
+ * - 拒绝控制字符、`javascript:` / `data:text/html` / `data:image/svg+xml` / 协议相对 `//` 及任何编码路径穿越；
+ * - 对 `/api/media/file/*`（含绝对 URL 含重复斜杠如 `https://host//api/media/file/*`）统一归一并必须通过单一文件名提取；
+ *   其中归属当前项目的私有图纸（`mcp-floor-<projectId>-*`）改写为带 share token 校验的只读代理路由，跨项目引用污染直接返回 `null` 阻断；
+ * - 仅放行通过校验的公开媒体、`/demo-plans/<file>`、`/blank-sheet.svg`、`data:image/(png|jpeg|jpg|webp|gif);base64,...` 及合法 http(s) URL。
  */
 export function toShareBackdropUrl(
   shareToken: string,
@@ -243,26 +258,35 @@ export function toShareBackdropUrl(
 ): string | null {
   if (typeof rawUrl !== 'string') return null
   const trimmedUrl = rawUrl.trim()
-  if (!trimmedUrl || CONTROL_CHAR_RE.test(trimmedUrl)) return null
+  if (!trimmedUrl || CONTROL_CHAR_RE.test(trimmedUrl) || trimmedUrl.startsWith('//')) return null
   const rawBeforeQuery = trimmedUrl.split(/[?#]/, 1)[0] ?? ''
   if (RAW_TRAVERSAL_RE.test(rawBeforeQuery)) return null
 
   const cleanToken = typeof shareToken === 'string' ? shareToken.trim() : ''
 
-  // 1. 站内媒体路径（含绝对 URL 指向 /api/media/file/）：必须严格通过文件名提取，绝不放行穿越路径
+  // 1. 站内媒体路径（含绝对 URL 指向 /api/media/file/ 或 //api/media/file/）：统一归一斜杠并严格通过文件名提取
   let parsedHttp: URL | null = null
-  if (trimmedUrl.startsWith('http://') || trimmedUrl.startsWith('https://')) {
+  if (HTTP_SCHEME_RE.test(trimmedUrl)) {
     try {
       parsedHttp = new URL(trimmedUrl)
     } catch {
       return null
     }
   }
-  const effectivePathname = parsedHttp
+  const suffixIdx = parsedHttp ? -1 : trimmedUrl.search(/[?#]/)
+  const rawPath = parsedHttp
     ? parsedHttp.pathname
-    : (trimmedUrl.split(/[?#]/, 1)[0] ?? '')
+    : suffixIdx >= 0
+      ? trimmedUrl.slice(0, suffixIdx)
+      : trimmedUrl
+  const rawSuffix = !parsedHttp && suffixIdx >= 0 ? trimmedUrl.slice(suffixIdx) : ''
+  const normalizedPathname = collapseSlashes(rawPath)
+  const normalizedPathnameLower = normalizedPathname.toLowerCase()
+  const normalizedReturnUrl = parsedHttp
+    ? `${parsedHttp.origin}${normalizedPathname}${parsedHttp.search}${parsedHttp.hash}`
+    : `${normalizedPathname}${rawSuffix}`
 
-  if (effectivePathname.startsWith(MEDIA_FILE_PREFIX)) {
+  if (normalizedPathnameLower.startsWith(MEDIA_FILE_PREFIX)) {
     const filename = extractMediaFilenameFromUrl(trimmedUrl)
     if (!filename) return null
     if (filename.toLowerCase().startsWith(MCP_FLOOR_PREFIX)) {
@@ -275,17 +299,15 @@ export function toShareBackdropUrl(
       }
       return `/api/share/${encodeURIComponent(cleanToken)}/twin-3d/backdrop?file=${encodeURIComponent(filename)}`
     }
-    return trimmedUrl
+    return normalizedReturnUrl
   }
 
-  // 2. 内置示例平面图：必须通过解码后的单文件名校验
-  if (effectivePathname.startsWith(DEMO_PLAN_PREFIX)) {
-    return extractDemoPlanFilename(parsedHttp ? parsedHttp.pathname : trimmedUrl)
-      ? trimmedUrl
-      : null
+  // 2. 内置示例平面图：统一归一斜杠并通过解码后的单文件名校验
+  if (normalizedPathnameLower.startsWith(DEMO_PLAN_PREFIX)) {
+    return extractDemoPlanFilename(normalizedPathname) ? normalizedReturnUrl : null
   }
 
-  // 3. 空白占位底图、安全 base64 图片或已解析的常规 http(s) 图片 URL
+  // 3. 空白占位底图、安全栅格 base64 图片或已解析的常规 http(s) 图片 URL
   if (trimmedUrl === BLANK_SHEET_PATH) return trimmedUrl
   if (SAFE_DATA_IMAGE_RE.test(trimmedUrl)) return trimmedUrl
   if (parsedHttp && (parsedHttp.protocol === 'https:' || parsedHttp.protocol === 'http:')) {

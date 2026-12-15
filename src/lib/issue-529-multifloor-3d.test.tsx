@@ -202,6 +202,7 @@ import {
   type Twin3dFloorSummary,
   type Twin3dShell,
 } from '@/lib/twin3d-payload'
+import { TWIN_3D_GENERATE_DEFAULT_COST } from '@/lib/twin3d-credits'
 import { listProjectTwin3dFloors } from '@/lib/twin3d-vision-core'
 
 const PROJ_UUID = '11111111-2222-4333-8444-555555555529'
@@ -472,6 +473,8 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
       ),
       modelId: 'gemini-4-neon',
       durationMs: 200,
+      usedFallback: false,
+      attempts: [{ modelId: 'gemini-4-neon', durationMs: 200, ok: true }],
     }))
 
     // 1. 无效 sheetId -> 400 且 0 扣费
@@ -636,7 +639,7 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
               pointCount: 2,
               areaNames: ['客餐厅'],
             },
-            generateCost: 80,
+            generateCost: TWIN_3D_GENERATE_DEFAULT_COST,
             initialCredits: 200,
           }),
         ),
@@ -669,7 +672,7 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
               pointCount: 2,
               areaNames: ['客餐厅'],
             },
-            generateCost: 80,
+            generateCost: TWIN_3D_GENERATE_DEFAULT_COST,
             initialCredits: 200,
           }),
         ),
@@ -826,7 +829,13 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
         loadImage: async () => ({ buffer: ONE_PIXEL_PNG, sourceWidth: 1200, sourceHeight: 800 }),
         extractShell: async () => {
           await extractGate
-          return { shell: shell1Gen, modelId: 'gemini-4-neon', durationMs: 120 }
+          return {
+            shell: shell1Gen,
+            modelId: 'gemini-4-neon',
+            durationMs: 120,
+            usedFallback: false,
+            attempts: [{ modelId: 'gemini-4-neon', durationMs: 120, ok: true }],
+          }
         },
       },
     })

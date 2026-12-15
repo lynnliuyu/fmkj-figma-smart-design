@@ -13,6 +13,7 @@ import {
   SMART_POINTS_TOTAL_TIMEOUT_MS,
   type runVisionSmartPointsForSheet,
 } from '@/lib/point-map-smart-vision'
+import { TWIN_3D_GENERATE_DEFAULT_COST } from '@/lib/twin3d-credits'
 import type { GenerateTwin3dResponse } from '@/lib/twin3d-generate'
 
 const state = vi.hoisted(() => ({
@@ -382,7 +383,7 @@ function makeVisionPointsSuccess(): typeof runVisionSmartPointsForSheet {
   }) as typeof runVisionSmartPointsForSheet
 }
 
-function makeTwin3dSuccess(chargeCost = 80) {
+function makeTwin3dSuccess(chargeCost = TWIN_3D_GENERATE_DEFAULT_COST) {
   return vi.fn(async ({ projectId }: { projectId: string }): Promise<GenerateTwin3dResponse> => {
     const project = state.projects.get(projectId)!
     state.balance -= chargeCost
@@ -422,7 +423,7 @@ beforeEach(() => {
 })
 
 describe('express-runner pipeline, option-A credits, failure refunds & API permissions', () => {
-  it('余额不足（2D 缺 2 积分 / 2D+3D 缺 82 积分）前置拦截返回 402，0 扣费且不建项目', async () => {
+  it('余额不足（2D 缺 2 积分 / 2D+3D 缺 32 积分）前置拦截返回 402，0 扣费且不建项目', async () => {
     const buffer = await makePngBuffer()
     const stdSpy = makeStandardizeSuccess()
 
@@ -459,7 +460,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
   it('新用户 10 积分跑通「规范复刻→AI布点→业主报价」(只扣 2 积分，不生 3D)，刷新可查询且支持后续补生 3D', async () => {
     const buffer = await makePngBuffer()
     const stdSpy = makeStandardizeSuccess(2)
-    const twinSpy = makeTwin3dSuccess(80)
+    const twinSpy = makeTwin3dSuccess(TWIN_3D_GENERATE_DEFAULT_COST)
 
     const res = await createAndRunExpressPlan({
       user: { id: 'u-owner' } as never,
@@ -523,7 +524,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
     })
     expect(deniedOther.status).toBe(404)
 
-    // 结果页一键补生 3D（余额不够 80 时先拦截 0 扣费；充值到 100 后成功补生扣 80）
+    // 结果页一键补生 3D（余额不够 30 时先拦截 0 扣费；充值到 100 后成功补生扣 30）
     const needMore = await continueExpressRun({
       projectId: snapshot.projectId,
       user: { id: 'u-owner' } as never,
@@ -543,14 +544,14 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
     expect(add3d.status).toBe(200)
     expect(add3d.body.ok).toBe(true)
     expect(twinSpy).toHaveBeenCalledTimes(1)
-    expect(state.balance).toBe(20)
+    expect(state.balance).toBe(100 - TWIN_3D_GENERATE_DEFAULT_COST)
   })
 
-  it('集成商勾选 include3d=true 串联 3 步全流程（总扣 82 积分），报价单价严格为 null/待定价且无购物链接', async () => {
+  it('集成商勾选 include3d=true 串联 3 步全流程（总扣 32 积分），报价单价严格为 null/待定价且无购物链接', async () => {
     state.balance = 200
     const buffer = await makePngBuffer()
     const stdSpy = makeStandardizeSuccess(2)
-    const twinSpy = makeTwin3dSuccess(80)
+    const twinSpy = makeTwin3dSuccess(TWIN_3D_GENERATE_DEFAULT_COST)
 
     const res = await createAndRunExpressPlan({
       user: { id: 'u-owner' } as never,
@@ -581,10 +582,10 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
     expect(snapshot.quote?.total).toBeNull()
     expect(snapshot.quote?.totalLabel).toBe('待定价')
     expect(snapshot.quote?.items.every((i) => i.unitPrice === null && !i.hasJdLink)).toBe(true)
-    expect(state.balance).toBe(118)
+    expect(state.balance).toBe(200 - 2 - TWIN_3D_GENERATE_DEFAULT_COST)
   })
 
-  it('Step 1 失败不进入 Step 2/3；Step 2 失败自动退还 2 积分；Step 3 失败退还 80 积分并支持断点重试 3D', async () => {
+  it('Step 1 失败不进入 Step 2/3；Step 2 失败自动退还 2 积分；Step 3 失败退还 30 积分并支持断点重试 3D', async () => {
     state.balance = 200
     const buffer = await makePngBuffer()
 
@@ -602,7 +603,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
         },
       }
     })
-    const twinSpy = makeTwin3dSuccess(80)
+    const twinSpy = makeTwin3dSuccess(TWIN_3D_GENERATE_DEFAULT_COST)
     const r1 = await createAndRunExpressPlan({
       user: { id: 'u-owner' } as never,
       role: 'owner',
@@ -649,17 +650,25 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       expect(r2.body.snapshot?.run?.refundedCredits).toBe(2)
     }
 
-    // 3. Step 3 失败 -> 保留 2D + 报价，3D 失败且实际退还 80，然后断点 retry 成功
+    // 3. Step 3 失败 -> 保留 2D + 报价，3D 失败且实际退还 30，然后断点 retry 成功
     const failTwin = vi.fn(async () => {
-      state.ledger.push({ user: 'u-owner', delta: -80, reason: '生成 3D 空间' })
-      state.ledger.push({ user: 'u-owner', delta: 80, reason: '失败退款 · 生成 3D 空间' })
+      state.ledger.push({
+        user: 'u-owner',
+        delta: -TWIN_3D_GENERATE_DEFAULT_COST,
+        reason: '生成 3D 空间',
+      })
+      state.ledger.push({
+        user: 'u-owner',
+        delta: TWIN_3D_GENERATE_DEFAULT_COST,
+        reason: '失败退款 · 生成 3D 空间',
+      })
       return {
         status: 503,
         body: {
           ok: false as const,
-          error: '3D 视觉模型忙（已全额退还 80 积分）',
+          error: `3D 视觉模型忙（已全额退还 ${TWIN_3D_GENERATE_DEFAULT_COST} 积分）`,
           refunded: true,
-          refundedCredits: 80,
+          refundedCredits: TWIN_3D_GENERATE_DEFAULT_COST,
         },
       }
     })
@@ -684,8 +693,8 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       expect(snap.run?.status).toBe('partial_failed')
       expect(snap.run?.failedStep).toBe('twin3d')
       expect(snap.run?.retryable).toBe(true)
-      expect(snap.run?.chargedCredits).toBe(82)
-      expect(snap.run?.refundedCredits).toBe(80)
+      expect(snap.run?.chargedCredits).toBe(2 + TWIN_3D_GENERATE_DEFAULT_COST)
+      expect(snap.run?.refundedCredits).toBe(TWIN_3D_GENERATE_DEFAULT_COST)
       expect(snap.quote).not.toBeNull()
 
       const retried = await continueExpressRun({
@@ -699,10 +708,12 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       })
       expect(retried.status).toBe(200)
       expect(retried.body.ok).toBe(true)
-      expect(state.balance).toBe(118)
+      expect(state.balance).toBe(198 - TWIN_3D_GENERATE_DEFAULT_COST)
       if (retried.body.ok) {
-        expect(retried.body.snapshot.run?.chargedCredits).toBe(162)
-        expect(retried.body.snapshot.run?.refundedCredits).toBe(80)
+        expect(retried.body.snapshot.run?.chargedCredits).toBe(
+          2 + TWIN_3D_GENERATE_DEFAULT_COST * 2,
+        )
+        expect(retried.body.snapshot.run?.refundedCredits).toBe(TWIN_3D_GENERATE_DEFAULT_COST)
       }
     }
   })
@@ -748,7 +759,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
     state.balance = 100
     const buffer = await makePngBuffer()
     const stdSpy = makeStandardizeSuccess(2)
-    const twinSpy = makeTwin3dSuccess(80)
+    const twinSpy = makeTwin3dSuccess(TWIN_3D_GENERATE_DEFAULT_COST)
 
     const created = await createAndRunExpressPlan({
       user: { id: 'u-owner' } as never,
@@ -803,7 +814,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
     state.balance = 300
     const buffer = await makePngBuffer()
     const stdSpy = makeStandardizeSuccess(2)
-    const twinSpy = makeTwin3dSuccess(80)
+    const twinSpy = makeTwin3dSuccess(TWIN_3D_GENERATE_DEFAULT_COST)
 
     const res2d = await createAndRunExpressPlan({
       user: { id: 'u-owner' } as never,
@@ -823,7 +834,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
     const projectId = res2d.body.snapshot.projectId
     expect(state.balance).toBe(298)
 
-    // 2D-only 已完成项目点 retry -> 409 NO_FAILED_STEP，不得自动补生 3D 或扣 80
+    // 2D-only 已完成项目点 retry -> 409 NO_FAILED_STEP，不得自动补生 3D 或扣 30
     const retryOn2dDone = await continueExpressRun({
       projectId,
       user: { id: 'u-owner' } as never,
@@ -840,7 +851,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
     expect(state.balance).toBe(298)
     expect(twinSpy).not.toHaveBeenCalled()
 
-    // 显式 generate3d 成功一次（298 -> 218）
+    // 显式 generate3d 成功一次（298 -> 268）
     const add3dFirst = await continueExpressRun({
       projectId,
       user: { id: 'u-owner' } as never,
@@ -848,7 +859,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       deps: { generateTwin3d: twinSpy, getCatalog: async () => SAMPLE_CATALOG },
     })
     expect(add3dFirst.status).toBe(200)
-    expect(state.balance).toBe(218)
+    expect(state.balance).toBe(298 - TWIN_3D_GENERATE_DEFAULT_COST)
     expect(twinSpy).toHaveBeenCalledTimes(1)
 
     // 已完成 3D 后再调 retry 与 generate3d 均强制短路返回 409，0 扣费
@@ -859,7 +870,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       deps: { generateTwin3d: twinSpy, getCatalog: async () => SAMPLE_CATALOG },
     })
     expect(retryAfterAllDone.status).toBe(409)
-    expect(state.balance).toBe(218)
+    expect(state.balance).toBe(298 - TWIN_3D_GENERATE_DEFAULT_COST)
 
     const gen3dAgain = await continueExpressRun({
       projectId,
@@ -871,14 +882,14 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
     if (!gen3dAgain.body.ok) {
       expect(gen3dAgain.body.code).toBe('TWIN3D_ALREADY_COMPLETED')
     }
-    expect(state.balance).toBe(218)
+    expect(state.balance).toBe(298 - TWIN_3D_GENERATE_DEFAULT_COST)
     expect(twinSpy).toHaveBeenCalledTimes(1)
   })
 
   it('F3 同用户并发只执行一次（409 拒绝并发、0 建冗余项目）且 429 预扣前失败绝不记幻影退款', async () => {
     state.balance = 300
     const buffer = await makePngBuffer()
-    const twinSpy = makeTwin3dSuccess(80)
+    const twinSpy = makeTwin3dSuccess(TWIN_3D_GENERATE_DEFAULT_COST)
 
     let releaseStd!: () => void
     const gateStd = new Promise<void>((resolve) => {
@@ -918,15 +929,15 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       },
     })
 
-    // 释放并发门闩后，恰好一单成功（-82），另一单 409 并发拦截（0 项目、0 媒体、0 扣费）
+    // 释放并发门闩后，恰好一单成功（-32），另一单 409 并发拦截（0 项目、0 媒体、0 扣费）
     await new Promise((resolve) => setTimeout(resolve, 20))
     releaseStd()
     const [resA, resB] = await Promise.all([reqA, reqB])
     expect(resA.status).toBe(200)
     expect(resB.status).toBe(409)
     expect(state.projects.size).toBe(1)
-    expect(state.balance).toBe(218)
-    expect(state.ledger.map((e) => e.delta)).toEqual([-2, -80])
+    expect(state.balance).toBe(300 - 2 - TWIN_3D_GENERATE_DEFAULT_COST)
+    expect(state.ledger.map((e) => e.delta)).toEqual([-2, -TWIN_3D_GENERATE_DEFAULT_COST])
 
     // 验证当 Step 3 遇到未预扣的 429 拒绝时，refundedCredits 严格为 0（绝不出现幻影退款）
     const okStd = makeStandardizeSuccess(2)
@@ -952,7 +963,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       },
     })
     expect(res429.status).toBe(429)
-    expect(state.balance).toBe(216)
+    expect(state.balance).toBe(300 - 2 - TWIN_3D_GENERATE_DEFAULT_COST - 2)
     if (!res429.body.ok) {
       expect(res429.body.snapshot?.run?.chargedCredits).toBe(2)
       expect(res429.body.snapshot?.run?.refundedCredits).toBe(0)

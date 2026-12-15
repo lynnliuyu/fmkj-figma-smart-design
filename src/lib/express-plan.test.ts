@@ -16,6 +16,7 @@ import {
   serializeExpressQuoteView,
 } from '@/lib/express-plan'
 import { compactScene } from '@/lib/point-scene'
+import { TWIN_3D_GENERATE_DEFAULT_COST } from '@/lib/twin3d-credits'
 
 function makeProduct(
   id: string,
@@ -139,7 +140,7 @@ describe('express-plan presets, subsystems, need-flow bridge & dual-role quotes'
     const est2d = computeExpressCreditEstimate({
       include3d: false,
       standardizeCost: 2,
-      twin3dGenerateCost: 80,
+      twin3dGenerateCost: TWIN_3D_GENERATE_DEFAULT_COST,
     })
     expect(est2d).toEqual({
       standardizeCost: 2,
@@ -151,9 +152,9 @@ describe('express-plan presets, subsystems, need-flow bridge & dual-role quotes'
     const est3d = computeExpressCreditEstimate({
       include3d: true,
       standardizeCost: 2,
-      twin3dGenerateCost: 80,
+      twin3dGenerateCost: TWIN_3D_GENERATE_DEFAULT_COST,
     })
-    expect(est3d.totalCost).toBe(82)
+    expect(est3d.totalCost).toBe(2 + TWIN_3D_GENERATE_DEFAULT_COST)
   })
 
   it('双身份报价严格区分：业主含公开参考价 + hasJdLink=/go/p/[id] 且零敏感字段泄露；集成商单价留空为 null 且不带购物跳转', () => {

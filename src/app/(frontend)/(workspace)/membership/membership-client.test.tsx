@@ -234,4 +234,57 @@ describe('MembershipClient 水合一致性与格式化 (#584)', () => {
     expect(writeTextMock).toHaveBeenCalledWith('owner@fmkj.local')
     expect(copyBtn!.textContent).toContain('已复制备注')
   })
+
+  it('复制备注后在 2200ms 前卸载组件会清理 setTimeout 定时器，避免 unmount 后状态更新 (#673)', async () => {
+    vi.useFakeTimers()
+    const clearSpy = vi.spyOn(globalThis, 'clearTimeout')
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const writeTextMock = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    })
+
+    const props = {
+      initial: {
+        aiCredits: 100,
+        upgradeHint: '兑换码充值即刻到账',
+        ledger: [],
+        creditTasks: [],
+        accountRemark: 'owner@fmkj.local',
+        twin3dGenerateCost: 30,
+      },
+    }
+
+    try {
+      container.innerHTML = renderToString(<MembershipClient {...props} />)
+      await act(async () => {
+        root = hydrateRoot(container, <MembershipClient {...props} />)
+        await Promise.resolve()
+      })
+
+      const copyBtn = container.querySelector<HTMLButtonElement>(
+        '[data-slot="donation-copy-remark-button"]',
+      )!
+      await act(async () => {
+        copyBtn.click()
+        await Promise.resolve()
+      })
+      expect(copyBtn.textContent).toContain('已复制备注')
+
+      const clearsBeforeUnmount = clearSpy.mock.calls.length
+      await act(async () => {
+        root!.unmount()
+        root = null
+      })
+      expect(clearSpy.mock.calls.length).toBeGreaterThan(clearsBeforeUnmount)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(errorSpy).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

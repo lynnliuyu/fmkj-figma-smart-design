@@ -81,6 +81,24 @@
     ],
     "deviceTypes": [
       {
+        "value": "ev-charger",
+        "name": "电动汽车充电桩",
+        "category": "other",
+        "symbol": "other",
+        "symbolSvg": "/point-symbols/other.svg",
+        "keys": null,
+        "keywordPattern": "充电桩|家充|wallbox|evse|ev charger"
+      },
+      {
+        "value": "garage-door-ctrl",
+        "name": "车库门控制器",
+        "category": "other",
+        "symbol": "other",
+        "symbolSvg": "/point-symbols/other.svg",
+        "keys": null,
+        "keywordPattern": "车库门|车库卷帘|garage[ _-]door"
+      },
+      {
         "value": "switch-4",
         "name": "四开",
         "category": "switch",
@@ -391,27 +409,27 @@
       {
         "value": "entrance",
         "label": "玄关",
-        "keywordPattern": "玄关|门厅|入户"
+        "keywordPattern": "玄关|门厅|入户|прихож"
       },
       {
         "value": "living",
         "label": "客厅",
-        "keywordPattern": "客厅|起居|会客"
+        "keywordPattern": "客厅|起居|会客|гостин"
       },
       {
         "value": "dining",
         "label": "餐厅",
-        "keywordPattern": "餐厅|餐"
+        "keywordPattern": "餐厅|餐|столов"
       },
       {
         "value": "kitchen",
         "label": "厨房",
-        "keywordPattern": "厨房|厨|西厨|中厨"
+        "keywordPattern": "厨房|厨|кухн"
       },
       {
         "value": "bedroom",
         "label": "卧室",
-        "keywordPattern": "卧|客房|房间|老人房"
+        "keywordPattern": "卧|客房|房间|老人房|спальн"
       },
       {
         "value": "kids",
@@ -426,17 +444,32 @@
       {
         "value": "bathroom",
         "label": "卫生间",
-        "keywordPattern": "卫|洗手间|浴室|厕|淋浴"
+        "keywordPattern": "卫|洗手间|浴室|厕|淋浴|ванн|сануз"
       },
       {
         "value": "balcony",
         "label": "阳台",
-        "keywordPattern": "阳台|露台|花园|晾晒"
+        "keywordPattern": "阳台|花园|晾晒|балкон"
+      },
+      {
+        "value": "terrace",
+        "label": "露台",
+        "keywordPattern": "露台|веранд|террас"
+      },
+      {
+        "value": "porch",
+        "label": "门廊",
+        "keywordPattern": "门廊|外廊|крыльц|крылец"
+      },
+      {
+        "value": "laundry",
+        "label": "洗衣房",
+        "keywordPattern": "洗衣|洗烘|постироч|прачеч"
       },
       {
         "value": "corridor",
         "label": "过道",
-        "keywordPattern": "过道|走廊|走道|廊"
+        "keywordPattern": "过道|走廊|走道|过厅|廊|холл|коридор"
       },
       {
         "value": "stairs",
@@ -446,7 +479,7 @@
       {
         "value": "closet",
         "label": "衣帽间",
-        "keywordPattern": "衣帽|衣柜间|更衣"
+        "keywordPattern": "衣帽|衣柜间|更衣|гардероб"
       },
       {
         "value": "theater",
@@ -461,12 +494,12 @@
       {
         "value": "garage",
         "label": "车库",
-        "keywordPattern": "车库"
+        "keywordPattern": "车库|гараж"
       },
       {
         "value": "utility",
         "label": "设备间",
-        "keywordPattern": "设备|储藏|杂物|洗衣|家政"
+        "keywordPattern": "设备|锅炉|功能间|储藏|杂物|家政|котельн"
       },
       {
         "value": "other",
@@ -497,6 +530,99 @@
       "cameraPerFloor": 2
     },
     "rooms": {
+      "terrace": {
+        "areaType": "terrace",
+        "label": "露台",
+        "needs": [
+          {
+            "label": "照明",
+            "level": "core",
+            "levelLabel": "必备",
+            "reason": "露台夜间照明",
+            "matchingDevices": [
+              "spotlight",
+              "track-light",
+              "downlight",
+              "ceiling-light",
+              "pendant-light",
+              "wall-light",
+              "panel-light",
+              "light-strip",
+              "other-light"
+            ]
+          },
+          {
+            "label": "智能开关 / 面板",
+            "level": "core",
+            "levelLabel": "必备",
+            "reason": "灯光可本地控制，也能接入场景",
+            "matchingDevices": ["switch-1", "switch-2", "switch-3", "switch-4", "touch-panel"]
+          }
+        ],
+        "scenes": ["露台用餐：开启餐桌和通道照明"]
+      },
+      "porch": {
+        "areaType": "porch",
+        "label": "门廊",
+        "needs": [
+          {
+            "label": "照明",
+            "level": "core",
+            "levelLabel": "必备",
+            "reason": "照亮入户台阶和门口",
+            "matchingDevices": [
+              "spotlight",
+              "track-light",
+              "downlight",
+              "ceiling-light",
+              "pendant-light",
+              "wall-light",
+              "panel-light",
+              "light-strip",
+              "other-light"
+            ]
+          },
+          {
+            "label": "智能开关 / 面板",
+            "level": "core",
+            "levelLabel": "必备",
+            "reason": "灯光可本地控制，也能接入场景",
+            "matchingDevices": ["switch-1", "switch-2", "switch-3", "switch-4", "touch-panel"]
+          }
+        ],
+        "scenes": ["门廊迎宾：访客到达后点亮门口照明"]
+      },
+      "laundry": {
+        "areaType": "laundry",
+        "label": "洗衣房",
+        "needs": [
+          {
+            "label": "照明",
+            "level": "core",
+            "levelLabel": "必备",
+            "reason": "洗烘和整理衣物时的操作照明",
+            "matchingDevices": [
+              "spotlight",
+              "track-light",
+              "downlight",
+              "ceiling-light",
+              "pendant-light",
+              "wall-light",
+              "panel-light",
+              "light-strip",
+              "other-light"
+            ]
+          },
+          {
+            "label": "水浸传感器",
+            "level": "recommended",
+            "levelLabel": "推荐",
+            "reason": "洗衣机或排水口漏水及时告警",
+            "matchingDevices": ["water-sensor"]
+          }
+        ],
+        "scenes": ["洗衣防漏：检测到积水时推送告警"]
+      },
       "entrance": {
         "areaType": "entrance",
         "label": "玄关",
@@ -2212,6 +2338,9 @@
             }
           ],
           "tools": [
+            "standardize_floorplan",
+            "generate_twin_3d",
+            "generate_project_automation_scripts",
             "list_projects",
             "create_project",
             "update_project",
@@ -2598,7 +2727,7 @@
         "ai": {
           "permissions": ["projects:read", "projects:write", "point-map:read"],
           "guidance": [
-            "用户要打开项目 3D 空间模型或切换 2D/3D 漫游预览时，引导其进入 /projects/[id]/twin-3d。若项目尚未生成 3D 空间，可提示用户在页面主动点击「生成本项目 3D 空间（消耗 80 积分）」从已上传的真实户型图与点位区域一键构建（不会默认自动生成；失败自动全额退还；生成后查看、2K 导出与业主分享不再额外扣费）。",
+            "用户要打开项目 3D 空间模型或切换 2D/3D 漫游预览时，引导其进入 /projects/[id]/twin-3d。若项目尚未生成 3D 空间，可提示用户在页面主动点击「生成本项目 3D 空间（消耗 30 积分）」从已上传的真实户型图与点位区域一键构建（不会默认自动生成；失败自动全额退还；生成后查看、2K 导出与业主分享不再额外扣费）。",
             "Projects.twin3d 只保存纯白模建筑与软装壳，智能设备与报价始终由点位图和产品库实时投影，不会重复计数或改变报价金额。"
           ],
           "knowledge": [
@@ -2626,6 +2755,9 @@
       "defaultToolCost": 0.5,
       "formula": "若模型配置了真实价格（元/百万 tokens，区分工作日 9:00-12:00 / 14:00-18:00 高峰与空闲、缓存命中与未命中）：credits = ceil(model.cost * costCny / 0.1 + sum(toolCosts))；未配置价格时回退旧公式：credits = ceil(model.cost * (inputTokens/1000 * 0.1 + outputTokens/1000 * 0.5) + sum(toolCosts))",
       "toolCosts": {
+        "standardize_floorplan": 0,
+        "generate_twin_3d": 0,
+        "generate_project_automation_scripts": 0,
         "list_projects": 0.2,
         "create_project": 0.5,
         "update_project": 0.5,
@@ -2749,6 +2881,56 @@
       }
     ],
     "tools": [
+      {
+        "name": "standardize_floorplan",
+        "title": "标准化户型底图",
+        "pluginId": null,
+        "cost": 0,
+        "scope": "project",
+        "mutates": true,
+        "permissions": ["projects:write", "point-map:write", "images:generate"],
+        "description": "把当前项目的已上传户型图转换成标准白底图，保留原图与点位坐标。服务自行预扣积分（默认 2 积分）并在失败时全额退还。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "sheetId": {
+              "type": "string",
+              "description": "指定当前项目的一张图纸，可省略"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "generate_twin_3d",
+        "title": "生成项目 3D 空间",
+        "pluginId": null,
+        "cost": 0,
+        "scope": "project",
+        "mutates": true,
+        "permissions": ["projects:write", "point-map:read"],
+        "description": "从当前项目已标准化的户型底图生成并保存 3D 空间。服务检查余额、预扣积分（默认 30 积分）、阻止重复生成并在失败时全额退还。",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "generate_project_automation_scripts",
+        "title": "生成项目自动化剧本",
+        "pluginId": null,
+        "cost": 0,
+        "scope": "project",
+        "mutates": false,
+        "permissions": ["projects:read", "point-map:read"],
+        "description": "读取当前项目已有 3D 空间与房间设备，生成可在项目 3D 和分享页中查看的演示剧本，无额外积分费用。",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
       {
         "name": "list_projects",
         "title": "项目查询",
@@ -3667,14 +3849,6 @@
               "type": "string",
               "description": "品牌名称或品牌 ID（如 Aqara）"
             },
-            "price": {
-              "type": "number",
-              "description": "售价（元）"
-            },
-            "cost": {
-              "type": "number",
-              "description": "成本（元，可选）"
-            },
             "unit": {
               "type": "string",
               "description": "单位（默认「个」）"
@@ -3689,11 +3863,11 @@
                 "type": "string",
                 "enum": ["Apple Home", "米家", "华为", "涂鸦", "Matter", "KNX", "通用"]
               },
-              "description": "适用平台（可选）"
+              "description": "适用平台（可选，传空数组清空）"
             },
             "description": {
               "type": "string",
-              "description": "产品说明（可选）"
+              "description": "产品说明（可选，传空字符串清空）"
             },
             "tags": {
               "type": "array",
@@ -3709,7 +3883,11 @@
             },
             "image": {
               "type": "string",
-              "description": "产品图片的 media ID（可选）"
+              "description": "产品图片 media ID（可选，传空字符串清空）"
+            },
+            "price": {
+              "type": "number",
+              "description": "售价（元）"
             }
           },
           "required": ["name", "sku", "deviceType", "brand", "price"]
@@ -3735,33 +3913,29 @@
               "type": "number",
               "description": "新售价（元，显式传入才会改价）"
             },
-            "cost": {
-              "type": "number",
-              "description": "新成本（元，可选）"
-            },
             "name": {
               "type": "string",
-              "description": "产品名称（可选）"
+              "description": "产品名称（如 智能开关三键）"
             },
             "sku": {
               "type": "string",
-              "description": "型号 / SKU（可选）"
+              "description": "型号 / SKU（产品库内唯一）"
             },
             "deviceType": {
               "type": "string",
-              "description": "设备类型（可选）"
+              "description": "设备类型代号（如 switch-3、curtain-track、motion-sensor）"
             },
             "brand": {
               "type": "string",
-              "description": "品牌名称或品牌 ID（可选）"
+              "description": "品牌名称或品牌 ID（如 Aqara）"
             },
             "unit": {
               "type": "string",
-              "description": "单位（可选）"
+              "description": "单位（默认「个」）"
             },
             "stock": {
               "type": "number",
-              "description": "库存（可选）"
+              "description": "库存（可选，非负整数）"
             },
             "platforms": {
               "type": "array",
@@ -3769,7 +3943,7 @@
                 "type": "string",
                 "enum": ["Apple Home", "米家", "华为", "涂鸦", "Matter", "KNX", "通用"]
               },
-              "description": "适用平台（可选，传空数组表示清空）"
+              "description": "适用平台（可选，传空数组清空）"
             },
             "description": {
               "type": "string",
@@ -3785,7 +3959,7 @@
             "status": {
               "type": "string",
               "enum": ["active", "inactive"],
-              "description": "状态：在售 / 下架"
+              "description": "状态：active 在售（默认）/ inactive 下架"
             },
             "image": {
               "type": "string",
