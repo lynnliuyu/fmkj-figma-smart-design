@@ -3,6 +3,8 @@ import { clamp, mm, smoothstep } from '../core/geometryUtils';
 import type { CompiledFloorPlan, StudioTheme, WeatherType } from '../core/types';
 import { CLIENT_STANDBY_PLAN_ID } from '../viewer/client3dBootPolicy';
 import { CYCLORAMA_SKY_GLSL } from './atmosphereBackdrop3D';
+import { createCityDioramaVolumes, type CityTowerFootprint } from './dioramaCityVolumes3D';
+import { createGardenDioramaVolumes, type GardenObstacleSummary } from './dioramaGardenVolumes3D';
 import { PEDESTAL_BOTTOM_Y, PEDESTAL_DECK_MARGIN_M } from './sandboxPedestal3D';
 import type { PhysicalSolarLighting } from './solarLighting';
 
@@ -53,20 +55,16 @@ export interface SceneSurroundingsMetadata {
   groundY: number;
   pedestalBounds: DioramaBounds;
   towerCount: number;
+  streetLampCount: number;
+  terraceLayerCount: number;
+  hasMirrorPool: boolean;
   treeCount: number;
   canopyClusterCount: number;
   hedgeCount: number;
   stoneWallCount: number;
   bollardCount: number;
-  towerFootprintsM: ReadonlyArray<{ x: number; z: number; halfW: number; halfD: number; topY: number }>;
-  gardenObstaclesM: ReadonlyArray<{
-    kind: 'tree' | 'hedge' | 'wall' | 'bollard';
-    x: number;
-    z: number;
-    halfW: number;
-    halfD: number;
-    height: number;
-  }>;
+  towerFootprintsM: ReadonlyArray<CityTowerFootprint>;
+  gardenObstaclesM: ReadonlyArray<GardenObstacleSummary>;
 }
 
 export interface SceneSurroundingsUpdateParams {
@@ -76,7 +74,7 @@ export interface SceneSurroundingsUpdateParams {
   theme: StudioTheme;
   weather: WeatherType;
   reveal: number;
-  /** 可选天幕透明度（默认等于 reveal，用于 2D→3D 入场过渡保持严格单 Draw Call 无缝融合） */
+  /** 可选天幕透明度（默认等于 reveal，用于 2D→3D 入场过渡保持无缝融合） */
   skyOpacity?: number;
   alpha: number;
   elapsedSec: number;
@@ -135,8 +133,6 @@ export function resolveSurroundingsKind(compiled: CompiledFloorPlan): SceneSurro
 
 /**
  * 纯函数：基于任意户型的实际世界包围盒计算全项目自适应沙盘地坪尺度与定位。
- * - 自动居中于户型 `(centerX, centerZ)` 并严格贴合底座底面 `PEDESTAL_BOTTOM_Y - 0.008m`；
- * - 无论 60㎡ 小户型、110㎡ 住宅、180㎡ 独栋，还是 350㎡ / 500㎡ 不规则大平层，均按 `max(w, d) × 3.2` 黄金比例外扩。
  */
 export function computeDioramaBounds(compiled: CompiledFloorPlan): DioramaBounds {
   const centerX = mm(compiled.boundsMm.centerX);
@@ -170,10 +166,7 @@ export function computeDioramaBounds(compiled: CompiledFloorPlan): DioramaBounds
 }
 
 /**
- * 连续日照时段权重（day + sunset + night = 1）：
- * - 08:30 ~ 15:48：通透日间建筑沙盘影调；
- * - 05:00 ~ 08:30（晨曦）与 15:48 ~ 19:36（黄昏）：琥珀暖金过渡影调；
- * - 19:36 ~ 05:00（夜景）：沉稳深邃电子沙盘夜景（压暗外围，凸显 3000K 全屋暖光焦点）。
+ * 连续日照时段权重（day + sunset + night = 1）。
  */
 export function computeBackdropTimeWeights(solarHour: number, theme?: StudioTheme): BackdropTimeWeights {
   const h = Number.isFinite(solarHour)
@@ -205,9 +198,7 @@ export function computeBackdropTimeWeights(solarHour: number, theme?: StudioThem
 }
 
 /**
- * 纯函数：统一计算 2D 态纯净隐退与 2D→3D 同步柔和浮现因子（0..1）：
- * - 纯 2D 模式或 `heroProgress < 0.16` 严格返回 0（100% 隐退，4K 蓝图绝对纯净）；
- * - 随 2D→3D 生长过程平滑浮现融入 3D 电子沙盘地坪。
+ * 纯函数：统一计算 2D 态纯净隐退与 2D→3D 同步柔和浮现因子（0..1）。
  */
 export function computeSurroundingsReveal(params: {
   isHeroScrub: boolean;
@@ -232,12 +223,11 @@ export function computeSurroundingsReveal(params: {
 }
 
 // ============================================================================
-// Issue #659: 1-Draw-Call 全项目通用「高端建筑电子沙盘地坪」统一程序化 GLSL 着色器
-// - 零外部图片、零网络延迟、零 3D 假树/高楼遮挡、100% 匹配任意项目 pedestalBounds；
-// - 穹顶天幕复用 atmosphereBackdrop3D 同源 evalStudioCyclorama 算法，地坪边缘以平滑径向雾化
-//   丝滑融入无影棚背景，杜绝任何硬切圆边、色差接缝或水平线裂纹；
-// - `city`（现代建筑街区电子沙盘）：精细冷灰石材广场 + 环绕主大道 + 微浮雕城市街区肌理 + 克制夜景微光脉络；
-// - `garden`（高端庄园园林电子沙盘）：温润莱姆石庭院露台 + 细腻低饱和庄园丝绒草坪 + 建筑等高线微纹 + 曲线步石径 + 静谧镜面水景带。
+// Issue #661: 高定真 3D 售楼处实体沙盘地坪底板 + 同源无影棚天幕（1 DC 基底，搭配真 3D 建筑/阶梯台地群）
+// - 彻底告别发灰发闷与平面假绿画线：
+//   - `city` 基底：清透石灰华石材礼仪广场 + 正交微下沉城市大道 + 3000K 底座漫射光映照（承托 40-56 栋真 3D 磨砂亚克力楼群）；
+//   - `garden` 基底：温润意大利洞石错缝庭院露台 + 建筑禅意砾石边带 + 极简美术馆沙盘台面（彻底消除假绿地毯与平面线，
+//     由 dioramaGardenVolumes3D 的 4 层真 3D 莫兰迪石灰华阶梯台地 + 镜面水池 + 白模树阵 + 庭院地灯撑起立体雕塑层次！）。
 // ============================================================================
 const DIORAMA_DOME_VERT = /* glsl */ `
 varying vec3 vWorldPos;
@@ -268,7 +258,7 @@ uniform float uNightFactor;
 uniform float uStarStrength;
 uniform float uTime;
 
-// 0.0 = city（城市建筑沙盘）, 1.0 = garden（园林建筑沙盘）
+// 0.0 = city（城市实体沙盘）, 1.0 = garden（园林实体沙盘）
 uniform float uGardenMode;
 uniform float uDayWeight;
 uniform float uSunsetWeight;
@@ -321,7 +311,6 @@ float fbm3(vec2 p) {
   return v;
 }
 
-// 解析抗锯齿建筑刻线（基于外部统一计算的 pxStep + Nyquist 衰减，零非均匀分支 fwidth 伪影、零摩尔纹）
 float aaGridAxis(float coord, float spacing, float lineWidthM, float pxStepM) {
   float s = coord / spacing;
   float fw = max(pxStepM / spacing, 1e-4);
@@ -329,16 +318,6 @@ float aaGridAxis(float coord, float spacing, float lineWidthM, float pxStepM) {
   float halfW = max(lineWidthM / spacing * 0.5, fw * 0.52);
   float line = 1.0 - smoothstep(halfW - fw * 0.45, halfW + fw * 0.65, dist);
   float nyquist = 1.0 - smoothstep(0.28, 0.62, fw);
-  return line * nyquist;
-}
-
-// 解析抗锯齿等高线（使用解析地形梯度 topoSlope 与 pxStepXZ，完全避免条件分支内 fwidth）
-float aaContourGrad(float field, vec2 fieldGrad, float interval, float widthPx, vec2 pxStepXZ) {
-  float scaled = field / interval;
-  float fw = max(length(fieldGrad * pxStepXZ) / interval, 1e-4);
-  float distPx = abs(fract(scaled - 0.5) - 0.5) / fw;
-  float line = 1.0 - smoothstep(widthPx * 0.45, widthPx * 0.45 + 1.05, distPx);
-  float nyquist = 1.0 - smoothstep(0.32, 0.72, fw);
   return line * nyquist;
 }
 
@@ -359,70 +338,60 @@ vec3 blendTimeColor(vec3 daySrgb, vec3 sunsetSrgb, vec3 nightSrgb) {
 }
 
 // ============================================================================
-// 模式 1：现代建筑街区电子沙盘（city）
-// - 中央冷灰哑光精切石材礼仪广场（严丝合缝包裹任意矩形底座，锐利微倒角压顶收边 + 1.25m 石材缝）
-// - 四向正交现代城市规划大道（标准十字街口 + 极纤细车道刻度与人行横道微标，彻底告别圆角跑道感）
-// - 外围低矮微浮雕建筑总图街区（锐利矩形体块轮廓 + 方向斜光微倒角 + 1px 贴地微投影，绝无立体高楼遮挡）
-// - 夜晚呈现售楼处电子沙盘级纤细香槟金干道光脉与远景微光街区，绝不抢室内 3000K 暖光主角
+// 城市沙盘地坪基底（配合真 3D 磨砂白模楼群与 3000K 微光街灯）
 // ============================================================================
-vec3 evalCityDiorama(vec2 p, float rNorm, vec2 sunXZ, vec2 pxStepXZ) {
-  // 1. 昼 / 黄昏 / 夜建筑级克制冷灰玄武岩色板
+vec3 evalCityTableBase(vec2 p, float rNorm, vec2 pxStepXZ) {
+  // 白天清透明亮暖白石灰华 + 浅蓝灰道路；黄昏琥珀暖石 + 暮蓝大道；夜晚深邃午夜玄武岩丝绒台面
   vec3 plazaCol = blendTimeColor(
-    vec3(0.842, 0.848, 0.858),
-    vec3(0.465, 0.408, 0.372),
-    vec3(0.110, 0.126, 0.156)
+    vec3(0.922, 0.912, 0.894),
+    vec3(0.565, 0.468, 0.402),
+    vec3(0.104, 0.120, 0.152)
   );
   vec3 roadCol = blendTimeColor(
-    vec3(0.735, 0.748, 0.766),
-    vec3(0.352, 0.312, 0.298),
-    vec3(0.068, 0.082, 0.108)
+    vec3(0.805, 0.822, 0.848),
+    vec3(0.320, 0.315, 0.375),
+    vec3(0.056, 0.070, 0.098)
   );
   vec3 blockBaseCol = blendTimeColor(
-    vec3(0.802, 0.810, 0.824),
-    vec3(0.415, 0.368, 0.344),
-    vec3(0.096, 0.112, 0.140)
-  );
-  vec3 blockPadCol = blendTimeColor(
-    vec3(0.888, 0.892, 0.900),
-    vec3(0.535, 0.462, 0.414),
-    vec3(0.142, 0.164, 0.202)
+    vec3(0.885, 0.886, 0.892),
+    vec3(0.455, 0.398, 0.382),
+    vec3(0.088, 0.105, 0.136)
   );
   vec3 lineCol = blendTimeColor(
-    vec3(0.56, 0.585, 0.62),
-    vec3(0.70, 0.58, 0.46),
-    vec3(0.28, 0.34, 0.43)
+    vec3(0.65, 0.68, 0.72),
+    vec3(0.76, 0.62, 0.48),
+    vec3(0.28, 0.35, 0.46)
   );
   vec3 curbHighlight = blendTimeColor(
-    vec3(0.94, 0.945, 0.952),
-    vec3(0.65, 0.55, 0.46),
-    vec3(0.22, 0.255, 0.315)
+    vec3(0.975, 0.970, 0.960),
+    vec3(0.72, 0.60, 0.49),
+    vec3(0.22, 0.26, 0.33)
   );
-  vec3 electronicAmber = srgbToLin(vec3(0.96, 0.80, 0.52));
-  vec3 electronicCool = srgbToLin(vec3(0.48, 0.68, 0.94));
+  vec3 electronicAmber = srgbToLin(vec3(1.0, 0.82, 0.50));
+  vec3 electronicCool = srgbToLin(vec3(0.52, 0.72, 0.96));
 
   float fineGrain = (valueNoise(p * 4.2) * 0.6 + valueNoise(p * 12.5) * 0.4) - 0.5;
   float macroTone = fbm3(p * 0.085) - 0.5;
-  float distFadeDetail = 1.0 - smoothstep(0.38, 0.88, rNorm);
+  float distFadeDetail = 1.0 - smoothstep(0.42, 0.92, rNorm);
   float aaEdge = max(length(pxStepXZ) * 1.1, 0.028);
 
-  // 2. 锐利矩形石材广场（紧贴任意户型 pedestalHalfXZ 外扩 uCourtyardW，微倒角 0.26m 呼应底座雕塑语言）
+  // 中心石材礼仪广场（与 dioramaCityVolumes3D 严格同源坐标）
   vec2 plazaHalf = uPedestalHalfXZ + vec2(uCourtyardW);
   float plazaSdf = sdRoundedBox2D(p, plazaHalf, 0.26);
   float inPlaza = 1.0 - smoothstep(-aaEdge, aaEdge, plazaSdf);
 
-  // 广场精切石板（1.25m × 1.25m）+ 26cm 压顶收边石带
   vec2 tileId = floor(p / 1.25);
-  float tileTone = (hash12(tileId) - 0.5) * 0.044;
-  float plazaJoint = max(aaGridAxis(p.x, 1.25, 0.020, pxStepXZ.x), aaGridAxis(p.y, 1.25, 0.020, pxStepXZ.y));
-  vec3 plazaSurface = plazaCol * (1.0 + tileTone + fineGrain * 0.04);
-  plazaSurface = mix(plazaSurface, plazaSurface * 0.82, plazaJoint * 0.48);
+  float tileTone = (hash12(tileId) - 0.5) * 0.038;
+  float plazaJoint = max(aaGridAxis(p.x, 1.25, 0.018, pxStepXZ.x), aaGridAxis(p.y, 1.25, 0.018, pxStepXZ.y));
+  vec3 plazaSurface = plazaCol * (1.0 + tileTone + fineGrain * 0.035);
+  plazaSurface = mix(plazaSurface, plazaSurface * 0.86, plazaJoint * 0.44);
 
   float copingBand = smoothstep(-0.30, -0.24, plazaSdf) * (1.0 - smoothstep(-0.02, 0.02, plazaSdf));
   float copingSeam = exp(-pow((plazaSdf + 0.28) / 0.028, 2.0));
-  plazaSurface = mix(plazaSurface, curbHighlight, copingBand * 0.36);
-  plazaSurface *= 1.0 - copingSeam * 0.14;
+  plazaSurface = mix(plazaSurface, curbHighlight, copingBand * 0.34);
+  plazaSurface *= 1.0 - copingSeam * 0.12;
 
-  // 3. 正交建筑规划道路与街区网格（以 plazaHalf 为核心地块，四面延展笔直主大道 + 标准十字街口）
+  // 正交城市规划大道 + 街区底台（严格与 3D 磨砂楼群一一对应）
   float streetPeriod = clamp(floor(uPedestalSpan * 0.84 + 0.5), 11.0, 16.0);
   float roadW = clamp(uPedestalSpan * 0.17, 2.2, 3.0);
   float subRoadHalf = 0.82;
@@ -430,22 +399,17 @@ vec3 evalCityDiorama(vec2 p, float rNorm, vec2 sunXZ, vec2 pxStepXZ) {
   vec2 outAxis = max(absP - plazaHalf, vec2(0.0));
   vec2 modAxis = mod(outAxis, streetPeriod);
 
-  // 沿 X 轴划分：地块外按 streetPeriod 规则分块，地块投影带内以中心轴线一分为二形成对称双街区
   float blockHalfX;
   float localX;
-  float cellIdxX;
   float onRoadX;
   float roadAxisDistX;
   if (absP.x >= plazaHalf.x) {
-    float idx = floor(outAxis.x / streetPeriod);
-    cellIdxX = (idx + 2.0) * (p.x >= 0.0 ? 1.0 : -1.0);
     float bw = streetPeriod - roadW;
     blockHalfX = bw * 0.5;
     localX = (modAxis.x - roadW) - blockHalfX;
     onRoadX = 1.0 - smoothstep(roadW - aaEdge, roadW + aaEdge, modAxis.x);
     roadAxisDistX = abs(modAxis.x - roadW * 0.5);
   } else {
-    cellIdxX = p.x >= 0.0 ? 1.0 : -1.0;
     float bw = max(plazaHalf.x - subRoadHalf, 2.0);
     blockHalfX = bw * 0.5;
     localX = (absP.x - subRoadHalf) - blockHalfX;
@@ -453,22 +417,17 @@ vec3 evalCityDiorama(vec2 p, float rNorm, vec2 sunXZ, vec2 pxStepXZ) {
     roadAxisDistX = absP.x;
   }
 
-  // 沿 Z 轴对称划分
   float blockHalfZ;
   float localZ;
-  float cellIdxZ;
   float onRoadZ;
   float roadAxisDistZ;
   if (absP.y >= plazaHalf.y) {
-    float idx = floor(outAxis.y / streetPeriod);
-    cellIdxZ = (idx + 2.0) * (p.y >= 0.0 ? 1.0 : -1.0);
     float bd = streetPeriod - roadW;
     blockHalfZ = bd * 0.5;
     localZ = (modAxis.y - roadW) - blockHalfZ;
     onRoadZ = 1.0 - smoothstep(roadW - aaEdge, roadW + aaEdge, modAxis.y);
     roadAxisDistZ = abs(modAxis.y - roadW * 0.5);
   } else {
-    cellIdxZ = p.y >= 0.0 ? 1.0 : -1.0;
     float bd = max(plazaHalf.y - subRoadHalf, 2.0);
     blockHalfZ = bd * 0.5;
     localZ = (absP.y - subRoadHalf) - blockHalfZ;
@@ -476,249 +435,155 @@ vec3 evalCityDiorama(vec2 p, float rNorm, vec2 sunXZ, vec2 pxStepXZ) {
     roadAxisDistZ = absP.y;
   }
 
-  vec2 cellId = vec2(cellIdxX, cellIdxZ);
   vec2 cellLocal = vec2(localX, localZ);
   vec2 blockHalf = vec2(blockHalfX, blockHalfZ);
 
-  // 清晰锐利的街区边界与人行道缘石（微倒角 0.24m，彻底告别松软圆枕感）
   float blockSdf = sdRoundedBox2D(cellLocal, blockHalf, 0.24);
   float inBlock = (1.0 - smoothstep(-aaEdge, aaEdge, blockSdf)) * (1.0 - inPlaza);
   float inRoad = (1.0 - inBlock) * (1.0 - inPlaza);
   float blockRim = exp(-pow(blockSdf / 0.075, 2.0)) * (1.0 - inPlaza) * distFadeDetail;
 
-  // 街区内现代微浮雕建筑总图基底（纯平面微浮雕，清晰锐利建筑几何）
-  float h1 = hash12(cellId + vec2(3.7, 9.1));
-  float h2 = hash12(cellId + vec2(17.3, 5.9));
-  float h3 = hash12(cellId + vec2(29.1, 41.7));
-  vec2 padHalf = max(blockHalf * vec2(mix(0.46, 0.68, h1), mix(0.44, 0.66, h2)), vec2(0.8));
-  vec2 maxShift = max(blockHalf - padHalf - vec2(0.55), vec2(0.0));
-  vec2 padOffset = (vec2(h2, h3) - 0.5) * maxShift * 1.1;
-  vec2 padP = cellLocal - padOffset;
-  float padSdf = sdRoundedBox2D(padP, padHalf, 0.10);
-
-  // 可选精致现代双体块切分（L 形/错落规划基底）
-  float subSdf = 999.0;
-  vec2 subHalf = padHalf * vec2(0.52, 0.46);
-  vec2 subShift = vec2(padHalf.x * 0.64, -padHalf.y * 0.60) * (h1 > 0.5 ? 1.0 : -1.0);
-  if (h3 > 0.42 && min(blockHalf.x, blockHalf.y) > 2.4) {
-    subSdf = sdRoundedBox2D(padP - subShift, subHalf, 0.08);
-  }
-  float parcelSdf = max(min(padSdf, subSdf), blockSdf + 0.48);
-  float inParcel = (1.0 - smoothstep(-aaEdge, aaEdge, parcelSdf)) * inBlock;
-
-  // 极克制微浮雕方向落影（0.24m 贴地建筑模型厚度感，零立体遮挡）
-  vec2 shadowShift = sunXZ * 0.24;
-  float shiftedSdf = sdRoundedBox2D(padP + shadowShift, padHalf, 0.10);
-  if (h3 > 0.42 && min(blockHalf.x, blockHalf.y) > 2.4) {
-    shiftedSdf = min(shiftedSdf, sdRoundedBox2D(padP + shadowShift - subShift, subHalf, 0.08));
-  }
-  shiftedSdf = max(shiftedSdf, blockSdf + 0.48);
-  float parcelCastShadow = (1.0 - smoothstep(-aaEdge, aaEdge * 2.0, shiftedSdf)) * inBlock * (1.0 - inParcel);
-  float parcelBevelRim = exp(-pow(parcelSdf / 0.055, 2.0)) * inBlock * distFadeDetail;
-
-  // --- 道路表面：纤细正交建筑规划中心线（路口前 0.65m 优雅收笔，绝无生硬白棍断头） ---
-  vec3 outerSurface = roadCol * (1.0 + fineGrain * 0.03 + macroTone * 0.055);
-  float plazaDropShadow = exp(-max(plazaSdf, 0.0) / 0.24) * step(-0.02, plazaSdf);
-  outerSurface *= 1.0 - plazaDropShadow * 0.24;
+  // 微下沉道路纵深阴影 + 路口渐隐中线
+  vec3 outerSurface = roadCol * (1.0 + fineGrain * 0.025 + macroTone * 0.045);
+  float plazaDropShadow = exp(-max(plazaSdf, 0.0) / 0.28) * step(-0.02, plazaSdf);
+  float blockDropShadow = exp(-max(blockSdf, 0.0) / 0.24) * step(-0.02, blockSdf) * inRoad;
+  outerSurface *= 1.0 - plazaDropShadow * 0.26 - blockDropShadow * 0.18;
 
   float stopDistX = max(blockHalfX - abs(localX), 0.0);
   float stopDistZ = max(blockHalfZ - abs(localZ), 0.0);
-  float taperAlongZ = smoothstep(0.10, 0.72, stopDistZ) * (1.0 - onRoadZ);
-  float taperAlongX = smoothstep(0.10, 0.72, stopDistX) * (1.0 - onRoadX);
-  float laneLineX = (1.0 - smoothstep(0.014, 0.038, roadAxisDistX)) * onRoadX * taperAlongZ;
-  float laneLineZ = (1.0 - smoothstep(0.014, 0.038, roadAxisDistZ)) * onRoadZ * taperAlongX;
+  float taperAlongZ = smoothstep(0.12, 0.78, stopDistZ) * (1.0 - onRoadZ);
+  float taperAlongX = smoothstep(0.12, 0.78, stopDistX) * (1.0 - onRoadX);
+  float laneLineX = (1.0 - smoothstep(0.014, 0.036, roadAxisDistX)) * onRoadX * taperAlongZ;
+  float laneLineZ = (1.0 - smoothstep(0.014, 0.036, roadAxisDistZ)) * onRoadZ * taperAlongX;
   float roadCenterHairline = max(laneLineX, laneLineZ) * inRoad * distFadeDetail;
-  outerSurface = mix(outerSurface, lineCol, roadCenterHairline * mix(0.32, 0.18, uNightFactor));
+  outerSurface = mix(outerSurface, lineCol, roadCenterHairline * mix(0.32, 0.20, uNightFactor));
 
-  // --- 铺设街区底板与微浮雕建筑总图块 ---
-  vec3 blk = blockBaseCol * (1.0 + (h1 - 0.5) * 0.045 + fineGrain * 0.032);
+  // 铺设街区石材人行道基底
+  vec3 blk = blockBaseCol * (1.0 + fineGrain * 0.03);
   outerSurface = mix(outerSurface, blk, inBlock);
-  outerSurface = mix(outerSurface, curbHighlight, blockRim * 0.32);
-  outerSurface *= 1.0 - parcelCastShadow * mix(0.18, 0.28, uDayWeight);
-
-  float padSunGrad = clamp(dot(normalize(padP + vec2(1e-4)), sunXZ) * 0.5 + 0.5, 0.0, 1.0);
-  vec3 padFinal = blockPadCol * (0.965 + 0.075 * padSunGrad + (h2 - 0.5) * 0.045 + fineGrain * 0.022);
-  outerSurface = mix(outerSurface, padFinal, inParcel);
-  outerSurface = mix(outerSurface, curbHighlight, parcelBevelRim * 0.42);
+  outerSurface = mix(outerSurface, curbHighlight, blockRim * 0.34);
 
   vec3 col = mix(outerSurface, plazaSurface, inPlaza);
 
-  // 4. 全局极细建筑规划比例底纹（2.5m 微刻线 + 10m 主轴十字微标）
-  float scaleGrid = max(aaGridAxis(p.x, 2.5, 0.014, pxStepXZ.x), aaGridAxis(p.y, 2.5, 0.014, pxStepXZ.y));
-  float majorGrid = max(aaGridAxis(p.x, 10.0, 0.020, pxStepXZ.x), aaGridAxis(p.y, 10.0, 0.020, pxStepXZ.y));
-  float outerGridMask = (1.0 - inPlaza) * distFadeDetail;
-  col = mix(col, lineCol, scaleGrid * 0.11 * outerGridMask);
-  col = mix(col, curbHighlight, majorGrid * 0.15 * outerGridMask);
+  // 极克制建筑比例刻度微底纹
+  float majorGrid = max(aaGridAxis(p.x, 10.0, 0.018, pxStepXZ.x), aaGridAxis(p.y, 10.0, 0.018, pxStepXZ.y));
+  col = mix(col, curbHighlight, majorGrid * 0.12 * (1.0 - inPlaza) * distFadeDetail);
 
-  // 5. 夜景 / 黄昏专属：极纤细高端售楼处电子沙盘光纤脉络（锐利克制、零霓虹模糊光带）
-  float duskOrNight = clamp(uNightWeight + uSunsetWeight * 0.38, 0.0, 1.0);
+  // 夜景 / 黄昏：精致售楼处光纤道路脉络与广场收边暖金细线
+  float duskOrNight = clamp(uNightWeight + uSunsetWeight * 0.45, 0.0, 1.0);
   if (duskOrNight > 0.01) {
-    float radialAtten = 1.0 - smoothstep(0.24, 0.86, rNorm);
-    // 广场石材压顶边缘极细香槟金暗槽线（0.030 锐利纤丝，低亮度呼应展台暗槽）
-    float plazaFiberRim = exp(-pow(plazaSdf / 0.032, 2.0));
-    col += electronicAmber * plazaFiberRim * 0.075 * duskOrNight;
-
-    // 正交主干道极细电子光纤中线
-    col += mix(electronicAmber, electronicCool, 0.34) * roadCenterHairline * 0.058 * duskOrNight * radialAtten;
-
-    // 远景微浮雕街区极克制微光描边与细微规划底灯点
-    float litParcel = step(0.45, h1);
-    float farFactor = smoothstep(0.18, 0.46, rNorm) * radialAtten;
-    col += electronicAmber * parcelBevelRim * litParcel * 0.09 * duskOrNight * farFactor;
-
-    vec2 winGrid = abs(fract(padP * 0.92) - 0.5);
-    float winDot = smoothstep(0.13, 0.03, length(winGrid)) * inParcel * litParcel;
-    float winMask = step(0.62, hash12(floor(padP * 0.92) + cellId * 13.7));
-    col += electronicAmber * winDot * winMask * 0.075 * uNightWeight * farFactor;
+    float radialAtten = 1.0 - smoothstep(0.28, 0.88, rNorm);
+    float plazaFiberRim = exp(-pow(plazaSdf / 0.036, 2.0));
+    col += electronicAmber * plazaFiberRim * 0.11 * duskOrNight;
+    col += mix(electronicAmber, electronicCool, 0.22) * roadCenterHairline * 0.08 * duskOrNight * radialAtten;
   }
 
-  // 天气联动
   if (uRainFactor > 0.01) {
     float wetArea = clamp(inRoad + inPlaza * 0.45, 0.0, 1.0);
-    col = mix(col, col * 0.84 + uHorizonColor * 0.12, wetArea * uRainFactor * 0.55);
+    col = mix(col, col * 0.84 + uHorizonColor * 0.14, wetArea * uRainFactor * 0.55);
   }
   if (uSnowFactor > 0.01) {
-    vec3 frostCol = srgbToLin(vec3(0.84, 0.88, 0.93)) * mix(1.0, 0.24, uNightFactor);
-    float snowMask = clamp(inParcel * 0.65 + inBlock * 0.30 + inPlaza * 0.20, 0.0, 1.0);
-    col = mix(col, frostCol, snowMask * uSnowFactor * 0.34);
+    vec3 frostCol = srgbToLin(vec3(0.88, 0.91, 0.96)) * mix(1.0, 0.24, uNightFactor);
+    col = mix(col, frostCol, (inBlock * 0.4 + inPlaza * 0.2) * uSnowFactor * 0.36);
   }
 
   return col;
 }
 
 // ============================================================================
-// 模式 2：高端庄园园林电子沙盘（garden）
-// - 围绕任意矩形底座的锐利温润莱姆石庭院露台（错缝大板铺装 + 26cm 压顶收边 + 34cm 建筑砾石排水暗槽带）
-// - 多频低饱和高端庄园丝绒草坪（精修微斜草道韵律 + 柔和自然起伏斜光 + 主/次两级建筑地形等高线微纹）
-// - 极克制 4m 建筑比例微十字刻度，100% 通用适配所有不规则/大平层/独栋项目（无突兀假水池或错位步石）
-// - 夜晚外围草坪深邃静谧，露台边沿仅留极克制微光暗槽，3000K 全屋通透玻璃建筑稳居绝对视觉中心
+// 园林实体沙盘地坪基底（零平面假绿草坪、零 2D 画线！）：
+// - 内圈：清透温润意大利石灰华错缝庭院大板 + 禅意砾石暗槽收边；
+// - 外圈：沉稳极简美术馆沙盘石材台面，承托真 3D 4 层莫兰迪石灰华阶梯台地 + 镜面水池 + 白模树阵 + 庭院地灯！
 // ============================================================================
-vec3 evalGardenDiorama(vec2 p, float rNorm, vec2 sunXZ, vec2 pxStepXZ) {
-  // 1. 高定建筑沙盘低饱和色板（安缦/高尔夫庄园丝绒苔绿 + 温润莱姆石 + 建筑禅意砾石带）
+vec3 evalGardenTableBase(vec2 p, float rNorm, vec2 pxStepXZ) {
   vec3 terraceCol = blendTimeColor(
-    vec3(0.865, 0.840, 0.796),
-    vec3(0.555, 0.458, 0.376),
-    vec3(0.114, 0.124, 0.142)
+    vec3(0.935, 0.914, 0.878),
+    vec3(0.565, 0.478, 0.425),
+    vec3(0.098, 0.112, 0.136)
   );
   vec3 copingCol = blendTimeColor(
-    vec3(0.925, 0.904, 0.866),
-    vec3(0.655, 0.548, 0.450),
-    vec3(0.184, 0.190, 0.206)
+    vec3(0.975, 0.960, 0.934),
+    vec3(0.695, 0.592, 0.515),
+    vec3(0.168, 0.184, 0.212)
   );
   vec3 gravelCol = blendTimeColor(
-    vec3(0.745, 0.728, 0.692),
-    vec3(0.415, 0.355, 0.304),
-    vec3(0.088, 0.094, 0.104)
+    vec3(0.815, 0.798, 0.764),
+    vec3(0.415, 0.370, 0.355),
+    vec3(0.072, 0.084, 0.102)
   );
-  vec3 lawnLight = blendTimeColor(
-    vec3(0.618, 0.684, 0.552),
-    vec3(0.410, 0.372, 0.252),
-    vec3(0.086, 0.120, 0.098)
+  // 外围沙盘展桌底面：白天清透浅石灰华暖白、黄昏暮蓝暖石过渡、夜晚深邃午夜石板（绝无廉价饱和假绿！）
+  vec3 tableBaseCol = blendTimeColor(
+    vec3(0.872, 0.858, 0.824),
+    vec3(0.355, 0.335, 0.372),
+    vec3(0.056, 0.076, 0.084)
   );
-  vec3 lawnDeep = blendTimeColor(
-    vec3(0.492, 0.568, 0.438),
-    vec3(0.258, 0.272, 0.192),
-    vec3(0.052, 0.080, 0.066)
+  vec3 tickCol = blendTimeColor(
+    vec3(0.70, 0.69, 0.65),
+    vec3(0.72, 0.58, 0.46),
+    vec3(0.24, 0.30, 0.30)
   );
-  vec3 contourCol = blendTimeColor(
-    vec3(0.81, 0.85, 0.76),
-    vec3(0.79, 0.64, 0.45),
-    vec3(0.32, 0.39, 0.34)
-  );
-  vec3 warmLampCol = srgbToLin(vec3(0.97, 0.80, 0.52));
+  vec3 warmLampCol = srgbToLin(vec3(1.0, 0.82, 0.52));
 
   float aaEdge = max(length(pxStepXZ) * 1.1, 0.028);
-  float distFadeDetail = 1.0 - smoothstep(0.38, 0.88, rNorm);
-  float fineGrain = (valueNoise(p * 4.8) * 0.55 + valueNoise(p * 14.5) * 0.45) - 0.5;
+  float distFadeDetail = 1.0 - smoothstep(0.42, 0.90, rNorm);
+  float fineGrain = (valueNoise(p * 4.6) * 0.55 + valueNoise(p * 14.0) * 0.45) - 0.5;
   float pebbleGrain = (valueNoise(p * 24.0) * 0.6 + valueNoise(p * 46.0) * 0.4) - 0.5;
 
-  // --- Zone A: 紧贴底座的锐利矩形莱姆石庭院露台（错缝大板 + 26cm 压顶 + 36cm 建筑砾石收边带） ---
+  // 紧贴底座的意大利洞石庭院大板露台 + 36cm 建筑砾石暗槽
   vec2 terraceHalf = uPedestalHalfXZ + vec2(uCourtyardW);
   float terraceSdf = sdRoundedBox2D(p, terraceHalf, 0.28);
-  float gravelW = 0.38;
+  float gravelW = 0.36;
   float inTerrace = 1.0 - smoothstep(-aaEdge, aaEdge, terraceSdf);
   float inGravel = smoothstep(-aaEdge, aaEdge, terraceSdf)
                  * (1.0 - smoothstep(gravelW - aaEdge, gravelW + aaEdge, terraceSdf));
-  float inLawn = smoothstep(gravelW - aaEdge, gravelW + aaEdge, terraceSdf);
+  float inTable = smoothstep(gravelW - aaEdge, gravelW + aaEdge, terraceSdf);
 
   float rowIdx = floor(p.y / 0.88);
   float staggerX = p.x + mod(rowIdx, 2.0) * 0.68;
   vec2 slabId = vec2(floor(staggerX / 1.36), rowIdx);
-  float slabTone = (hash12(slabId) - 0.5) * 0.052;
+  float slabTone = (hash12(slabId) - 0.5) * 0.044;
   float slabJoint = max(aaGridAxis(staggerX, 1.36, 0.018, pxStepXZ.x), aaGridAxis(p.y, 0.88, 0.018, pxStepXZ.y));
 
-  vec3 terraceSurface = terraceCol * (1.0 + slabTone + fineGrain * 0.042);
-  terraceSurface = mix(terraceSurface, terraceSurface * 0.82, slabJoint * 0.48);
+  vec3 terraceSurface = terraceCol * (1.0 + slabTone + fineGrain * 0.038);
+  terraceSurface = mix(terraceSurface, terraceSurface * 0.85, slabJoint * 0.45);
 
   float copingBand = smoothstep(-0.30, -0.24, terraceSdf) * (1.0 - smoothstep(-0.02, 0.02, terraceSdf));
   float copingGroove = exp(-pow((terraceSdf + 0.28) / 0.028, 2.0));
-  terraceSurface = mix(terraceSurface, copingCol, copingBand * 0.42);
-  terraceSurface *= 1.0 - copingGroove * 0.14;
+  terraceSurface = mix(terraceSurface, copingCol, copingBand * 0.38);
+  terraceSurface *= 1.0 - copingGroove * 0.12;
 
-  // 禅意建筑砾石排水边带（紧贴露台压顶外缘，高端现代独栋标配收口）
-  vec3 gravelSurface = gravelCol * (1.0 + pebbleGrain * 0.14 + fineGrain * 0.05);
-  float terraceDropShadow = exp(-max(terraceSdf, 0.0) / 0.16) * step(-0.02, terraceSdf);
-  gravelSurface *= 1.0 - terraceDropShadow * 0.28;
+  vec3 gravelSurface = gravelCol * (1.0 + pebbleGrain * 0.14 + fineGrain * 0.04);
+  float terraceDropShadow = exp(-max(terraceSdf, 0.0) / 0.18) * step(-0.02, terraceSdf);
+  gravelSurface *= 1.0 - terraceDropShadow * 0.26;
 
-  // --- Zone B: 多频低饱和庄园丝绒草坪 + 主次两级建筑地形等高线 ---
-  float macroNoise = fbm3(p * 0.09);
-  float midNoise = fbm3(p * 0.32 + vec2(7.3, 13.1));
-  // 22° 高尔夫庄园精修丝绒微草带（极克制明暗韵律）
-  float mowCoord = dot(p, vec2(0.927, 0.375));
-  float mowStripe = sin(mowCoord * 2.1) * 0.5 + 0.5;
-  float mowFade = 1.0 - smoothstep(0.28, 0.78, rNorm);
-
-  float turfMix = clamp(macroNoise * 0.58 + midNoise * 0.30 + (mowStripe - 0.5) * 0.16 * mowFade, 0.0, 1.0);
-  vec3 lawnSurface = mix(lawnDeep, lawnLight, turfMix) * (1.0 + fineGrain * 0.055);
-
-  // 柔和有机景观微地形场（庭院外平缓延展，方向斜光 + 主/次两级精细建筑等高线）
-  float outsideYard = smoothstep(gravelW + 0.1, gravelW + 2.8, terraceSdf);
-  float topoH = fbm3(p * 0.058 + vec2(4.2, -2.8)) * 1.45 * outsideYard;
-  float topoHx = fbm3((p + vec2(0.45, 0.0)) * 0.058 + vec2(4.2, -2.8)) * 1.45 * outsideYard;
-  float topoHz = fbm3((p + vec2(0.0, 0.45)) * 0.058 + vec2(4.2, -2.8)) * 1.45 * outsideYard;
-  vec2 topoSlope = vec2(topoHx - topoH, topoHz - topoH) / 0.45;
-  float slopeLit = clamp(dot(topoSlope, sunXZ) * 1.65, -0.15, 0.15);
-  lawnSurface *= 1.0 + slopeLit;
-
-  float minorContour = aaContourGrad(topoH, topoSlope, 0.16, 0.90, pxStepXZ) * outsideYard * distFadeDetail;
-  float majorContour = aaContourGrad(topoH, topoSlope, 0.48, 1.18, pxStepXZ) * outsideYard * distFadeDetail;
-  lawnSurface = mix(lawnSurface, contourCol, minorContour * mix(0.14, 0.10, uNightFactor));
-  lawnSurface = mix(lawnSurface, contourCol, majorContour * mix(0.22, 0.17, uNightFactor));
-
-  // 砾石带外缘与草坪的极轻收口影
+  // 外围纯净高定石材沙盘展台（极细微石纹 + 5m 建筑比例微十字标，衬托真 3D 立体台地与镜面水池）
+  float macroStone = fbm3(p * 0.08) - 0.5;
+  vec3 tableSurface = tableBaseCol * (1.0 + macroStone * 0.08 + fineGrain * 0.04);
   float gravelOuterShadow = exp(-max(terraceSdf - gravelW, 0.0) / 0.22) * step(gravelW - 0.02, terraceSdf);
-  lawnSurface *= 1.0 - gravelOuterShadow * 0.18;
+  tableSurface *= 1.0 - gravelOuterShadow * 0.16;
 
-  // --- Zone C: 极克制建筑比例微十字刻度（4m 精密十字标，优雅标示建筑电子沙盘身份） ---
-  vec2 crossP = abs(fract(p / 4.0 + 0.5) - 0.5) * 4.0;
-  float crossArmX = (1.0 - smoothstep(0.010, 0.028, crossP.y)) * (1.0 - smoothstep(0.16, 0.20, crossP.x));
-  float crossArmZ = (1.0 - smoothstep(0.010, 0.028, crossP.x)) * (1.0 - smoothstep(0.16, 0.20, crossP.y));
-  float crossTick = max(crossArmX, crossArmZ) * outsideYard * distFadeDetail;
-  float grid4m = max(aaGridAxis(p.x, 4.0, 0.012, pxStepXZ.x), aaGridAxis(p.y, 4.0, 0.012, pxStepXZ.y)) * outsideYard * distFadeDetail;
-  lawnSurface = mix(lawnSurface, contourCol, grid4m * 0.065);
-  lawnSurface = mix(lawnSurface, copingCol, crossTick * mix(0.26, 0.20, uNightFactor));
+  vec2 crossP = abs(fract(p / 5.0 + 0.5) - 0.5) * 5.0;
+  float crossArmX = (1.0 - smoothstep(0.010, 0.026, crossP.y)) * (1.0 - smoothstep(0.16, 0.20, crossP.x));
+  float crossArmZ = (1.0 - smoothstep(0.010, 0.026, crossP.x)) * (1.0 - smoothstep(0.16, 0.20, crossP.y));
+  float crossTick = max(crossArmX, crossArmZ) * distFadeDetail;
+  tableSurface = mix(tableSurface, tickCol, crossTick * 0.22);
 
-  // 合并庭院露台、砾石暗槽与庄园草坪
-  vec3 col = terraceSurface * inTerrace + gravelSurface * inGravel + lawnSurface * inLawn;
+  vec3 col = terraceSurface * inTerrace + gravelSurface * inGravel + tableSurface * inTable;
 
-  // --- Zone D: 夜景/黄昏极克制露台压顶微光细线（纤细锐利、零厚重发光框） ---
-  float duskOrNight = clamp(uNightWeight + uSunsetWeight * 0.35, 0.0, 1.0);
+  // 夜景 / 黄昏：庭院露台收边极纤细暖金轮廓线
+  float duskOrNight = clamp(uNightWeight + uSunsetWeight * 0.42, 0.0, 1.0);
   if (duskOrNight > 0.01) {
-    float terraceFiberGlow = exp(-pow(terraceSdf / 0.032, 2.0));
-    col += warmLampCol * terraceFiberGlow * 0.055 * duskOrNight;
-    // 主等高线夜间极微柔和暖辉（售楼处立体沙盘微背光质感）
-    col += warmLampCol * majorContour * 0.032 * uNightWeight * (1.0 - smoothstep(0.24, 0.80, rNorm));
+    float terraceFiberGlow = exp(-pow(terraceSdf / 0.034, 2.0));
+    col += warmLampCol * terraceFiberGlow * 0.075 * duskOrNight;
   }
 
-  // 天气联动
   if (uRainFactor > 0.01) {
     float wetStone = clamp(inTerrace + inGravel * 0.6, 0.0, 1.0);
-    col = mix(col, col * 0.85 + uHorizonColor * 0.11, wetStone * uRainFactor * 0.52);
+    col = mix(col, col * 0.85 + uHorizonColor * 0.13, wetStone * uRainFactor * 0.52);
   }
   if (uSnowFactor > 0.01) {
-    vec3 frostCol = srgbToLin(vec3(0.86, 0.90, 0.94)) * mix(1.0, 0.24, uNightFactor);
-    float snowMask = clamp(0.35 + 0.30 * inLawn, 0.0, 1.0);
-    col = mix(col, frostCol, snowMask * uSnowFactor * 0.42);
+    vec3 frostCol = srgbToLin(vec3(0.88, 0.91, 0.95)) * mix(1.0, 0.24, uNightFactor);
+    col = mix(col, frostCol, (0.28 + 0.24 * inTable) * uSnowFactor * 0.40);
   }
 
   return col;
@@ -749,7 +614,7 @@ void main() {
     uGardenMode
   );
 
-  // 2. 全视角无分支安全解析求交（在均匀控制流内仅调用一次 fwidth，彻底杜绝地平线噪点）
+  // 2. 全视角无分支安全解析求交（在均匀控制流内仅调用一次 fwidth）
   float camAbove = step(uGroundY + 0.02, cameraPosition.y);
   float safeRayY = min(viewDir.y, -0.015);
   float tPlane = max((uGroundY - cameraPosition.y) / safeRayY, 0.0);
@@ -757,46 +622,44 @@ void main() {
   vec2 localXZ = hitPos.xz - uCenterXZ;
   vec2 pxStepXZ = max(fwidth(localXZ), vec2(1e-4));
 
-  // 基于实际 pedestalBounds 的矩形自适应径向柔雾度量
   float boxDist = sdBox2D(localXZ, uPedestalHalfXZ);
   float rCirc = length(localXZ) / max(uScaleRadius, 12.0);
   float outerSpan = max(uScaleRadius - max(uPedestalHalfXZ.x, uPedestalHalfXZ.y), 8.0);
   float rBox = max(boxDist, 0.0) / outerSpan;
-  float rNorm = mix(rCirc, rBox, 0.46);
+  float rNorm = mix(rCirc, rBox, 0.44);
 
-  // 地平线低掠角柔和消隐 + 展厅聚光灯级丝滑径向雾化（让上缘与四角优雅融入无影棚天幕，0 硬切边）
+  // 地平线低掠角柔和消隐 + 展厅聚光灯级丝滑径向雾化（0 硬切圆边、0 水平线切痕）
   float rayDownMask = smoothstep(-0.006, -0.065, viewDir.y) * camAbove;
-  float radialFade = pow(1.0 - smoothstep(0.18, 0.88, rNorm), 1.65);
+  float radialFade = pow(1.0 - smoothstep(0.24, 0.94, rNorm), 1.55);
   float floorAlpha = clamp(radialFade * rayDownMask * uDioramaReveal, 0.0, 1.0);
 
   vec3 col = skyCol;
   if (floorAlpha > 0.001) {
-    vec2 sunXZ = normalize(uSunDir.xz + vec2(1e-4, 0.0));
     vec3 dioramaCol = uGardenMode < 0.5
-      ? evalCityDiorama(localXZ, rNorm, sunXZ, pxStepXZ)
-      : evalGardenDiorama(localXZ, rNorm, sunXZ, pxStepXZ);
+      ? evalCityTableBase(localXZ, rNorm, pxStepXZ)
+      : evalGardenTableBase(localXZ, rNorm, pxStepXZ);
 
     dioramaCol *= uWeatherDim;
 
-    // 3. 精确矩形建筑展台多层次接触阴影 AO + 夜晚 3000K 全屋暖光溢光（稳稳托住雕塑石材展台）
+    // 3. 精确矩形双层建筑展台落地接触阴影 AO + 夜晚/黄昏 3000K 底座暖金溢光晕
     float dEdge = max(boxDist, 0.0);
-    float tightAo = mix(0.42, 0.58, uNightFactor) * exp(-dEdge / 0.34);
-    float midAo = mix(0.22, 0.32, uNightFactor) * exp(-dEdge / 1.45);
+    float tightAo = mix(0.40, 0.56, uNightFactor) * exp(-dEdge / 0.34);
+    float midAo = mix(0.20, 0.30, uNightFactor) * exp(-dEdge / 1.45);
     float underPedestal = 1.0 - smoothstep(-0.28, 0.08, boxDist);
     float aoFactor = mix(clamp(1.0 - tightAo - midAo, 0.24, 1.0), 0.36, underPedestal * 0.72);
     dioramaCol *= aoFactor;
 
-    if (uNightFactor > 0.04) {
-      float warmSpill = exp(-dEdge / 1.65) * smoothstep(-0.08, 0.28, boxDist);
-      dioramaCol += srgbToLin(vec3(0.42, 0.35, 0.25)) * warmSpill * 0.135 * uNightFactor;
+    float warmGlowMask = clamp(uNightWeight + uSunsetWeight * 0.45, 0.0, 1.0);
+    if (warmGlowMask > 0.04) {
+      float warmSpill = exp(-dEdge / 1.25) * smoothstep(-0.08, 0.22, boxDist);
+      dioramaCol += srgbToLin(vec3(0.96, 0.76, 0.46)) * warmSpill * 0.105 * warmGlowMask;
     }
 
-    // 柔和暗角呼应（与无影棚四周统一影调）
+    // 柔和暗角呼应
     float radSq = dot(vScreenNdc * vec2(0.8, 0.9), vScreenNdc * vec2(0.8, 0.9));
-    float floorVig = 1.0 - smoothstep(0.42, 1.65, radSq) * (uVignetteStrength * 0.55);
+    float floorVig = 1.0 - smoothstep(0.44, 1.68, radSq) * (uVignetteStrength * 0.48);
     dioramaCol *= floorVig;
 
-    // 丝滑融合进同源无影棚天幕（100% 零接缝、零硬边）
     col = mix(skyCol, dioramaCol, floorAlpha);
   }
 
@@ -810,10 +673,11 @@ void main() {
 `;
 
 /**
- * Issue #659：单 Draw Call 全项目通用「高端建筑电子沙盘地坪」（100% 程序化 GLSL，零外部全景照片）。
- * - 自动读取任意户型的实际 `boundsMm` 与 `PEDESTAL_BOTTOM_Y` 居中缩放，无缝适配 110㎡ / 180㎡ / 350㎡ / 500㎡ 不规则大平层与别墅；
- * - 支持 `city`（现代建筑街区电子沙盘）、`garden`（高端庄园园林电子沙盘）及 `pure`（苹果极简无影棚，0 Draw Calls）；
- * - 2D 蓝图态自动完全隐退（0 Draw Calls），360° 环绕零切痕、零拉伸发虚、零网络加载延迟。
+ * Issue #661：全项目通用「高定真 3D 售楼处实体沙盘」控制器（100% 程序化几何与 GLSL，零外部全景照片）。
+ * - 统一无影棚天幕 + 地坪基底（1 DC，1-for-1 替代纯天幕穹顶，零净增基础开销）；
+ * - `city`（城市实体沙盘）：+2~3 DC（40–56 栋真 3D 半透明磨砂白模建筑群 + 3000K 微光街灯 + 夜/暮光晕）；
+ * - `garden`（园林实体沙盘）：+5~6 DC（4 层真 3D 莫兰迪石灰华阶梯台地 + 微下沉镜面水池 + 30+ 建筑模型风白模树阵 + 16 盏庭院地灯）；
+ * - `pure`（极简苹果无影棚）与 2D 蓝图态均严格完全隐退（0 DC）。
  */
 export function createSceneSurroundings(
   compiled: CompiledFloorPlan,
@@ -837,11 +701,11 @@ export function createSceneSurroundings(
     toneMapped: false,
     uniforms: {
       uZenithColor: { value: new THREE.Color(0x05070d) },
-      uHorizonColor: { value: new THREE.Color(0x131e32) },
-      uFloorColor: { value: new THREE.Color(0x060910) },
-      uHaloColor: { value: new THREE.Color(0x263b5c) },
+      uHorizonColor: { value: new THREE.Color(0x16243d) },
+      uFloorColor: { value: new THREE.Color(0x070b14) },
+      uHaloColor: { value: new THREE.Color(0x2c456e) },
       uSunDir: { value: new THREE.Vector3(0.5, 0.6, 0.6).normalize() },
-      uHaloStrength: { value: 0.44 },
+      uHaloStrength: { value: 0.48 },
       uVignetteStrength: { value: 0.34 },
       uSkyOpacity: { value: 0 },
       uDioramaReveal: { value: 0 },
@@ -871,21 +735,30 @@ export function createSceneSurroundings(
   domeMesh.raycast = () => {};
   root.add(domeMesh);
 
+  // 真 3D 实体沙盘立体建筑/景观子层（各自严格合批/实例化，未激活模式 0 Draw Calls）
+  const cityVolumes = createCityDioramaVolumes(bounds);
+  const gardenVolumes = createGardenDioramaVolumes(bounds);
+  root.add(cityVolumes.root, gardenVolumes.root);
+
   const metadata: SceneSurroundingsMetadata = {
     kind,
-    drawCallBudget: 1,
+    // 城市：1 基底 + 3 立体（夜）= 4 DC；园林：1 基底 + 6 立体（夜）= 7 DC（严格 <= +10 DC 预算）
+    drawCallBudget: kind === 'villa_garden' ? 7 : 4,
     domeRadiusM: bounds.domeRadiusM,
     groundRadiusM: bounds.scaleRadiusM,
     groundY: bounds.groundY,
     pedestalBounds: bounds,
-    towerCount: 0,
-    treeCount: 0,
-    canopyClusterCount: 0,
+    towerCount: cityVolumes.towerCount,
+    streetLampCount: cityVolumes.lampCount,
+    terraceLayerCount: gardenVolumes.terraceLayerCount,
+    hasMirrorPool: gardenVolumes.hasMirrorPool,
+    treeCount: gardenVolumes.treeCount,
+    canopyClusterCount: gardenVolumes.treeCount * 5,
     hedgeCount: 0,
     stoneWallCount: 0,
-    bollardCount: 0,
-    towerFootprintsM: [],
-    gardenObstaclesM: [],
+    bollardCount: gardenVolumes.bollardCount,
+    towerFootprintsM: cityVolumes.towerFootprintsM,
+    gardenObstaclesM: gardenVolumes.gardenObstaclesM,
   };
 
   let initialized = false;
@@ -902,7 +775,12 @@ export function createSceneSurroundings(
     domeMesh.visible = visible;
     domeMat.uniforms.uDioramaReveal.value = safeReveal;
     domeMat.uniforms.uSkyOpacity.value = safeSkyOpacity;
-    if (!visible || style === 'pure') return;
+
+    if (!visible || style === 'pure') {
+      cityVolumes.root.visible = false;
+      gardenVolumes.root.visible = false;
+      return;
+    }
 
     const cx = params.centerX ?? bounds.centerX;
     const cz = params.centerZ ?? bounds.centerZ;
@@ -962,11 +840,29 @@ export function createSceneSurroundings(
       domeMat.uniforms.uRainFactor.value += (targetRain - domeMat.uniforms.uRainFactor.value) * a;
       domeMat.uniforms.uSnowFactor.value += (targetSnow - domeMat.uniforms.uSnowFactor.value) * a;
     }
+
+    const volParams = {
+      solar: params.solar,
+      dayWeight: weights.day,
+      sunsetWeight: weights.sunset,
+      nightWeight: weights.night,
+      nightFactor: domeMat.uniforms.uNightFactor.value as number,
+      reveal: safeReveal,
+      weatherDim: domeMat.uniforms.uWeatherDim.value as number,
+      elapsedSec: params.elapsedSec,
+      centerX: cx,
+      centerZ: cz,
+    };
+
+    cityVolumes.update({ ...volParams, visible: style === 'city' });
+    gardenVolumes.update({ ...volParams, visible: style === 'garden' });
   };
 
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    cityVolumes.dispose();
+    gardenVolumes.dispose();
     domeGeo.dispose();
     domeMat.dispose();
     root.clear();
