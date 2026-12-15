@@ -136,7 +136,11 @@ const TWIN3D_VISION_SYSTEM =
 
 /** 单次 3D 识图总超时上限（270s，低于路由 maxDuration=300s，留出解析落库与失败退款安全余量）。 */
 export const TWIN3D_VISION_TIMEOUT_MS = 270_000
-/** 已耗时超过总超时一半（135s）时不再盲目重试第二个候选模型，避免拖爆 300s 路由边界。 */
+/** 多候选时主模型（候选 0）单次硬超时上限（120s），超时即硬切备用模型避免独占全部 270s 预算。 */
+export const TWIN3D_VISION_PRIMARY_TIMEOUT_MS = 120_000
+/** 切换备用候选模型所需的最小剩余总预算（20s），不足时不再发起注定超时的回退调用。 */
+export const TWIN3D_VISION_MIN_FALLBACK_BUDGET_MS = 20_000
+/** @deprecated 保留导出兼容历史引用；现改由主候选 120s 硬切 + 最小剩余预算 20s 控制回退。 */
 export const TWIN3D_VISION_RETRY_CUTOFF_MS = Math.floor(TWIN3D_VISION_TIMEOUT_MS / 2)
 
 export type ExtractTwin3dResult = {
@@ -155,6 +159,9 @@ export async function extractTwin3dShellFromFloorplan(opts: {
   sourceHeight: number
   backdropImageUrl: string
   models?: AiModelConfig[]
+  timeoutMs?: number
+  primaryTimeoutMs?: number
+  minFallbackBudgetMs?: number
 }): Promise<ExtractTwin3dResult> {
   const models = opts.models ?? (await getVisionModels({ userId: opts.userId }))
   if (!models.length) {
@@ -180,6 +187,12 @@ export async function extractTwin3dShellFromFloorplan(opts: {
     sourceHeight: opts.sourceHeight,
   })
 
+  const totalTimeoutMs = Math.max(1, opts.timeoutMs ?? TWIN3D_VISION_TIMEOUT_MS)
+  const primaryTimeoutMs = Math.max(1, opts.primaryTimeoutMs ?? TWIN3D_VISION_PRIMARY_TIMEOUT_MS)
+  const minFallbackBudgetMs = Math.max(
+    0,
+    opts.minFallbackBudgetMs ?? TWIN3D_VISION_MIN_FALLBACK_BUDGET_MS,
+  )
   const candidates = models.slice(0, 2)
   const startedAt = Date.now()
   const totalAbortCtrl = new AbortController()
@@ -188,31 +201,87 @@ export async function extractTwin3dShellFromFloorplan(opts: {
       totalAbortCtrl.abort(
         new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
       ),
-    TWIN3D_VISION_TIMEOUT_MS,
+    totalTimeoutMs,
   )
 
   let response: Awaited<ReturnType<typeof callVision>> = null
+  let fallbackTriggered = false
   try {
     for (let i = 0; i < candidates.length; i++) {
       const elapsedMs = Date.now() - startedAt
-      if (i > 0 && elapsedMs >= TWIN3D_VISION_RETRY_CUTOFF_MS) {
-        break
-      }
-      const attemptTimeoutMs =
-        i === 0 ? TWIN3D_VISION_TIMEOUT_MS : Math.max(10_000, TWIN3D_VISION_TIMEOUT_MS - elapsedMs)
+      const remainingMs = totalTimeoutMs - elapsedMs
       const candidate = candidates[i]
-      response = await callVision({
-        images: [encoded],
-        system: TWIN3D_VISION_SYSTEM,
-        prompt,
-        models: [candidate],
-        maxTokens: isHeavyThinkingVisionModel(candidate) ? 24_000 : 8192,
-        temperature: 0.1,
-        timeoutMs: attemptTimeoutMs,
-        maxAttempts: 1,
-        signal: totalAbortCtrl.signal,
-      })
+      if (i > 0) {
+        if (totalAbortCtrl.signal.aborted || remainingMs < minFallbackBudgetMs) {
+          console.warn('[twin3d-vision] skip fallback', {
+            modelId: candidate.id,
+            remainingMs: Math.max(0, remainingMs),
+            minFallbackBudgetMs,
+            fallbackTriggered: false,
+          })
+          break
+        }
+        fallbackTriggered = true
+        console.info('[twin3d-vision] fallback switch', {
+          fromModelId: candidates[i - 1]?.id ?? null,
+          toModelId: candidate.id,
+          attempt: i + 1,
+          remainingMs,
+          fallbackTriggered: true,
+        })
+      }
+
+      const isPrimaryWithFallback = candidates.length > 1 && i === 0
+      const attemptTimeoutMs = isPrimaryWithFallback
+        ? Math.min(primaryTimeoutMs, Math.max(1, remainingMs))
+        : Math.max(1, remainingMs)
+
+      let attemptAbortCtrl: AbortController | null = null
+      let attemptTimer: ReturnType<typeof setTimeout> | null = null
+      let attemptSignal: AbortSignal = totalAbortCtrl.signal
+      if (isPrimaryWithFallback) {
+        attemptAbortCtrl = new AbortController()
+        const ctrl = attemptAbortCtrl
+        attemptTimer = setTimeout(
+          () => ctrl.abort(new DOMException('Primary vision candidate timed out', 'TimeoutError')),
+          attemptTimeoutMs,
+        )
+        attemptSignal = AbortSignal.any([totalAbortCtrl.signal, ctrl.signal])
+      }
+
+      const attemptStartedAt = Date.now()
+      try {
+        response = await callVision({
+          images: [encoded],
+          system: TWIN3D_VISION_SYSTEM,
+          prompt,
+          models: [candidate],
+          maxTokens: isHeavyThinkingVisionModel(candidate) ? 24_000 : 8192,
+          temperature: 0.1,
+          timeoutMs: attemptTimeoutMs,
+          maxAttempts: 1,
+          signal: attemptSignal,
+        })
+      } finally {
+        if (attemptTimer) clearTimeout(attemptTimer)
+      }
+
+      const attemptDurationMs = response?.durationMs ?? Date.now() - attemptStartedAt
       if (response?.text) break
+
+      const nextRemainingMs = totalTimeoutMs - (Date.now() - startedAt)
+      const willFallback =
+        i + 1 < candidates.length &&
+        !totalAbortCtrl.signal.aborted &&
+        nextRemainingMs >= minFallbackBudgetMs
+      console.warn('[twin3d-vision] candidate failed', {
+        attempt: i + 1,
+        totalCandidates: candidates.length,
+        modelId: candidate.id,
+        durationMs: attemptDurationMs,
+        primaryTimedOut: Boolean(attemptAbortCtrl?.signal.aborted),
+        willFallback,
+      })
     }
   } finally {
     clearTimeout(totalTimer)
@@ -221,7 +290,8 @@ export async function extractTwin3dShellFromFloorplan(opts: {
   if (!response?.text) {
     console.warn('[twin3d-vision] empty response', {
       models: candidates.map((m) => m.id),
-      durationMs: response?.durationMs ?? Date.now() - startedAt,
+      durationMs: Date.now() - startedAt,
+      fallbackTriggered,
     })
     throw new Twin3dGenerateError(
       `视觉模型识别超时或暂不可用，本次扣除的 ${getTwin3dGenerateCost()} 积分已全额退还，请稍后重试`,
@@ -258,6 +328,7 @@ export async function extractTwin3dShellFromFloorplan(opts: {
   console.info('[twin3d-vision] ok', {
     modelId: response.model.id,
     durationMs: response.durationMs,
+    fallbackTriggered,
     walls: shell.walls.length,
     openings: shell.openings.length,
     rooms: shell.rooms?.length ?? 0,

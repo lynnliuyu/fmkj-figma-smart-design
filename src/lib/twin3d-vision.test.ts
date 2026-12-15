@@ -38,6 +38,9 @@ import {
   extractTwin3dShellFromFloorplan,
   inspectProjectFloorplan,
   parseAndAlignTwin3dVisionResult,
+  TWIN3D_VISION_MIN_FALLBACK_BUDGET_MS,
+  TWIN3D_VISION_PRIMARY_TIMEOUT_MS,
+  TWIN3D_VISION_TIMEOUT_MS,
   Twin3dGenerateError,
   type InspectedSheetArea,
 } from '@/lib/twin3d-vision'
@@ -1102,6 +1105,7 @@ describe('twin3d-credits & twin3d-vision', () => {
     expect(infoSpy).toHaveBeenCalledWith('[twin3d-vision] ok', {
       modelId: 'gemini-4-neon',
       durationMs: 188_400,
+      fallbackTriggered: false,
       walls: 4,
       openings: 1,
       rooms: 1,
@@ -1112,6 +1116,7 @@ describe('twin3d-credits & twin3d-vision', () => {
     const loggedObj = infoSpy.mock.calls[0]?.[1] as Record<string, unknown>
     expect(Object.keys(loggedObj).sort()).toEqual([
       'durationMs',
+      'fallbackTriggered',
       'furniture',
       'modelId',
       'openings',
@@ -1121,7 +1126,7 @@ describe('twin3d-credits & twin3d-vision', () => {
       'walls',
     ])
 
-    // 快速失败（如 502 耗时 2s）会回退到第二个候选模型；首次已耗时 >= 135s 则停止重试避免拖爆 300s
+    // 多候选时：主模型仅分配 120s 硬超时预算；快速失败（如 502 耗时 2s）切入候选 1 并给足全部剩余 268s；剩余不足 20s 时安全放弃回退
     const twoModels = [
       { id: 'model-primary', name: 'Primary', enabled: true },
       { id: 'model-backup', name: 'Backup', enabled: true },
@@ -1153,12 +1158,16 @@ describe('twin3d-credits & twin3d-vision', () => {
     })
     expect(fallbackRes.modelId).toBe('model-backup')
     expect(callVisionMock).toHaveBeenCalledTimes(2)
-    expect(callVisionMock.mock.calls[0]?.[0]).toMatchObject({ timeoutMs: 270_000, maxAttempts: 1 })
+    expect(callVisionMock.mock.calls[0]?.[0]).toMatchObject({
+      timeoutMs: TWIN3D_VISION_PRIMARY_TIMEOUT_MS,
+      maxAttempts: 1,
+    })
     expect(callVisionMock.mock.calls[1]?.[0]).toMatchObject({ timeoutMs: 268_000, maxAttempts: 1 })
 
+    // 若总剩余预算已低于 20s（如已耗时 255s），跳过候选 1 直接返回 502 VISION_FAILED
     callVisionMock.mockReset()
     callVisionMock.mockImplementationOnce(async () => {
-      fakeNow += 180_000
+      fakeNow += 255_000
       return null
     })
     await expect(
@@ -1178,6 +1187,238 @@ describe('twin3d-credits & twin3d-vision', () => {
     nowSpy.mockRestore()
     infoSpy.mockRestore()
     warnSpy.mockRestore()
+  })
+
+  it('Issue #669: 主模型挂起满 120s 时由独立 attemptAbortCtrl 硬切棒到 gpt-6.3-astra 并给足约 150s 剩余预算', async () => {
+    expect(TWIN3D_VISION_TIMEOUT_MS).toBe(270_000)
+    expect(TWIN3D_VISION_PRIMARY_TIMEOUT_MS).toBe(120_000)
+    expect(TWIN3D_VISION_MIN_FALLBACK_BUDGET_MS).toBe(20_000)
+
+    const inspected = inspectProjectFloorplan(makeRealFloorplanScene())
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const validVisionText = JSON.stringify({
+      outerBoundsNorm: { west: 0.24, east: 0.78, north: 0.11, south: 0.86 },
+      walls: [
+        { id: 'W1', start: [0, 0], end: [8000, 0], type: 'exterior' },
+        { id: 'W2', start: [8000, 0], end: [8000, 6000], type: 'exterior' },
+        { id: 'W3', start: [8000, 6000], end: [0, 6000], type: 'exterior' },
+        { id: 'W4', start: [0, 6000], end: [0, 0], type: 'exterior' },
+      ],
+      openings: [{ id: 'OP1', wallId: 'W1', type: 'standard_window', offsetAlongWall: 3000 }],
+      rooms: [
+        {
+          id: 'R1',
+          name: '客厅',
+          type: 'living',
+          polygon: [
+            [200, 200],
+            [7800, 200],
+            [7800, 5800],
+            [200, 5800],
+          ],
+        },
+      ],
+      furniture: [],
+    })
+    const twoCandidates = [
+      { id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true },
+      { id: 'gpt-6.3-astra', name: 'GPT 6.3 Astra', enabled: true },
+    ] as never[]
+
+    vi.useFakeTimers()
+    try {
+      callVisionMock.mockReset()
+      let primarySignal: AbortSignal | undefined
+      let backupSignal: AbortSignal | undefined
+      callVisionMock
+        .mockImplementationOnce(
+          (args: { signal?: AbortSignal }) =>
+            new Promise((resolve) => {
+              primarySignal = args.signal
+              args.signal?.addEventListener('abort', () => resolve(null), { once: true })
+            }),
+        )
+        .mockImplementationOnce(async (args: { signal?: AbortSignal }) => {
+          backupSignal = args.signal
+          return {
+            text: validVisionText,
+            usage: null,
+            model: { id: 'gpt-6.3-astra', name: 'GPT 6.3 Astra', enabled: true },
+            durationMs: 6_200,
+          }
+        })
+
+      const task = extractTwin3dShellFromFloorplan({
+        userId: 'u1',
+        sheet: inspected.sheet!,
+        areas: [],
+        imageBuffer: Buffer.from('fake-png'),
+        sourceWidth: 2400,
+        sourceHeight: 1600,
+        backdropImageUrl: '/api/media/file/sheet-real-apt.png',
+        models: twoCandidates,
+      })
+
+      await vi.advanceTimersByTimeAsync(119_999)
+      expect(callVisionMock).toHaveBeenCalledTimes(1)
+      expect(primarySignal?.aborted).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(1)
+      const res = await task
+
+      expect(primarySignal?.aborted).toBe(true)
+      expect(backupSignal?.aborted).toBe(false)
+      expect(callVisionMock).toHaveBeenCalledTimes(2)
+      expect(callVisionMock.mock.calls[0]?.[0]).toMatchObject({
+        models: [twoCandidates[0]],
+        timeoutMs: 120_000,
+        maxAttempts: 1,
+      })
+      expect(callVisionMock.mock.calls[1]?.[0]).toMatchObject({
+        models: [twoCandidates[1]],
+        timeoutMs: 150_000,
+        maxAttempts: 1,
+      })
+      expect(res.modelId).toBe('gpt-6.3-astra')
+      expect(res.shell.walls).toHaveLength(4)
+      expect(res.shell.rooms).toHaveLength(1)
+
+      expect(warnSpy).toHaveBeenCalledWith('[twin3d-vision] candidate failed', {
+        attempt: 1,
+        totalCandidates: 2,
+        modelId: 'gemini-4-neon',
+        durationMs: 120_000,
+        primaryTimedOut: true,
+        willFallback: true,
+      })
+      expect(infoSpy).toHaveBeenCalledWith('[twin3d-vision] fallback switch', {
+        fromModelId: 'gemini-4-neon',
+        toModelId: 'gpt-6.3-astra',
+        attempt: 2,
+        remainingMs: 150_000,
+        fallbackTriggered: true,
+      })
+      expect(infoSpy).toHaveBeenCalledWith(
+        '[twin3d-vision] ok',
+        expect.objectContaining({
+          modelId: 'gpt-6.3-astra',
+          durationMs: 6_200,
+          fallbackTriggered: true,
+        }),
+      )
+      // 严禁在结构化日志中输出图片 base64 或密钥字段
+      const allLogged = JSON.stringify([...warnSpy.mock.calls, ...infoSpy.mock.calls])
+      expect(allLogged).not.toContain('data:image')
+      expect(allLogged).not.toContain('apiKey')
+
+      // 单候选时仍享受完整 270s 预算，120s 不会提前中断
+      callVisionMock.mockReset()
+      let singleSignal: AbortSignal | undefined
+      callVisionMock.mockImplementationOnce(
+        (args: { signal?: AbortSignal }) =>
+          new Promise((resolve) => {
+            singleSignal = args.signal
+            setTimeout(
+              () =>
+                resolve({
+                  text: validVisionText,
+                  usage: null,
+                  model: { id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true },
+                  durationMs: 180_000,
+                }),
+              180_000,
+            )
+          }),
+      )
+      const singleTask = extractTwin3dShellFromFloorplan({
+        userId: 'u1',
+        sheet: inspected.sheet!,
+        areas: [],
+        imageBuffer: Buffer.from('fake-png'),
+        sourceWidth: 2400,
+        sourceHeight: 1600,
+        backdropImageUrl: '/api/media/file/sheet-real-apt.png',
+        models: [twoCandidates[0]],
+      })
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(singleSignal?.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(60_000)
+      const singleRes = await singleTask
+      expect(singleRes.modelId).toBe('gemini-4-neon')
+      expect(callVisionMock.mock.calls[0]?.[0]).toMatchObject({ timeoutMs: 270_000 })
+    } finally {
+      vi.useRealTimers()
+      infoSpy.mockRestore()
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('Issue #669: 真实定时器短超时注入验证主备硬切棒与定时器清理', async () => {
+    const inspected = inspectProjectFloorplan(makeRealFloorplanScene())
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const validVisionText = JSON.stringify({
+      outerBoundsNorm: { west: 0.24, east: 0.78, north: 0.11, south: 0.86 },
+      walls: [
+        { id: 'W1', start: [0, 0], end: [8000, 0], type: 'exterior' },
+        { id: 'W2', start: [8000, 0], end: [8000, 6000], type: 'exterior' },
+        { id: 'W3', start: [8000, 6000], end: [0, 6000], type: 'exterior' },
+        { id: 'W4', start: [0, 6000], end: [0, 0], type: 'exterior' },
+      ],
+      openings: [{ id: 'OP1', wallId: 'W1', type: 'standard_window', offsetAlongWall: 3000 }],
+      rooms: [
+        {
+          id: 'R1',
+          name: '客厅',
+          type: 'living',
+          polygon: [
+            [200, 200],
+            [7800, 200],
+            [7800, 5800],
+            [200, 5800],
+          ],
+        },
+      ],
+      furniture: [],
+    })
+    callVisionMock.mockReset()
+    callVisionMock
+      .mockImplementationOnce(
+        (args: { signal?: AbortSignal }) =>
+          new Promise((resolve) => {
+            args.signal?.addEventListener('abort', () => resolve(null), { once: true })
+          }),
+      )
+      .mockResolvedValueOnce({
+        text: validVisionText,
+        usage: null,
+        model: { id: 'gpt-6.3-astra', name: 'GPT 6.3 Astra', enabled: true },
+        durationMs: 12,
+      })
+    try {
+      const res = await extractTwin3dShellFromFloorplan({
+        userId: 'u1',
+        sheet: inspected.sheet!,
+        areas: [],
+        imageBuffer: Buffer.from('fake-png'),
+        sourceWidth: 2400,
+        sourceHeight: 1600,
+        backdropImageUrl: '/api/media/file/sheet-real-apt.png',
+        models: [
+          { id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true } as never,
+          { id: 'gpt-6.3-astra', name: 'GPT 6.3 Astra', enabled: true } as never,
+        ],
+        timeoutMs: 500,
+        primaryTimeoutMs: 30,
+        minFallbackBudgetMs: 20,
+      })
+      expect(res.modelId).toBe('gpt-6.3-astra')
+      expect(callVisionMock).toHaveBeenCalledTimes(2)
+    } finally {
+      infoSpy.mockRestore()
+      warnSpy.mockRestore()
+    }
   })
 
   it('固化 3 份线上真实 gemini-4-neon 响应夹具（有/无 2D areas 均零丢失通过解析、校验与 3D 编译）', () => {

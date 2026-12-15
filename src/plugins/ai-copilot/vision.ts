@@ -36,21 +36,35 @@ export async function readSseData(
     const data = trimmed.replace(/^data:\s*/, '')
     if (data && data !== '[DONE]') onData(data)
   }
-  while (true) {
-    if (opts.signal?.aborted) {
-      await reader.cancel().catch(() => null)
-      break
-    }
-    const { done, value } = await reader.read()
-    if (done) break
-    opts.onChunk?.()
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split('\n')
-    buffer = lines.pop() ?? ''
-    for (const line of lines) emitLine(line)
+  const onAbort = () => {
+    void reader.cancel().catch(() => null)
   }
-  buffer += decoder.decode()
-  if (buffer.trim()) emitLine(buffer)
+  if (opts.signal?.aborted) {
+    await reader.cancel().catch(() => null)
+    return
+  }
+  opts.signal?.addEventListener('abort', onAbort, { once: true })
+  try {
+    while (true) {
+      if (opts.signal?.aborted) {
+        await reader.cancel().catch(() => null)
+        break
+      }
+      const { done, value } = await reader.read()
+      if (done || opts.signal?.aborted) break
+      opts.onChunk?.()
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const line of lines) emitLine(line)
+    }
+    if (!opts.signal?.aborted) {
+      buffer += decoder.decode()
+      if (buffer.trim()) emitLine(buffer)
+    }
+  } finally {
+    opts.signal?.removeEventListener('abort', onAbort)
+  }
 }
 
 export type VisionCallResult<T extends VisionCapableModelEntry = VisionCapableModelEntry> = {
@@ -64,7 +78,8 @@ const modelText = (m: VisionCapableModelEntry) => `${m.id} ${m.apiModel} ${m.nam
 
 /** 思考链可能占满输出预算，识图必须留出足够的正文空间。 */
 export const isHeavyThinkingVisionModel = (model: VisionCapableModelEntry) =>
-  Boolean(model.reasoning) || /gemini-?4|\bneon\b/.test(modelText(model))
+  Boolean(model.reasoning) ||
+  /gemini-?4|\bneon\b|gpt-?[56]|(?:^|[^a-z])(?:astra|sol)(?:$|[^a-z])/.test(modelText(model))
 
 /**
  * 可用的视觉模型（已启用、可识图、已配置密钥），按能力从高到低。
@@ -218,8 +233,13 @@ export async function callVision<
               // 忽略不完整的行
             }
           },
-          { onChunk: touchTimer },
+          { signal, onChunk: touchTimer },
         )
+      }
+      if (signal.aborted) {
+        if (opts.signal?.aborted) return null
+        console.warn('[vision] aborted mid-stream', model.id)
+        continue
       }
       if (!text.trim()) {
         console.warn('[vision] empty response', model.id)
