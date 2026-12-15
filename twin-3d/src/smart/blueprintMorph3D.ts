@@ -48,7 +48,9 @@ const NO_RAYCAST = () => {};
 const DEFAULT_ENTER_DURATION_SEC = 1.95, DEFAULT_EXIT_DURATION_SEC = 1.38, HERO_PLAN_LANDSCAPE_LIFT = 0.06;
 const PLAN_UV_VERT = `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`;
 const NORM_SHEET_FRAG = `uniform sampler2D uMap;uniform float uOpacity,uLodBias;varying vec2 vUv;
-void main(){vec4 t=texture2D(uMap,vUv,uLodBias);float a=t.a*uOpacity;if(a<0.004)discard;gl_FragColor=vec4(t.rgb,a);#include <colorspace_fragment>}`;
+void main(){vec4 t=texture2D(uMap,vUv,uLodBias);float a=t.a*uOpacity;if(a<0.004)discard;gl_FragColor=vec4(t.rgb,a);
+#include <colorspace_fragment>
+}`;
 
 export function computeHeroPlanCameraHeight(spanM: number, aspect: number, fovDeg = 24): number {
   const safeAspect = Math.max(0.38, aspect), isPortrait = safeAspect < 0.92;
