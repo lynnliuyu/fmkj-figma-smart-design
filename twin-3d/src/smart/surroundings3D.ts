@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, mm, smoothstep } from '../core/geometryUtils';
 import type { CompiledFloorPlan, StudioTheme, WeatherType } from '../core/types';
-import { PEDESTAL_BOTTOM_Y } from './sandboxPedestal3D';
+import { PEDESTAL_BOTTOM_Y, PEDESTAL_DECK_MARGIN_M } from './sandboxPedestal3D';
 import type { PhysicalSolarLighting } from './solarLighting';
 
 export type BackdropStyle = 'pure' | 'city' | 'garden';
@@ -15,6 +15,25 @@ export interface BackdropTimeWeights {
   day: number;
   sunset: number;
   night: number;
+}
+
+export interface GroundedPanoramaCalibration {
+  /** 2:1 360° 全景水平方位角偏移（弧度），确保默认 3/4 主视角正对最出片核心地标 */
+  yawOffsetRad: number;
+  /** GroundedSkybox 平坦地坪解析映射的虚拟拍摄机位高度（米，基准 110㎡ 尺度） */
+  virtualHeightM: number;
+  /** 3/4 俯视视角下上半球天际线的垂直取景倍率（保持接近 1:1 自然建筑比例，平视时回归 1.0） */
+  skyVerticalScale: number;
+  /** 天际线起始采样仰角微调（弧度，用于精确贴合河岸/湖面并避开近景杂物） */
+  skyBaseElevRad: number;
+  /** 整体影调曝光系数，保证 3D 玻璃建筑稳居视觉绝对主角 */
+  exposure: number;
+  /** 天际线/高空额外压暗系数（避免夜景强泛光老建筑过曝抢戏） */
+  skyExposure: number;
+  /** 外围地面压暗系数（夜景适度压暗凸显 3D 室内暖光） */
+  groundAttenuation: number;
+  /** 夜景地面适度降饱和系数（0..1，避免泛黄路灯地面抢戏） */
+  groundDesat: number;
 }
 
 export type SceneSurroundingsKind = 'none' | 'city_skyline' | 'villa_garden';
@@ -65,10 +84,96 @@ export interface SceneSurroundingsController {
 }
 
 const VALID_BACKDROP_STYLES = new Set<string>(BACKDROP_STYLES);
+const TWO_PI = Math.PI * 2;
+/** 默认 3/4 主视角（azimuth ≈ 36°）背景正中对应的未偏移 u 值：atan2(-cos36°, -sin36°)/(2π)+0.5 ≈ 0.15 */
+const DEFAULT_HERO_BG_RAW_U = 0.15;
+
+const yawRadForTargetU = (targetU: number): number => (targetU - DEFAULT_HERO_BG_RAW_U) * TWO_PI;
 
 export const PANORAMA_DOME_RADIUS_M = 118;
 export const PANORAMA_GROUND_RADIUS_M = 28;
 export const PANORAMA_GROUND_Y = PEDESTAL_BOTTOM_Y - 0.008;
+export const GROUNDED_EYE_LEVEL_RADIUS_M = 104;
+
+/**
+ * 6 套 Poly Haven CC0 真拍 2560×1280 2:1 360° 全景球场景标定参数（Issue #657）：
+ * - 平坦欧氏 GroundedSkybox 地面映射（0 鱼眼小星球弯曲）+ 水平笔直天际线无缝融合；
+ * - 每张全景按实际地标水平坐标 `u` 精确计算 `yawOffsetRad`，保证默认 3/4 主视角正对最美天际线/湖景/晚霞/皓月。
+ */
+export const GROUNDED_PANORAMA_CALIBRATION: Readonly<
+  Record<Exclude<BackdropStyle, 'pure'>, Readonly<Record<BackdropTimeSlot, GroundedPanoramaCalibration>>>
+> = {
+  city: {
+    // canary_wharf：正对 One Canada Square 与现代弧形玻璃幕墙摩天大楼群 + 顶部蓝天留白（u≈0.31）+ 笔直花岗岩广场
+    day: {
+      yawOffsetRad: yawRadForTargetU(0.31),
+      virtualHeightM: 4.8,
+      skyVerticalScale: 1.95,
+      skyBaseElevRad: 0.08,
+      exposure: 0.96,
+      skyExposure: 0.98,
+      groundAttenuation: 0.96,
+      groundDesat: 0.05,
+    },
+    // shanghai_riverside：现代跨河景观桥（左肩）+ 暖金落日长空（右肩，u≈0.52）+ 开阔滨江石材广场
+    sunset: {
+      yawOffsetRad: yawRadForTargetU(0.51),
+      virtualHeightM: 4.6,
+      skyVerticalScale: 1.55,
+      skyBaseElevRad: 0.0,
+      exposure: 0.95,
+      skyExposure: 0.96,
+      groundAttenuation: 0.88,
+      groundDesat: 0.08,
+    },
+    // shanghai_bund：左肩完整东方明珠（u≈0.585）+ 右肩陆家嘴三件套（u≈0.655）对称构图（u≈0.625）+ 沉稳暗夜外滩广场
+    night: {
+      yawOffsetRad: yawRadForTargetU(0.625),
+      virtualHeightM: 4.8,
+      skyVerticalScale: 1.65,
+      skyBaseElevRad: 0.025,
+      exposure: 0.86,
+      skyExposure: 0.76,
+      groundAttenuation: 0.5,
+      groundDesat: 0.34,
+    },
+  },
+  garden: {
+    // limpopo_golf_course：高尔夫庄园绿茵草坪 + 镜面静谧湖泊（u≈0.64）与远林云天晴昼
+    day: {
+      yawOffsetRad: yawRadForTargetU(0.64),
+      virtualHeightM: 5.2,
+      skyVerticalScale: 1.45,
+      skyBaseElevRad: -0.09,
+      exposure: 0.96,
+      skyExposure: 0.98,
+      groundAttenuation: 0.95,
+      groundDesat: 0.04,
+    },
+    // sunset_fairway：私家庄园绿茵球道（H=5.8 隐藏近处标桩）+ 桃金紫霞落日长空与远池倒影（u≈0.63）
+    sunset: {
+      yawOffsetRad: yawRadForTargetU(0.63),
+      virtualHeightM: 5.8,
+      skyVerticalScale: 1.65,
+      skyBaseElevRad: -0.02,
+      exposure: 0.95,
+      skyExposure: 0.96,
+      groundAttenuation: 0.86,
+      groundDesat: 0.06,
+    },
+    // moonlit_golf：完整皓月（u≈0.555, v≈0.723）落于左上开阔夜空 + 剪影大树与林间暖黄灯火（u≈0.62..0.78）+ 静谧月色草坪
+    night: {
+      yawOffsetRad: yawRadForTargetU(0.58),
+      virtualHeightM: 5.2,
+      skyVerticalScale: 3.65,
+      skyBaseElevRad: 0.02,
+      exposure: 0.84,
+      skyExposure: 0.86,
+      groundAttenuation: 0.56,
+      groundDesat: 0.18,
+    },
+  },
+};
 
 export function parseBackdropStyle(raw: unknown, fallback: BackdropStyle = 'pure'): BackdropStyle {
   if (typeof raw === 'string') {
@@ -96,9 +201,9 @@ export function resolveBackdropAssetUrl(
 
 /**
  * 连续日照时段跨图融合权重（day + sunset + night = 1）：
- * - 08:30 ~ 16:00：纯日间清透平视底图；
- * - 05:30 ~ 08:30（晨曦）与 16:00 ~ 19:30（黄昏）：柔和融入暖金暮色过渡图；
- * - 19:30 ~ 05:30（夜景）：静谧低饱和黑曜石夜景平视底图。
+ * - 08:30 ~ 16:00：纯日间清透全景球；
+ * - 05:30 ~ 08:30（晨曦）与 16:00 ~ 19:30（黄昏）：柔和融入暖金暮色过渡全景球；
+ * - 19:30 ~ 05:30（夜景）：静谧低饱和夜景全景球。
  */
 export function computeBackdropTimeWeights(solarHour: number, theme?: StudioTheme): BackdropTimeWeights {
   const h = Number.isFinite(solarHour)
@@ -132,13 +237,43 @@ export function computeBackdropTimeWeights(solarHour: number, theme?: StudioThem
 /**
  * 计算 360° 全景穹顶的自适应水平线仰角（弧度）：
  * - 低仰角平视环绕（cameraPitch ≈ 0°）：地平线严格贴合真实水平面 0°；
- * - 黄金俯视轴测（cameraPitch ≈ -36.7°）：将远景天际线优雅锚定在建筑左右肩后方（~ -32.5°），
- *   水平 360° 环绕时高度恒定，让远方城市楼宇/园林树影与天空随镜头真实 360° 同步环绕移动。
+ * - 黄金俯视轴测（cameraPitch ≈ -36.7°）：将水平笔直地平线优雅锚定在建筑肩后（~ -32.4°）。
  */
 export function computeSurroundHorizonElevRad(cameraPitchRad: number): number {
   const safePitch = Number.isFinite(cameraPitchRad) ? clamp(cameraPitchRad, -1.35, 0.25) : -0.64;
   const pitchRatio = smoothstep(-0.06, -0.46, safePitch);
-  return clamp(safePitch * 0.88 * pitchRatio, -0.58, 0);
+  return clamp(safePitch * 0.92 * pitchRatio, -0.59, 0);
+}
+
+/**
+ * 纯函数：计算平坦 GroundedSkybox 接地投影在当前相机俯仰与建筑尺度下的有效参数。
+ * - 平视/低角度环绕（cameraPitch >= -0.08 rad）：退化为标准 Three.js GroundedSkybox（地平线严格 0°，skyVerticalScale = 1.0）；
+ * - 默认 3/4 俯视主视角（cameraPitch ≈ -0.64 rad）：建筑周边保持 100% 笔直平坦的石材广场/绿茵草坪接地，
+ *   建筑肩后无缝衔接水平笔直的 360° 摩天大楼天际线 / 湖面树林 / 晚霞与皓月夜空（彻底消除小星球鱼眼弯曲）。
+ */
+export function computeGroundedProjectionParams(params: {
+  cameraPitchRad: number;
+  houseScale: number;
+  baseVirtualHeightM: number;
+  baseSkyVerticalScale: number;
+  baseSkyBaseElevRad: number;
+}): {
+  virtualHeightM: number;
+  horizonShiftRad: number;
+  skyVerticalScale: number;
+  skyBaseElevRad: number;
+  horizonRadiusM: number;
+  heroBlend: number;
+} {
+  const safePitch = Number.isFinite(params.cameraPitchRad) ? clamp(params.cameraPitchRad, -1.35, 0.25) : -0.64;
+  const safeScale = Math.max(0.75, Number.isFinite(params.houseScale) ? params.houseScale : 1);
+  const heroBlend = smoothstep(-0.08, -0.52, safePitch);
+  const horizonShiftRad = computeSurroundHorizonElevRad(safePitch);
+  const virtualHeightM = params.baseVirtualHeightM * safeScale;
+  const skyVerticalScale = 1 + (params.baseSkyVerticalScale - 1) * heroBlend;
+  const skyBaseElevRad = params.baseSkyBaseElevRad * heroBlend;
+  const horizonRadiusM = GROUNDED_EYE_LEVEL_RADIUS_M;
+  return { virtualHeightM, horizonShiftRad, skyVerticalScale, skyBaseElevRad, horizonRadiusM, heroBlend };
 }
 
 /** 保持兼容导出：按户型标识解析推荐环境类型 */
@@ -152,7 +287,7 @@ export function resolveSurroundingsKind(compiled: CompiledFloorPlan): SceneSurro
 /**
  * 纯函数：统一计算 2D 态纯净隐退与 2D→3D 同步柔和浮现因子（0..1）：
  * - 纯 2D 模式或 `heroProgress < 0.16` 严格返回 0（100% 隐退，4K 蓝图绝对纯净）；
- * - 随 2D→3D 生长过程平滑浮现融入 3D 360° 环绕立体环境。
+ * - 随 2D→3D 生长过程平滑浮现融入 3D 360° 接地实景球面环境。
  */
 export function computeSurroundingsReveal(params: {
   isHeroScrub: boolean;
@@ -177,13 +312,13 @@ export function computeSurroundingsReveal(params: {
 }
 
 // ============================================================================
-// 一体化 1-Draw-Call 3D 360° 环绕立体全景穹顶 + 解析接地柔雾台面着色器
-// - 水平方位角 az = atan(viewDir.z, viewDir.x) 严格锁定世界 3D 坐标：镜头围绕房子 360° 转动时
-//   远方城市天际线 / 园林远景、天空渐变与落日辉晕 1:1 真实同步环绕；
-// - 解析射线-平面相交（y = PEDESTAL_BOTTOM_Y - 0.008）：建筑台座周边形成真实 3D 透视接地哑光地坪，
-//   径向柔和羽化消隐进远景雾色，彻底消除 2D 海报硬地平线切痕与 Z-fighting，且相比纯天空穹顶 0 新增 Draw Call！
+// Issue #657: 1-Draw-Call 标准平坦 GroundedSkybox 2:1 真 360° 全景球 + 水平笔直天际线着色器
+// - 彻底废除旧 16:9 镜像拼接与小星球弧弯；直接使用 2560×1280 2:1 Poly Haven CC0 实拍全景球；
+// - 下半幅：纯欧氏平坦地坪解析求交（y = PEDESTAL_BOTTOM_Y - 0.008），地砖/木栈道/草坪透视笔直、世界 XZ 1:1 锁定；
+// - 上半幅：水平笔直、竖直挺拔的 360° 城市天际线 / 湖景树林 / 晚霞 / 皓月夜空，0 鱼眼弧弯、0 裁剪、0 Mipmap 接缝；
+// - 精确矩形建筑底座接触阴影 AO + 夜景克制影调收敛，让 3D 玻璃房子稳居视觉绝对主角！
 // ============================================================================
-const SURROUND_UNIFIED_VERT = /* glsl */ `
+const SURROUND_GROUNDED_VERT = /* glsl */ `
 varying vec3 vWorldPos;
 
 void main() {
@@ -193,156 +328,155 @@ void main() {
 }
 `;
 
-const SURROUND_UNIFIED_FRAG = /* glsl */ `
+const SURROUND_GROUNDED_FRAG = /* glsl */ `
 uniform sampler2D uPanoDay;
 uniform sampler2D uPanoSunset;
 uniform sampler2D uPanoNight;
 uniform float uDayWeight;
 uniform float uSunsetWeight;
 uniform float uNightWeight;
+uniform float uYawDay;
+uniform float uYawSunset;
+uniform float uYawNight;
 uniform float uHasTexture;
 uniform float uOpacity;
-uniform float uHorizonElev;
-uniform float uAzimuthOffset;
 uniform float uGroundY;
 uniform vec2 uCenterXZ;
-uniform float uInnerRadius;
-uniform float uTime;
+uniform vec2 uPedestalHalfXZ;
+uniform float uVirtualHeight;
+uniform float uHorizonShift;
+uniform float uSkyVerticalScale;
+uniform float uSkyBaseElev;
+uniform float uHeroBlend;
+uniform float uExposure;
+uniform float uSkyExposure;
+uniform float uGroundAttenuation;
+uniform float uGroundDesat;
 uniform float uNightFactor;
-uniform float uStarStrength;
-uniform float uHaloStrength;
-uniform vec3 uSunDir;
+uniform float uWeatherDim;
+uniform float uSnowFactor;
 uniform vec3 uZenithColor;
 uniform vec3 uHorizonMistColor;
 uniform vec3 uGroundColor;
-uniform vec3 uNearTintColor;
-uniform vec3 uHaloColor;
 
 varying vec3 vWorldPos;
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(234.34, 435.345));
-  p += dot(p, p + 34.23);
-  return fract(p.x * p.y);
+const float PI = 3.14159265359;
+const float HALF_PI = 1.57079632679;
+const float TWO_PI = 6.28318530718;
+
+/**
+ * 标准 2:1 等距柱状投影无接缝采样：
+ * 对正负 X 半空间分别计算连续 atan，消除 WebGL Mipmap 在 u=0/1 接缝处的 dFdx 跳变裂纹。
+ */
+vec3 sampleEquirectSeamless(sampler2D tex, vec2 dirXZ, float elev, float yawOffset) {
+  float c = cos(yawOffset);
+  float s = sin(yawOffset);
+  vec2 rd = vec2(dirXZ.x * c - dirXZ.y * s, dirXZ.x * s + dirXZ.y * c);
+  float v = clamp(elev / PI + 0.5, 0.002, 0.998);
+  float uPos = atan(rd.y, rd.x) / TWO_PI + 0.5;
+  float uNeg = atan(-rd.y, -rd.x) / TWO_PI + 1.0;
+  vec3 cPos = texture2D(tex, vec2(uPos, v)).rgb;
+  vec3 cNeg = texture2D(tex, vec2(uNeg, v)).rgb;
+  return rd.x >= 0.0 ? cPos : cNeg;
 }
 
-vec3 samplePano(vec2 uv) {
-  vec3 cDay = texture2D(uPanoDay, uv).rgb;
-  vec3 cSet = texture2D(uPanoSunset, uv).rgb;
-  vec3 cNgt = texture2D(uPanoNight, uv).rgb;
-  return cDay * uDayWeight + cSet * uSunsetWeight + cNgt * uNightWeight;
-}
-
-vec3 sampleStarField(vec2 sphUv, float scale, float threshold, float brightness, float t) {
-  vec2 gv = sphUv * scale;
-  vec2 id = floor(gv);
-  vec2 f = fract(gv) - 0.5;
-  float rnd = hash21(id);
-  if (rnd < threshold) return vec3(0.0);
-  float a = hash21(id + vec2(17.3, 9.1));
-  float b = hash21(id + vec2(43.7, 29.4));
-  vec2 off = (vec2(a, b) - 0.5) * 0.6;
-  float d = length(f - off);
-  float r = mix(0.018, 0.038, (rnd - threshold) / (1.0 - threshold));
-  float core = smoothstep(r, r * 0.14, d);
-  float tw = 0.76 + 0.24 * sin(t * (0.4 + a * 0.7) + b * 6.2831853);
-  vec3 tint = mix(vec3(0.84, 0.92, 1.0), vec3(1.0, 0.95, 0.86), b);
-  return tint * core * tw * brightness;
+vec3 sampleBlendedPanorama(vec2 dirXZ, float elev) {
+  vec3 col = vec3(0.0);
+  if (uDayWeight > 0.002) {
+    col += sampleEquirectSeamless(uPanoDay, dirXZ, elev, uYawDay) * uDayWeight;
+  }
+  if (uSunsetWeight > 0.002) {
+    col += sampleEquirectSeamless(uPanoSunset, dirXZ, elev, uYawSunset) * uSunsetWeight;
+  }
+  if (uNightWeight > 0.002) {
+    col += sampleEquirectSeamless(uPanoNight, dirXZ, elev, uYawNight) * uNightWeight;
+  }
+  return col;
 }
 
 void main() {
   if (uOpacity <= 0.004) discard;
 
-  // 真实 3D 观察射线（世界坐标锁定：镜头围绕房子 360° 旋转时远景城市/园林 1:1 真实环绕移动）
   vec3 viewDir = normalize(vWorldPos - cameraPosition);
   float rayElev = asin(clamp(viewDir.y, -1.0, 1.0));
+  vec2 rayXZ = normalize(viewDir.xz + vec2(1e-6, 0.0));
 
-  // 360° 镜像无缝水平映射：2 个完整镜像周期（每 90° 横贯完整远景，全 360° 零拼缝）
-  float az = atan(viewDir.z, viewDir.x) / 6.28318530718 + 0.5 + uAzimuthOffset;
-  float rep = fract(az * 2.0);
-  float uMirror = 1.0 - abs(rep * 2.0 - 1.0);
-  float u = mix(0.016, 0.984, uMirror);
-
-  // 垂直映射：WebP 天际线（v ≈ 0.46）锚定于 uHorizonElev，建筑左右上肩清晰呈现远景楼宇/树影
-  float relElev = rayElev - uHorizonElev;
-  float v = clamp(0.46 + relElev / 0.42, 0.018, 0.982);
-
-  // 纹理异步解码前的零闪烁物理渐变兜底
-  vec3 fallbackUpper = mix(uHorizonMistColor, uZenithColor, smoothstep(0.0, 0.36, relElev));
-  vec3 fallbackCol = mix(uGroundColor, fallbackUpper, smoothstep(-0.12, 0.05, relElev));
-  vec3 col = mix(fallbackCol, samplePano(vec2(u, v)), uHasTexture);
-
-  // 1. 地平线接触缝极柔空气微雾（精准羽化 WebP 下沿接缝而不遮暗上方城市楼宇与园林树冠）
-  float seamMist = exp(-pow((relElev + 0.036) / 0.052, 2.0));
-  col = mix(col, uHorizonMistColor, seamMist * mix(0.22, 0.16, uNightFactor));
-
-  // 2. 下半球远景平滑过渡至哑光地坪基色
-  float lowerFar = smoothstep(-0.045, -0.25, relElev);
-  col = mix(col, uGroundColor, lowerFar * 0.86);
-
-  // 3. 顶部高穹顶自然融进物理天顶天光色（避免大仰角触及纹理边缘）
-  float highSky = smoothstep(0.25, 0.56, relElev);
-  col = mix(col, uZenithColor, highSky * 0.68);
-
-  // 3b. 暗夜远景暖金散景微提亮（凸显高层窗外克制万家灯火层次，不抢主角建筑）
-  if (uNightFactor > 0.25) {
-    float skylineBand = exp(-pow((relElev - 0.015) / 0.085, 2.0));
-    col *= 1.0 + skylineBand * 0.22 * uNightFactor;
-  }
-
-  // 4. 真实太阳方位 360° 方向性天光辉晕（随世界方位锁定，环绕一周光影方位真实变化）
-  vec3 sunDir = normalize(uSunDir);
-  vec2 dirXZ = normalize(viewDir.xz + vec2(1e-5, 0.0));
-  vec2 sunXZ = normalize(sunDir.xz + vec2(1e-5, 0.0));
-  float sunAz = max(0.0, dot(dirXZ, sunXZ));
-  float sunAlign = max(0.0, dot(viewDir, sunDir));
-  float horizonGlow = exp(-pow((relElev - 0.04) / 0.13, 2.0)) * pow(sunAz, 2.6);
-  float directGlow = pow(sunAlign, 10.0) * smoothstep(-0.06, 0.16, relElev);
-  col += uHaloColor * (horizonGlow * 0.38 + directGlow * 0.22) * uHaloStrength;
-
-  // 5. 晴朗暗夜天穹极克制微星（世界方向锁定）
-  float starMask = uStarStrength * smoothstep(0.09, 0.30, relElev);
-  if (starMask > 0.005) {
-    float lon = atan(viewDir.z, viewDir.x) * 0.15915494 + 0.5;
-    float lat = asin(clamp(viewDir.y, -1.0, 1.0)) * 0.31830989 + 0.5;
-    col += sampleStarField(vec2(lon * 2.0, lat), 94.0, 0.972, 0.26, uTime) * starMask;
-  }
-
-  // 6. 解析 3D 接地延展台面（与房子底座底面 y = PEDESTAL_BOTTOM_Y - 0.008 严格齐平）
-  //    仅覆盖建筑台座周边近景（r < 2.25 * innerRadius），向外柔雾平滑消隐进 360° 远景地平线，
-  //    绝不遮挡上方城市楼宇/园林远景，且 0 Z-fighting、0 额外 Draw Call！
-  if (viewDir.y < -0.002) {
+  // 1. 纯平坦 GroundedSkybox 解析地坪求交（y = PEDESTAL_BOTTOM_Y - 0.008）
+  vec2 floorXZ = rayXZ;
+  float floorElev = -0.002;
+  float boxDist = 999.0;
+  float hitGround = 0.0;
+  if (viewDir.y < -0.0005) {
     float tPlane = (uGroundY - cameraPosition.y) / viewDir.y;
-    if (tPlane > 0.0 && tPlane < 110.0) {
+    if (tPlane > 0.0) {
       vec3 hitPos = cameraPosition + viewDir * tPlane;
       vec2 localXZ = hitPos.xz - uCenterXZ;
-      float gDist = length(localXZ);
-      float groundMask = 1.0 - smoothstep(uInnerRadius * 1.02, uInnerRadius * 2.12, gDist);
-      groundMask = groundMask * groundMask;
-
-      if (groundMask > 0.002) {
-        float nearT = 1.0 - smoothstep(uInnerRadius * 0.68, uInnerRadius * 1.9, gDist);
-        vec3 gCol = mix(uGroundColor, uNearTintColor, nearT * 0.45);
-        gCol = mix(gCol, uHorizonMistColor, (1.0 - groundMask) * 0.28);
-
-        // 世界坐标锁定微哑光石材肌理（旋转镜头时地面与底座 1:1 真实相对位移）
-        vec2 tileP = localXZ * 0.55;
-        float grain = hash21(floor(tileP * 11.0)) * 0.5 + hash21(floor(tileP * 4.2)) * 0.5;
-        float joint = smoothstep(0.014, 0.0, abs(fract(localXZ.x * 0.22) - 0.5)) * 0.012
-                    + smoothstep(0.014, 0.0, abs(fract(localXZ.y * 0.22) - 0.5)) * 0.012;
-        gCol *= (0.985 + grain * 0.028) - joint * groundMask;
-
-        // 暗夜台座四周柔暖建筑反光托底
-        if (uNightFactor > 0.01) {
-          float bounce = exp(-pow(gDist / max(uInnerRadius * 1.38, 6.0), 2.0));
-          gCol += vec3(0.11, 0.085, 0.055) * bounce * 0.30 * uNightFactor;
-        }
-        col = mix(col, gCol, groundMask);
-      }
+      float r = length(localXZ);
+      floorXZ = r > 1e-4 ? (localXZ / r) : rayXZ;
+      // 标准平坦 GroundedSkybox：elev = atan(-H, r)，地砖/栈道/草坪直线严格笔直无鱼眼弯曲
+      floorElev = atan(-max(uVirtualHeight, 1.5), max(r, 0.001));
+      vec2 q = abs(localXZ) - uPedestalHalfXZ;
+      boxDist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+      hitGround = 1.0;
     }
   }
 
-  // 7. 极微 1/255 抖动消除暗部色带
+  // 2. 水平笔直天际线 + 上半球 360° 全景（与 viewDir 锁定，塔楼/湖岸/晚霞/皓月绝对横平竖直、不拉伸不拖尾）
+  float relSkyElev = rayElev - uHorizonShift;
+  float skyElev = clamp(uSkyBaseElev + relSkyElev * uSkyVerticalScale, -HALF_PI + 0.01, HALF_PI - 0.004);
+
+  // 窄带柔景深空气过渡（仅在建筑肩后极窄带内从平坦广场/草坪过渡至水平天际线，0 拉伸、0 竖向拖尾、0 鱼眼弧弯）
+  float transHalf = mix(0.012, 0.048, uHeroBlend);
+  float skyMask = hitGround < 0.5 ? 1.0 : smoothstep(-transHalf, transHalf * 0.55, relSkyElev);
+  float groundMask = 1.0 - skyMask;
+
+  vec3 col;
+  if (uHasTexture > 0.5) {
+    vec3 floorCol = skyMask < 0.998 ? sampleBlendedPanorama(floorXZ, floorElev) : vec3(0.0);
+    vec3 skyCol = skyMask > 0.002 ? sampleBlendedPanorama(rayXZ, skyElev) : vec3(0.0);
+
+    // 夜景/建筑摄影克制调校：对地面适度降饱和并收敛外围亮度，夜景高光天际线微收敛防泛黄抢戏
+    if (uGroundDesat > 0.005 && skyMask < 0.998) {
+      float lum = dot(floorCol, vec3(0.2126, 0.7152, 0.0722));
+      floorCol = mix(floorCol, vec3(lum), uGroundDesat);
+    }
+    floorCol *= uGroundAttenuation;
+    skyCol *= uSkyExposure;
+
+    col = mix(floorCol, skyCol, skyMask);
+
+    // 极轻远景空气透视微带（仅在 3/4 俯视的地面-天际线交界处轻柔融合，绝不糊化上方天际线与脚下广场）
+    float seamRibbon = sin(clamp(skyMask, 0.0, 1.0) * PI) * uHeroBlend;
+    col = mix(col, uHorizonMistColor, seamRibbon * mix(0.14, 0.22, uNightFactor));
+  } else {
+    vec3 fallbackUpper = mix(uHorizonMistColor, uZenithColor, smoothstep(0.0, 0.55, skyElev));
+    col = mix(uGroundColor, fallbackUpper, skyMask);
+  }
+
+  col *= uExposure * uWeatherDim;
+
+  // 3. 雪天极克制微霜质感（晴天 uSnowFactor = 0 零雾化）
+  if (uSnowFactor > 0.005 && groundMask > 0.005) {
+    col = mix(col, vec3(0.68, 0.74, 0.82) * mix(1.0, 0.22, uNightFactor), uSnowFactor * groundMask * 0.24);
+  }
+
+  // 4. 精确矩形建筑台座接触阴影 AO + 夜晚微弱暖金建筑溢光（让房子稳稳“坐”在真实石材广场/绿茵草坪上）
+  if (groundMask > 0.01 && boxDist < 90.0) {
+    float dEdge = max(boxDist, 0.0);
+    float aoStrength = mix(0.34, 0.46, uNightFactor);
+    float contactAo = 1.0 - aoStrength * exp(-dEdge / 1.35);
+    float underPedestal = 1.0 - smoothstep(-0.35, 0.12, boxDist);
+    float aoFactor = mix(1.0, mix(contactAo, 0.45, underPedestal * 0.68), groundMask);
+    col *= aoFactor;
+
+    if (uNightFactor > 0.05) {
+      float warmSpill = exp(-dEdge / 2.6) * smoothstep(-0.1, 0.35, boxDist) * groundMask;
+      col += vec3(0.045, 0.032, 0.019) * warmSpill * uNightFactor;
+    }
+  }
+
+  // 5. 极微 1/255 抖动消除暗部天空色带
   float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
   col += dither / 255.0;
 
@@ -355,9 +489,6 @@ interface SurroundPalette {
   groundDay: THREE.Color;
   groundSunset: THREE.Color;
   groundNight: THREE.Color;
-  nearDay: THREE.Color;
-  nearSunset: THREE.Color;
-  nearNight: THREE.Color;
   mistDay: THREE.Color;
   mistSunset: THREE.Color;
   mistNight: THREE.Color;
@@ -365,46 +496,37 @@ interface SurroundPalette {
 
 const SURROUND_PALETTES: Record<Exclude<BackdropStyle, 'pure'>, SurroundPalette> = {
   city: {
-    groundDay: new THREE.Color(0xcbd1d8),
+    groundDay: new THREE.Color(0xc5cbd2),
     groundSunset: new THREE.Color(0x524844),
     groundNight: new THREE.Color(0x0f141c),
-    nearDay: new THREE.Color(0xd7dce2),
-    nearSunset: new THREE.Color(0x63554d),
-    nearNight: new THREE.Color(0x161d28),
-    mistDay: new THREE.Color(0xd7e1ec),
-    mistSunset: new THREE.Color(0xa0785e),
-    mistNight: new THREE.Color(0x141e2e),
+    mistDay: new THREE.Color(0xd2dde8),
+    mistSunset: new THREE.Color(0x9a806c),
+    mistNight: new THREE.Color(0x161d2b),
   },
   garden: {
-    groundDay: new THREE.Color(0xc2c8be),
-    groundSunset: new THREE.Color(0x4c4438),
-    groundNight: new THREE.Color(0x0f1512),
-    nearDay: new THREE.Color(0xd1d6cb),
-    nearSunset: new THREE.Color(0x5e5244),
-    nearNight: new THREE.Color(0x161f1a),
-    mistDay: new THREE.Color(0xdbe3dc),
-    mistSunset: new THREE.Color(0xaa7f5a),
-    mistNight: new THREE.Color(0x14201c),
+    groundDay: new THREE.Color(0x6e8554),
+    groundSunset: new THREE.Color(0x3a422b),
+    groundNight: new THREE.Color(0x101811),
+    mistDay: new THREE.Color(0x9cb4a8),
+    mistSunset: new THREE.Color(0x7a6652),
+    mistNight: new THREE.Color(0x141d19),
   },
 };
-
-const SNOW_GROUND_TINT = new THREE.Color(0xdce4ed);
-const SNOW_NEAR_TINT = new THREE.Color(0xe6edf5);
-const SNOW_MIST_TINT = new THREE.Color(0xe0e8f0);
 
 function createFallbackTexture(): THREE.DataTexture {
   const tex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
   return tex;
 }
 
 /**
- * Issue #642：一体化 1-Draw-Call 3D 360° 环绕立体全景穹顶 + 底座齐平无接缝柔雾接地延展地面。
- * - 彻底告别静止 2D `<img>` 海报感与硬地平线切痕；
- * - 镜头围绕房子 360° 旋转/俯仰时，远景城市天际线/园林远景、落日辉晕与延展地面真实 1:1 透视同步环绕；
- * - 依然严格零 3D 假树、零脚底悬空高楼、2D 蓝图自动完全隐退、`pure` 模式下 0 Draw Calls；
- * - 相比纯天空穹顶净增量 0 Draw Calls（1 替代 1）。
+ * Issue #657：单 Draw Call 标准平坦 `GroundedSkybox` 2:1 真 360° 全景球 + 水平笔直天际线投影。
+ * - 使用 6 套 Poly Haven CC0 2560×1280 实拍等距柱状全景球（城市：金丝雀码头/上海滨江/外滩陆家嘴；园林：高尔夫庄园湖景/晚霞草坪/皓月庄园）；
+ * - 镜头围绕房子 360° 拖拽旋转或俯仰时，天空、笔直天际线与脚下真实石材广场/绿茵草坪 100% 物理视差同步转动；
+ * - 零 3D 假树、零悬空假楼、零鱼眼小星球弯曲、2D 蓝图态自动隐退、`pure` 模式 0 Draw Calls。
  */
 export function createSceneSurroundings(
   compiled: CompiledFloorPlan,
@@ -417,8 +539,13 @@ export function createSceneSurroundings(
 
   const defaultCx = mm(compiled.boundsMm.centerX);
   const defaultCz = mm(compiled.boundsMm.centerY);
-  const houseSpan = Math.max(mm(compiled.boundsMm.width), mm(compiled.boundsMm.depth));
+  const houseW = mm(compiled.boundsMm.width);
+  const houseD = mm(compiled.boundsMm.depth);
+  const houseSpan = Math.max(houseW, houseD);
   const innerRadius = Math.max(6.8, houseSpan * 0.56);
+  const houseScale = innerRadius / 6.8;
+  const pedestalHalfW = (houseW + PEDESTAL_DECK_MARGIN_M) * 0.5;
+  const pedestalHalfD = (houseD + PEDESTAL_DECK_MARGIN_M) * 0.5;
 
   const fallbackTex = createFallbackTexture();
   const textureCache = new Map<string, THREE.Texture>();
@@ -428,10 +555,11 @@ export function createSceneSurroundings(
 
   let disposed = false;
 
-  const domeGeo = new THREE.SphereGeometry(PANORAMA_DOME_RADIUS_M, 56, 28);
+  const domeGeo = new THREE.SphereGeometry(PANORAMA_DOME_RADIUS_M, 64, 32);
+  const initCal = GROUNDED_PANORAMA_CALIBRATION.city;
   const domeMat = new THREE.ShaderMaterial({
-    vertexShader: SURROUND_UNIFIED_VERT,
-    fragmentShader: SURROUND_UNIFIED_FRAG,
+    vertexShader: SURROUND_GROUNDED_VERT,
+    fragmentShader: SURROUND_GROUNDED_FRAG,
     side: THREE.BackSide,
     depthWrite: false,
     depthTest: true,
@@ -444,23 +572,29 @@ export function createSceneSurroundings(
       uDayWeight: { value: 0 },
       uSunsetWeight: { value: 0 },
       uNightWeight: { value: 1 },
+      uYawDay: { value: initCal.day.yawOffsetRad },
+      uYawSunset: { value: initCal.sunset.yawOffsetRad },
+      uYawNight: { value: initCal.night.yawOffsetRad },
       uHasTexture: { value: 0 },
       uOpacity: { value: 0 },
-      uHorizonElev: { value: -0.56 },
-      uAzimuthOffset: { value: 0.14 },
       uGroundY: { value: PANORAMA_GROUND_Y },
       uCenterXZ: { value: new THREE.Vector2(defaultCx, defaultCz) },
-      uInnerRadius: { value: innerRadius },
-      uTime: { value: 0 },
+      uPedestalHalfXZ: { value: new THREE.Vector2(pedestalHalfW, pedestalHalfD) },
+      uVirtualHeight: { value: initCal.night.virtualHeightM * houseScale },
+      uHorizonShift: { value: -0.56 },
+      uSkyVerticalScale: { value: initCal.night.skyVerticalScale },
+      uSkyBaseElev: { value: initCal.night.skyBaseElevRad },
+      uHeroBlend: { value: 1 },
+      uExposure: { value: initCal.night.exposure },
+      uSkyExposure: { value: initCal.night.skyExposure },
+      uGroundAttenuation: { value: initCal.night.groundAttenuation },
+      uGroundDesat: { value: initCal.night.groundDesat },
       uNightFactor: { value: 1 },
-      uStarStrength: { value: 0.6 },
-      uHaloStrength: { value: 0.4 },
-      uSunDir: { value: new THREE.Vector3(0.5, 0.5, 0.5).normalize() },
+      uWeatherDim: { value: 1 },
+      uSnowFactor: { value: 0 },
       uZenithColor: { value: new THREE.Color(0x060910) },
-      uHorizonMistColor: { value: new THREE.Color(0x141e2e) },
+      uHorizonMistColor: { value: new THREE.Color(0x161d2b) },
       uGroundColor: { value: new THREE.Color(0x0f141c) },
-      uNearTintColor: { value: new THREE.Color(0x161d28) },
-      uHaloColor: { value: new THREE.Color(0x2a3f62) },
     },
   });
   const domeMesh = new THREE.Mesh(domeGeo, domeMat);
@@ -471,9 +605,7 @@ export function createSceneSurroundings(
   root.add(domeMesh);
 
   const scratchGround = new THREE.Color();
-  const scratchNear = new THREE.Color();
   const scratchMist = new THREE.Color();
-  let activeLoadedStyle: Exclude<BackdropStyle, 'pure'> | null = null;
   let initialized = false;
 
   const ensureStyleTextures = (style: Exclude<BackdropStyle, 'pure'>, weights: BackdropTimeWeights) => {
@@ -492,11 +624,11 @@ export function createSceneSurroundings(
             return;
           }
           tex.colorSpace = THREE.SRGBColorSpace;
-          tex.wrapS = THREE.ClampToEdgeWrapping;
+          tex.wrapS = THREE.RepeatWrapping;
           tex.wrapT = THREE.ClampToEdgeWrapping;
           tex.minFilter = THREE.LinearMipmapLinearFilter;
           tex.magFilter = THREE.LinearFilter;
-          tex.anisotropy = 4;
+          tex.anisotropy = 8;
           tex.generateMipmaps = true;
           tex.needsUpdate = true;
           textureCache.set(key, tex);
@@ -553,12 +685,6 @@ export function createSceneSurroundings(
     domeMat.uniforms.uOpacity.value = safeReveal;
     if (!visible || style === 'pure') return;
 
-    if (activeLoadedStyle !== style) {
-      activeLoadedStyle = style;
-      // 调校默认起始方位角，使初始 45° 主视角左右肩均呈现饱满层次的城市楼宇 / 园林树影
-      domeMat.uniforms.uAzimuthOffset.value = style === 'city' ? 0.08 : 0.18;
-    }
-
     const cx = params.centerX ?? defaultCx;
     const cz = params.centerZ ?? defaultCz;
     domeMesh.position.set(cx, PANORAMA_GROUND_Y, cz);
@@ -569,6 +695,48 @@ export function createSceneSurroundings(
       params.theme
     );
     ensureStyleTextures(style, weights);
+
+    const cal = GROUNDED_PANORAMA_CALIBRATION[style];
+    domeMat.uniforms.uYawDay.value = cal.day.yawOffsetRad;
+    domeMat.uniforms.uYawSunset.value = cal.sunset.yawOffsetRad;
+    domeMat.uniforms.uYawNight.value = cal.night.yawOffsetRad;
+
+    const baseVirtualHeightM =
+      cal.day.virtualHeightM * weights.day +
+      cal.sunset.virtualHeightM * weights.sunset +
+      cal.night.virtualHeightM * weights.night;
+    const baseSkyVerticalScale =
+      cal.day.skyVerticalScale * weights.day +
+      cal.sunset.skyVerticalScale * weights.sunset +
+      cal.night.skyVerticalScale * weights.night;
+    const baseSkyBaseElevRad =
+      cal.day.skyBaseElevRad * weights.day +
+      cal.sunset.skyBaseElevRad * weights.sunset +
+      cal.night.skyBaseElevRad * weights.night;
+    const targetExposure =
+      cal.day.exposure * weights.day +
+      cal.sunset.exposure * weights.sunset +
+      cal.night.exposure * weights.night;
+    const targetSkyExposure =
+      cal.day.skyExposure * weights.day +
+      cal.sunset.skyExposure * weights.sunset +
+      cal.night.skyExposure * weights.night;
+    const targetGroundAtten =
+      cal.day.groundAttenuation * weights.day +
+      cal.sunset.groundAttenuation * weights.sunset +
+      cal.night.groundAttenuation * weights.night;
+    const targetGroundDesat =
+      cal.day.groundDesat * weights.day +
+      cal.sunset.groundDesat * weights.sunset +
+      cal.night.groundDesat * weights.night;
+
+    const proj = computeGroundedProjectionParams({
+      cameraPitchRad: params.cameraPitchRad ?? -0.64,
+      houseScale,
+      baseVirtualHeightM,
+      baseSkyVerticalScale,
+      baseSkyBaseElevRad,
+    });
 
     const palette = SURROUND_PALETTES[style];
     scratchGround.setRGB(
@@ -583,18 +751,6 @@ export function createSceneSurroundings(
         palette.groundNight.b * weights.night
     );
 
-    scratchNear.setRGB(
-      palette.nearDay.r * weights.day +
-        palette.nearSunset.r * weights.sunset +
-        palette.nearNight.r * weights.night,
-      palette.nearDay.g * weights.day +
-        palette.nearSunset.g * weights.sunset +
-        palette.nearNight.g * weights.night,
-      palette.nearDay.b * weights.day +
-        palette.nearSunset.b * weights.sunset +
-        palette.nearNight.b * weights.night
-    );
-
     scratchMist.setRGB(
       palette.mistDay.r * weights.day +
         palette.mistSunset.r * weights.sunset +
@@ -607,52 +763,54 @@ export function createSceneSurroundings(
         palette.mistNight.b * weights.night
     );
 
-    if (params.weather === 'snow') {
-      const snowLift = weights.night > 0.65 ? 0.08 : 0.22;
-      scratchGround.lerp(SNOW_GROUND_TINT, snowLift);
-      scratchNear.lerp(SNOW_NEAR_TINT, snowLift);
-      scratchMist.lerp(SNOW_MIST_TINT, snowLift * 0.8);
-    }
-
     const targetNight = params.solar.isNightLunar
       ? 1
       : smoothstep(0.84, 0.98, params.solar.indoorWarmBalance);
-    const targetStars = targetNight * smoothstep(0.16, 0.82, params.solar.weatherFactor);
-    const targetHorizonElev = computeSurroundHorizonElevRad(params.cameraPitchRad ?? -0.64);
+    const targetWeatherDim =
+      params.weather === 'rain' ? 0.84 : params.weather === 'cloudy' ? 0.92 : params.weather === 'snow' ? 0.94 : 1.0;
+    const targetSnow = params.weather === 'snow' ? 1 : 0;
 
     const a = !initialized || params.alpha >= 1 ? 1 : clamp(params.alpha, 0, 1);
     initialized = true;
 
-    domeMat.uniforms.uTime.value = Number.isFinite(params.elapsedSec) ? params.elapsedSec : 0;
     domeMat.uniforms.uDayWeight.value = weights.day;
     domeMat.uniforms.uSunsetWeight.value = weights.sunset;
     domeMat.uniforms.uNightWeight.value = weights.night;
-    domeMat.uniforms.uHorizonElev.value =
-      a >= 1
-        ? targetHorizonElev
-        : domeMat.uniforms.uHorizonElev.value + (targetHorizonElev - domeMat.uniforms.uHorizonElev.value) * a;
 
     if (a >= 1) {
+      domeMat.uniforms.uVirtualHeight.value = proj.virtualHeightM;
+      domeMat.uniforms.uHorizonShift.value = proj.horizonShiftRad;
+      domeMat.uniforms.uSkyVerticalScale.value = proj.skyVerticalScale;
+      domeMat.uniforms.uSkyBaseElev.value = proj.skyBaseElevRad;
+      domeMat.uniforms.uHeroBlend.value = proj.heroBlend;
+      domeMat.uniforms.uExposure.value = targetExposure;
+      domeMat.uniforms.uSkyExposure.value = targetSkyExposure;
+      domeMat.uniforms.uGroundAttenuation.value = targetGroundAtten;
+      domeMat.uniforms.uGroundDesat.value = targetGroundDesat;
+      domeMat.uniforms.uNightFactor.value = targetNight;
+      domeMat.uniforms.uWeatherDim.value = targetWeatherDim;
+      domeMat.uniforms.uSnowFactor.value = targetSnow;
       domeMat.uniforms.uZenithColor.value.copy(params.solar.backdropZenithColor);
       domeMat.uniforms.uHorizonMistColor.value.copy(scratchMist);
       domeMat.uniforms.uGroundColor.value.copy(scratchGround);
-      domeMat.uniforms.uNearTintColor.value.copy(scratchNear);
-      domeMat.uniforms.uHaloColor.value.copy(params.solar.backdropHaloColor);
-      domeMat.uniforms.uSunDir.value.copy(params.solar.sunDir);
-      domeMat.uniforms.uHaloStrength.value = params.solar.backdropHaloStrength;
-      domeMat.uniforms.uNightFactor.value = targetNight;
-      domeMat.uniforms.uStarStrength.value = targetStars;
     } else {
+      domeMat.uniforms.uVirtualHeight.value += (proj.virtualHeightM - domeMat.uniforms.uVirtualHeight.value) * a;
+      domeMat.uniforms.uHorizonShift.value += (proj.horizonShiftRad - domeMat.uniforms.uHorizonShift.value) * a;
+      domeMat.uniforms.uSkyVerticalScale.value +=
+        (proj.skyVerticalScale - domeMat.uniforms.uSkyVerticalScale.value) * a;
+      domeMat.uniforms.uSkyBaseElev.value += (proj.skyBaseElevRad - domeMat.uniforms.uSkyBaseElev.value) * a;
+      domeMat.uniforms.uHeroBlend.value += (proj.heroBlend - domeMat.uniforms.uHeroBlend.value) * a;
+      domeMat.uniforms.uExposure.value += (targetExposure - domeMat.uniforms.uExposure.value) * a;
+      domeMat.uniforms.uSkyExposure.value += (targetSkyExposure - domeMat.uniforms.uSkyExposure.value) * a;
+      domeMat.uniforms.uGroundAttenuation.value +=
+        (targetGroundAtten - domeMat.uniforms.uGroundAttenuation.value) * a;
+      domeMat.uniforms.uGroundDesat.value += (targetGroundDesat - domeMat.uniforms.uGroundDesat.value) * a;
+      domeMat.uniforms.uNightFactor.value += (targetNight - domeMat.uniforms.uNightFactor.value) * a;
+      domeMat.uniforms.uWeatherDim.value += (targetWeatherDim - domeMat.uniforms.uWeatherDim.value) * a;
+      domeMat.uniforms.uSnowFactor.value += (targetSnow - domeMat.uniforms.uSnowFactor.value) * a;
       domeMat.uniforms.uZenithColor.value.lerp(params.solar.backdropZenithColor, a);
       domeMat.uniforms.uHorizonMistColor.value.lerp(scratchMist, a);
       domeMat.uniforms.uGroundColor.value.lerp(scratchGround, a);
-      domeMat.uniforms.uNearTintColor.value.lerp(scratchNear, a);
-      domeMat.uniforms.uHaloColor.value.lerp(params.solar.backdropHaloColor, a);
-      domeMat.uniforms.uSunDir.value.lerp(params.solar.sunDir, a).normalize();
-      domeMat.uniforms.uHaloStrength.value +=
-        (params.solar.backdropHaloStrength - domeMat.uniforms.uHaloStrength.value) * a;
-      domeMat.uniforms.uNightFactor.value += (targetNight - domeMat.uniforms.uNightFactor.value) * a;
-      domeMat.uniforms.uStarStrength.value += (targetStars - domeMat.uniforms.uStarStrength.value) * a;
     }
   };
 

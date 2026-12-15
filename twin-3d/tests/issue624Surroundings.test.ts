@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createPoweredResidenceFxController } from '../src/assets/poweredEffects';
@@ -22,10 +24,13 @@ import { computePhysicalSolarLighting } from '../src/smart/solarLighting';
 import {
   BACKDROP_STYLES,
   computeBackdropTimeWeights,
+  computeGroundedProjectionParams,
   computeSurroundHorizonElevRad,
   computeSurroundingsReveal,
   createSceneSurroundings,
   defaultBackdropStyleForPlan,
+  GROUNDED_EYE_LEVEL_RADIUS_M,
+  GROUNDED_PANORAMA_CALIBRATION,
   PANORAMA_DOME_RADIUS_M,
   PANORAMA_GROUND_Y,
   parseBackdropStyle,
@@ -190,6 +195,88 @@ describe('Issue #642 (superseding #636 / #624): 3D 360° Surround Panorama Dome 
     const heroElev = computeSurroundHorizonElevRad(-0.64);
     expect(heroElev).toBeLessThan(-0.45);
     expect(heroElev).toBeGreaterThan(-0.60);
+
+    // Issue #657: GroundedSkybox projection keeps flat Euclidean floor at all pitches,
+    // converges to eye-level horizon (0 rad, skyVerticalScale = 1) at low pitch,
+    // and frames a straight horizontal skyline behind the house at 3/4 isometric pitch (-0.64 rad)
+    const eyeProj = computeGroundedProjectionParams({
+      cameraPitchRad: -0.04,
+      houseScale: 1,
+      baseVirtualHeightM: 4.8,
+      baseSkyVerticalScale: 1.65,
+      baseSkyBaseElevRad: 0.025,
+    });
+    expect(eyeProj.heroBlend).toBeCloseTo(0, 4);
+    expect(eyeProj.horizonShiftRad).toBeCloseTo(0, 4);
+    expect(eyeProj.skyVerticalScale).toBeCloseTo(1, 4);
+    expect(eyeProj.horizonRadiusM).toBeGreaterThanOrEqual(GROUNDED_EYE_LEVEL_RADIUS_M);
+
+    const heroProj = computeGroundedProjectionParams({
+      cameraPitchRad: -0.64,
+      houseScale: 1,
+      baseVirtualHeightM: 4.8,
+      baseSkyVerticalScale: 1.65,
+      baseSkyBaseElevRad: 0.025,
+    });
+    expect(heroProj.heroBlend).toBeCloseTo(1, 4);
+    expect(heroProj.horizonShiftRad).toBeLessThan(-0.45);
+    expect(heroProj.virtualHeightM).toBeCloseTo(4.8, 2);
+    expect(heroProj.skyVerticalScale).toBeCloseTo(1.65, 2);
+  });
+
+  it('ships all 6 Poly Haven CC0 2:1 equirectangular WebP panoramas + CREDITS.md within size budget and uses true 360° seamless shader (#657)', () => {
+    const backdropsDir = path.resolve(process.cwd(), 'public/backdrops');
+    const expectedFiles = [
+      'city-day.webp',
+      'city-sunset.webp',
+      'city-night.webp',
+      'garden-day.webp',
+      'garden-sunset.webp',
+      'garden-night.webp',
+    ] as const;
+
+    let totalBytes = 0;
+    for (const file of expectedFiles) {
+      const fullPath = path.join(backdropsDir, file);
+      expect(fs.existsSync(fullPath), `${file} must exist`).toBe(true);
+      const stat = fs.statSync(fullPath);
+      expect(stat.size, `${file} should be HD 2.5K WebP (> 120 KB)`).toBeGreaterThan(120 * 1024);
+      expect(stat.size, `${file} should stay compact (< 500 KB)`).toBeLessThan(500 * 1024);
+      totalBytes += stat.size;
+    }
+    expect(totalBytes, 'All 6 CC0 panoramas combined must be <= 1.85 MiB').toBeLessThanOrEqual(1.85 * 1024 * 1024);
+
+    const creditsPath = path.join(backdropsDir, 'CREDITS.md');
+    expect(fs.existsSync(creditsPath)).toBe(true);
+    const credits = fs.readFileSync(creditsPath, 'utf8');
+    expect(credits).toContain('Poly Haven');
+    expect(credits).toContain('CC0');
+    for (const assetId of [
+      'canary_wharf',
+      'shanghai_riverside',
+      'shanghai_bund',
+      'limpopo_golf_course',
+      'sunset_fairway',
+      'moonlit_golf',
+    ]) {
+      expect(credits).toContain(assetId);
+    }
+
+    // Verify true 360° GroundedSkybox shader uniforms (no legacy mirror-repeat uMirror)
+    const plan110 = compileDemo('reference_residence_110');
+    const ctrl = createSceneSurroundings(plan110);
+    try {
+      const dome = ctrl.root.getObjectByName('surround_panorama_dome_360') as THREE.Mesh;
+      const mat = dome.material as THREE.ShaderMaterial;
+      expect(mat.fragmentShader).toContain('sampleEquirectSeamless');
+      expect(mat.fragmentShader).not.toContain('uMirror');
+      expect(mat.uniforms.uYawDay.value).toBeCloseTo(GROUNDED_PANORAMA_CALIBRATION.city.day.yawOffsetRad, 4);
+      expect(mat.uniforms.uYawNight.value).toBeCloseTo(GROUNDED_PANORAMA_CALIBRATION.city.night.yawOffsetRad, 4);
+      expect((mat.uniforms.uPanoNight.value as THREE.Texture).wrapS).toBe(THREE.RepeatWrapping);
+      expect((mat.uniforms.uPanoNight.value as THREE.Texture).wrapT).toBe(THREE.ClampToEdgeWrapping);
+    } finally {
+      ctrl.dispose();
+    }
   });
 
   it('handles eevee:set_backdrop_style protocol and switches backdrops live across 110㎡ and 180㎡ without reload', () => {
