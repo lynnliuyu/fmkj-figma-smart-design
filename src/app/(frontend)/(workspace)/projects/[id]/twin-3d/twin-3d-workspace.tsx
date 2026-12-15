@@ -493,7 +493,7 @@ export function Twin3dWorkspace({
         header={
           <DialogHeader
             title={confirmMode === 'regenerate' ? '确认重新生成 3D 空间' : '确认生成本项目 3D 空间'}
-            subtitle={`基于「${preview.sheetName || '本项目户型图'}」（已规范复刻）AI 重建真实墙体、门窗与房间布局`}
+            subtitle={`基于「${preview.sheetName || '本项目户型图'}」${allowOriginalFallback && !isStandardized ? '（基于原图直建）' : '（已规范复刻）'}AI 重建真实墙体、门窗与房间布局`}
             onOpenChange={(open) => {
               if (!generating) setConfirmOpen(open)
             }}
@@ -584,19 +584,6 @@ export function Twin3dWorkspace({
               />
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                {allowOriginalFallback && !isStandardized ? (
-                  <div
-                    data-slot="twin3d-original-fallback-notice"
-                    className="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs text-foreground"
-                  >
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-                    <span>
-                      已选择跳过规范复刻，将直接基于原图重建 3D
-                      空间；原图保留不覆盖，生成失败仍将全额退还 {generateCost} 积分。
-                    </span>
-                  </div>
-                ) : null}
-
                 {credits < generateCost ? (
                   <Button
                     variant="secondary"

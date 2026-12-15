@@ -71,6 +71,39 @@ function normalizeTrustedOverviewPath(rawUrl: string): string | null {
   }
 }
 
+function extractSafeDemoPlanPath(rawUrl: string): string | null {
+  const pathname = rawUrl.split(/[?#]/, 1)[0] ?? ''
+  if (!pathname.startsWith(DEMO_PLANS_PREFIX)) return null
+  const rel = pathname.slice(DEMO_PLANS_PREFIX.length)
+  if (!rel) return null
+  const rawSegments = rel.split('/')
+  const safeSegments: string[] = []
+  for (const seg of rawSegments) {
+    if (!seg) return null
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(seg)
+    } catch {
+      return null
+    }
+    if (
+      !decoded ||
+      decoded.includes('%') ||
+      decoded.includes('/') ||
+      decoded.includes('\\') ||
+      decoded.includes('\0') ||
+      /[\u0000-\u001f\u007f]/.test(decoded) ||
+      decoded === '.' ||
+      decoded === '..' ||
+      decoded.includes('..')
+    ) {
+      return null
+    }
+    safeSegments.push(seg)
+  }
+  return `${DEMO_PLANS_PREFIX}${safeSegments.join('/')}`
+}
+
 function extractSafeMediaFilename(rawUrl: string): string | null {
   const pathname = rawUrl.split(/[?#]/, 1)[0] ?? ''
   if (!pathname.startsWith(MEDIA_FILE_PREFIX)) return null
@@ -251,7 +284,7 @@ export function sanitizeOverviewSheetUrl(
   const safePath = normalizeTrustedOverviewPath(trimmed)
   if (safePath) {
     if (safePath.startsWith(DEMO_PLANS_PREFIX)) {
-      return safePath.includes('..') ? null : safePath
+      return extractSafeDemoPlanPath(safePath)
     }
     if (safePath.startsWith(MEDIA_FILE_PREFIX)) {
       const filename = extractSafeMediaFilename(safePath)

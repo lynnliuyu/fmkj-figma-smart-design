@@ -941,10 +941,13 @@ describe('Twin3dWorkspace 交互与 30 积分规则', () => {
       fallbackBtn!.click()
     })
 
-    // 确认弹窗展示原图兜底提示条，点击确认后 POST 携带 allowOriginalFallback: true
+    // 确认弹窗仅展示 1 份原图兜底提示条（绝不重复渲染），且副标题动态显示「（基于原图直建）」而非「（已规范复刻）」
+    const openDialog = document.body.querySelector('dialog[open]')!
     expect(
-      document.body.querySelector('dialog[open] [data-slot="twin3d-original-fallback-notice"]'),
-    ).not.toBeNull()
+      openDialog.querySelectorAll('[data-slot="twin3d-original-fallback-notice"]'),
+    ).toHaveLength(1)
+    expect(openDialog.textContent).toContain('（基于原图直建）')
+    expect(openDialog.textContent).not.toContain('（已规范复刻）')
     const confirmBtn = document.body.querySelector<HTMLButtonElement>(
       'dialog[open] [data-slot="twin3d-confirm-generate"]',
     )!

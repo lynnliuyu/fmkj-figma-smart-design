@@ -196,6 +196,27 @@ describe('Issue #619 项目总览页极简三块布局（overview-summary & Proj
         pid,
       ),
     ).toBeNull()
+    // PR #683 r2 安全加固：/demo-plans/ 分支同样解码后分段校验，拦截 %2e%2e / 双重编码 / 反斜杠 / 空字节路径穿越
+    expect(sanitizeOverviewSheetUrl('https://fmkj.top/demo-plans/gy-1f-light.png', pid)).toBe(
+      '/demo-plans/gy-1f-light.png',
+    )
+    expect(
+      sanitizeOverviewSheetUrl(
+        `/demo-plans/%2e%2e/api/media/file/mcp-floor-${otherPid}-plan.png`,
+        pid,
+      ),
+    ).toBeNull()
+    expect(
+      sanitizeOverviewSheetUrl(
+        `https://fmkj.top/demo-plans/%2e%2e/api/media/file/mcp-floor-${otherPid}-plan.png`,
+        pid,
+      ),
+    ).toBeNull()
+    expect(sanitizeOverviewSheetUrl('/demo-plans/.%2e/secret.png', pid)).toBeNull()
+    expect(sanitizeOverviewSheetUrl('/demo-plans/%252e%252e/secret.png', pid)).toBeNull()
+    expect(sanitizeOverviewSheetUrl('/demo-plans/foo%5cbar.png', pid)).toBeNull()
+    expect(sanitizeOverviewSheetUrl('/demo-plans/foo%00.png', pid)).toBeNull()
+    expect(sanitizeOverviewSheetUrl('/demo-plans/%E0%A4%A.png', pid)).toBeNull()
 
     // 单楼层生产绝对地址写入 scene 后，总览 2D 舞台必须解析出真实相对底图路径，绝不回落「尚未上传户型底图」
     const absScene = {
