@@ -50,7 +50,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     wall('W_KIT_E_TOP', 3230, 3590, 3230, 4550, 'interior'),
     wall('W_KIT_S', 0, 6750, 3550, 6750, 'interior'),
     wall('W_HOME_DIV', 1620, 6750, 1620, 7700, 'partition'),
-    wall('W_TV_DIV', 6950, 7150, 10050, 7150, 'half', { thickness: 180, height: 1650, cutawayPriority: 'never_cut' }),
+    wall('W_TV_DIV', 6950, 7150, 10050, 7150, 'interior', { thickness: 180, height: 2680, cutawayPriority: 'never_cut' }),
     wall('W_MULTI_W', 6950, 7150, 6950, 9150, 'interior'),
   ],
   openings: [
@@ -179,8 +179,8 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     item('mep_multi_panel_4', 'smart_panel_4', '多功能房 4 寸智能智慧屏', 'multifunction_room', onWall('W_MULTI_W', 'multifunction_room', 'start', 360, { side: 'left', elevation: 1350 })),
     item('mep_multi_switch', 'switch_triple', '多功能房入口智能三开开关', 'multifunction_room', onWall('W_MULTI_W', 'multifunction_room', 'end', 140, { side: 'left' })),
 
-    // 11. 全屋高速无线漫游节点（主路由 + 双吸顶 AP + 四面板 AP）
-    item('mep_living_wifi_router', 'wifi_ac_router', '客厅旗舰 AC 主路由 / 网关', 'living_room', atWorld(4860, 6950, 0, 918), undefined, { eeveeCoverageRadiusMm: 3800 }),
+    // 11. 全屋高速无线漫游节点（主路由隐蔽置入弱电鞋帽高柜位，消除客厅前景 4 天线杂乱感；保留双吸顶 AP + 四面板 AP）
+    item('mep_living_wifi_router', 'wifi_ac_router', '客厅旗舰 AC 主路由 / 网关', 'living_room', atWorld(2680, 7950, 0, 1680), undefined, { eeveeCoverageRadiusMm: 3800 }),
     item('mep_dining_wifi_ap', 'wifi_ceiling_ap', '客餐厅中央吸顶 Wi-Fi AP', 'dining_room', atWorld(6500, 3860, undefined, 2642), undefined, { eeveeCoverageRadiusMm: 5200 }),
     item('mep_kitchen_wifi_ap', 'wifi_ceiling_ap', '厨房与西翼过道吸顶 Wi-Fi AP', 'kitchen', atWorld(3050, 4850, undefined, 2642), undefined, { eeveeCoverageRadiusMm: 4400 }),
     item('mep_master_wifi_panel', 'wifi_ap_panel', '主卧 86 面板全屋 Wi-Fi AP', 'master_bedroom', onWall('W_MBATH_E', 'master_bedroom', 'center', -480, { side: 'left', elevation: 1150 }), undefined, { eeveeCoverageRadiusMm: 3800 }),

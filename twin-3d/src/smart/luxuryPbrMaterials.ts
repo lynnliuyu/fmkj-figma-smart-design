@@ -130,18 +130,19 @@ export function getWarmMicroCementWallTextures(): LuxuryPbrTextureSet | null {
     for (let x = 0; x < size; x++) {
       const u = (x / size) * 8;
       const v = (y / size) * 8;
-      // 威尼斯微水泥大尺度抹痕 + 细颗粒砂感
-      const trowel = fbmTile(gridA, 32, u * 0.65, v * 0.45, 3);
-      const micro = fbmTile(gridB, 64, u * 3.8, v * 3.8, 3);
-      const streak = Math.sin((u * 1.4 + trowel * 2.2) * Math.PI) * 0.5 + 0.5;
+      // 细腻暖灰建筑石材 / 威尼斯微水泥横向纹理与矿物砂感（提升外立面与室内质感，告别泥灰墙面）
+      const trowel = fbmTile(gridA, 32, u * 0.52, v * 0.82, 3);
+      const micro = fbmTile(gridB, 64, u * 4.2, v * 4.2, 3);
+      const strata = Math.sin((v * 2.2 + trowel * 1.4) * Math.PI) * 0.5 + 0.5;
+      const jointLine = y % 64 < 2 ? -6 : 0;
 
-      const base = 228 + (trowel - 0.5) * 20 + (micro - 0.5) * 14 + (streak - 0.5) * 6;
-      const r = Math.max(198, Math.min(252, Math.round(base + 5)));
-      const g = Math.max(192, Math.min(246, Math.round(base)));
-      const b = Math.max(182, Math.min(238, Math.round(base - 8)));
+      const base = 232 + (trowel - 0.5) * 16 + (micro - 0.5) * 12 + (strata - 0.5) * 7 + jointLine;
+      const r = Math.max(204, Math.min(252, Math.round(base + 5)));
+      const g = Math.max(198, Math.min(247, Math.round(base + 1)));
+      const b = Math.max(189, Math.min(240, Math.round(base - 6)));
 
-      const rough = Math.max(185, Math.min(246, Math.round(218 + (0.5 - trowel) * 24 + (micro - 0.5) * 22)));
-      const bump = Math.max(60, Math.min(215, Math.round(128 + (trowel - 0.5) * 58 + (micro - 0.5) * 52)));
+      const rough = Math.max(198, Math.min(248, Math.round(226 + (0.5 - trowel) * 18 + (micro - 0.5) * 18)));
+      const bump = Math.max(68, Math.min(208, Math.round(128 + (trowel - 0.5) * 48 + (micro - 0.5) * 44 + jointLine * 2)));
 
       const i = (y * size + x) * 4;
       mapImg.data[i] = r;
@@ -429,8 +430,9 @@ export function getWalnutFlutedPanelTextures(): LuxuryPbrTextureSet | null {
       const g = Math.max(12, Math.min(132, Math.round((80 + gShift * 0.76) * shade)));
       const b = Math.max(8, Math.min(98, Math.round((52 + gShift * 0.56) * shade)));
 
-      const rough = Math.max(92, Math.min(242, Math.round(218 - profile * 92 + (0.5 - grain) * 24)));
-      const bump = Math.max(12, Math.min(246, Math.round(24 + profile * 212 + (grain - 0.5) * 18)));
+      // 哑光木蜡油开放漆胡桃木粗糙度（高光克制 0.80..0.96，杜绝床头强暖光直射下的刺眼塑料高光过曝）
+      const rough = Math.max(202, Math.min(246, Math.round(238 - profile * 28 + (0.5 - grain) * 16)));
+      const bump = Math.max(20, Math.min(238, Math.round(32 + profile * 192 + (grain - 0.5) * 16)));
 
       const i = (y * size + x) * 4;
       mapImg.data[i] = r;

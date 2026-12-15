@@ -97,13 +97,14 @@ export const screen = /* glsl */ `
   uniform sampler2D uFilm;
   void main() {
     vec2 p = vUv*2.-1.;
-    float rim = pow(1.-incidence(),3.);
+    float rim = pow(1.-incidence(),3.8);
     vec3 reflected = reflect(-normalize(vEye),normalize(vNormal));
-    float strip = bell(3.8*(reflected.x+.34*reflected.y+.22));
+    float strip = bell(4.2*(reflected.x+.34*reflected.y+.22));
     vec3 film = texture2D(uFilm,vUv).rgb;
-    float light = .94+.018*sin(1.6*uTime)+.01*sin(3.2*uTime);
-    vec3 emission = film*light * (1.-.06*dot(p,p));
-    emission += vec3(.59,.74,.88) * (.0035*strip + .034*rim);
+    float light = 1.03+.014*sin(1.6*uTime)+.008*sin(3.2*uTime);
+    vec3 emission = film*light * (1.-.045*dot(p,p));
+    // 低反射抗眩光 OLED 镀膜：大幅抑制杂乱高光亮斑，只留极克制边缘微光
+    emission += vec3(.58,.72,.86) * (.0008*strip + .009*rim);
     gl_FragColor = vec4(emission,uOpacity);
     #include <colorspace_fragment>
   }

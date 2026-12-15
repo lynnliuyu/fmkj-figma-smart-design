@@ -407,6 +407,47 @@ function pushDeepBaffleDownlight(
   lens.dispose();
 }
 
+function traceClosedExteriorRoofPolygon(
+  compiled: CompiledFloorPlan,
+): Array<[number, number]> | null {
+  const extWalls = compiled.spec.walls.filter((w) => w.type === 'exterior');
+  if (extWalls.length < 3) return null;
+  const eps = 25;
+  const samePt = (a: readonly [number, number], b: readonly [number, number]) =>
+    Math.hypot(a[0] - b[0], a[1] - b[1]) <= eps;
+
+  const unused = extWalls.map((w) => ({
+    s: [w.start[0], w.start[1]] as [number, number],
+    e: [w.end[0], w.end[1]] as [number, number],
+  }));
+  const first = unused.shift()!;
+  const ring: Array<[number, number]> = [first.s, first.e];
+  let guard = 0;
+  while (unused.length > 0 && guard++ < 64) {
+    const tail = ring[ring.length - 1];
+    let matched = -1;
+    let flip = false;
+    for (let i = 0; i < unused.length; i++) {
+      if (samePt(tail, unused[i].s)) {
+        matched = i;
+        flip = false;
+        break;
+      }
+      if (samePt(tail, unused[i].e)) {
+        matched = i;
+        flip = true;
+        break;
+      }
+    }
+    if (matched < 0) break;
+    const seg = unused.splice(matched, 1)[0];
+    ring.push(flip ? seg.s : seg.e);
+  }
+  if (ring.length < 4 || !samePt(ring[0], ring[ring.length - 1])) return null;
+  ring.pop();
+  return ring;
+}
+
 /**
  * 第一人称建筑级「贴墙一体化边吊 + 内凹圆角回字形反光灯槽 + 深杯防眩黑框筒灯」控制器（Issue #677）：
  * - 俯视/轴测模式下 `root.visible = false`（Draw Call 净增 0）；
@@ -426,7 +467,10 @@ export function createFirstPersonCeilingController(
   const soffitBottomYM = mm(FIRST_PERSON_CEILING_UNDERSIDE_MM);
   const recessTopYM = mm(FIRST_PERSON_CEILING_RECESS_TOP_MM);
   const recessDepthM = recessTopYM - soffitBottomYM;
-  const topSlabThickM = mm(FIRST_PERSON_CEILING_SLAB_THICKNESS_MM);
+  // 石膏吊顶实体厚度收束在 2.800m 建筑檐口线内，屋顶外侧由深色建筑铝板压顶与暗灰平屋面盖板整体包覆（消除 Act1 外墙顶裸白板）
+  const interiorSlabDepthM = recessDepthM + Math.min(0.014, mm(FIRST_PERSON_CEILING_SLAB_THICKNESS_MM));
+  const roofDeckBottomYM = soffitBottomYM + interiorSlabDepthM + 0.001;
+  const roofDeckThickM = 0.024;
 
   const soffitParts: THREE.BufferGeometry[] = [];
   const publicCofferParts: THREE.BufferGeometry[] = [];
@@ -443,6 +487,28 @@ export function createFirstPersonCeilingController(
   const isClearOfCeilingAps = (xMm: number, yMm: number): boolean =>
     ceilingApPoints.every(([ax, ay]) => Math.hypot(xMm - ax, yMm - ay) >= 340);
 
+  // 若外墙形成完整闭合轮廓，生成整块 100% 严密深灰平屋面盖板（杜绝房间缝隙在 Act1 俯冲屋顶漏光/漏缝）
+  const closedRoofPoly = traceClosedExteriorRoofPolygon(compiled);
+  if (closedRoofPoly) {
+    const roofPts2d: Array<[number, number]> = closedRoofPoly.map(([x, y]) => [mm(x), -mm(y)]);
+    if (signedArea2D(roofPts2d) < 0) roofPts2d.reverse();
+    const roofShape = new THREE.Shape();
+    roofPts2d.forEach(([x, y], idx) => {
+      if (idx === 0) roofShape.moveTo(x, y);
+      else roofShape.lineTo(x, y);
+    });
+    roofShape.closePath();
+    const unifiedRoofGeo = new THREE.ExtrudeGeometry(roofShape, {
+      depth: roofDeckThickM + 0.008,
+      bevelEnabled: false,
+      curveSegments: 1,
+    });
+    unifiedRoofGeo.rotateX(-Math.PI / 2);
+    unifiedRoofGeo.translate(0, roofDeckBottomYM, 0);
+    blackTrimParts.push(normalizeGeometryForMerge(unifiedRoofGeo, false));
+    unifiedRoofGeo.dispose();
+  }
+
   // =========================================================================
   // 1. 贴墙一体化边吊（含内凹圆角挖空与藏光反光托檐）+ 内凹主顶板 + 2700K 隐形灯槽
   // =========================================================================
@@ -457,6 +523,19 @@ export function createFirstPersonCeilingController(
     });
     outerShape.closePath();
 
+    // 若未能提取闭合外墙环，回退按房间分片补齐屋面盖板
+    if (!closedRoofPoly) {
+      const roofCapGeo = new THREE.ExtrudeGeometry(outerShape, {
+        depth: roofDeckThickM,
+        bevelEnabled: false,
+        curveSegments: 1,
+      });
+      roofCapGeo.rotateX(-Math.PI / 2);
+      roofCapGeo.translate(0, roofDeckBottomYM, 0);
+      blackTrimParts.push(normalizeGeometryForMerge(roofCapGeo, false));
+      roofCapGeo.dispose();
+    }
+
     if (zone.coffer) {
       const c = zone.coffer;
       const cx = mm(c.cxMm);
@@ -468,7 +547,7 @@ export function createFirstPersonCeilingController(
       // 1a. 在边吊外轮廓内精准挖出顺时针（CW）圆角洞口，形成 100% 贴墙无缝一体化边吊
       outerShape.holes.push(createRoundedRectShape(cx, cy, w, h, r, true));
       const soffitGeo = new THREE.ExtrudeGeometry(outerShape, {
-        depth: recessDepthM + topSlabThickM,
+        depth: interiorSlabDepthM,
         bevelEnabled: false,
         curveSegments: 12,
       });
@@ -500,15 +579,15 @@ export function createFirstPersonCeilingController(
       soffitParts.push(normalizeGeometryForMerge(lipGeo, true));
       lipGeo.dispose();
 
-      // 1c. 上方实体封盖板（位于 2785mm 内凹顶之上，彻底封闭防止天空穿帮）
+      // 1c. 上方实体封盖板（收束在 2.800m 内，彻底封闭防止天空穿帮且绝不外露白边）
       const backingShape = createRoundedRectShape(cx, cy, w + 0.08, h + 0.08, r + 0.03, false);
       const backingGeo = new THREE.ExtrudeGeometry(backingShape, {
-        depth: topSlabThickM,
+        depth: Math.max(0.012, interiorSlabDepthM - recessDepthM),
         bevelEnabled: false,
         curveSegments: 10,
       });
       backingGeo.rotateX(-Math.PI / 2);
-      backingGeo.translate(0, recessTopYM + 0.002, 0);
+      backingGeo.translate(0, recessTopYM + 0.001, 0);
       assignPlanarWorldUv(backingGeo);
       soffitParts.push(normalizeGeometryForMerge(backingGeo, true));
       backingGeo.dispose();
@@ -581,7 +660,7 @@ export function createFirstPersonCeilingController(
     } else {
       // 普通功能区平顶（玄关、过道、厨房、次卧、卫浴、书房）：与边吊保持同一 2665mm 无缝齐平底面
       const flatGeo = new THREE.ExtrudeGeometry(outerShape, {
-        depth: recessDepthM + topSlabThickM,
+        depth: interiorSlabDepthM,
         bevelEnabled: false,
         curveSegments: 1,
       });
@@ -655,32 +734,73 @@ export function createFirstPersonCeilingController(
     );
     if (!rightIndoor && !leftIndoor) continue;
 
-    // 墙厚正上方密封石膏带（消除相邻房间多边形之间因墙厚产生的 120–240mm 细缝）
-    const stripWidthMm = geo.thickness + 96;
-    const stripLenMm = geo.length + 96;
-    const sealBox = new THREE.BoxGeometry(mm(stripLenMm), recessDepthM + topSlabThickM, mm(stripWidthMm));
+    // 墙厚正上方密封石膏带：外墙侧严禁突出墙外露白边，仅向室内方向延伸收严接缝
+    const isExtWall = wall.type === 'exterior';
+    const sealDepthM = interiorSlabDepthM + 0.003;
     const mat4 = new THREE.Matrix4();
     const rotY = new THREE.Matrix4().makeRotationY(geo.rotationY);
-    const trans = new THREE.Matrix4().makeTranslation(
-      mm(midX),
-      soffitBottomYM + (recessDepthM + topSlabThickM) * 0.5,
-      mm(midY),
-    );
-    mat4.multiplyMatrices(trans, rotY);
-    sealBox.applyMatrix4(mat4);
-    assignPlanarWorldUv(sealBox);
-    soffitParts.push(normalizeGeometryForMerge(sealBox, true));
-    sealBox.dispose();
+    if (isExtWall) {
+      const inNormal = rightIndoor ? geo.normalRight : geo.normalLeft;
+      const extSealW = geo.thickness * 0.5 + 80;
+      const extOffset = 40;
+      const sealBox = new THREE.BoxGeometry(mm(geo.length + 40), sealDepthM, mm(extSealW));
+      const trans = new THREE.Matrix4().makeTranslation(
+        mm(midX + inNormal[0] * extOffset),
+        soffitBottomYM - 0.003 + sealDepthM * 0.5,
+        mm(midY + inNormal[1] * extOffset),
+      );
+      mat4.multiplyMatrices(trans, rotY);
+      sealBox.applyMatrix4(mat4);
+      assignPlanarWorldUv(sealBox);
+      soffitParts.push(normalizeGeometryForMerge(sealBox, true));
+      sealBox.dispose();
+    } else {
+      const stripWidthMm = geo.thickness + 104;
+      const stripLenMm = geo.length + 104;
+      const sealBox = new THREE.BoxGeometry(mm(stripLenMm), sealDepthM, mm(stripWidthMm));
+      const trans = new THREE.Matrix4().makeTranslation(
+        mm(midX),
+        soffitBottomYM - 0.003 + sealDepthM * 0.5,
+        mm(midY),
+      );
+      mat4.multiplyMatrices(trans, rotY);
+      sealBox.applyMatrix4(mat4);
+      assignPlanarWorldUv(sealBox);
+      soffitParts.push(normalizeGeometryForMerge(sealBox, true));
+      sealBox.dispose();
+    }
 
-    // 8mm 墙顶极简深色悬浮阴影缝（shadow reveal），精准收口于墙体宽度内绝不外探出端角
-    const revealW = geo.thickness + 4;
-    const revealLen = Math.max(60, geo.length - 8);
-    const revealBox = new THREE.BoxGeometry(mm(revealLen), 0.0075, mm(revealW));
-    const revealTrans = new THREE.Matrix4().makeTranslation(mm(midX), soffitBottomYM - 0.0034, mm(midY));
-    const revealMat4 = new THREE.Matrix4().multiplyMatrices(revealTrans, rotY);
-    revealBox.applyMatrix4(revealMat4);
-    blackTrimParts.push(normalizeGeometryForMerge(revealBox, false));
-    revealBox.dispose();
+    if (!closedRoofPoly) {
+      const stripWidthMm = geo.thickness + 104;
+      const stripLenMm = geo.length + 104;
+      const roofSealBox = new THREE.BoxGeometry(mm(stripLenMm), roofDeckThickM, mm(stripWidthMm));
+      const roofSealTrans = new THREE.Matrix4().makeTranslation(
+        mm(midX),
+        roofDeckBottomYM + roofDeckThickM * 0.5,
+        mm(midY),
+      );
+      const roofSealMat4 = new THREE.Matrix4().multiplyMatrices(roofSealTrans, rotY);
+      roofSealBox.applyMatrix4(roofSealMat4);
+      blackTrimParts.push(normalizeGeometryForMerge(roofSealBox, false));
+      roofSealBox.dispose();
+    }
+
+    if (isExtWall) {
+      // 深色建筑阳极氧化铝板女儿墙屋檐压顶（向下包覆 35mm 形成利落滴水挑檐，彻底杜绝外墙顶白边）
+      const copingH = 0.115;
+      const copingW = mm(geo.thickness + 128);
+      const copingLen = mm(geo.length + 136);
+      const copingBox = new THREE.BoxGeometry(copingLen, copingH, copingW);
+      const copingTrans = new THREE.Matrix4().makeTranslation(
+        mm(midX),
+        roofDeckBottomYM - 0.035 + copingH * 0.5,
+        mm(midY),
+      );
+      const copingMat4 = new THREE.Matrix4().multiplyMatrices(copingTrans, rotY);
+      copingBox.applyMatrix4(copingMat4);
+      blackTrimParts.push(normalizeGeometryForMerge(copingBox, false));
+      copingBox.dispose();
+    }
   }
 
   // =========================================================================
@@ -714,9 +834,10 @@ export function createFirstPersonCeilingController(
   const masterCofferMat = makeCofferMat();
 
   const blackTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x17181c,
-    roughness: 0.84,
-    metalness: 0.14,
+    color: 0x24262b,
+    roughness: 0.58,
+    metalness: 0.32,
+    envMapIntensity: 0.45,
   });
 
   const makeGlowMat = () =>

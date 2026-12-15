@@ -289,6 +289,8 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
   const coveNoMainExtraRoomTypes = new Set<RoomType>(['bedroom', 'study', 'entry']);
 
   for (const wall of compiled.spec.walls) {
+    // 电视背景独立通顶隔墙不加顶沿黑槽条，保持整面莱姆石背景墙干净纯粹且节省 Draw Call
+    if (wall.id === 'W_TV_DIV') continue;
     const geo = wallGeoMap.get(wall.id);
     if (!geo || geo.length < 1100) continue;
 
@@ -416,10 +418,28 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
       const headStripY = topY - 0.018;
       const underLedY = Math.max(0.022, legHM - 0.01);
       addLinearBar(segGroup, rig, Math.max(0.36, wM - 0.16), [0, headStripY, backZ + 0.012], { washDir: 'up', washDepthM: 0.62, bloomWidthM: 0.115, hitPadM: 0.14, embeddedGeometry: true });
-      addStripAccentLight(segGroup, rig, [0, headStripY + 0.2, backZ + 0.34], 2.6, 3.2, 1.8);
-      addLinearBar(segGroup, rig, Math.max(0.32, wM - 0.16), [0, underLedY, frontZ - 0.058], { washDir: 'floor_out', washDepthM: 0.34, bloomWidthM: 0.085, hitPadM: 0.09, embeddedGeometry: true });
+      // 调柔床头泛光并略微前移，防止胡桃木格栅过曝；同步强化主卧 2700K 床底环绕地洗与微光落池
+      addStripAccentLight(segGroup, rig, [0, headStripY + 0.22, backZ + 0.44], 1.45, 3.1, 1.85);
+      const isMasterBed = assetId === 'bed_master_king';
+      addLinearBar(segGroup, rig, Math.max(0.32, wM - 0.14), [0, underLedY, frontZ - 0.052], {
+        washDir: 'floor_out',
+        washDepthM: isMasterBed ? 0.52 : 0.36,
+        bloomWidthM: isMasterBed ? 0.12 : 0.088,
+        hitPadM: 0.09,
+        embeddedGeometry: true,
+      });
       for (const s of [-1, 1] as const) {
-        addLinearBar(segGroup, rig, Math.max(0.42, frameDM - 0.18), [s * (wM * 0.5 - 0.058), underLedY, frameCenterZ], { rotY: s * (Math.PI / 2), washDir: 'floor_out', washDepthM: 0.3, bloomWidthM: 0.08, hitPadM: 0.09, embeddedGeometry: true });
+        addLinearBar(segGroup, rig, Math.max(0.42, frameDM - 0.16), [s * (wM * 0.5 - 0.052), underLedY, frameCenterZ], {
+          rotY: s * (Math.PI / 2),
+          washDir: 'floor_out',
+          washDepthM: isMasterBed ? 0.46 : 0.32,
+          bloomWidthM: isMasterBed ? 0.11 : 0.082,
+          hitPadM: 0.09,
+          embeddedGeometry: true,
+        });
+      }
+      if (isMasterBed) {
+        addStripAccentLight(segGroup, rig, [0, 0.16, frontZ + 0.22], 1.15, 2.8, 1.75);
       }
       registerStripSeg(rig, segGroup, { wallId: hostWallId, elevMm: item.elevationMm + 100 });
     } else if (assetId === 'wardrobe' || assetId === 'bookshelf') {

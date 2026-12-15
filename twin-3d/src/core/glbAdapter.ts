@@ -206,10 +206,10 @@ const LUXURY_DARK_SLOT_PRESETS: Record<
     envMapIntensity: 0.26,
   },
   appliance_glass: {
-    color: 0x25282f, // 烟熏深钛玻璃
-    roughness: 0.22,
-    metalness: 0.52,
-    envMapIntensity: 0.68,
+    color: 0x1c1f25, // 低反射抗眩光 OLED 曜石深黑玻璃（杜绝息屏/斜视杂乱高光亮斑）
+    roughness: 0.46,
+    metalness: 0.14,
+    envMapIntensity: 0.18,
   },
 };
 
@@ -232,9 +232,9 @@ export function getLuxuryDarkSlotMaterial(
     if (tone === 'dark') {
       // 深邃对比饰件槽（床架、电视边框、冰箱内嵌拉手、椅脚等）
       baseColor.multiplyScalar(slot === 'appliance_glass' ? 0.62 : 0.42);
-      roughness = Math.max(0.24, roughness - 0.14);
-      metalness = Math.min(0.82, metalness + 0.22);
-      envMapIntensity = Math.min(0.75, envMapIntensity + 0.14);
+      roughness = slot === 'appliance_glass' ? Math.max(0.42, roughness - 0.04) : Math.max(0.24, roughness - 0.14);
+      metalness = slot === 'appliance_glass' ? Math.min(0.26, metalness + 0.08) : Math.min(0.82, metalness + 0.22);
+      envMapIntensity = slot === 'appliance_glass' ? Math.min(0.24, envMapIntensity + 0.05) : Math.min(0.75, envMapIntensity + 0.14);
     } else if (tone === 'light') {
       // 柔和提亮饰件槽（床品抱枕、浅暖桌面、金属银饰等）
       baseColor.lerp(new THREE.Color(0xf0ece4), slot === 'appliance_glass' ? 0.48 : 0.28);

@@ -68,8 +68,8 @@ export function buildSerpentineDrapeGeometry(opts: SerpentineDrapeOptions): THRE
       headingBlend > 0
         ? 1.0 - headingBlend * 0.24
         : 1.0 + (1.0 - v) * 0.12;
-    // 下摆最底端极微弱重力柔和自然起伏，避免机械刚性切割
-    const hemOrganic = (1.0 - Math.min(1, v * 2.2)) * 0.0045;
+    // 下摆保持利落平齐垂坠，仅保留极细微柔和波幅（杜绝锯齿与参差悬空感）
+    const hemOrganic = (1.0 - Math.min(1, v * 3.0)) * 0.0012;
 
     for (let c = 0; c <= hSteps; c++) {
       const u = c / hSteps;
@@ -251,13 +251,14 @@ export interface LuxuryCurtainPalette {
   sheerOpacity: number;
 }
 
-const CURTAIN_PAL_MASTER_NIGHT: LuxuryCurtainPalette = { mainColor: 0x3b483f, sheenColor: 0x6f8074, sheerColor: 0xdce4f0, sheerOpacity: 0.38 };
-const CURTAIN_PAL_MASTER_SUNSET: LuxuryCurtainPalette = { mainColor: 0x5c685e, sheenColor: 0x8e9b90, sheerColor: 0xf4ece0, sheerOpacity: 0.44 };
-const CURTAIN_PAL_MASTER_DAY: LuxuryCurtainPalette = { mainColor: 0x7a857c, sheenColor: 0xaab4ac, sheerColor: 0xf5f2ec, sheerOpacity: 0.48 };
-const CURTAIN_PAL_BED_NIGHT: LuxuryCurtainPalette = { mainColor: 0x454f49, sheenColor: 0x758279, sheerColor: 0xd4dde9, sheerOpacity: 0.36 };
-const CURTAIN_PAL_BED_SUNSET: LuxuryCurtainPalette = { mainColor: 0x7f857e, sheenColor: 0xb1b8b0, sheerColor: 0xf0eae0, sheerOpacity: 0.42 };
-const CURTAIN_PAL_BED_DAY: LuxuryCurtainPalette = { mainColor: 0xb2b8b1, sheenColor: 0xd6dcd5, sheerColor: 0xf3f4f0, sheerOpacity: 0.46 };
-const CURTAIN_PAL_PUB_NIGHT: LuxuryCurtainPalette = { mainColor: 0x5c5348, sheenColor: 0x948778, sheerColor: 0xdbe3ee, sheerOpacity: 0.39 };
+// 调柔暗夜窗帘明度：采用温润浅驼暖灰亚麻，闭合影院/睡眠模式下依然展现柔软垂褶，不变成死黑幕墙
+const CURTAIN_PAL_MASTER_NIGHT: LuxuryCurtainPalette = { mainColor: 0x8a8176, sheenColor: 0xc5bbb0, sheerColor: 0xe6ecf6, sheerOpacity: 0.42 };
+const CURTAIN_PAL_MASTER_SUNSET: LuxuryCurtainPalette = { mainColor: 0x877e73, sheenColor: 0xbaaE9f, sheerColor: 0xf4ece0, sheerOpacity: 0.44 };
+const CURTAIN_PAL_MASTER_DAY: LuxuryCurtainPalette = { mainColor: 0xa39b90, sheenColor: 0xd0c8bc, sheerColor: 0xf5f2ec, sheerOpacity: 0.48 };
+const CURTAIN_PAL_BED_NIGHT: LuxuryCurtainPalette = { mainColor: 0x6d6962, sheenColor: 0xa49e94, sheerColor: 0xdde5f0, sheerOpacity: 0.4 };
+const CURTAIN_PAL_BED_SUNSET: LuxuryCurtainPalette = { mainColor: 0x8e877e, sheenColor: 0xbfb8ae, sheerColor: 0xf0eae0, sheerOpacity: 0.42 };
+const CURTAIN_PAL_BED_DAY: LuxuryCurtainPalette = { mainColor: 0xb7b2aa, sheenColor: 0xd9d5ce, sheerColor: 0xf3f4f0, sheerOpacity: 0.46 };
+const CURTAIN_PAL_PUB_NIGHT: LuxuryCurtainPalette = { mainColor: 0x766c61, sheenColor: 0xae9f8f, sheerColor: 0xe2e8f2, sheerOpacity: 0.41 };
 const CURTAIN_PAL_PUB_SUNSET: LuxuryCurtainPalette = { mainColor: 0xa59889, sheenColor: 0xd4c3ae, sheerColor: 0xf7ebd9, sheerOpacity: 0.44 };
 const CURTAIN_PAL_PUB_DAY: LuxuryCurtainPalette = { mainColor: 0xd1c8bc, sheenColor: 0xebe4da, sheerColor: 0xf4f2ec, sheerOpacity: 0.48 };
 
@@ -498,7 +499,9 @@ export function createResidentialCurtainSubsystem(
     const ceilingMm = getRoomCeilingHeightMm(interiorRoom, compiled);
     // 现代精装顶装双轨紧贴 2665mm 贴墙边吊窗帘盒底面（绝不穿出吊顶）
     const rodYmm = Math.min(2660, ceilingMm - 45, Math.max(dim.sillHeight + dim.height + 95, ceilingMm - 95));
-    const bottomYmm = dim.sillHeight > 300 ? dim.sillHeight + 28 : floorElevMm + 18;
+    // 客餐厅/主卧/次卧/书房落地窗与飘窗均采用及地垂帘（距地 6mm 零半截悬空）；仅厨卫台面窗止于窗台
+    const isWetCounterRoom = interiorRoom?.type === 'kitchen' || interiorRoom?.type === 'bathroom';
+    const bottomYmm = isWetCounterRoom && dim.sillHeight > 300 ? dim.sillHeight + 16 : floorElevMm + 6;
     const fullHeightMm = Math.max(240, rodYmm - bottomYmm);
 
     const rootGroup = makeSmartGroup(
@@ -511,8 +514,10 @@ export function createResidentialCurtainSubsystem(
     );
 
     const wallFaceZm = mm(wallGeo.thickness / 2);
-    const sheerTrackZm = wallFaceZm + 0.044; // 靠窗侧柔光白纱轨
-    const mainTrackZm = wallFaceZm + 0.112;  // 室内侧主布帘轨（双轨净距 68mm，留足 S 形垂坠空间）
+    // 飘窗窗台向室内突出约 250mm，窗帘双轨前置越过窗台前沿，使及地蛇形垂帘流畅落地零窗台穿透锯齿
+    const baySillClearanceM = opening.type === 'bay_window' ? 0.258 : 0;
+    const sheerTrackZm = wallFaceZm + baySillClearanceM + 0.036; // 靠窗侧柔光白纱轨
+    const mainTrackZm = wallFaceZm + baySillClearanceM + 0.098;  // 室内侧主布帘轨（双轨净距 62mm，留足 S 形垂坠空间）
     const trackWidthM = mm(dim.width + 280);
     const wingSpanM = trackWidthM * 0.5;
     const fullHeightM = mm(fullHeightMm);

@@ -90,6 +90,58 @@ function pointInPoly2D(x: number, y: number, poly: ReadonlyArray<[number, number
   return inside;
 }
 
+function buildTailoredSquareCushionGeometry(
+  widthM: number,
+  heightM: number,
+  depthM: number,
+): THREE.BufferGeometry {
+  // 高定蓬松圆角方形抱枕：基于圆角矩形倒角挤出 + 中心自然枕芯鼓包，
+  // 清晰呈现四角圆润的挺括方枕轮廓，既非绿土豆球体，亦非生硬纸板直角
+  const bevel = Math.min(0.036, widthM * 0.09, heightM * 0.09, depthM * 0.3);
+  const innerW = Math.max(0.08, widthM - bevel * 2);
+  const innerH = Math.max(0.08, heightM - bevel * 2);
+  const coreDepth = Math.max(0.018, depthM - bevel * 2);
+  const r = Math.min(0.042, innerW * 0.22, innerH * 0.22);
+  const hw = innerW * 0.5;
+  const hh = innerH * 0.5;
+
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw + r, -hh);
+  shape.lineTo(hw - r, -hh);
+  shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
+  shape.lineTo(hw, hh - r);
+  shape.quadraticCurveTo(hw, hh, hw - r, hh);
+  shape.lineTo(-hw + r, hh);
+  shape.quadraticCurveTo(-hw, hh, -hw, hh - r);
+  shape.lineTo(-hw, -hh + r);
+  shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: coreDepth,
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 5,
+    curveSegments: 8,
+  });
+  geo.center();
+
+  const pos = geo.getAttribute('position');
+  const fullHw = widthM * 0.5;
+  const fullHh = heightM * 0.5;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const nx = clamp(x / fullHw, -1, 1);
+    const ny = clamp(y / fullHh, -1, 1);
+    const puff = 1 + 0.34 * Math.cos(nx * Math.PI * 0.5) * Math.cos(ny * Math.PI * 0.5);
+    pos.setXYZ(i, x, y, z * puff);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function localToWorldXZ(
   item: ResolvedItem,
   localRightM: number,
@@ -337,31 +389,30 @@ export function createFirstPersonLuxuryStageController(
     }
     pushTransformed(flutedParts, flutedBox, [fx, panelH * 0.5, fz], masterBed.rotationRad, true);
 
-    // 主卧大床墨绿绒面柔垂床尾搭毯 + 圆润饱满靠背抱枕（贴合 GLB 床垫真实表面，告别硬方块感）
-    const throwW = bedW + 0.04;
-    const throwD = bedD * 0.28;
-    const [tx, tz] = localToWorldXZ(masterBed, 0, bedD * 0.26);
-    const throwTop = new THREE.BoxGeometry(throwW, 0.018, throwD);
-    pushTransformed(bedStyleParts, throwTop, [tx, 0.505, tz], masterBed.rotationRad, false);
-    // 前后圆润卷边使搭毯边缘呈自然织物垂感
+    // 主卧大床暖焦糖亚麻床尾搭毯（严丝合缝贴合真实 GLB 床垫顶面，去除穿出床侧栏板的刚性垂板）
+    const throwW = Math.max(1.2, bedW - 0.16);
+    const throwD = bedD * 0.24;
+    const [tx, tz] = localToWorldXZ(masterBed, 0, bedD * 0.24);
+    const throwTop = new THREE.BoxGeometry(throwW, 0.016, throwD);
+    pushTransformed(bedStyleParts, throwTop, [tx, 0.625, tz], masterBed.rotationRad, false);
     for (const edgeZ of [-throwD * 0.5, throwD * 0.5]) {
-      const [rx, rz] = localToWorldXZ(masterBed, 0, bedD * 0.26 + edgeZ);
-      const roll = new THREE.CylinderGeometry(0.014, 0.014, throwW, 10);
+      const [rx, rz] = localToWorldXZ(masterBed, 0, bedD * 0.24 + edgeZ);
+      const roll = new THREE.CylinderGeometry(0.011, 0.011, throwW, 10);
       roll.rotateZ(Math.PI / 2);
-      pushTransformed(bedStyleParts, roll, [rx, 0.502, rz], masterBed.rotationRad, false);
+      pushTransformed(bedStyleParts, roll, [rx, 0.623, rz], masterBed.rotationRad, false);
     }
-    // 左右柔垂边
-    for (const side of [-1, 1] as const) {
-      const [sx, sz] = localToWorldXZ(masterBed, side * (bedW * 0.5 + 0.012), bedD * 0.26);
-      const drape = new THREE.BoxGeometry(0.02, 0.22, throwD);
-      pushTransformed(bedStyleParts, drape, [sx, 0.40, sz], masterBed.rotationRad, false);
-    }
-    // 2 只圆润饱满深墨绿装饰抱枕（柔扁球体自然斜靠在主枕前，彻底消除硬木块感）
+    // 2 只高定蓬松圆角方形亚麻装饰抱枕（完整露出四角圆润方枕造型，轻靠于床头主枕前）
     for (const px of [-0.36, 0.36]) {
-      const [cx, cz] = localToWorldXZ(masterBed, px, -bedD * 0.25);
-      const pillow = new THREE.SphereGeometry(0.19, 16, 12);
-      pillow.scale(1.28, 0.86, 0.44);
-      pushTransformed(bedStyleParts, pillow, [cx, 0.68, cz], masterBed.rotationRad + px * 0.16, false, -0.24);
+      const [cx, cz] = localToWorldXZ(masterBed, px, -bedD * 0.23);
+      const pillow = buildTailoredSquareCushionGeometry(0.43, 0.38, 0.13);
+      pushTransformed(
+        bedStyleParts,
+        pillow,
+        [cx, 0.76, cz],
+        masterBed.rotationRad + (px < 0 ? 0.14 : -0.14),
+        false,
+        -0.25,
+      );
     }
 
     // 主卧床头左右双球玻璃吊灯（FP 专属，对标参考 1 frame-05 双球吊灯！吊杆垂直精准穿入真实吊顶零悬浮）
@@ -403,6 +454,29 @@ export function createFirstPersonLuxuryStageController(
     pushTransformed(flutedParts, flank, [14.95, 1.32, 11.15], -Math.PI / 2, true);
   }
 
+  // 客厅主沙发配对高定方形亚麻抱枕（与主卧软装呼应、合并进 bedStyleParts 零额外 Draw Call）
+  const livingSofa = compiled.resolvedItems.find(
+    (it) => it.asset.id === 'sofa_curved' || it.asset.id === 'sofa_3seat' || it.asset.id === 'sofa_l_shape',
+  );
+  if (livingSofa) {
+    const sofaW = mm(livingSofa.size.width);
+    const sofaD = mm(livingSofa.size.depth);
+    const seatY = mm(livingSofa.elevationMm) + 0.54;
+    const backOffsetZ = -sofaD * 0.22;
+    for (const side of [-1, 1] as const) {
+      const [sx, sz] = localToWorldXZ(livingSofa, side * Math.min(0.72, sofaW * 0.28), backOffsetZ);
+      const cushion = buildTailoredSquareCushionGeometry(0.42, 0.40, 0.13);
+      pushTransformed(
+        bedStyleParts,
+        cushion,
+        [sx, seatY, sz],
+        livingSofa.rotationRad + side * -0.22,
+        false,
+        -0.18,
+      );
+    }
+  }
+
   const flutedTex = getWalnutFlutedPanelTextures();
   const flutedMat = new THREE.MeshStandardMaterial({
     color: flutedTex ? 0xffffff : 0x6b4b34,
@@ -411,11 +485,13 @@ export function createFirstPersonLuxuryStageController(
           map: flutedTex.map,
           roughnessMap: flutedTex.roughnessMap,
           bumpMap: flutedTex.bumpMap,
-          bumpScale: 0.018,
+          bumpScale: 0.011,
         }
       : {}),
-    roughness: 0.64,
-    metalness: 0.04,
+    // 哑光木蜡油胡桃木质感，防止床头暖光/壁灯近距直照产生刺眼高光过曝
+    roughness: 0.94,
+    metalness: 0.01,
+    envMapIntensity: 0.22,
   });
   ownedMats.push(flutedMat);
   addMerged(alwaysGroup, flutedParts, flutedMat, 'luxury_walnut_fluted_panels');
@@ -480,23 +556,17 @@ export function createFirstPersonLuxuryStageController(
   addMerged(alwaysGroup, artCanvasParts, artMat, 'luxury_morandi_artworks');
 
   // =========================================================================
-  // 5. 茶几 & 餐桌高定软装道具（陶艺花瓶 + 精装画册）+ 电视双侧暖金壁灯 + 餐桌飞碟吊灯
+  // 5. 茶几高定艺术画册 + 电视双侧暖金壁灯 + 餐桌飞碟吊灯（去除突兀重黑碗/笨重深色瓶）
   // =========================================================================
   const coffeeTable = compiled.resolvedItems.find((it) => it.asset.id.startsWith('coffee_table'));
   if (coffeeTable) {
     const topY = mm(coffeeTable.elevationMm + coffeeTable.size.height);
-    const [bx, bz] = localToWorldXZ(coffeeTable, -0.16, 0.05);
-    // 叠放精装艺术画册
-    const book1 = new THREE.BoxGeometry(0.28, 0.028, 0.21);
-    pushTransformed(propsDarkParts, book1, [bx, topY + 0.014, bz], coffeeTable.rotationRad + 0.15, false);
-    const book2 = new THREE.BoxGeometry(0.24, 0.022, 0.18);
-    pushTransformed(propsDarkParts, book2, [bx + 0.01, topY + 0.039, bz - 0.01], coffeeTable.rotationRad - 0.08, false);
-    // 雕塑感哑光陶艺花瓶
-    const [vx, vz] = localToWorldXZ(coffeeTable, 0.18, -0.04);
-    const vaseBody = new THREE.CylinderGeometry(0.052, 0.072, 0.19, 14);
-    pushTransformed(propsDarkParts, vaseBody, [vx, topY + 0.095, vz], 0, false);
-    const vaseNeck = new THREE.CylinderGeometry(0.028, 0.048, 0.065, 14);
-    pushTransformed(propsDarkParts, vaseNeck, [vx, topY + 0.22, vz], 0, false);
+    const [bx, bz] = localToWorldXZ(coffeeTable, -0.14, 0.04);
+    // 叠放极简精装艺术画册
+    const book1 = new THREE.BoxGeometry(0.26, 0.024, 0.19);
+    pushTransformed(propsDarkParts, book1, [bx, topY + 0.012, bz], coffeeTable.rotationRad + 0.14, false);
+    const book2 = new THREE.BoxGeometry(0.22, 0.018, 0.16);
+    pushTransformed(propsDarkParts, book2, [bx + 0.01, topY + 0.033, bz - 0.01], coffeeTable.rotationRad - 0.09, false);
   }
 
   const diningAnchor = compiled.resolvedItems.find(
@@ -506,11 +576,6 @@ export function createFirstPersonLuxuryStageController(
     const isIslandCombo = diningAnchor.asset.id === 'island_dining_combo';
     const tableLocalX = isIslandCombo ? 0.52 : 0;
     const [dx, dz] = localToWorldXZ(diningAnchor, tableLocalX, 0);
-    const tableTopY = isIslandCombo ? 0.76 : mm(diningAnchor.elevationMm + diningAnchor.size.height);
-
-    // 餐桌中央低矮哑陶花器
-    const bowl = new THREE.CylinderGeometry(0.095, 0.062, 0.12, 14);
-    pushTransformed(propsDarkParts, bowl, [dx, tableTopY + 0.06, dz], 0, false);
 
     // 餐桌上方高定香槟金飞碟暖光吊灯（FP 专属，吊杆垂直精准穿入内凹主顶并带香槟金吸顶灯盘）
     const pendantY = 2.1;
@@ -550,14 +615,16 @@ export function createFirstPersonLuxuryStageController(
   }
 
   const propsDarkMat = new THREE.MeshStandardMaterial({
-    color: 0x3b3530,
-    roughness: 0.68,
-    metalness: 0.08,
+    color: 0x665e56,
+    roughness: 0.78,
+    metalness: 0.04,
   });
   const bedStyleMat = new THREE.MeshStandardMaterial({
-    color: 0x35463b,
-    roughness: 0.9,
-    metalness: 0.02,
+    // 温润焦糖棕亚麻织物（替代旧暗绿塑料感，与胡桃木/暖灰沙发和谐呼应）
+    color: 0x9e7556,
+    roughness: 0.94,
+    metalness: 0.01,
+    envMapIntensity: 0.32,
   });
   ownedMats.push(propsDarkMat, bedStyleMat);
   addMerged(alwaysGroup, propsDarkParts, propsDarkMat, 'luxury_editorial_props');
@@ -612,10 +679,12 @@ export function createFirstPersonLuxuryStageController(
     const outNormal = dotR >= 0 ? wg.normalLeft : wg.normalRight;
     const inNormal = dotR >= 0 ? wg.normalRight : wg.normalLeft;
 
-    const planeW = mm(dim.width) + 0.95;
-    const planeH = Math.max(2.35, mm(dim.height) + 0.85);
+    // 紧贴外窗玻璃外侧 28mm 置入蓝调暮色天际景深幕布：室内透过窗框完整呈现蓝调城市夜景，
+    // 室外 Act1 俯冲视角完全收隐于窗洞轮廓内，杜绝庭院悬浮蓝色广告牌穿帮
+    const planeW = mm(dim.width) + 0.06;
+    const planeH = mm(dim.height) + 0.06;
     const centerY = mm(dim.sillHeight + dim.height * 0.5);
-    const distOutMm = wg.thickness * 0.5 + 580;
+    const distOutMm = wg.thickness * 0.5 + 28;
 
     const skyPlane = new THREE.PlaneGeometry(planeW, planeH);
     pushTransformed(
