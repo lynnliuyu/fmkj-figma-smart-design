@@ -36,15 +36,10 @@ export interface DeviceShowcaseProductSpecChip {
 }
 
 export interface DeviceShowcaseProductEntry {
-  /** 品类名称（如「全屋网络」「智能照明」「暖通控制」「人车家」等） */
   categoryZh: string;
-  /** 产品条目展示名 */
   nameZh: string;
-  /** 规格型号/设备形态摘要（源自真实规范或样板定义，不含无关商业假品牌） */
   specSummaryZh: string;
-  /** 实体三维尺寸（W×D×H mm，仅具备有效尺寸时提供） */
   dimensionsZh?: string;
-  /** 关键硬件规格条目（样板模式下严禁含任何金额或报价文案） */
   specs: DeviceShowcaseProductSpecChip[];
 }
 
@@ -64,7 +59,6 @@ export interface DeviceShowcaseSnapshot {
   canToggle: boolean;
   descriptionZh: string;
   togglePlan: DeviceShowcaseTogglePlan | null;
-  /** 舞台下方展示的当前实际产品条目（无 eeveePoint 样板模式与真实项目统一派生） */
   productEntry: DeviceShowcaseProductEntry;
   fxMeta?: {
     pm25?: number;
@@ -80,17 +74,7 @@ export interface DeviceShowcaseSnapshot {
 const hexNumberToCss = (hex: number): string => `#${hex.toString(16).padStart(6, '0')}`;
 const findRoomName = (compiled: CompiledFloorPlan, roomId?: string): string =>
   (roomId ? compiled.spec.rooms.find((r) => r.id === roomId)?.name : undefined) ?? '全屋空间';
-
-function normalizeApplianceLabel(
-  _assetId: string,
-  rawLabel: string | undefined,
-  fallbackNameZh: string,
-  realProductName?: string | null,
-): string {
-  if (realProductName?.trim()) return realProductName.trim();
-  if (rawLabel?.trim()) return rawLabel.trim();
-  return fallbackNameZh;
-}
+const acModeZh = (mode?: string): string => (mode === 'heat' ? '制热' : mode === 'fan' ? '送风' : '制冷');
 
 const makeTogglePlan = (
   commands: EeveeDeviceCommand[],
@@ -101,15 +85,10 @@ const makeTogglePlan = (
   active: boolean,
 ): DeviceShowcaseTogglePlan => ({ commands, notification: { category, entityId, label, actionText, active } });
 
-interface ApplianceUiMeta {
-  category: DeviceShowcaseNotifyCategory;
-  badgeOn: string;
-  badgeOff: string;
-  actionOn: string;
-  actionOff: string;
-}
-
-const APPLIANCE_UI_META: Record<string, ApplianceUiMeta> = {
+const APPLIANCE_UI_META: Record<
+  string,
+  { category: DeviceShowcaseNotifyCategory; badgeOn: string; badgeOff: string; actionOn: string; actionOff: string }
+> = {
   air_purifier: { category: 'purifier', badgeOn: '运行中', badgeOff: '低噪待机', actionOn: '切换低噪待机', actionOff: '开启层流净化' },
   fridge_double: { category: 'fridge', badgeOn: '零度速冷 · 4°C / -18°C', badgeOff: '恒温节能', actionOn: '切至节能恒温', actionOff: '开启零度速冷' },
   washer_dryer: { category: 'washer', badgeOn: '洗烘运转中', badgeOff: '待机就绪', actionOn: '停止洗烘', actionOff: '启动洗烘' },
@@ -129,15 +108,60 @@ const SWITCH_PANEL_ASSET_IDS = new Set([
 const SCREEN_PANEL_IDS = new Set(['smart_panel_10', 'smart_panel_4', 'smart_control_panel']);
 const NETWORK_ASSET_IDS = new Set(['wifi_ac_router', 'wifi_ceiling_ap', 'wifi_ap_panel', 'smart_gateway', 'network_panel']);
 
-const acModeZh = (mode?: string): string => (mode === 'heat' ? '制热' : mode === 'fan' ? '送风' : '制冷');
+const FIXTURE_SPEC: Record<string, string> = {
+  spotlight_fixture: '无主灯防眩深杯射灯',
+  downlight_fixture: '深杯防眩智能筒灯',
+  track_light_bar: '磁吸轨道线性照明灯',
+  ceiling_light: '智能调光调色吸顶灯',
+  pendant_light: '餐桌线性调光吊灯',
+  panel_light_fixture: '厨卫防潮平板面光源',
+  wall_light_fixture: '上下洗墙氛围壁灯',
+};
+
+const SWITCH_GANG: Record<string, string> = {
+  switch_single: '单开',
+  switch_double: '双开',
+  switch_triple: '三开',
+  switch_quad: '四开',
+};
+
+// [categoryZh, specSummaryZh, chips (pairs of [label, value]), includeDim? (default true), dimFirst?]
+type StaticProductSpec = [string, string, ReadonlyArray<[string, string]>, boolean?, boolean?];
+const STATIC_PRODUCT_SPECS: Record<string, StaticProductSpec> = {
+  smart_gateway: ['网关中控', '本地多模智能主机网关', [['协议', 'Zigbee 3.0 · Matter']]],
+  network_panel: ['全屋网络', '86 型千兆信息面板', [['接口', 'RJ45 千兆网口']]],
+  smart_panel_10: ['网关中控', '10 寸全屋中控触控屏', [['协议', 'Zigbee 3.0 · Mesh'], ['安装', '86 暗装']]],
+  smart_panel_4: ['网关中控', '4 寸墙面智慧中控屏', [['协议', 'Zigbee 3.0 · Mesh']]],
+  smart_control_panel: ['网关中控', '墙面智能中控面板', [['协议', 'Zigbee 3.0 · Mesh']]],
+  ac_wall_indoor: ['暖通控制', '变频壁挂式智能空调', [['温控', '16–30°C 恒温'], ['模式', '制冷 / 制热 / 送风']]],
+  vrf_thermostat: ['暖通控制', '中央空调智能温控面板', [['温控', '16–30°C 恒温'], ['模式', '制冷 / 制热 / 送风']]],
+  floor_heating: ['暖通控制', '分区水地暖智能温控回路', [['采暖', '18–28°C 分区恒温'], ['控制', '温湿度闭环联动']], false],
+  wall_boiler: ['暖通控制', '冷凝式采暖壁挂锅炉', [['系统', '水地暖 + 热水联动']]],
+  air_purifier: ['环境电器', '层流 HEPA 智能空气净化器', [['滤效', 'H13 HEPA · PM2.5'], ['互联', 'Wi-Fi / 情景自动']]],
+  fridge_double: ['厨房设备', '变频零度保鲜双门冰箱', [['温区', '4°C / -18°C']]],
+  range_hood: ['厨房设备', '智能变频联动抽油烟机', [['联动', '烟灶自动启停']]],
+  washer_dryer: ['家政设备', '热泵变频洗烘一体机', [['程序', '静音洗烘联动']]],
+  tv_wall: ['影音娱乐', '壁挂 4K 智能影院巨幕', [['联动', '影院模式 · 背景溢彩']]],
+  shower_set: ['智能卫浴', '恒温暗装淋浴花洒套装', [['温控', '38°C 恒温防烫']]],
+  toilet_standard: ['智能卫浴', '感应起夜夜灯智能马桶', [['温控', '座温 36°C · 夜灯']]],
+  curtain_motor: ['窗帘电轨', '静音双轨电动窗帘电机', [['驱动', '静音直驱 · 手拉启动'], ['行程', '0–100% 精准定位']], false],
+  smart_lock_hardware: ['门锁门禁', '全自动生物识别智能门锁', [['识别', '人脸 / 指纹 / 密码'], ['联动', '归家迎宾 · 离家布防']], false],
+  smart_doorbell: ['门锁门禁', '广角可视智能门铃', [['侦测', '广角人形 · 远程对讲']]],
+  smart_camera: ['安防监控', '广角 AI 云台安防摄像机', [['视角', '84° 广角 · 隐私遮蔽'], ['巡检', '离家自动布防']], false],
+  sensor_contact: ['环境传感', '无线门窗开合磁传感器', [['协议', 'Zigbee 3.0 低功耗'], ['联动', '开门迎宾 / 安防告警']], false],
+  sensor_smoke: ['环境传感', '光电烟雾报警传感器', [['协议', 'Zigbee 3.0'], ['守护', '24h 声光联动预警']], false],
+  sensor_water: ['环境传感', '贴地水浸漏水传感器', [['协议', 'Zigbee 3.0 · IP67'], ['守护', '溢水即时告警']], false],
+  sensor_motion: ['环境传感', '毫米波人体存在传感器', [['探测', '120° · 5 m 存在感应'], ['协议', 'Zigbee 3.0']], false],
+  sensor_climate: ['环境传感', '高精度温湿度传感器', [['协议', 'Zigbee 3.0'], ['联动', '空调 / 净化器恒定闭环']], false],
+  car_sedan: ['人车家', '纯电四门轿跑 · 车家互联', [['互联', '远程备车 · 充电联动']], true, true],
+  garage_door: ['人车家', '电动分段式保温卷帘车库门', [['安全', '红外防夹光束'], ['联动', '车辆入库自动启闭']], false],
+  smart_speaker: ['网关中控', '全屋语音交互智能音箱', [['协议', '语音中枢 · 蓝牙 Mesh']]],
+};
 
 function formatDimensionsMm(sizeMm?: DimensionsMm): string | undefined {
   if (!sizeMm) return undefined;
-  const w = Math.round(sizeMm.width);
-  const d = Math.round(sizeMm.depth);
-  const h = Math.round(sizeMm.height);
-  if (w <= 0 || d <= 0 || h <= 0) return undefined;
-  return `${w}×${d}×${h} mm`;
+  const [w, d, h] = [Math.round(sizeMm.width), Math.round(sizeMm.depth), Math.round(sizeMm.height)];
+  return w > 0 && d > 0 && h > 0 ? `${w}×${d}×${h} mm` : undefined;
 }
 
 function buildProductEntry(params: {
@@ -150,14 +174,10 @@ function buildProductEntry(params: {
   const { assetId, titleZh, sizeMm, itemParams, fxMeta } = params;
   const dimensionsZh = formatDimensionsMm(sizeMm);
   const covMm = typeof itemParams?.eeveeCoverageRadiusMm === 'number' ? itemParams.eeveeCoverageRadiusMm : undefined;
-  const covLabel = covMm && covMm >= 800 ? `半径 ${(covMm / 1000).toFixed(1)} m` : undefined;
-  const dimChip = (label = '尺寸'): DeviceShowcaseProductSpecChip[] => (dimensionsZh ? [{ label, value: dimensionsZh }] : []);
-
-  const entry = (
-    categoryZh: string,
-    specSummaryZh: string,
-    specs: DeviceShowcaseProductSpecChip[],
-  ): DeviceShowcaseProductEntry => ({
+  const covChip: DeviceShowcaseProductSpecChip[] =
+    covMm && covMm >= 800 ? [{ label: '覆盖', value: `半径 ${(covMm / 1000).toFixed(1)} m` }] : [];
+  const dimChip: DeviceShowcaseProductSpecChip[] = dimensionsZh ? [{ label: '尺寸', value: dimensionsZh }] : [];
+  const entry = (categoryZh: string, specSummaryZh: string, specs: DeviceShowcaseProductSpecChip[]): DeviceShowcaseProductEntry => ({
     categoryZh,
     nameZh: titleZh,
     specSummaryZh,
@@ -165,215 +185,44 @@ function buildProductEntry(params: {
     specs: specs.slice(0, 3),
   });
 
-  switch (assetId) {
-    case 'wifi_ac_router':
-      return entry('全屋网络', '双频 Wi-Fi 6 · AC 一体主路由', [
-        ...(covLabel ? [{ label: '覆盖', value: covLabel }] : []),
-        { label: '协议', value: 'Wi-Fi 6 · 千兆 PoE' },
-        ...dimChip(),
-      ]);
-    case 'wifi_ceiling_ap':
-      return entry('全屋网络', titleZh.includes('Wi-Fi 7') ? '吸顶式 Wi-Fi 7 AP' : '吸顶式双频 Wi-Fi 6 AP', [
-        ...(covLabel ? [{ label: '覆盖', value: covLabel }] : [{ label: '覆盖', value: '吸顶全向漫游' }]),
-        { label: '供电', value: 'PoE 吸顶' },
-        ...dimChip(),
-      ]);
-    case 'wifi_ap_panel':
-      return entry('全屋网络', '86 型入墙面板 AP', [
-        ...(covLabel ? [{ label: '覆盖', value: covLabel }] : []),
-        { label: '安装', value: 'PoE · 86 底盒' },
-        ...dimChip(),
-      ]);
-    case 'smart_gateway':
-      return entry('网关中控', '本地多模智能主机网关', [
-        { label: '协议', value: 'Zigbee 3.0 · Matter' },
-        ...dimChip(),
-      ]);
-    case 'network_panel':
-      return entry('全屋网络', '86 型千兆信息面板', [
-        { label: '接口', value: 'RJ45 千兆网口' },
-        ...dimChip(),
-      ]);
-    case 'smart_panel_10':
-      return entry('网关中控', '10 寸全屋中控触控屏', [
-        { label: '协议', value: 'Zigbee 3.0 · Mesh' },
-        { label: '安装', value: '86 暗装' },
-        ...dimChip(),
-      ]);
-    case 'smart_panel_4':
-    case 'smart_control_panel':
-      return entry('网关中控', assetId === 'smart_panel_4' ? '4 寸墙面智慧中控屏' : '墙面智能中控面板', [
-        { label: '协议', value: 'Zigbee 3.0 · Mesh' },
-        ...dimChip(),
-      ]);
-    case 'switch_single':
-    case 'switch_double':
-    case 'switch_triple':
-    case 'switch_quad': {
-      const gang =
-        assetId === 'switch_single' ? '单开' : assetId === 'switch_double' ? '双开' : assetId === 'switch_triple' ? '三开' : '四开';
-      return entry('智能开关', `86 型零火${gang}情景面板`, [
-        { label: '协议', value: 'Zigbee 3.0' },
-        { label: '回路', value: `${gang}情景联动` },
-        ...dimChip(),
-      ]);
-    }
-    case 'light_strip':
-    case 'light_strip_bar':
-      return entry('智能照明', '暗藏式线性漫反射灯带', [
-        { label: '色温', value: '2700K–5000K' },
-        { label: '调光', value: '0–100% 无极' },
-        ...(fxMeta?.kelvin ? [{ label: '当前', value: `${fxMeta.kelvin}K` }] : dimChip()),
-      ]);
-    case 'spotlight_fixture':
-    case 'downlight_fixture':
-    case 'track_light_bar':
-    case 'ceiling_light':
-    case 'pendant_light':
-    case 'panel_light_fixture':
-    case 'wall_light_fixture': {
-      const fixtureSpec: Record<string, string> = {
-        spotlight_fixture: '无主灯防眩深杯射灯',
-        downlight_fixture: '深杯防眩智能筒灯',
-        track_light_bar: '磁吸轨道线性照明灯',
-        ceiling_light: '智能调光调色吸顶灯',
-        pendant_light: '餐桌线性调光吊灯',
-        panel_light_fixture: '厨卫防潮平板面光源',
-        wall_light_fixture: '上下洗墙氛围壁灯',
-      };
-      return entry('智能照明', fixtureSpec[assetId] ?? '智能调光灯具', [
-        { label: '色温', value: '2700K–6000K' },
-        { label: '显指', value: 'Ra ≥ 95' },
-        ...dimChip(),
-      ]);
-    }
-    case 'ac_wall_indoor':
-    case 'vrf_thermostat':
-      return entry('暖通控制', assetId === 'vrf_thermostat' ? '中央空调智能温控面板' : '变频壁挂式智能空调', [
-        { label: '温控', value: '16–30°C 恒温' },
-        { label: '模式', value: '制冷 / 制热 / 送风' },
-        ...dimChip(),
-      ]);
-    case 'floor_heating':
-      return entry('暖通控制', '分区水地暖智能温控回路', [
-        { label: '采暖', value: '18–28°C 分区恒温' },
-        { label: '控制', value: '温湿度闭环联动' },
-      ]);
-    case 'wall_boiler':
-      return entry('暖通控制', '冷凝式采暖壁挂锅炉', [
-        { label: '系统', value: '水地暖 + 热水联动' },
-        ...dimChip(),
-      ]);
-    case 'air_purifier':
-      return entry('环境电器', '层流 HEPA 智能空气净化器', [
-        { label: '滤效', value: 'H13 HEPA · PM2.5' },
-        { label: '互联', value: 'Wi-Fi / 情景自动' },
-        ...dimChip(),
-      ]);
-    case 'fridge_double':
-      return entry('厨房设备', '变频零度保鲜双门冰箱', [
-        { label: '温区', value: '4°C / -18°C' },
-        ...dimChip(),
-      ]);
-    case 'range_hood':
-      return entry('厨房设备', '智能变频联动抽油烟机', [
-        { label: '联动', value: '烟灶自动启停' },
-        ...dimChip(),
-      ]);
-    case 'washer_dryer':
-      return entry('家政设备', '热泵变频洗烘一体机', [
-        { label: '程序', value: '静音洗烘联动' },
-        ...dimChip(),
-      ]);
-    case 'tv_wall':
-      return entry('影音娱乐', '壁挂 4K 智能影院巨幕', [
-        { label: '联动', value: '影院模式 · 背景溢彩' },
-        ...dimChip(),
-      ]);
-    case 'shower_set':
-      return entry('智能卫浴', '恒温暗装淋浴花洒套装', [
-        { label: '温控', value: '38°C 恒温防烫' },
-        ...dimChip(),
-      ]);
-    case 'toilet_standard':
-      return entry('智能卫浴', '感应起夜夜灯智能马桶', [
-        { label: '温控', value: '座温 36°C · 夜灯' },
-        ...dimChip(),
-      ]);
-    case 'curtain_motor':
-      return entry('窗帘电轨', '静音双轨电动窗帘电机', [
-        { label: '驱动', value: '静音直驱 · 手拉启动' },
-        { label: '行程', value: '0–100% 精准定位' },
-      ]);
-    case 'smart_lock_hardware':
-      return entry('门锁门禁', '全自动生物识别智能门锁', [
-        { label: '识别', value: '人脸 / 指纹 / 密码' },
-        { label: '联动', value: '归家迎宾 · 离家布防' },
-      ]);
-    case 'smart_doorbell':
-      return entry('门锁门禁', '广角可视智能门铃', [
-        { label: '侦测', value: '广角人形 · 远程对讲' },
-        ...dimChip(),
-      ]);
-    case 'smart_camera':
-      return entry('安防监控', '广角 AI 云台安防摄像机', [
-        { label: '视角', value: '84° 广角 · 隐私遮蔽' },
-        { label: '巡检', value: '离家自动布防' },
-      ]);
-    case 'sensor_contact':
-      return entry('环境传感', '无线门窗开合磁传感器', [
-        { label: '协议', value: 'Zigbee 3.0 低功耗' },
-        { label: '联动', value: '开门迎宾 / 安防告警' },
-      ]);
-    case 'sensor_smoke':
-      return entry('环境传感', '光电烟雾报警传感器', [
-        { label: '协议', value: 'Zigbee 3.0' },
-        { label: '守护', value: '24h 声光联动预警' },
-      ]);
-    case 'sensor_water':
-      return entry('环境传感', '贴地水浸漏水传感器', [
-        { label: '协议', value: 'Zigbee 3.0 · IP67' },
-        { label: '守护', value: '溢水即时告警' },
-      ]);
-    case 'sensor_motion':
-      return entry('环境传感', '毫米波人体存在传感器', [
-        { label: '探测', value: '120° · 5 m 存在感应' },
-        { label: '协议', value: 'Zigbee 3.0' },
-      ]);
-    case 'sensor_climate':
-      return entry('环境传感', '高精度温湿度传感器', [
-        { label: '协议', value: 'Zigbee 3.0' },
-        { label: '联动', value: '空调 / 净化器恒定闭环' },
-      ]);
-    case 'ev_charger_wallbox': {
-      const kw = typeof itemParams?.ratedKw === 'number' ? itemParams.ratedKw : fxMeta?.powerKw || 11;
-      return entry('人车家', `${kw}kW 智能壁挂交流充电桩`, [
-        { label: '功率', value: `${kw} kW 交流充能` },
-        { label: '联动', value: '谷电预约 · 车家同步' },
-        ...dimChip(),
-      ]);
-    }
-    case 'car_sedan':
-      return entry('人车家', '纯电四门轿跑 · 车家互联', [
-        ...dimChip(),
-        { label: '互联', value: '远程备车 · 充电联动' },
-      ]);
-    case 'garage_door':
-      return entry('人车家', '电动分段式保温卷帘车库门', [
-        { label: '安全', value: '红外防夹光束' },
-        { label: '联动', value: '车辆入库自动启闭' },
-      ]);
-    case 'smart_speaker':
-      return entry('网关中控', '全屋语音交互智能音箱', [
-        { label: '协议', value: '语音中枢 · 蓝牙 Mesh' },
-        ...dimChip(),
-      ]);
-    default:
-      return entry('智能设备', titleZh, [
-        ...dimChip(),
-        { label: '协议', value: '全屋智能联动' },
-      ]);
+  if (assetId === 'wifi_ac_router') {
+    return entry('全屋网络', '双频 Wi-Fi 6 · AC 一体主路由', [...covChip, { label: '协议', value: 'Wi-Fi 6 · 千兆 PoE' }, ...dimChip]);
   }
+  if (assetId === 'wifi_ceiling_ap') {
+    return entry('全屋网络', titleZh.includes('Wi-Fi 7') ? '吸顶式 Wi-Fi 7 AP' : '吸顶式双频 Wi-Fi 6 AP', [
+      ...(covChip.length ? covChip : [{ label: '覆盖', value: '吸顶全向漫游' }]),
+      { label: '供电', value: 'PoE 吸顶' },
+      ...dimChip,
+    ]);
+  }
+  if (assetId === 'wifi_ap_panel') {
+    return entry('全屋网络', '86 型入墙面板 AP', [...covChip, { label: '安装', value: 'PoE · 86 底盒' }, ...dimChip]);
+  }
+  if (SWITCH_GANG[assetId]) {
+    const gang = SWITCH_GANG[assetId];
+    return entry('智能开关', `86 型零火${gang}情景面板`, [{ label: '协议', value: 'Zigbee 3.0' }, { label: '回路', value: `${gang}情景联动` }, ...dimChip]);
+  }
+  if (assetId === 'light_strip' || assetId === 'light_strip_bar') {
+    return entry('智能照明', '暗藏式线性漫反射灯带', [
+      { label: '色温', value: '2700K–5000K' },
+      { label: '调光', value: '0–100% 无极' },
+      ...(fxMeta?.kelvin ? [{ label: '当前', value: `${fxMeta.kelvin}K` }] : dimChip),
+    ]);
+  }
+  if (FIXTURE_SPEC[assetId]) {
+    return entry('智能照明', FIXTURE_SPEC[assetId], [{ label: '色温', value: '2700K–6000K' }, { label: '显指', value: 'Ra ≥ 95' }, ...dimChip]);
+  }
+  if (assetId === 'ev_charger_wallbox') {
+    const kw = typeof itemParams?.ratedKw === 'number' ? itemParams.ratedKw : fxMeta?.powerKw || 11;
+    return entry('人车家', `${kw}kW 智能壁挂交流充电桩`, [{ label: '功率', value: `${kw} kW 交流充能` }, { label: '联动', value: '谷电预约 · 车家同步' }, ...dimChip]);
+  }
+  const spec = STATIC_PRODUCT_SPECS[assetId];
+  if (spec) {
+    const [cat, summary, pairs, includeDim = true, dimFirst = false] = spec;
+    const chips = pairs.map(([label, value]) => ({ label, value }));
+    return entry(cat, summary, includeDim ? (dimFirst ? [...dimChip, ...chips] : [...chips, ...dimChip]) : chips);
+  }
+  return entry('智能设备', titleZh, [...dimChip, { label: '协议', value: '全屋智能联动' }]);
 }
 
 /** 根据手动点击的 3D 设备来源与实时状态解析「设备 3D 特写橱窗」完整快照（纯函数） */
@@ -389,35 +238,27 @@ export function resolveDeviceShowcaseSnapshot(
     fields: Omit<DeviceShowcaseSnapshot, 'canToggle' | 'fxMode' | 'fxKind' | 'productEntry'> &
       Partial<Pick<DeviceShowcaseSnapshot, 'fxMode' | 'fxKind' | 'productEntry'>>,
   ): DeviceShowcaseSnapshot => {
-    const resolvedTitle = realProductName ?? fields.titleZh;
+    const titleZh = realProductName ?? fields.titleZh;
     return {
       fxMode: 'auto',
       fxKind: 'powered_rig',
       ...fields,
-      titleZh: resolvedTitle,
+      titleZh,
       canToggle: canToggleBase && fields.togglePlan !== null,
       productEntry:
         fields.productEntry ??
-        buildProductEntry({
-          assetId: fields.assetId,
-          titleZh: resolvedTitle,
-          sizeMm: fields.sizeMm,
-          itemParams: fields.itemParams,
-          fxMeta: fields.fxMeta,
-        }),
+        buildProductEntry({ assetId: fields.assetId, titleZh, sizeMm: fields.sizeMm, itemParams: fields.itemParams, fxMeta: fields.fxMeta }),
     };
   };
 
   if (source.source === 'item') {
     const item = compiled.resolvedItems.find((i) => i.spec.id === source.itemId);
     if (!item) return null;
-
     const aid = item.asset.id;
     const roomNameZh = findRoomName(compiled, item.spec.roomId);
     const fxSpec = item.asset.poweredFx ?? getPoweredFxSpec(aid);
     const defaultAccent = hexNumberToCss(fxSpec?.accentColor ?? 0x38d9ff);
-    const key = `item:${item.spec.id}`;
-    const base = { key, roomNameZh, assetId: aid, sizeMm: item.size, itemParams: item.spec.params };
+    const base = { key: `item:${item.spec.id}`, roomNameZh, assetId: aid, sizeMm: item.size, itemParams: item.spec.params };
 
     if (aid === 'car_sedan') {
       const vehicle = smartState.vehicles.find((v) => v.itemId === item.spec.id) ?? smartState.vehicles[0];
@@ -428,7 +269,9 @@ export function resolveDeviceShowcaseSnapshot(
       const statusBadgeZh = isCharging
         ? `充电中 ${pairedCharger?.powerKw || pairedCharger?.ratedKw || 11}kW`
         : isPrecond
-          ? vehicle?.cabinPrecondition === 'heating' ? `远程暖舱 ${vehicle.targetCabinTempC}°C` : `远程凉舱 ${vehicle?.targetCabinTempC ?? 22}°C`
+          ? vehicle?.cabinPrecondition === 'heating'
+            ? `远程暖舱 ${vehicle.targetCabinTempC}°C`
+            : `远程凉舱 ${vehicle?.targetCabinTempC ?? 22}°C`
           : vehicle?.headlightsOn ? '迎宾车灯点亮' : '车位已停放';
 
       let togglePlan: DeviceShowcaseTogglePlan | null = null;
@@ -453,7 +296,6 @@ export function resolveDeviceShowcaseSnapshot(
           nextMode !== 'off',
         );
       }
-
       return snap({
         ...base,
         titleZh: vehicle ? '新能源轿车' : (item.spec.label ?? item.asset.nameZh),
@@ -462,7 +304,6 @@ export function resolveDeviceShowcaseSnapshot(
         active: isCharging || isPrecond || Boolean(vehicle?.headlightsOn),
         fxMode: vehicle?.cabinPrecondition === 'heating' ? 'heat' : isCharging ? 'boost' : 'cool',
         accentHex: isCharging ? '#22e5a8' : vehicle?.cabinPrecondition === 'heating' ? '#fb923c' : '#38d9ff',
-        itemParams: item.spec.params,
         fxKind: 'ev_vehicle',
         toggleActionLabelZh,
         descriptionZh: '360° 拖拽检视车身比例与能量流 · 同步主场景人车家充能联动',
@@ -537,14 +378,17 @@ export function resolveDeviceShowcaseSnapshot(
     const appMeta = APPLIANCE_UI_META[aid];
     if (matchedApp || appMeta || NETWORK_ASSET_IDS.has(aid)) {
       const active = matchedApp ? matchedApp.on : Boolean(fxSpec?.defaultActive);
-      const titleZh = normalizeApplianceLabel(aid, matchedApp?.name ?? item.spec.label, item.asset.nameZh, realProductName);
+      const titleZh = realProductName || (matchedApp?.name ?? item.spec.label)?.trim() || item.asset.nameZh;
       const isNetwork = NETWORK_ASSET_IDS.has(aid);
       const nextOn = !active;
       const nextMode = aid === 'fridge_double' || isNetwork ? (nextOn ? 'boost' : 'quiet') : undefined;
       return snap({
         ...base,
         titleZh,
-        statusBadgeZh: aid === 'air_purifier' ? (active ? `运行中 · PM2.5 ${matchedApp?.pm25 ?? 12}` : '低噪待机') : appMeta ? (active ? appMeta.badgeOn : appMeta.badgeOff) : isNetwork ? (active ? '满格发射中' : '稳态在线') : active ? '运行中' : '待机中',
+        statusBadgeZh:
+          aid === 'air_purifier'
+            ? active ? `运行中 · PM2.5 ${matchedApp?.pm25 ?? 12}` : '低噪待机'
+            : appMeta ? (active ? appMeta.badgeOn : appMeta.badgeOff) : isNetwork ? (active ? '满格发射中' : '稳态在线') : active ? '运行中' : '待机中',
         active,
         fxMode: (isNetwork && active) || (aid === 'air_purifier' && matchedApp?.mode === 'boost') ? 'boost' : 'auto',
         fxMeta: aid === 'air_purifier' ? { pm25: matchedApp?.pm25 } : undefined,
@@ -628,7 +472,6 @@ export function resolveDeviceShowcaseSnapshot(
       });
     }
 
-    // 兜底：智能音箱 / 其它机电设备
     const speakerLights = smartState.lights.filter((l) => l.roomId === item.spec.roomId);
     const isSpeaker = aid === 'smart_speaker';
     const active = isSpeaker ? true : speakerLights.some((l) => l.on);
@@ -643,10 +486,7 @@ export function resolveDeviceShowcaseSnapshot(
       toggleActionLabelZh: isSpeaker ? '语音联动本区灯光' : active ? '切换待机' : '开启设备',
       descriptionZh: isSpeaker ? '近距离观赏 7 柱 3D 音乐 EQ 律动条 · 支持 360° 自由检视' : `${fxSpec?.runningLabelZh ?? '智能硬件实时联动中'} · 支持 360° 拖拽检视`,
       togglePlan: isSpeaker && speakerLights.length > 0
-        ? makeTogglePlan(
-            speakerLights.map((l) => ({ type: 'light', id: l.id, on: nextSpeakerOn, brightness: 82 })),
-            'switch_panel', item.spec.id, label, `${label}语音指令已联动 ${roomNameZh} 情景灯光`, nextSpeakerOn,
-          )
+        ? makeTogglePlan(speakerLights.map((l) => ({ type: 'light', id: l.id, on: nextSpeakerOn, brightness: 82 })), 'switch_panel', item.spec.id, label, `${label}语音指令已联动 ${roomNameZh} 情景灯光`, nextSpeakerOn)
         : null,
     });
   }
@@ -654,35 +494,29 @@ export function resolveDeviceShowcaseSnapshot(
   // SmartInteractiveDevice 来源
   const { device } = source;
   const key = `smart:${device.kind}:${device.entityId}`;
-
   switch (device.kind) {
     case 'lock': {
       const lock = smartState.security.locks.find((l) => l.id === device.entityId) ?? smartState.security.locks[0];
       if (!lock) return null;
       const isUnlocked = !lock.locked;
-      const nextLocked = !lock.locked;
       return snap({
         key, titleZh: lock.name, roomNameZh: findRoomName(compiled, lock.roomId),
         statusBadgeZh: isUnlocked ? '已开锁 · 门体开启' : `已反锁 · 电量 ${lock.batteryPct}%`,
         active: isUnlocked, accentHex: isUnlocked ? '#22e5a8' : '#f6d39c', assetId: 'smart_lock_hardware',
         toggleActionLabelZh: lock.locked ? '开锁演示' : '立即反锁',
         descriptionZh: '展示全息锁形图标与解锁动效 · 点击底部按钮同步主场景门体开合',
-        togglePlan: makeTogglePlan(
-          [{ type: 'security.lock', id: lock.id, locked: nextLocked }], 'lock_door_window', lock.id, lock.name,
-          nextLocked ? '入户智能门锁已反锁 · 入户门关闭' : '入户智能门锁已开锁 · 入户门开启 · 玄关迎宾灯亮起', !nextLocked,
-        ),
+        togglePlan: makeTogglePlan([{ type: 'security.lock', id: lock.id, locked: isUnlocked }], 'lock_door_window', lock.id, lock.name, isUnlocked ? '入户智能门锁已反锁 · 入户门关闭' : '入户智能门锁已开锁 · 入户门开启 · 玄关迎宾灯亮起', !isUnlocked),
       });
     }
     case 'camera': {
       const cam = smartState.security.cameras.find((c) => c.id === device.entityId || (device.itemId && c.itemId === device.itemId)) ?? smartState.security.cameras[0];
       if (!cam) return null;
-      const nextOn = !cam.on;
       return snap({
         key, titleZh: cam.name, roomNameZh: findRoomName(compiled, cam.roomId),
         statusBadgeZh: cam.on ? '巡检扫描中' : '隐私休眠', active: cam.on, accentHex: '#22e5a8', assetId: 'smart_camera',
         toggleActionLabelZh: cam.on ? '暂停巡检' : '开启巡检',
         descriptionZh: '近距离查看广角扇形 FOV 扫描光幕 · 双向同步主场景安防状态',
-        togglePlan: makeTogglePlan([{ type: 'security.camera', id: cam.id, on: nextOn }], 'lock_door_window', cam.id, cam.name, nextOn ? `${cam.name}已开启扇形巡检扫描` : `${cam.name}已切至隐私休眠`, nextOn),
+        togglePlan: makeTogglePlan([{ type: 'security.camera', id: cam.id, on: !cam.on }], 'lock_door_window', cam.id, cam.name, !cam.on ? `${cam.name}已开启扇形巡检扫描` : `${cam.name}已切至隐私休眠`, !cam.on),
       });
     }
     case 'curtain': {
@@ -716,38 +550,35 @@ export function resolveDeviceShowcaseSnapshot(
     case 'ac_unit': {
       const ac = smartState.acs.find((a) => a.id === device.entityId || a.roomId === device.entityId) ?? smartState.acs[0];
       if (!ac) return null;
-      const nextOn = !ac.on;
       const modeZh = acModeZh(ac.mode);
       return snap({
         key, titleZh: ac.name, roomNameZh: findRoomName(compiled, ac.roomId),
         statusBadgeZh: ac.on ? `${modeZh} ${ac.targetTemp}°C` : '已关闭', active: ac.on, fxMode: ac.mode, accentHex: ac.mode === 'heat' ? '#fb923c' : '#38d9ff', assetId: 'ac_wall_indoor',
         toggleActionLabelZh: ac.on ? '关闭空调' : '开启送风',
         descriptionZh: '实时呈现冷暖与自然送风风幕 · 同步主场景出风状态',
-        togglePlan: makeTogglePlan([{ type: 'ac', id: ac.id, on: nextOn }], 'ac', ac.id, ac.name, nextOn ? `${ac.name}已开启 · ${modeZh} ${ac.targetTemp}°C` : `${ac.name}已关闭`, nextOn),
+        togglePlan: makeTogglePlan([{ type: 'ac', id: ac.id, on: !ac.on }], 'ac', ac.id, ac.name, !ac.on ? `${ac.name}已开启 · ${modeZh} ${ac.targetTemp}°C` : `${ac.name}已关闭`, !ac.on),
       });
     }
     case 'floor_heating': {
       const z = smartState.floorHeating.find((f) => f.id === device.entityId || f.roomId === device.entityId) ?? smartState.floorHeating[0];
       if (!z) return null;
-      const nextOn = !z.on;
       return snap({
         key, titleZh: z.name, roomNameZh: findRoomName(compiled, z.roomId),
         statusBadgeZh: z.on ? `采暖中 · 室温 ${z.targetTemp}°C` : '已关闭', active: z.on, fxMode: 'heat', accentHex: '#fb923c', assetId: 'floor_heating', fxKind: 'floor_heating',
         toggleActionLabelZh: z.on ? '关闭地暖' : '开启地暖',
         descriptionZh: '透视水地暖盘管与柔和暖气升腾微流 · 双向同步分区地暖温控',
-        togglePlan: makeTogglePlan([{ type: 'floor_heating', id: z.id, on: nextOn }], 'ac', z.id, z.name, nextOn ? `${z.name}已开启 · 暖流升腾中` : `${z.name}已关闭`, nextOn),
+        togglePlan: makeTogglePlan([{ type: 'floor_heating', id: z.id, on: !z.on }], 'ac', z.id, z.name, !z.on ? `${z.name}已开启 · 暖流升腾中` : `${z.name}已关闭`, !z.on),
       });
     }
     case 'light_strip': {
       const s = smartState.lightStrips.find((x) => x.id === device.entityId) ?? smartState.lightStrips[0];
       if (!s) return null;
-      const nextOn = !s.on;
       return snap({
         key, titleZh: s.name, roomNameZh: findRoomName(compiled, s.roomId),
         statusBadgeZh: s.on ? `已点亮 · ${s.kelvin}K` : '已关闭', active: s.on, fxMode: s.kelvin >= 4800 ? 'cool' : 'auto', accentHex: '#f6d39c', assetId: 'light_strip', fxKind: 'light_strip',
         toggleActionLabelZh: s.on ? '关闭灯带' : '点亮灯带',
         descriptionZh: '纯净暗藏线性漫反射光感（零多余环）· 双向同步氛围灯带',
-        togglePlan: makeTogglePlan([{ type: 'light_strip', id: s.id, on: nextOn }], 'switch_panel', s.id, s.name, `${s.name}${nextOn ? '已点亮' : '已关闭'}`, nextOn),
+        togglePlan: makeTogglePlan([{ type: 'light_strip', id: s.id, on: !s.on }], 'switch_panel', s.id, s.name, `${s.name}${!s.on ? '已点亮' : '已关闭'}`, !s.on),
         fxMeta: { kelvin: s.kelvin },
       });
     }
@@ -757,39 +588,36 @@ export function resolveDeviceShowcaseSnapshot(
       if (!first) return null;
       const targets = matched.length > 0 ? matched : [first];
       const active = targets.some((l) => l.on);
-      const nextOn = !active;
       return snap({
         key, titleZh: first.name, roomNameZh: findRoomName(compiled, first.roomId),
         statusBadgeZh: active ? `已点亮 · ${first.kelvin}K` : '已关闭', active, fxMode: first.kelvin >= 4800 ? 'cool' : 'auto', accentHex: '#f6d39c', assetId: 'spotlight_fixture',
         toggleActionLabelZh: active ? '关闭灯光' : '点亮灯光',
         descriptionZh: '防眩深杯射灯真实光色切换 · 同步控制所在空间无主灯组',
-        togglePlan: makeTogglePlan(targets.map((l) => ({ type: 'light', id: l.id, on: nextOn, brightness: nextOn ? 84 : undefined })), 'switch_panel', device.entityId, first.name, `${first.name}${nextOn ? '已点亮' : '已关闭'}`, nextOn),
+        togglePlan: makeTogglePlan(targets.map((l) => ({ type: 'light', id: l.id, on: !active, brightness: !active ? 84 : undefined })), 'switch_panel', device.entityId, first.name, `${first.name}${!active ? '已点亮' : '已关闭'}`, !active),
         fxMeta: { kelvin: first.kelvin },
       });
     }
     case 'contact': {
       const c = smartState.security.contacts.find((x) => x.id === device.entityId || x.openingId === device.entityId) ?? smartState.security.contacts[0];
       if (!c) return null;
-      const nextOpen = !c.open;
       return snap({
         key, titleZh: c.name, roomNameZh: findRoomName(compiled, c.roomId),
         statusBadgeZh: c.open ? '已开启' : '闭合守护', active: c.open, accentHex: '#22e5a8', assetId: 'sensor_contact',
         toggleActionLabelZh: c.open ? '关闭门窗' : '模拟开启',
         descriptionZh: '门窗磁实时感知开合态 · 双向同步主场景门窗联动',
-        togglePlan: makeTogglePlan([{ type: 'security.contact', id: c.id, open: nextOpen }], 'lock_door_window', c.id, c.name, `${c.name}${nextOpen ? '已平滑开启' : '已关闭合拢'}`, nextOpen),
+        togglePlan: makeTogglePlan([{ type: 'security.contact', id: c.id, open: !c.open }], 'lock_door_window', c.id, c.name, `${c.name}${!c.open ? '已平滑开启' : '已关闭合拢'}`, !c.open),
       });
     }
     case 'hazard': {
       const h = smartState.security.hazards.find((x) => x.id === device.entityId) ?? smartState.security.hazards[0];
       if (!h) return null;
-      const nextTrig = !h.triggered;
       return snap({
         key, titleZh: h.name, roomNameZh: findRoomName(compiled, h.roomId),
         statusBadgeZh: h.triggered ? '告警触发中' : '安全守护中', active: h.triggered, accentHex: h.triggered ? '#fb7185' : '#22e5a8',
         assetId: h.kind === 'smoke' ? 'sensor_smoke' : 'sensor_water',
         toggleActionLabelZh: h.triggered ? '解除告警' : '自检测试',
         descriptionZh: '环境安全传感器雷达自检 · 双向同步告警状态',
-        togglePlan: makeTogglePlan([{ type: 'security.hazard', id: h.id, triggered: nextTrig }], 'lock_door_window', h.id, h.name, nextTrig ? `${h.name}已触发自检告警` : `${h.name}已恢复安全守护`, nextTrig),
+        togglePlan: makeTogglePlan([{ type: 'security.hazard', id: h.id, triggered: !h.triggered }], 'lock_door_window', h.id, h.name, !h.triggered ? `${h.name}已触发自检告警` : `${h.name}已恢复安全守护`, !h.triggered),
       });
     }
     default:

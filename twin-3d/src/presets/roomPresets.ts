@@ -1,56 +1,35 @@
-import {
-  getOpeningDimensions,
-  getPolygonCentroid,
-  getWallGeometry,
-  resolveWallSide,
-} from '../core/placementSolver';
+import { getOpeningDimensions, getPolygonCentroid, getWallGeometry, resolveWallSide } from '../core/placementSolver';
 import type {
-  FloorPlanSpec,
-  ItemSpec,
-  ResidentialStandards,
-  Vec2Mm,
-  ZonePresetDefinition,
-  ZonePresetInvocation,
+  FloorPlanSpec, ItemSpec, ResidentialStandards, Vec2Mm, ZonePresetDefinition, ZonePresetInvocation,
 } from '../core/types';
 
 type RelativeRelation = Extract<ItemSpec['placement'], { mode: 'relative_to' }>['relation'];
+type PresetOptions = Record<string, number | string | boolean> | undefined;
 
 const makeItemId = (inv: ZonePresetInvocation, suffix: string): string => `${inv.id}__${suffix}`;
 
-function optNumber(options: Record<string, number | string | boolean> | undefined, key: string, fallback: number): number {
-  const value = options?.[key];
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
+function optNumber(options: PresetOptions, key: string, fallback: number): number {
+  const v = options?.[key];
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
   return fallback;
 }
 
-function optString(options: Record<string, number | string | boolean> | undefined, key: string, fallback: string): string {
-  const value = options?.[key];
-  return typeof value === 'string' && value.trim() !== '' ? value : fallback;
+function optString(options: PresetOptions, key: string, fallback: string): string {
+  const v = options?.[key];
+  return typeof v === 'string' && v.trim() !== '' ? v : fallback;
 }
 
 function wallItem(
-  inv: ZonePresetInvocation,
-  suffix: string,
-  assetId: string,
-  label: string,
-  wallId: string,
-  offsetAlongWall: number,
-  extra: { size?: ItemSpec['size']; params?: ItemSpec['params']; wallGap?: number; elevation?: number } = {}
+  inv: ZonePresetInvocation, suffix: string, assetId: string, label: string, wallId: string, offsetAlongWall: number,
+  extra: { size?: ItemSpec['size']; params?: ItemSpec['params']; wallGap?: number; elevation?: number } = {},
 ): ItemSpec {
   return {
-    id: makeItemId(inv, suffix),
-    assetId,
-    label,
-    roomId: inv.roomId,
+    id: makeItemId(inv, suffix), assetId, label, roomId: inv.roomId,
     ...(extra.size ? { size: extra.size } : {}),
     ...(extra.params ? { params: extra.params } : {}),
     placement: {
-      mode: 'wall_attach',
-      wallId,
-      roomId: inv.roomId,
-      anchor: 'center',
-      offsetAlongWall,
+      mode: 'wall_attach', wallId, roomId: inv.roomId, anchor: 'center', offsetAlongWall,
       ...(extra.wallGap !== undefined ? { wallGap: extra.wallGap } : {}),
       ...(extra.elevation !== undefined ? { elevation: extra.elevation } : {}),
     },
@@ -58,42 +37,28 @@ function wallItem(
 }
 
 function relItem(
-  inv: ZonePresetInvocation,
-  suffix: string,
-  assetId: string,
-  label: string,
-  targetItemId: string,
-  relation: RelativeRelation,
-  gap: number,
-  extra: { size?: ItemSpec['size']; lateralOffset?: number; rotationOffsetDeg?: number } = {}
+  inv: ZonePresetInvocation, suffix: string, assetId: string, label: string, targetItemId: string,
+  relation: RelativeRelation, gap: number,
+  extra: { size?: ItemSpec['size']; lateralOffset?: number; rotationOffsetDeg?: number } = {},
 ): ItemSpec {
   return {
-    id: makeItemId(inv, suffix),
-    assetId,
-    label,
-    roomId: inv.roomId,
+    id: makeItemId(inv, suffix), assetId, label, roomId: inv.roomId,
     ...(extra.size ? { size: extra.size } : {}),
     placement: {
-      mode: 'relative_to',
-      targetItemId,
-      relation,
-      gap,
+      mode: 'relative_to', targetItemId, relation, gap,
       ...(extra.lateralOffset !== undefined ? { lateralOffset: extra.lateralOffset } : {}),
       ...(extra.rotationOffsetDeg !== undefined ? { rotationOffsetDeg: extra.rotationOffsetDeg } : {}),
     },
   };
 }
 
-/** 获取主墙朝向目标房间内侧时，家具局部 +X（right）方向与墙体 start->end 方向的符号关系（+1 或 -1）。 */
 function getWallTangentSign(wallId: string, roomId: string, plan: FloorPlanSpec, standards: ResidentialStandards): 1 | -1 {
   const wall = plan.walls.find((w) => w.id === wallId);
   if (!wall) return 1;
-  const wallGeo = getWallGeometry(wall, standards);
-  const roomCentroids = new Map<string, Vec2Mm>(plan.rooms.map((r) => [r.id, getPolygonCentroid(r.polygon)]));
-  return resolveWallSide(wallGeo, undefined, roomId, roomCentroids) === 'right' ? 1 : -1;
+  const centroids = new Map<string, Vec2Mm>(plan.rooms.map((r) => [r.id, getPolygonCentroid(r.polygon)]));
+  return resolveWallSide(getWallGeometry(wall, standards), undefined, roomId, centroids) === 'right' ? 1 : -1;
 }
 
-/** 计算目标房间多边形在指定墙体方向上的投影范围 [minS, maxS]（相对 wall.start）。 */
 function getRoomSpanOnWall(wallId: string, roomId: string, plan: FloorPlanSpec, standards: ResidentialStandards): [number, number] | null {
   const wall = plan.walls.find((w) => w.id === wallId);
   const room = plan.rooms.find((r) => r.id === roomId);
@@ -109,23 +74,19 @@ function getRoomSpanOnWall(wallId: string, roomId: string, plan: FloorPlanSpec, 
   return hi > lo + 100 ? [lo, hi] : null;
 }
 
-/** 将主墙上的某偏移点垂直投影到对侧墙上，返回相对于对侧墙中点的偏移（mm）。 */
 function getOppositeAlignedOffset(inv: ZonePresetInvocation, plan: FloorPlanSpec, standards: ResidentialStandards, marginMm = 800): number {
   const primaryWall = plan.walls.find((w) => w.id === inv.primaryWallId);
   const oppositeWall = inv.oppositeWallId ? plan.walls.find((w) => w.id === inv.oppositeWallId) : undefined;
   if (!primaryWall || !oppositeWall) return inv.offsetAlongWall ?? 0;
-
   const pGeo = getWallGeometry(primaryWall, standards), oGeo = getWallGeometry(oppositeWall, standards);
   const sAlongPrimary = pGeo.length / 2 + (inv.offsetAlongWall ?? 0);
-  const worldX = primaryWall.start[0] + pGeo.tx * sAlongPrimary;
-  const worldY = primaryWall.start[1] + pGeo.ty * sAlongPrimary;
-  const projAlongOpp = (worldX - oppositeWall.start[0]) * oGeo.tx + (worldY - oppositeWall.start[1]) * oGeo.ty;
+  const projAlongOpp = (primaryWall.start[0] + pGeo.tx * sAlongPrimary - oppositeWall.start[0]) * oGeo.tx
+    + (primaryWall.start[1] + pGeo.ty * sAlongPrimary - oppositeWall.start[1]) * oGeo.ty;
   const [spanStart, spanEnd] = getRoomSpanOnWall(oppositeWall.id, inv.roomId, plan, standards) ?? [0, oGeo.length];
   const safeMargin = Math.min(marginMm, (spanEnd - spanStart) * 0.35);
   return Math.round(Math.min(spanEnd - safeMargin, Math.max(spanStart + safeMargin, projAlongOpp)) - oGeo.length / 2);
 }
 
-/** 将主墙中心偏移量钳制在墙体安全范围内（避免床头等两侧点位超出短墙边界） */
 function clampWallCenterOffset(wallId: string, offsetFromCenter: number, edgeMarginMm: number, plan: FloorPlanSpec, standards: ResidentialStandards): number {
   const wall = plan.walls.find((w) => w.id === wallId);
   if (!wall) return offsetFromCenter;
@@ -133,10 +94,9 @@ function clampWallCenterOffset(wallId: string, offsetFromCenter: number, edgeMar
   return Math.round(Math.max(-maxAbs, Math.min(maxAbs, offsetFromCenter)));
 }
 
-/** 为次墙（如侧墙衣柜、书柜、花洒）寻找属于当前房间且避开洞口与主墙拐角干涉的安全偏移（mm） */
 function getSafeSecondaryWallOffset(
   secondaryWallId: string, primaryWallId: string, roomId: string, plan: FloorPlanSpec,
-  standards: ResidentialStandards, itemWidthMm: number, cornerClearanceMm = 500
+  standards: ResidentialStandards, itemWidthMm: number, cornerClearanceMm = 500,
 ): number {
   const secWall = plan.walls.find((w) => w.id === secondaryWallId);
   if (!secWall) return 0;
@@ -145,23 +105,23 @@ function getSafeSecondaryWallOffset(
   const wallMid = sGeo.length / 2, spanMid = (spanStart + spanEnd) / 2;
 
   const blocked: Array<[number, number]> = [];
-  for (const opening of plan.openings) {
-    if (opening.wallId !== secondaryWallId) continue;
-    const half = getOpeningDimensions(opening, standards).width / 2 + 100;
-    blocked.push([opening.offsetAlongWall - half, opening.offsetAlongWall + half]);
+  for (const op of plan.openings) {
+    if (op.wallId !== secondaryWallId) continue;
+    const half = getOpeningDimensions(op, standards).width / 2 + 100;
+    blocked.push([op.offsetAlongWall - half, op.offsetAlongWall + half]);
   }
 
   const primWall = plan.walls.find((w) => w.id === primaryWallId);
   if (primWall) {
     const pGeo = getWallGeometry(primWall, standards);
-    const distToPrimLine = (s: number): number => {
+    const distToPrim = (s: number): number => {
       const vx = secWall.start[0] + sGeo.tx * s - primWall.start[0];
       const vy = secWall.start[1] + sGeo.ty * s - primWall.start[1];
       const proj = vx * pGeo.tx + vy * pGeo.ty;
       return proj < -300 || proj > pGeo.length + 300 ? Infinity : Math.abs(vx * pGeo.normalRight[0] + vy * pGeo.normalRight[1]);
     };
-    if (distToPrimLine(spanStart) < 360) blocked.push([spanStart, spanStart + cornerClearanceMm]);
-    if (distToPrimLine(spanEnd) < 360) blocked.push([spanEnd - cornerClearanceMm, spanEnd]);
+    if (distToPrim(spanStart) < 360) blocked.push([spanStart, spanStart + cornerClearanceMm]);
+    if (distToPrim(spanEnd) < 360) blocked.push([spanEnd - cornerClearanceMm, spanEnd]);
   }
   if (blocked.length === 0) return Math.round(spanMid - wallMid);
 

@@ -2,30 +2,20 @@ import referenceFloorplan2dUrl from '../assets/reference-floorplan-2d.jpg';
 import type { FloorPlanSpec } from '../core/types';
 import { atCorner, atWorld, door, item, onWall, rect, relTo, room, wall, win } from './planHelpers';
 
-/**
- * 示范户型 1：现代三居改善住宅（10.7m × 10.6m，依据用户提供的平面布置图 1:1 毫米级建模）
- * 涵盖：次卧、公卫、主卫、主卧套房、L型衣帽间、U型厨房、岛台一体餐厅、弧形沙发客厅、
- * 家政间、鞋帽间、玄关与时光一隅景观绿植、抬高地台多功能房，以及全套国标强弱电点位。
- */
 export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
   meta: {
     id: 'reference_residence_110',
     name: '参考实景户型 · 10.7m×10.6m 改善三居',
-    description:
-      '依据上传平面布置图按真实毫米尺寸还原：含异形外轮廓、岛台餐桌一体化、弧形沙发客厅、主卧套房、抬高地台多功能房及全屋国标强弱电点位。',
+    description: '依据上传平面布置图按真实毫米尺寸还原：含异形外轮廓、岛台餐桌一体化、弧形沙发客厅、主卧套房、抬高地台多功能房及全屋国标强弱电点位。',
     unit: 'mm',
     lightingDesignMode: 'no_main_light',
     backdrop2d: {
-      imageUrl: referenceFloorplan2dUrl,
-      sourceWidth: 736,
-      sourceHeight: 981,
+      imageUrl: referenceFloorplan2dUrl, sourceWidth: 736, sourceHeight: 981,
       cropPx: { left: 0, top: 88, right: 736, bottom: 856 },
       wallBoundsPx: { west: 64, east: 679, north: 166, south: 775 },
       wallBoundsMm: { minX: 0, maxX: 10695, minY: 0, maxY: 10595 },
     },
-    standards: {
-      architecture: { ceilingHeight: 2800, wetAreaCeilingHeight: 2400, cutawayWallHeight: 420 },
-    },
+    standards: { architecture: { ceilingHeight: 2800, wetAreaCeilingHeight: 2400, cutawayWallHeight: 420 } },
   },
   walls: [
     // 外墙（顺时针闭环，side:'right' 恒为室内侧）
@@ -82,7 +72,6 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     room('multifunction_room', '多功能房', 'study', rect(7010, 7240, 10575, 10475), { floorElevationMm: 150 }),
   ],
   items: [
-    // 1. 次卧
     item('bed2_bed', 'bed_single', '次卧 1.5m 床', 'bedroom_2', onWall('W_N', 'bedroom_2', 'start', 920), [1500, 2050, 1000]),
     item('bed2_nightstand', 'nightstand', '次卧床头柜', 'bedroom_2', relTo('bed2_bed', 'right', 50), [480, 420, 500]),
     item('bed2_rug', 'rug_round', '次卧圆形地毯', 'bedroom_2', atWorld(1950, 2100, 0), [1500, 1500, 14]),
@@ -92,23 +81,17 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     item('bed2_chair', 'dining_chair', '次卧书椅', 'bedroom_2', relTo('bed2_desk', 'front', 80, undefined, 180)),
     item('mep_bed2_bedside_switch', 'switch_single', '次卧床头智能单开开关', 'bedroom_2', onWall('W_N', 'bedroom_2', 'start', 2320)),
     item('mep_bed2_switch', 'switch_double', '次卧门口智能双开开关', 'bedroom_2', onWall('W_BED2_S', 'bedroom_2', 'start', 2660, { side: 'left' })),
-
-    // 2. 公卫
     item('pbath_shower', 'shower_set', '公卫淋浴花洒', 'public_bath', onWall('W_BED2_E', 'public_bath', 'start', 580)),
     item('pbath_toilet', 'toilet_standard', '公卫坐便器', 'public_bath', onWall('W_BED2_E', 'public_bath', 'start', 1420)),
     item('pbath_vanity', 'bathroom_vanity', '公卫洗手台', 'public_bath', onWall('W_BED2_E', 'public_bath', 'start', 2180), [700, 460, 830]),
     item('pbath_mirror', 'mirror_cabinet', '公卫镜柜', 'public_bath', onWall('W_BED2_E', 'public_bath', 'start', 2180), [700, 150, 720]),
     item('mep_pbath_switch', 'switch_double', '公卫门口智能双开开关', 'public_bath', onWall('W_PBATH_S', undefined, 'opening_latch', undefined, { side: 'right', openingId: 'D_PBATH' })),
-
-    // 3. 主卫
     item('mbath_shower_box', 'shower_enclosure', '主卫玻璃淋浴区', 'master_bath', atCorner('W_N', 'W_PBATH_E', 'master_bath'), [840, 920, 2100]),
     item('mbath_shower', 'shower_set', '主卫花洒套装', 'master_bath', onWall('W_PBATH_E', 'master_bath', 'start', 600)),
     item('mbath_toilet', 'toilet_standard', '主卫智能马桶', 'master_bath', onWall('W_N', 'master_bath', 'start', 5980)),
     item('mbath_vanity', 'bathroom_vanity', '主卫浴室柜', 'master_bath', onWall('W_MBATH_E', 'master_bath', 'start', 1220), [1050, 460, 830]),
     item('mbath_mirror', 'mirror_cabinet', '主卫镜柜', 'master_bath', onWall('W_MBATH_E', 'master_bath', 'start', 1220), [1050, 150, 750]),
     item('mep_mbath_switch', 'switch_single', '主卫门口智能单开开关', 'master_bath', onWall('W_MBATH_S', 'master_bath', 'opening_latch', undefined, { side: 'left', openingId: 'D_MBATH' })),
-
-    // 4. 主卧套房
     item('master_bed', 'bed_master_king', '主卧豪华拉扣 King 大床', 'master_bedroom', onWall('W_N', 'master_bedroom', 'start', 8680), [1950, 2150, 1320]),
     item('master_ns_l', 'nightstand', '主卧右侧床头柜', 'master_bedroom', relTo('master_bed', 'right', 60), [520, 440, 500]),
     item('master_ns_r', 'nightstand', '主卧左侧床头柜', 'master_bedroom', relTo('master_bed', 'left', 60), [520, 440, 500]),
@@ -119,8 +102,6 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     item('mep_master_panel_4', 'smart_panel_4', '主卧 4 寸智能智慧屏', 'master_bedroom', onWall('W_MBATH_E', 'master_bedroom', 'end', 360, { side: 'left', elevation: 1350 })),
     item('mep_master_bed_switch', 'switch_single', '主卧床头智能单开开关', 'master_bedroom', onWall('W_N', 'master_bedroom', 'start', 7160)),
     item('mep_master_ac', 'ac_wall_indoor', '主卧挂机空调', 'master_bedroom', onWall('W_MBATH_E', undefined, 'center', 50, { side: 'left' })),
-
-    // 5. 厨房（连续 U 型整体橱柜，600mm 进深 × 860mm 台面）
     item('kit_tall', 'kitchen_tall_cabinet', '厨房高柜', 'kitchen', onWall('W_BED2_S', 'kitchen', 'start', 520), [650, 600, 2200]),
     item('kit_base_n', 'kitchen_base_cabinet', '厨房北侧操作柜', 'kitchen', onWall('W_BED2_S', 'kitchen', 'start', 1449), [1200, 600, 860]),
     item('kit_fridge', 'fridge_double', '厨房双开门冰箱', 'kitchen', onWall('W_BED2_S', 'kitchen', 'start', 2503), [900, 660, 1880]),
@@ -131,8 +112,6 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     item('kit_base_s_r', 'kitchen_base_cabinet', '厨房东南操作柜', 'kitchen', onWall('W_KIT_S', 'kitchen', 'start', 2563), [850, 600, 860]),
     item('kit_wall_cab', 'kitchen_wall_cabinet', '厨房南侧吊柜', 'kitchen', onWall('W_KIT_S', 'kitchen', 'start', 2563, { elevation: 1500 }), [850, 350, 700]),
     item('mep_kit_switch', 'switch_double', '厨房智能双开开关', 'kitchen', onWall('W_KIT_S', 'kitchen', 'start', 3320, { side: 'left' })),
-
-    // 6. 餐厅（岛台一体化）
     item('dining_island_combo', 'island_dining_combo', '水吧岛台 + 餐桌一体化', 'dining_room', atWorld(5150, 5050, 0), [2750, 900, 850]),
     item('dining_ch_n1', 'dining_chair', '餐椅 1', 'dining_room', relTo('dining_island_combo', 'back', 60, 240, 0)),
     item('dining_ch_n2', 'dining_chair', '餐椅 2', 'dining_room', relTo('dining_island_combo', 'back', 60, 840, 0)),
@@ -142,8 +121,6 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     item('dining_divider_cab', 'sideboard', '餐客隔断矮柜', 'dining_room', atWorld(4480, 6950, 180), [1380, 440, 820]),
     item('mep_dining_switch', 'switch_triple', '餐厅智能三开开关', 'dining_room', onWall('W_KIT_E_TOP', 'dining_room', 'center', undefined, { side: 'left' })),
     item('mep_living_panel_10', 'smart_panel_10', '客餐厅 10 寸全屋智能中控屏', 'dining_room', onWall('W_MASTER_S', 'dining_room', 'start', 620, { side: 'right', elevation: 1400 })),
-
-    // 7. 客厅（弧形围合会客区）
     item('living_rug', 'rug_round', '客厅大尺寸地毯', 'living_room', atWorld(8450, 5450, 0), [3200, 2800, 14]),
     item('living_curved_sofa', 'sofa_curved', '客厅弧形模块化沙发', 'living_room', atWorld(9320, 4220, -34), [2450, 1050, 760]),
     item('living_coffee_set', 'coffee_table_round_set', '客厅组合子母圆茶几', 'living_room', atWorld(8320, 5620, 10), [1040, 840, 380]),
@@ -155,22 +132,16 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     item('living_tv_wall', 'tv_wall', '客厅 75 寸壁挂电视', 'living_room', onWall('W_TV_DIV', 'living_room', 'center'), [1650, 65, 920]),
     item('living_air_purifier', 'air_purifier', '客厅智能空气净化器', 'living_room', atWorld(10240, 6820, -90)),
     item('mep_living_switch', 'switch_quad', '客厅过道智能四开情景开关', 'living_room', onWall('W_MASTER_S', 'living_room', 'start', 2280, { side: 'right' })),
-
-    // 8. 家政间 & 鞋帽间
     item('home_washer', 'washer_dryer', '家政间洗烘一体机', 'homemaking_cloak', onWall('W_KIT_S', 'homemaking_cloak', 'start', 520)),
     item('home_sink', 'bathroom_vanity', '家政间洗衣洗手盆', 'homemaking_cloak', onWall('W_KIT_S', 'homemaking_cloak', 'start', 1200), [680, 500, 840]),
     item('mep_home_switch', 'switch_single', '家政间智能单开开关', 'homemaking_cloak', onWall('W_HOME_DIV', 'homemaking_cloak', 'start', 700, { side: 'right' })),
     item('cloak_cab_n', 'wardrobe', '鞋帽间北侧高柜', 'homemaking_cloak', onWall('W_KIT_S', 'homemaking_cloak', 'start', 2560), [1550, 520, 2450]),
     item('cloak_cab_s', 'entry_cabinet', '鞋帽间南侧鞋柜', 'homemaking_cloak', onWall('W_S_CLOAK', 'homemaking_cloak', 'center'), [1500, 360, 2400]),
-
-    // 9. 玄关 · 时光一隅 · 室内景观
     item('entry_pedestal', 'art_pedestal', '玄关艺术端景台', 'entrance_art', atWorld(5120, 8450, 0)),
     item('art_planter', 'indoor_planter', '时光一隅室内景观树槽', 'entrance_art', atWorld(6350, 7620, 0), [920, 920, 1850]),
     item('mep_entry_switch', 'switch_quad', '入户玄关智能四开情景开关', 'entrance_art', onWall('W_S_ENTRY', 'entrance_art', 'opening_latch', undefined, { openingId: 'D_ENTRY' })),
     item('mep_dist_box', 'distribution_box', '户内强电配电箱', 'entrance_art', onWall('W_S_ENTRY', 'entrance_art', 'start', 780)),
     item('mep_weak_box', 'weak_current_box', '户内弱电信息箱', 'entrance_art', onWall('W_S_ENTRY', 'entrance_art', 'start', 780)),
-
-    // 10. 多功能房（抬高地台 150mm）
     item('multi_desk', 'desk_study', '多功能房双人长书桌', 'multifunction_room', onWall('W_TV_DIV', 'multifunction_room', 'center'), [2450, 620, 750]),
     item('multi_chair_1', 'office_chair', '书房办公椅 A', 'multifunction_room', relTo('multi_desk', 'front', 120, -550, 180)),
     item('multi_chair_2', 'office_chair', '书房办公椅 B', 'multifunction_room', relTo('multi_desk', 'front', 120, 550, 180)),
@@ -178,8 +149,6 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     item('multi_plant', 'potted_plant', '多功能房落地绿植', 'multifunction_room', atWorld(10150, 9550)),
     item('mep_multi_panel_4', 'smart_panel_4', '多功能房 4 寸智能智慧屏', 'multifunction_room', onWall('W_MULTI_W', 'multifunction_room', 'start', 360, { side: 'left', elevation: 1350 })),
     item('mep_multi_switch', 'switch_triple', '多功能房入口智能三开开关', 'multifunction_room', onWall('W_MULTI_W', 'multifunction_room', 'end', 140, { side: 'left' })),
-
-    // 11. 全屋高速无线漫游节点（主路由隐蔽置入弱电鞋帽高柜位，消除客厅前景 4 天线杂乱感；保留双吸顶 AP + 四面板 AP）
     item('mep_living_wifi_router', 'wifi_ac_router', '客厅旗舰 AC 主路由 / 网关', 'living_room', atWorld(2680, 7950, 0, 1680), undefined, { eeveeCoverageRadiusMm: 3800 }),
     item('mep_dining_wifi_ap', 'wifi_ceiling_ap', '客餐厅中央吸顶 Wi-Fi AP', 'dining_room', atWorld(6500, 3860, undefined, 2642), undefined, { eeveeCoverageRadiusMm: 5200 }),
     item('mep_kitchen_wifi_ap', 'wifi_ceiling_ap', '厨房与西翼过道吸顶 Wi-Fi AP', 'kitchen', atWorld(3050, 4850, undefined, 2642), undefined, { eeveeCoverageRadiusMm: 4400 }),

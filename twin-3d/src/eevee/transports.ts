@@ -4,17 +4,14 @@ import type { EeveeTransportAdapter } from '../sdk/FloorPlanStudioEngine';
 export interface MockLocalTransportOptions {
   onOutbound?: (msg: EeveeOutboundMessage) => void;
   maxHistory?: number;
-  /** 本地演示模式下可配置自动回执延迟（ms），模拟 Eevee -> HA 执行确认；不传则不自动回执 */
   autoAckDelayMs?: number;
 }
 
 const DEFAULT_MOCK_MAX_HISTORY = 200;
 
-/** 本地内存调试/测试传输适配器：记录出站消息并支持主动注入模拟入站消息 */
 export class MockLocalTransport implements EeveeTransportAdapter {
   readonly name = 'mock-local';
   readonly sentMessages: EeveeOutboundMessage[] = [];
-
   private readonly onOutbound?: (msg: EeveeOutboundMessage) => void;
   private readonly maxHistory: number;
   private readonly autoAckDelayMs?: number;
@@ -27,25 +24,15 @@ export class MockLocalTransport implements EeveeTransportAdapter {
     this.autoAckDelayMs = options.autoAckDelayMs;
   }
 
-  connect(onInbound: (rawMessage: unknown) => void): void {
-    this.onInbound = onInbound;
-  }
+  connect(onInbound: (rawMessage: unknown) => void): void { this.onInbound = onInbound; }
 
   send(message: EeveeOutboundMessage): void {
     if (this.maxHistory > 0) {
-      if (this.sentMessages.length >= this.maxHistory) {
-        this.sentMessages.splice(0, this.sentMessages.length - this.maxHistory + 1);
-      }
+      if (this.sentMessages.length >= this.maxHistory) this.sentMessages.splice(0, this.sentMessages.length - this.maxHistory + 1);
       this.sentMessages.push(message);
     }
     this.onOutbound?.(message);
-
-    if (
-      this.autoAckDelayMs !== undefined &&
-      this.autoAckDelayMs >= 0 &&
-      message.kind === 'twin:device_intent' &&
-      this.onInbound
-    ) {
+    if (this.autoAckDelayMs !== undefined && this.autoAckDelayMs >= 0 && message.kind === 'twin:device_intent' && this.onInbound) {
       const requestId = message.requestId;
       const timer = setTimeout(() => {
         this.pendingAckTimers.delete(timer);
@@ -61,36 +48,22 @@ export class MockLocalTransport implements EeveeTransportAdapter {
     this.onInbound = null;
   }
 
-  injectInbound(msg: unknown): void {
-    this.onInbound?.(msg);
-  }
-
-  clearSentMessages(): void {
-    this.sentMessages.length = 0;
-  }
+  injectInbound(msg: unknown): void { this.onInbound?.(msg); }
+  clearSentMessages(): void { this.sentMessages.length = 0; }
 }
 
 export interface PostMessageTransportOptions {
-  targetOrigin?: string;
-  allowedOrigins?: string[];
+  targetOrigin?: string; allowedOrigins?: string[];
   targetWindow?: Pick<Window, 'postMessage'>;
   listenWindow?: Pick<Window, 'addEventListener' | 'removeEventListener'>;
 }
 
-function hasEeveeMessageKind(data: unknown): boolean {
-  return (
-    typeof data === 'object' &&
-    data !== null &&
-    'kind' in data &&
-    typeof (data as { kind?: unknown }).kind === 'string' &&
-    (data as { kind: string }).kind.startsWith('eevee:')
-  );
-}
+const hasEeveeMessageKind = (data: unknown): boolean =>
+  typeof data === 'object' && data !== null && 'kind' in data &&
+  typeof (data as { kind?: unknown }).kind === 'string' && (data as { kind: string }).kind.startsWith('eevee:');
 
-/** 浏览器 iframe postMessage 传输适配器；Node / SSR 环境自动安全降级为空操作 */
 export class PostMessageTransport implements EeveeTransportAdapter {
   readonly name = 'iframe-postmessage';
-
   private readonly targetOrigin: string;
   private readonly allowedOrigins: ReadonlySet<string> | null;
   private readonly customTargetWindow?: Pick<Window, 'postMessage'>;
@@ -109,35 +82,27 @@ export class PostMessageTransport implements EeveeTransportAdapter {
     this.disconnect();
     const listenWin = this.customListenWindow ?? (typeof window !== 'undefined' ? window : undefined);
     if (!listenWin) return;
-
     const handler = (event: MessageEvent) => {
       if (this.allowedOrigins && !this.allowedOrigins.has(event.origin)) return;
-      if (!hasEeveeMessageKind(event.data)) return;
-      onInbound(event.data);
+      if (hasEeveeMessageKind(event.data)) onInbound(event.data);
     };
-
     this.attachedListenWindow = listenWin;
     this.messageHandler = handler;
     listenWin.addEventListener('message', handler);
   }
 
   send(message: EeveeOutboundMessage): void {
-    const targetWin = this.customTargetWindow ?? (typeof window !== 'undefined' ? window.parent : undefined);
-    targetWin?.postMessage(message, this.targetOrigin);
+    (this.customTargetWindow ?? (typeof window !== 'undefined' ? window.parent : undefined))?.postMessage(message, this.targetOrigin);
   }
 
   disconnect(): void {
-    if (this.attachedListenWindow && this.messageHandler) {
-      this.attachedListenWindow.removeEventListener('message', this.messageHandler);
-    }
-    this.attachedListenWindow = null;
-    this.messageHandler = null;
+    if (this.attachedListenWindow && this.messageHandler) this.attachedListenWindow.removeEventListener('message', this.messageHandler);
+    this.attachedListenWindow = null; this.messageHandler = null;
   }
 }
 
 export type WebSocketTransportStatus = 'connecting' | 'open' | 'closed' | 'reconnecting';
 
-/** 与浏览器原生 WebSocket 及测试 Mock 均兼容的最小 WebSocket 抽象接口 */
 export interface MinimalWebSocket {
   readonly readyState: number;
   send(data: string): void;
@@ -153,10 +118,7 @@ export interface MinimalWebSocket {
 }
 
 export interface ReconnectingSocketConfig {
-  url: string;
-  reconnect?: boolean;
-  initialRetryMs?: number;
-  maxRetryMs?: number;
+  url: string; reconnect?: boolean; initialRetryMs?: number; maxRetryMs?: number;
   WebSocketCtor?: new (url: string) => MinimalWebSocket;
 }
 
@@ -165,14 +127,12 @@ const DEFAULT_WS_INITIAL_RETRY_MS = 1000;
 const DEFAULT_WS_MAX_RETRY_MS = 30_000;
 export const DEFAULT_WS_MAX_QUEUE_SIZE = 50;
 
-/** 供 WebSocketTransport 与 HomeAssistantWebSocketTransport 共用的断线指数退避重连与安全 JSON 收发核心 */
 export class ReconnectingJsonSocket {
   private readonly url: string;
   private readonly shouldReconnect: boolean;
   private readonly initialRetryMs: number;
   private readonly maxRetryMs: number;
   private readonly webSocketCtor?: new (url: string) => MinimalWebSocket;
-
   private socket: MinimalWebSocket | null = null;
   private retryAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -182,14 +142,10 @@ export class ReconnectingJsonSocket {
     config: ReconnectingSocketConfig,
     private readonly hooks: {
       canReconnect?: () => boolean;
-      onConnecting: () => void;
-      onOpen: () => void;
-      onMessage: (parsed: unknown) => void;
-      onReconnecting: () => void;
-      onClosed: () => void;
-      onBeforeOpen?: () => void;
-      onSocketDropped?: () => void;
-    },
+      onConnecting: () => void; onOpen: () => void; onMessage: (parsed: unknown) => void;
+      onReconnecting: () => void; onClosed: () => void;
+      onBeforeOpen?: () => void; onSocketDropped?: () => void;
+    }
   ) {
     this.url = config.url;
     this.shouldReconnect = config.reconnect !== false;
@@ -198,118 +154,56 @@ export class ReconnectingJsonSocket {
     this.webSocketCtor = config.WebSocketCtor;
   }
 
-  get isOpen(): boolean {
-    return this.socket !== null && this.socket.readyState === WS_READY_STATE_OPEN;
-  }
-
-  get isStopped(): boolean {
-    return this.stopped;
-  }
-
-  resetBackoff(): void {
-    this.retryAttempt = 0;
-  }
-
-  clearTimer(): void {
-    if (this.reconnectTimer !== null) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
-  }
+  get isOpen(): boolean { return this.socket !== null && this.socket.readyState === WS_READY_STATE_OPEN; }
+  get isStopped(): boolean { return this.stopped; }
+  resetBackoff(): void { this.retryAttempt = 0; }
+  clearTimer(): void { if (this.reconnectTimer !== null) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; } }
 
   teardown(): void {
     if (!this.socket) return;
     const prev = this.socket;
     this.socket = null;
     prev.onopen = prev.onmessage = prev.onclose = prev.onerror = null;
-    try {
-      prev.close();
-    } catch {
-      // 忽略已关闭 socket 抛出的异常
-    }
+    try { prev.close(); } catch { /* ignore */ }
   }
 
   sendJson(payload: unknown): boolean {
     if (!this.isOpen) return false;
-    try {
-      this.socket!.send(JSON.stringify(payload));
-      return true;
-    } catch {
-      return false;
-    }
+    try { this.socket!.send(JSON.stringify(payload)); return true; } catch { return false; }
   }
 
-  start(): void {
-    this.clearTimer();
-    this.teardown();
-    this.stopped = false;
-    this.retryAttempt = 0;
-    this.openSocket(false);
-  }
-
-  stop(): void {
-    this.stopped = true;
-    this.clearTimer();
-    this.teardown();
-    this.hooks.onClosed();
-  }
+  start(): void { this.clearTimer(); this.teardown(); this.stopped = false; this.retryAttempt = 0; this.openSocket(false); }
+  stop(): void { this.stopped = true; this.clearTimer(); this.teardown(); this.hooks.onClosed(); }
 
   private scheduleReconnect(): void {
     if (this.stopped || !this.shouldReconnect || (this.hooks.canReconnect && !this.hooks.canReconnect())) {
-      this.hooks.onClosed();
-      return;
+      this.hooks.onClosed(); return;
     }
     this.clearTimer();
-    const delayMs = Math.min(this.maxRetryMs, this.initialRetryMs * 2 ** this.retryAttempt);
-    this.retryAttempt += 1;
+    const delayMs = Math.min(this.maxRetryMs, this.initialRetryMs * 2 ** this.retryAttempt++);
     this.hooks.onReconnecting();
-
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      if (!this.stopped && (!this.hooks.canReconnect || this.hooks.canReconnect())) {
-        this.openSocket(true);
-      }
+      if (!this.stopped && (!this.hooks.canReconnect || this.hooks.canReconnect())) this.openSocket(true);
     }, delayMs);
   }
 
   private openSocket(isReconnect: boolean): void {
     if (this.stopped || (this.hooks.canReconnect && !this.hooks.canReconnect())) return;
-
-    this.clearTimer();
-    this.hooks.onBeforeOpen?.();
-    this.teardown();
-
+    this.clearTimer(); this.hooks.onBeforeOpen?.(); this.teardown();
     const Ctor = this.webSocketCtor ?? (typeof WebSocket !== 'undefined' ? WebSocket : undefined);
-    if (!Ctor) {
-      this.hooks.onClosed();
-      return;
-    }
+    if (!Ctor) { this.hooks.onClosed(); return; }
     if (!isReconnect) this.hooks.onConnecting();
-
     let ws: MinimalWebSocket;
-    try {
-      ws = new Ctor(this.url);
-    } catch {
-      this.scheduleReconnect();
-      return;
-    }
+    try { ws = new Ctor(this.url); } catch { this.scheduleReconnect(); return; }
 
     this.socket = ws;
     let opened = false;
-    const handleOpen = () => {
-      if (opened || this.socket !== ws || this.stopped) return;
-      opened = true;
-      this.hooks.onOpen();
-    };
-
+    const handleOpen = () => { if (opened || this.socket !== ws || this.stopped) return; opened = true; this.hooks.onOpen(); };
     ws.onopen = handleOpen;
     ws.onmessage = (event: { data?: unknown }) => {
       if (this.socket !== ws || this.stopped || !event || typeof event.data !== 'string') return;
-      try {
-        this.hooks.onMessage(JSON.parse(event.data));
-      } catch {
-        // 忽略非法 JSON
-      }
+      try { this.hooks.onMessage(JSON.parse(event.data)); } catch { /* ignore invalid JSON */ }
     };
     ws.onerror = () => {};
     ws.onclose = () => {
@@ -319,7 +213,6 @@ export class ReconnectingJsonSocket {
       this.hooks.onSocketDropped?.();
       this.scheduleReconnect();
     };
-
     if (ws.readyState === WS_READY_STATE_OPEN) handleOpen();
   }
 }
@@ -335,7 +228,6 @@ export interface WebSocketTransportOptions extends ReconnectingSocketConfig {
   onStatusChange?: (status: WebSocketTransportStatus) => void;
 }
 
-/** WebSocket 实时双向传输适配器：支持连接前出站缓存队列、安全 JSON 解析与指数退避重连 */
 export class WebSocketTransport implements EeveeTransportAdapter {
   readonly name: string;
   private readonly maxQueueSize: number;
@@ -351,41 +243,24 @@ export class WebSocketTransport implements EeveeTransportAdapter {
     this.onStatusChange = options.onStatusChange;
     this.conn = new ReconnectingJsonSocket(options, {
       onConnecting: () => this.setStatus('connecting'),
-      onOpen: () => {
-        this.conn.resetBackoff();
-        this.setStatus('open');
-        this.flushQueue();
-      },
+      onOpen: () => { this.conn.resetBackoff(); this.setStatus('open'); this.flushQueue(); },
       onMessage: (parsed) => this.onInbound?.(parsed),
       onReconnecting: () => this.setStatus('reconnecting'),
       onClosed: () => this.setStatus('closed'),
     });
   }
 
-  getStatus(): WebSocketTransportStatus {
-    return this.status;
-  }
-
-  private setStatus(next: WebSocketTransportStatus): void {
-    if (this.status === next) return;
-    this.status = next;
-    this.onStatusChange?.(next);
-  }
+  getStatus(): WebSocketTransportStatus { return this.status; }
+  private setStatus(next: WebSocketTransportStatus): void { if (this.status !== next) { this.status = next; this.onStatusChange?.(next); } }
 
   private flushQueue(): void {
     while (this.pendingQueue.length > 0 && this.conn.isOpen) {
       const next = this.pendingQueue.shift()!;
-      if (!this.conn.sendJson(next)) {
-        this.pendingQueue.unshift(next);
-        break;
-      }
+      if (!this.conn.sendJson(next)) { this.pendingQueue.unshift(next); break; }
     }
   }
 
-  connect(onInbound: (rawMessage: unknown) => void): void {
-    this.onInbound = onInbound;
-    this.conn.start();
-  }
+  connect(onInbound: (rawMessage: unknown) => void): void { this.onInbound = onInbound; this.conn.start(); }
 
   send(message: EeveeOutboundMessage): void {
     if (this.conn.isStopped) return;
@@ -396,9 +271,5 @@ export class WebSocketTransport implements EeveeTransportAdapter {
     enqueueBounded(this.pendingQueue, message, this.maxQueueSize);
   }
 
-  disconnect(): void {
-    this.onInbound = null;
-    this.pendingQueue.length = 0;
-    this.conn.stop();
-  }
+  disconnect(): void { this.onInbound = null; this.pendingQueue.length = 0; this.conn.stop(); }
 }

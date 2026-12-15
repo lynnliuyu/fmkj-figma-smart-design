@@ -1,24 +1,15 @@
 import React, { Suspense, lazy, useMemo, useState } from 'react';
 import {
-  AlertTriangle, Camera, CheckCircle2, Clock, Cloud, CloudRain, Code2, Compass,
-  Copy, Eye, Footprints, Gauge, Grid, Lock, MoreHorizontal, Ruler, Share2, ShieldAlert,
-  ShieldCheck, Snowflake, Sparkles, Sun, Thermometer, Wifi, X, Zap,
+  AlertTriangle, Camera, CheckCircle2, Clock, Cloud, CloudRain, Code2, Compass, Copy, Eye, Footprints,
+  Gauge, Grid, Lock, MoreHorizontal, Ruler, Share2, ShieldAlert, ShieldCheck, Snowflake, Sparkles, Sun, Thermometer, Wifi, X, Zap,
 } from 'lucide-react';
 import { ALL_ASSETS, CATEGORY_LABELS } from '../assets/registry';
 import { CINEMA_CAMERA_PRESETS } from '../core/cinemaCameras';
 import { clamp } from '../core/geometryUtils';
 import { buildCompactAiManifest, parseFloorPlanJson } from '../core/schema';
 import { DEFAULT_RESIDENTIAL_STANDARDS, STANDARD_LABELS } from '../core/standards';
-import type {
-  AcDesignMode, CameraPreset, CinemaCameraPresetId, CompiledFloorPlan,
-  FloorPlanSpec, LightingDesignMode, ResolvedItem, StudioTheme, WallDisplayMode, WeatherType,
-} from '../core/types';
-import {
-  findLightStripStateForItem,
-  type EeveeCompiledPointMeta,
-  type EeveeEmbedMode,
-  type EeveeQuoteContext,
-} from '../eevee';
+import type { AcDesignMode, CameraPreset, CinemaCameraPresetId, CompiledFloorPlan, FloorPlanSpec, LightingDesignMode, ResolvedItem, StudioTheme, WallDisplayMode, WeatherType } from '../core/types';
+import { findLightStripStateForItem, type EeveeCompiledPointMeta, type EeveeEmbedMode, type EeveeQuoteContext } from '../eevee';
 import { ALL_ZONE_PRESETS } from '../presets';
 import type { CommandNotice } from '../sdk/FloorPlanStudioEngine';
 import type { ViewDimensionMode } from '../smart/blueprintMorph3D';
@@ -54,100 +45,42 @@ export interface DirectDeviceControls {
 }
 
 export interface HudOverlayProps {
-  demos: FloorPlanSpec[];
-  activeDemoId: string;
-  onSelectDemo: (id: string) => void;
-  compiled: CompiledFloorPlan;
-  smartState: SmartHomeState;
-  theme: StudioTheme;
-  onThemeChange: (t: StudioTheme) => void;
-  weather: WeatherType;
-  onWeatherChange: (w: WeatherType) => void;
-  solarHour: number;
-  onSolarHourChange: (hour: number) => void;
-  translucentMode: boolean;
-  onToggleTranslucent: () => void;
-  wallMode: WallDisplayMode;
-  onWallModeChange: (m: WallDisplayMode) => void;
-  cameraPreset: CameraPreset;
-  onCameraPreset: (p: CameraPreset) => void;
-  cinemaCameraPreset?: CinemaCameraPresetId;
-  onCinemaCameraPreset?: (p: CinemaCameraPresetId) => void;
-  showEdges: boolean;
-  onToggleEdges: () => void;
-  showAnnotations: boolean;
-  onToggleAnnotations: () => void;
-  mepHighlight: boolean;
-  onToggleMepHighlight: () => void;
-  selectedItem: ResolvedItem | null;
-  selectedSmartDevice?: SelectedSmartDevice | null;
-  selectedItemColor?: string | null;
-  onChangeItemColor?: (itemId: string, hex: string | null) => void;
-  onClearSelection: () => void;
-  deviceControls?: DirectDeviceControls;
-  onApplyCustomPlan: (spec: FloorPlanSpec) => void;
-  shareMode?: ShareViewMode;
-  shareTitle?: string;
-  embedMode?: EeveeEmbedMode;
-  selectedEeveePoint?: EeveeCompiledPointMeta | null;
-  quoteContext?: EeveeQuoteContext | null;
-  showWifiCoverage?: boolean;
-  onToggleWifiCoverage?: () => void;
-  onOpenQuoteItem?: (meta: EeveeCompiledPointMeta) => void;
-  qualityProfile?: RenderQualityProfile;
-  onQualityProfileChange?: (q: RenderQualityProfile) => void;
-  pendingCount?: number;
-  commandNotice?: CommandNotice | null;
-  onDismissCommandNotice?: () => void;
-  viewDimension?: ViewDimensionMode;
-  onViewDimensionChange?: (mode: ViewDimensionMode) => void;
-  onReplayMorph?: () => void;
-  onExportRenderPng?: () => void;
-  onOpenAssetLab?: () => void;
-  onStartFirstPersonTour?: () => void;
+  demos: FloorPlanSpec[]; activeDemoId: string; onSelectDemo: (id: string) => void;
+  compiled: CompiledFloorPlan; smartState: SmartHomeState; theme: StudioTheme; onThemeChange: (t: StudioTheme) => void;
+  weather: WeatherType; onWeatherChange: (w: WeatherType) => void; solarHour: number; onSolarHourChange: (hour: number) => void;
+  translucentMode: boolean; onToggleTranslucent: () => void; wallMode: WallDisplayMode; onWallModeChange: (m: WallDisplayMode) => void;
+  cameraPreset: CameraPreset; onCameraPreset: (p: CameraPreset) => void;
+  cinemaCameraPreset?: CinemaCameraPresetId; onCinemaCameraPreset?: (p: CinemaCameraPresetId) => void;
+  showEdges: boolean; onToggleEdges: () => void; showAnnotations: boolean; onToggleAnnotations: () => void;
+  mepHighlight: boolean; onToggleMepHighlight: () => void;
+  selectedItem: ResolvedItem | null; selectedSmartDevice?: SelectedSmartDevice | null;
+  selectedItemColor?: string | null; onChangeItemColor?: (itemId: string, hex: string | null) => void;
+  onClearSelection: () => void; deviceControls?: DirectDeviceControls; onApplyCustomPlan: (spec: FloorPlanSpec) => void;
+  shareMode?: ShareViewMode; shareTitle?: string; embedMode?: EeveeEmbedMode;
+  selectedEeveePoint?: EeveeCompiledPointMeta | null; quoteContext?: EeveeQuoteContext | null;
+  showWifiCoverage?: boolean; onToggleWifiCoverage?: () => void; onOpenQuoteItem?: (meta: EeveeCompiledPointMeta) => void;
+  qualityProfile?: RenderQualityProfile; onQualityProfileChange?: (q: RenderQualityProfile) => void;
+  pendingCount?: number; commandNotice?: CommandNotice | null; onDismissCommandNotice?: () => void;
+  viewDimension?: ViewDimensionMode; onViewDimensionChange?: (mode: ViewDimensionMode) => void;
+  onReplayMorph?: () => void; onExportRenderPng?: () => void; onOpenAssetLab?: () => void; onStartFirstPersonTour?: () => void;
 }
 
 type ModalKind = null | 'json' | 'manifest' | 'standards' | 'share';
-
-const MOOD_OPTIONS = [
-  { id: 'sunny', label: '日间', dot: '#facc15' },
-  { id: 'sunset', label: '黄昏', dot: '#f97316' },
-  { id: 'night', label: '夜晚', dot: '#38bdf8' },
-  { id: 'mist', label: '晨曦', dot: '#cbd5e1' },
-] as const;
-const WEATHER_OPTIONS = [
-  { id: 'clear', label: '晴朗', icon: <Sun size={13} /> },
-  { id: 'cloudy', label: '多云', icon: <Cloud size={13} /> },
-  { id: 'rain', label: '细雨', icon: <CloudRain size={13} /> },
-  { id: 'snow', label: '飘雪', icon: <Snowflake size={13} /> },
-] as const;
-const QUALITY_OPTIONS: ReadonlyArray<{ id: RenderQualityProfile; label: string }> = [
-  { id: 'auto', label: '自动' }, { id: 'high', label: '高画质' }, { id: 'balanced', label: '均衡' }, { id: 'lite', label: '省电' },
-];
-const CAMERA_PRESET_OPTIONS: ReadonlyArray<{ id: CameraPreset; label: string }> = [
-  { id: 'iso', label: '轴测' }, { id: 'perspective', label: '透视' }, { id: 'top', label: '顶视' },
-];
-const WALL_MODE_OPTIONS: ReadonlyArray<{ id: WallDisplayMode; label: string }> = [
-  { id: 'cutaway', label: '智能' }, { id: 'full', label: '全高' }, { id: 'low', label: '低矮' },
-];
+const MOOD_OPTIONS = [{ id: 'sunny', label: '日间', dot: '#facc15' }, { id: 'sunset', label: '黄昏', dot: '#f97316' }, { id: 'night', label: '夜晚', dot: '#38bdf8' }, { id: 'mist', label: '晨曦', dot: '#cbd5e1' }] as const;
+const WEATHER_OPTIONS = [{ id: 'clear', label: '晴朗', icon: <Sun size={13} /> }, { id: 'cloudy', label: '多云', icon: <Cloud size={13} /> }, { id: 'rain', label: '细雨', icon: <CloudRain size={13} /> }, { id: 'snow', label: '飘雪', icon: <Snowflake size={13} /> }] as const;
+const QUALITY_OPTIONS: ReadonlyArray<{ id: RenderQualityProfile; label: string }> = [{ id: 'auto', label: '自动' }, { id: 'high', label: '高画质' }, { id: 'balanced', label: '均衡' }, { id: 'lite', label: '省电' }];
+const CAMERA_PRESET_OPTIONS: ReadonlyArray<{ id: CameraPreset; label: string }> = [{ id: 'iso', label: '轴测' }, { id: 'perspective', label: '透视' }, { id: 'top', label: '顶视' }];
+const WALL_MODE_OPTIONS: ReadonlyArray<{ id: WallDisplayMode; label: string }> = [{ id: 'cutaway', label: '智能' }, { id: 'full', label: '全高' }, { id: 'low', label: '低矮' }];
 const KELVIN_OPTIONS = [{ label: '暖光', k: 2700 }, { label: '柔光', k: 3500 }, { label: '日光', k: 5000 }] as const;
-const AC_MODE_OPTIONS: ReadonlyArray<{ m: AcMode; label: string }> = [
-  { m: 'cool', label: '制冷' }, { m: 'heat', label: '制热' }, { m: 'fan', label: '送风' },
-];
+const AC_MODE_OPTIONS: ReadonlyArray<{ m: AcMode; label: string }> = [{ m: 'cool', label: '制冷' }, { m: 'heat', label: '制热' }, { m: 'fan', label: '送风' }];
 const ITEM_SWATCHES = [
-  { label: '棉麻奶白', hex: '#f0efec' }, { label: '云白羊羔绒', hex: '#e0dfdb' },
-  { label: '白蜡浅木', hex: '#beb4a5' }, { label: '烟熏胡桃', hex: '#6f665f' },
-  { label: '烟熏藕粉', hex: '#998288' }, { label: '鼠尾草青', hex: '#76928c' },
-  { label: '苔藓柔绿', hex: '#85957f' }, { label: '烟熏钛灰', hex: '#484c52' },
+  { label: '棉麻奶白', hex: '#f0efec' }, { label: '云白羊羔绒', hex: '#e0dfdb' }, { label: '白蜡浅木', hex: '#beb4a5' }, { label: '烟熏胡桃', hex: '#6f665f' },
+  { label: '烟熏藕粉', hex: '#998288' }, { label: '鼠尾草青', hex: '#76928c' }, { label: '苔藓柔绿', hex: '#85957f' }, { label: '烟熏钛灰', hex: '#484c52' },
 ] as const;
-const LIGHT_OR_SWITCH_ASSETS = new Set([
-  'ceiling_light', 'pendant_light', 'panel_light_fixture', 'downlight_fixture', 'spotlight_fixture',
-  'track_light_bar', 'wall_light_fixture', 'switch_single', 'switch_double', 'switch_triple', 'switch_quad',
-]);
+const LIGHT_OR_SWITCH_ASSETS = new Set(['ceiling_light', 'pendant_light', 'panel_light_fixture', 'downlight_fixture', 'spotlight_fixture', 'track_light_bar', 'wall_light_fixture', 'switch_single', 'switch_double', 'switch_triple', 'switch_quad']);
 const SMART_DEVICE_SUBCAT: Record<string, string> = {
-  curtain: '电动窗帘 · 可直控', camera: '智能安防摄像头', lock: '智能门锁',
-  contact: '门窗磁传感器', light_strip: '建筑暗藏线性灯带 · 可直控',
-  no_main_light: '无主灯 · 防眩筒射灯 / 磁吸轨道', floor_heating: '全屋水地暖 · 智能温控面板',
+  curtain: '电动窗帘 · 可直控', camera: '智能安防摄像头', lock: '智能门锁', contact: '门窗磁传感器',
+  light_strip: '建筑暗藏线性灯带 · 可直控', no_main_light: '无主灯 · 防眩筒射灯 / 磁吸轨道', floor_heating: '全屋水地暖 · 智能温控面板',
 };
 const APPLIANCE_STATUS_MAP: Record<string, { label: string; value: string }> = {
   fridge_double: { label: '双循环温控', value: '冷藏 4°C · 冷冻 -18°C' },
@@ -163,11 +96,7 @@ const APPLIANCE_STATUS_MAP: Record<string, { label: string; value: string }> = {
   smart_speaker: { label: '语音助手', value: '远场拾音待命' },
   network_panel: { label: '全屋网络节点', value: '超六类千兆链路就绪' },
 };
-const STANDARD_GROUP_TITLES = {
-  architecture: '一、建筑结构标准 (architecture)',
-  mep: '二、强弱电与暖通标高 (mep)',
-  ergonomics: '三、家具与动线人体工学 (ergonomics)',
-} as const;
+const STANDARD_GROUP_TITLES = { architecture: '一、建筑结构标准 (architecture)', mep: '二、强弱电与暖通标高 (mep)', ergonomics: '三、家具与动线人体工学 (ergonomics)' } as const;
 const TWO_COL_STYLE: React.CSSProperties = { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' };
 
 function resolveApplianceStatusNote(assetId: string, totalPowerW: number) {
@@ -178,9 +107,7 @@ function resolveApplianceStatusNote(assetId: string, totalPowerW: number) {
   return null;
 }
 
-const ToggleStatusCtrl: React.FC<{
-  label: string; statusText: string; statusClass?: string; btnText: string; btnClass?: string; onClick: () => void;
-}> = ({ label, statusText, statusClass = '', btnText, btnClass = '', onClick }) => (
+const ToggleStatusCtrl: React.FC<{ label: string; statusText: string; statusClass?: string; btnText: string; btnClass?: string; onClick: () => void }> = ({ label, statusText, statusClass = '', btnText, btnClass = '', onClick }) => (
   <div className="inspector-device-ctrl">
     <div className="ctrl-status-row"><span>{label}</span><strong className={statusClass}>{statusText}</strong></div>
     <button className={`ctrl-primary-btn ${btnClass}`} onClick={onClick}>{btnText}</button>
@@ -195,10 +122,7 @@ const TempStepper: React.FC<{ value: number; onDelta: (d: number) => void }> = (
   </div>
 );
 
-const DimmerKelvinCtrl: React.FC<{
-  title: string; on: boolean; brightness: number; kelvin: number; kelvinTol?: number;
-  onToggle: () => void; onBrightness: (v: number) => void; onKelvin: (k: number) => void;
-}> = ({ title, on, brightness, kelvin, kelvinTol = 450, onToggle, onBrightness, onKelvin }) => (
+const DimmerKelvinCtrl: React.FC<{ title: string; on: boolean; brightness: number; kelvin: number; kelvinTol?: number; onToggle: () => void; onBrightness: (v: number) => void; onKelvin: (k: number) => void }> = ({ title, on, brightness, kelvin, kelvinTol = 450, onToggle, onBrightness, onKelvin }) => (
   <div className="inspector-device-ctrl">
     <div className="ctrl-status-row">
       <span>{title}</span>
@@ -206,16 +130,12 @@ const DimmerKelvinCtrl: React.FC<{
     </div>
     <input type="range" className="ctrl-range" min={0} max={100} value={on ? Math.round(brightness) : 0} onChange={(e) => onBrightness(Number(e.target.value))} />
     <div className="ctrl-btn-row">
-      {KELVIN_OPTIONS.map((opt) => (
-        <button key={opt.k} className={`ctrl-chip ${Math.abs(kelvin - opt.k) < kelvinTol ? 'active' : ''}`} onClick={() => onKelvin(opt.k)}>{opt.label}</button>
-      ))}
+      {KELVIN_OPTIONS.map((opt) => <button key={opt.k} className={`ctrl-chip ${Math.abs(kelvin - opt.k) < kelvinTol ? 'active' : ''}`} onClick={() => onKelvin(opt.k)}>{opt.label}</button>)}
     </div>
   </div>
 );
 
-const AcDirectCtrl: React.FC<{
-  ac: SmartAcState; acDesignMode: AcDesignMode; designModesLocked: boolean; designStageHint: string | null; deviceControls: DirectDeviceControls;
-}> = ({ ac, acDesignMode, designModesLocked, designStageHint, deviceControls }) => (
+const AcDirectCtrl: React.FC<{ ac: SmartAcState; acDesignMode: AcDesignMode; designModesLocked: boolean; designStageHint: string | null; deviceControls: DirectDeviceControls }> = ({ ac, acDesignMode, designModesLocked, designStageHint, deviceControls }) => (
   <div className="inspector-device-ctrl">
     <div className="ctrl-status-row">
       <span>{ac.name}</span>
@@ -223,9 +143,7 @@ const AcDirectCtrl: React.FC<{
     </div>
     <TempStepper value={ac.targetTemp} onDelta={(d) => deviceControls.onChangeAc(ac.id, { targetTemp: ac.targetTemp + d })} />
     <div className="ctrl-btn-row">
-      {AC_MODE_OPTIONS.map((opt) => (
-        <button key={opt.m} className={`ctrl-chip ${ac.mode === opt.m ? 'active' : ''}`} onClick={() => deviceControls.onChangeAc(ac.id, { mode: opt.m })}>{opt.label}</button>
-      ))}
+      {AC_MODE_OPTIONS.map((opt) => <button key={opt.m} className={`ctrl-chip ${ac.mode === opt.m ? 'active' : ''}`} onClick={() => deviceControls.onChangeAc(ac.id, { mode: opt.m })}>{opt.label}</button>)}
     </div>
     <div className="ctrl-btn-row" style={TWO_COL_STYLE}>
       {([['central', '中央空调'], ['wall_split', '挂机空调']] as const).map(([mode, label]) => (
@@ -236,16 +154,11 @@ const AcDirectCtrl: React.FC<{
   </div>
 );
 
-const PopSegSection: React.FC<{
-  label: React.ReactNode; segClass?: string; lockedBadge?: boolean; disabled?: boolean; stageHint?: string | null;
-  options: ReadonlyArray<{ active: boolean; label: string; onClick: () => void }>;
-}> = ({ label, segClass = '', lockedBadge, disabled, stageHint, options }) => (
+const PopSegSection: React.FC<{ label: React.ReactNode; segClass?: string; lockedBadge?: boolean; disabled?: boolean; stageHint?: string | null; options: ReadonlyArray<{ active: boolean; label: string; onClick: () => void }> }> = ({ label, segClass = '', lockedBadge, disabled, stageHint, options }) => (
   <div className="pop-section">
     <div className="pop-label">{label} {lockedBadge && <span className="pop-lock-badge"><Lock size={10} /> 已锁定</span>}</div>
     <div className={`pop-seg ${segClass}`}>
-      {options.map((opt) => (
-        <button key={opt.label} type="button" disabled={disabled} className={opt.active ? 'active' : ''} onClick={opt.onClick}>{opt.label}</button>
-      ))}
+      {options.map((opt) => <button key={opt.label} type="button" disabled={disabled} className={opt.active ? 'active' : ''} onClick={opt.onClick}>{opt.label}</button>)}
     </div>
     {stageHint && <div className="pop-stage-hint">{stageHint}</div>}
   </div>
@@ -284,34 +197,27 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const aiManifestText = useMemo(
-    () => (modal === 'manifest' ? JSON.stringify(buildCompactAiManifest(ALL_ASSETS, ALL_ZONE_PRESETS), null, 2) : ''),
-    [modal],
-  );
+  const aiManifestText = useMemo(() => (modal === 'manifest' ? JSON.stringify(buildCompactAiManifest(ALL_ASSETS, ALL_ZONE_PRESETS), null, 2) : ''), [modal]);
   const avgTemp = useMemo(() => {
     const list = Object.values(smartState.rooms);
     return list.length === 0 ? '24.0' : (list.reduce((sum, r) => sum + r.tempC, 0) / list.length).toFixed(1);
   }, [smartState.rooms]);
   const powerDisplay = smartState.totalPowerW >= 1000 ? `${(smartState.totalPowerW / 1000).toFixed(2)} kW` : `${smartState.totalPowerW} W`;
-  const securityBadge = useMemo(() => {
-    if (smartState.security.activeAlert) return { text: '安防告警', cls: 'pill-alert', alert: true };
-    if (smartState.security.armMode === 'away_armed') return { text: '离家布防', cls: 'pill-amber', alert: false };
-    if (smartState.security.armMode === 'home_armed') return { text: '居家布防', cls: 'pill-safe', alert: false };
-    return { text: '已撤防', cls: 'pill-muted', alert: false };
-  }, [smartState.security]);
+  const securityBadge = useMemo(() => (
+    smartState.security.activeAlert ? { text: '安防告警', cls: 'pill-alert', alert: true }
+      : smartState.security.armMode === 'away_armed' ? { text: '离家布防', cls: 'pill-amber', alert: false }
+        : smartState.security.armMode === 'home_armed' ? { text: '居家布防', cls: 'pill-safe', alert: false }
+          : { text: '已撤防', cls: 'pill-muted', alert: false }
+  ), [smartState.security]);
 
   const openModal = (next: ModalKind) => { setMenuOpen(false); setModal(next); };
   const openJsonEditor = () => { setJsonDraft(JSON.stringify(compiled.spec, null, 2)); setJsonError(null); openModal('json'); };
   const handleApplyJson = () => {
     const res = parseFloorPlanJson(jsonDraft);
     if (!res.ok) { setJsonError(res.error); return; }
-    setJsonError(null);
-    onApplyCustomPlan(res.data);
-    setModal(null);
+    setJsonError(null); onApplyCustomPlan(res.data); setModal(null);
   };
-  const copyText = (text: string) => {
-    navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); });
-  };
+  const copyText = (text: string) => { navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); }); };
 
   const renderEeveePointQuoteCard = (meta: EeveeCompiledPointMeta) => {
     const typeDisplay = meta.categoryName && meta.categoryName !== meta.deviceLabel ? `${meta.categoryName} · ${meta.deviceLabel}` : meta.deviceLabel;
@@ -327,11 +233,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
         {meta.roomName && <div className="ctrl-status-row"><span>所属区域</span><strong>{meta.roomName}</strong></div>}
         {typeof meta.stripLengthMm === 'number' && meta.stripLengthMm > 0 && <div className="ctrl-status-row"><span>灯带总长</span><strong>{(meta.stripLengthMm / 1000).toFixed(2)} m</strong></div>}
-        {typeof meta.unitPrice === 'number' ? (
-          <div className="ctrl-status-row"><span>报价单价</span><strong className="accent-text">¥{meta.unitPrice.toLocaleString('zh-CN')}</strong></div>
-        ) : (
-          <div className="ctrl-status-row"><span>报价单价</span><strong>待报价</strong></div>
-        )}
+        <div className="ctrl-status-row"><span>报价单价</span>{typeof meta.unitPrice === 'number' ? <strong className="accent-text">¥{meta.unitPrice.toLocaleString('zh-CN')}</strong> : <strong>待报价</strong>}</div>
         {typeof meta.quoteQty === 'number' && meta.quoteQty > 0 && <div className="ctrl-status-row"><span>报价数量</span><strong>共 {meta.quoteQty} 件</strong></div>}
         {!isShareView && isDesignEmbed && meta.quoteId && onOpenQuoteItem && (
           <button type="button" className="ctrl-primary-btn" data-slot="twin3d-open-quote-item" onClick={() => onOpenQuoteItem(meta)}>定位报价单对应项</button>
@@ -353,7 +255,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               {shareMode === 'sandbox' && <span className="share-sandbox-badge" data-slot="twin3d-sandbox-badge" title="纯前端 3D 沙盒试玩：可自由操控全屋灯光/窗帘/场景，零写入实机与方案"><Sparkles size={11} /> 沙盒体验</span>}
               {pendingCount > 0 && <span className="sync-pending-badge" title="已触发动效，等待 Home Assistant 确认回执">同步中…</span>}
             </div>
-
             <div className="live-telemetry-strip glass-pill">
               <span className="tele-item" title="实时总功率"><Zap size={13} className="tele-amber" /><strong>{powerDisplay}</strong></span>
               <span className="tele-sep" />
@@ -361,7 +262,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <span className="tele-sep" />
               <span className={`tele-item ${securityBadge.cls}`} title="当前安防态势">{securityBadge.alert ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}<strong>{securityBadge.text}</strong></span>
             </div>
-
             {!isShareView && !isHostEmbedded && demos.some((d) => d.meta.id === 'reference_residence_110') && demos.some((d) => d.meta.id === 'villa_garage_180') && (
               <div className="glass-pill mood-switcher" data-slot="twin3d-plan-switcher" role="group" aria-label="切换样板户型" title="一键切换 110㎡ 现代平层 ↔ 180㎡ 双车位人车家别墅">
                 {([['reference_residence_110', '110㎡ 平层'], ['villa_garage_180', '180㎡ 别墅']] as const).map(([id, label]) => (
@@ -408,91 +308,38 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           )}
 
           {onStartFirstPersonTour && !isDesignEmbed && (
-            <button
-              type="button"
-              data-slot="twin3d-first-person-tour"
-              className="glass-pill action-pill"
-              onClick={onStartFirstPersonTour}
-              title="第一人称 6 幕智能生活沉浸漫游（远景入户 → 回家 → 影院 → 过道感应 → 主卧 → 睡眠）"
-            >
+            <button type="button" data-slot="twin3d-first-person-tour" className="glass-pill action-pill" onClick={onStartFirstPersonTour} title="第一人称 6 幕智能生活沉浸漫游（远景入户 → 回家 → 影院 → 过道感应 → 主卧 → 睡眠）">
               <Footprints size={13} /> 漫游
             </button>
           )}
-
-          <button className={`glass-pill action-pill ${translucentMode ? 'active-cyan' : ''}`} onClick={onToggleTranslucent} title="磨砂玻璃墙体 / 实体白模墙体">
-            <Eye size={13} /> {translucentMode ? '玻璃墙' : '实体墙'}
-          </button>
-
-          {onToggleWifiCoverage && (
-            <button type="button" data-slot="twin3d-wifi-toggle" className={`glass-pill action-pill ${showWifiCoverage ? 'active-cyan' : ''}`} onClick={onToggleWifiCoverage} title="显示/隐藏全屋 Wi-Fi 信号覆盖范围与墙体衰减波纹">
-              <Wifi size={13} /> Wi-Fi 覆盖
-            </button>
-          )}
-
-          {onExportRenderPng && !isDesignEmbed && (
-            <button className="glass-pill action-pill" onClick={onExportRenderPng} title="一键导出 2K 无 UI 高清 3D 渲染效果图（PNG）"><Camera size={13} /> 出图</button>
-          )}
-
-          {!isShareView && !isHostEmbedded && onOpenAssetLab && (
-            <button type="button" data-slot="twin3d-open-asset-lab" className="glass-pill action-pill" onClick={onOpenAssetLab} title="打开资产库 12 大类用电设备特效展台（悬停/点击/运行三态点验）">
-              <Sparkles size={13} /> 特效展台
-            </button>
-          )}
-
-          {!isShareView && !isHostEmbedded && (
-            <button className="glass-pill action-pill" onClick={() => openModal('share')} title="生成独立客户分享网页链接"><Share2 size={14} /> 分享</button>
-          )}
+          <button className={`glass-pill action-pill ${translucentMode ? 'active-cyan' : ''}`} onClick={onToggleTranslucent} title="磨砂玻璃墙体 / 实体白模墙体"><Eye size={13} /> {translucentMode ? '玻璃墙' : '实体墙'}</button>
+          {onToggleWifiCoverage && <button type="button" data-slot="twin3d-wifi-toggle" className={`glass-pill action-pill ${showWifiCoverage ? 'active-cyan' : ''}`} onClick={onToggleWifiCoverage} title="显示/隐藏全屋 Wi-Fi 信号覆盖范围与墙体衰减波纹"><Wifi size={13} /> Wi-Fi 覆盖</button>}
+          {onExportRenderPng && !isDesignEmbed && <button className="glass-pill action-pill" onClick={onExportRenderPng} title="一键导出 2K 无 UI 高清 3D 渲染效果图（PNG）"><Camera size={13} /> 出图</button>}
+          {!isShareView && !isHostEmbedded && onOpenAssetLab && <button type="button" data-slot="twin3d-open-asset-lab" className="glass-pill action-pill" onClick={onOpenAssetLab} title="打开资产库 12 大类用电设备特效展台（悬停/点击/运行三态点验）"><Sparkles size={13} /> 特效展台</button>}
+          {!isShareView && !isHostEmbedded && <button className="glass-pill action-pill" onClick={() => openModal('share')} title="生成独立客户分享网页链接"><Share2 size={14} /> 分享</button>}
 
           {!isShareView && (
             <div className="more-menu-wrap">
-              <button className={`glass-pill action-pill ${menuOpen ? 'active' : ''}`} onClick={() => setMenuOpen((v) => !v)} title="切换户型、墙体剖切、性能与 JSON 工具">
-                <MoreHorizontal size={15} /> 更多
-              </button>
+              <button className={`glass-pill action-pill ${menuOpen ? 'active' : ''}`} onClick={() => setMenuOpen((v) => !v)} title="切换户型、墙体剖切、性能与 JSON 工具"><MoreHorizontal size={15} /> 更多</button>
               {menuOpen && (
                 <div className="more-popover glass-card">
                   {!isHostEmbedded && (
                     <div className="pop-section">
                       <div className="pop-label">示范户型</div>
                       <div className="pop-btn-col">
-                        {demos.map((d) => (
-                          <button key={d.meta.id} className={`pop-item ${d.meta.id === activeDemoId ? 'active' : ''}`} onClick={() => { onSelectDemo(d.meta.id); setMenuOpen(false); }}>{d.meta.name}</button>
-                        ))}
+                        {demos.map((d) => <button key={d.meta.id} className={`pop-item ${d.meta.id === activeDemoId ? 'active' : ''}`} onClick={() => { onSelectDemo(d.meta.id); setMenuOpen(false); }}>{d.meta.name}</button>)}
                       </div>
                     </div>
                   )}
-                  {onQualityProfileChange && (
-                    <PopSegSection
-                      label={<><Gauge size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />渲染性能档位</>}
-                      segClass="share-seg-4"
-                      options={QUALITY_OPTIONS.map((q) => ({ label: q.label, active: qualityProfile === q.id, onClick: () => onQualityProfileChange(q.id) }))}
-                    />
-                  )}
+                  {onQualityProfileChange && <PopSegSection label={<><Gauge size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />渲染性能档位</>} segClass="share-seg-4" options={QUALITY_OPTIONS.map((q) => ({ label: q.label, active: qualityProfile === q.id, onClick: () => onQualityProfileChange(q.id) }))} />}
                   {deviceControls && (
                     <>
-                      <PopSegSection
-                        label="照明方案参数" lockedBadge={Boolean(quoteContext?.lockDesignModes)} disabled={designModesLocked} stageHint={designStageHint}
-                        options={[
-                          { label: '有主灯', active: smartState.lightingDesignMode === 'main_light', onClick: () => deviceControls.onChangeLightingDesignMode('main_light') },
-                          { label: '无主灯', active: smartState.lightingDesignMode === 'no_main_light', onClick: () => deviceControls.onChangeLightingDesignMode('no_main_light') },
-                        ]}
-                      />
-                      <PopSegSection
-                        label="空调配置方案" lockedBadge={Boolean(quoteContext?.lockDesignModes)} disabled={designModesLocked} stageHint={designStageHint}
-                        options={[
-                          { label: '中央空调', active: smartState.acDesignMode === 'central', onClick: () => deviceControls.onChangeAcDesignMode('central') },
-                          { label: '挂机空调', active: smartState.acDesignMode === 'wall_split', onClick: () => deviceControls.onChangeAcDesignMode('wall_split') },
-                        ]}
-                      />
+                      <PopSegSection label="照明方案参数" lockedBadge={Boolean(quoteContext?.lockDesignModes)} disabled={designModesLocked} stageHint={designStageHint} options={[{ label: '有主灯', active: smartState.lightingDesignMode === 'main_light', onClick: () => deviceControls.onChangeLightingDesignMode('main_light') }, { label: '无主灯', active: smartState.lightingDesignMode === 'no_main_light', onClick: () => deviceControls.onChangeLightingDesignMode('no_main_light') }]} />
+                      <PopSegSection label="空调配置方案" lockedBadge={Boolean(quoteContext?.lockDesignModes)} disabled={designModesLocked} stageHint={designStageHint} options={[{ label: '中央空调', active: smartState.acDesignMode === 'central', onClick: () => deviceControls.onChangeAcDesignMode('central') }, { label: '挂机空调', active: smartState.acDesignMode === 'wall_split', onClick: () => deviceControls.onChangeAcDesignMode('wall_split') }]} />
                     </>
                   )}
                   {deviceControls && smartState.floorHeating.length > 0 && (
-                    <PopSegSection
-                      label="水地暖盘管展示"
-                      options={[
-                        { label: '透视盘管', active: smartState.floorHeatingPipeVisible, onClick: () => deviceControls.onToggleFloorHeatingPipeVisible(true) },
-                        { label: '采暖显热', active: !smartState.floorHeatingPipeVisible, onClick: () => deviceControls.onToggleFloorHeatingPipeVisible(false) },
-                      ]}
-                    />
+                    <PopSegSection label="水地暖盘管展示" options={[{ label: '透视盘管', active: smartState.floorHeatingPipeVisible, onClick: () => deviceControls.onToggleFloorHeatingPipeVisible(true) }, { label: '采暖显热', active: !smartState.floorHeatingPipeVisible, onClick: () => deviceControls.onToggleFloorHeatingPipeVisible(false) }]} />
                   )}
                   <PopSegSection label="3D 相机视角" options={CAMERA_PRESET_OPTIONS.map((cp) => ({ label: cp.label, active: cameraPreset === cp.id, onClick: () => onCameraPreset(cp.id) }))} />
                   <PopSegSection label="墙体剖切" options={WALL_MODE_OPTIONS.map((wm) => ({ label: wm.label, active: wallMode === wm.id, onClick: () => onWallModeChange(wm.id) }))} />
@@ -513,11 +360,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     </div>
                   </div>
                   <div className="pop-footer-status">
-                    {compiled.issues.length === 0 ? (
-                      <span className="ok-text"><CheckCircle2 size={13} /> 规范与穿模校验：0 异常</span>
-                    ) : (
-                      <span className="warn-text"><AlertTriangle size={13} /> 空间提示：{compiled.issues.length} 项</span>
-                    )}
+                    {compiled.issues.length === 0 ? <span className="ok-text"><CheckCircle2 size={13} /> 规范与穿模校验：0 异常</span> : <span className="warn-text"><AlertTriangle size={13} /> 空间提示：{compiled.issues.length} 项</span>}
                   </div>
                 </div>
               )}
@@ -536,8 +379,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {commandNotice && (
         <div className="command-notice-toast glass-pill" role="status">
-          <AlertTriangle size={14} className="notice-icon" />
-          <span>{commandNotice.message}</span>
+          <AlertTriangle size={14} className="notice-icon" /><span>{commandNotice.message}</span>
           {onDismissCommandNotice && <button type="button" className="notice-close-btn" onClick={onDismissCommandNotice} aria-label="关闭提示"><X size={13} /></button>}
         </div>
       )}
@@ -555,12 +397,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         const noMainRoomName = kind === 'no_main_light' ? (compiled.roomMetrics.find((r) => r.id === entityId)?.name ?? noMainRoomLight?.name ?? '房间') : undefined;
         const smartAcUnit = kind === 'ac_unit' ? smartState.acs.find((a) => a.roomId === entityId || a.id === entityId) : undefined;
         const floorHeatingZone = kind === 'floor_heating' ? smartState.floorHeating.find((f) => f.id === entityId || f.roomId === entityId) : undefined;
-
         const title = curtain?.name ?? cam?.name ?? lock?.name ?? contact?.name ?? hazard?.name ?? (isBaseboard ? '全屋踢脚线感应灯带' : undefined) ?? lightStrip?.name ?? (noMainRoomName ? `${noMainRoomName}无主灯组` : undefined) ?? smartAcUnit?.name ?? floorHeatingZone?.name ?? '智能设备';
-        const subCat = kind === 'ac_unit'
-          ? (smartState.acDesignMode === 'central' ? '中央空调 · 嵌入式无边框线性风口' : '壁挂式空调室内机')
-          : SMART_DEVICE_SUBCAT[kind] ?? (hazard?.kind === 'smoke' ? '吸顶烟雾报警器' : '贴地水浸传感器');
-
+        const subCat = kind === 'ac_unit' ? (smartState.acDesignMode === 'central' ? '中央空调 · 嵌入式无边框线性风口' : '壁挂式空调室内机') : SMART_DEVICE_SUBCAT[kind] ?? (hazard?.kind === 'smoke' ? '吸顶烟雾报警器' : '贴地水浸传感器');
         return (
           <div className="hud-inspector-compact glass-card">
             <InspectorHeader cat={selectedEeveePoint ? `点位编号 · ${selectedEeveePoint.pointCode || selectedEeveePoint.pointId}` : subCat} title={selectedEeveePoint?.productName ?? title} onClose={onClearSelection} />
@@ -572,11 +410,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     <div className="ctrl-status-row"><span>当前开合度</span><strong className="accent-text">{Math.round(curtain.openPercent)}%</strong></div>
                     <input type="range" className="ctrl-range" min={0} max={100} value={Math.round(curtain.openPercent)} onChange={(e) => deviceControls.onChangeCurtain(curtain.id, Number(e.target.value))} />
                     <div className="ctrl-btn-row">
-                      {[
-                        { label: '全开', pct: 100, active: curtain.openPercent >= 95 },
-                        { label: '半开', pct: 50, active: curtain.openPercent > 20 && curtain.openPercent < 80 },
-                        { label: '闭合', pct: 0, active: curtain.openPercent <= 5 },
-                      ].map((opt) => (
+                      {[{ label: '全开', pct: 100, active: curtain.openPercent >= 95 }, { label: '半开', pct: 50, active: curtain.openPercent > 20 && curtain.openPercent < 80 }, { label: '闭合', pct: 0, active: curtain.openPercent <= 5 }].map((opt) => (
                         <button key={opt.label} className={`ctrl-chip ${opt.active ? 'active' : ''}`} onClick={() => deviceControls.onChangeCurtain(curtain.id, opt.pct)}>{opt.label}</button>
                       ))}
                     </div>
@@ -618,29 +452,21 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       })()}
 
       {selectedItem && (() => {
-        const assetId = selectedItem.asset.id;
-        const roomId = selectedItem.spec.roomId;
+        const assetId = selectedItem.asset.id, roomId = selectedItem.spec.roomId;
         const pointStrip = assetId === 'light_strip_bar' ? findLightStripStateForItem(selectedItem, smartState.lightStrips) : undefined;
         const roomLight = LIGHT_OR_SWITCH_ASSETS.has(assetId) ? (smartState.lights.find((l) => l.roomId === roomId) ?? smartState.lights[0]) : undefined;
         const roomAc = assetId === 'ac_wall_indoor' || assetId === 'vrf_thermostat' ? (smartState.acs.find((a) => a.roomId === roomId) ?? smartState.acs[0]) : undefined;
         const roomTv = assetId === 'tv_wall' ? (smartState.tvs.find((t) => t.itemId === selectedItem.spec.id) ?? smartState.tvs.find((t) => t.roomId === roomId) ?? smartState.tvs[0]) : undefined;
         const applianceStatusNote = resolveApplianceStatusNote(assetId, smartState.totalPowerW);
-
         return (
           <div className="hud-inspector-compact glass-card">
-            <InspectorHeader
-              cat={selectedEeveePoint ? `点位编号 · ${selectedEeveePoint.pointCode || selectedEeveePoint.pointId}` : `${CATEGORY_LABELS[selectedItem.asset.category]} · ${isHostEmbedded ? '白模空间配景' : selectedItem.asset.id}`}
-              title={selectedEeveePoint?.productName ?? selectedItem.spec.label ?? selectedItem.asset.nameZh}
-              onClose={onClearSelection}
-            />
+            <InspectorHeader cat={selectedEeveePoint ? `点位编号 · ${selectedEeveePoint.pointCode || selectedEeveePoint.pointId}` : `${CATEGORY_LABELS[selectedItem.asset.category]} · ${isHostEmbedded ? '白模空间配景' : selectedItem.asset.id}`} title={selectedEeveePoint?.productName ?? selectedItem.spec.label ?? selectedItem.asset.nameZh} onClose={onClearSelection} />
             {selectedEeveePoint && renderEeveePointQuoteCard(selectedEeveePoint)}
             {pointStrip && deviceControls && <DimmerKelvinCtrl title={`亮度 · ${pointStrip.on ? `${Math.round(pointStrip.brightness)}%` : '已关'}`} on={pointStrip.on} brightness={pointStrip.brightness} kelvin={pointStrip.kelvin} onToggle={() => deviceControls.onToggleLightStrip(pointStrip.id)} onBrightness={(brightness) => deviceControls.onChangeLightStrip(pointStrip.id, { brightness })} onKelvin={(kelvin) => deviceControls.onChangeLightStrip(pointStrip.id, { kelvin })} />}
             {roomLight && deviceControls && <DimmerKelvinCtrl title={roomLight.name} on={roomLight.on} brightness={roomLight.brightness} kelvin={roomLight.kelvin} kelvinTol={400} onToggle={() => deviceControls.onToggleLight(roomLight.id)} onBrightness={(brightness) => deviceControls.onChangeLight(roomLight.id, { brightness })} onKelvin={(kelvin) => deviceControls.onChangeLight(roomLight.id, { kelvin })} />}
             {roomAc && deviceControls && <AcDirectCtrl ac={roomAc} acDesignMode={smartState.acDesignMode} designModesLocked={designModesLocked} designStageHint={designStageHint} deviceControls={deviceControls} />}
             {roomTv && deviceControls && <ToggleStatusCtrl label={roomTv.name} statusText={roomTv.on ? '影院播放中 · 145W' : '待机休眠 · 2W'} statusClass={roomTv.on ? 'accent-text' : ''} btnText={roomTv.on ? '关闭电视' : '开启影院模式'} btnClass={roomTv.on ? 'active' : ''} onClick={() => deviceControls.onToggleTv(roomTv.id)} />}
-            {applianceStatusNote && (
-              <div className="inspector-device-ctrl"><div className="ctrl-status-row"><span>{applianceStatusNote.label}</span><strong className="accent-text">{applianceStatusNote.value}</strong></div></div>
-            )}
+            {applianceStatusNote && <div className="inspector-device-ctrl"><div className="ctrl-status-row"><span>{applianceStatusNote.label}</span><strong className="accent-text">{applianceStatusNote.value}</strong></div></div>}
             <div className="inspector-grid">
               <div className="kv"><span>尺寸 (mm)</span><strong>{selectedItem.size.width}×{selectedItem.size.depth}×{selectedItem.size.height}</strong></div>
               <div className="kv"><span>标高</span><strong className="accent-text">{Math.round(selectedItem.elevationMm)} mm</strong></div>
@@ -657,8 +483,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     <button key={sw.hex} type="button" className={`swatch-dot ${selectedItemColor?.toLowerCase() === sw.hex ? 'active' : ''}`} style={{ background: sw.hex }} title={sw.label} aria-label={`单件配色：${sw.label}`} onClick={() => onChangeItemColor(selectedItem.spec.id, sw.hex)} />
                   ))}
                   <label className="swatch-custom" title="自定义色盘">
-                    <input type="color" value={selectedItemColor ?? '#76928c'} onChange={(e) => onChangeItemColor(selectedItem.spec.id, e.target.value)} />
-                    <span>+</span>
+                    <input type="color" value={selectedItemColor ?? '#76928c'} onChange={(e) => onChangeItemColor(selectedItem.spec.id, e.target.value)} /><span>+</span>
                   </label>
                 </div>
               </div>
@@ -678,12 +503,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <div className="modal-panel glass-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div>
-                <div className="modal-title">
-                  {modal === 'json' ? '户型声明式 JSON 实时编辑（Schema 校验）' : modal === 'manifest' ? '面向识图 AI 的极简模型与标准字典' : '中国住宅室内 & 强弱电常用规范库（mm）'}
-                </div>
-                <div className="modal-sub">
-                  {modal === 'json' ? '修改任意墙体、门窗或标准件，点击应用即刻重建 3D 智控沙盘' : modal === 'manifest' ? `共 ${ALL_ASSETS.length} 个标准模型 + ${ALL_ZONE_PRESETS.length} 个房间套组 · 约 ${Math.round(aiManifestText.length / 3.2)} tokens` : '所有构件默认自动应用以下国标标高与尺寸'}
-                </div>
+                <div className="modal-title">{modal === 'json' ? '户型声明式 JSON 实时编辑（Schema 校验）' : modal === 'manifest' ? '面向识图 AI 的极简模型与标准字典' : '中国住宅室内 & 强弱电常用规范库（mm）'}</div>
+                <div className="modal-sub">{modal === 'json' ? '修改任意墙体、门窗或标准件，点击应用即刻重建 3D 智控沙盘' : modal === 'manifest' ? `共 ${ALL_ASSETS.length} 个标准模型 + ${ALL_ZONE_PRESETS.length} 个房间套组 · 约 ${Math.round(aiManifestText.length / 3.2)} tokens` : '所有构件默认自动应用以下国标标高与尺寸'}</div>
               </div>
               <button className="close-mini" onClick={() => setModal(null)}><X size={18} /></button>
             </div>
