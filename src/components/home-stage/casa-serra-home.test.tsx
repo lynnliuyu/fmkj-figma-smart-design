@@ -144,23 +144,37 @@ describe('首页画廊', () => {
     expect(html).toContain('报价 / 方案')
     expect(html).toContain('自动播放')
     expect(html).toContain('点击设备查看 3D')
-    // #579 方案 B：底部中央控制栏与可见操作提示彻底移除；顶栏中段仅天气（点击即切）+ 演示，
-    // 时间 / 场景移至视口右侧无框竖列
+    // #579 / #655：底部中央控制栏与外部场景列表彻底移除；顶栏中段居中展示 时间 / 天气 / 背景 / 演示 / 音乐，
+    // 右侧无框纵列极简收口为唯一「全屋智控」手机入口，全屋场景全部在钛金属 iPhone 内部操控
     expect(html).not.toMatch(/gallery-console|gallery-hint|gallery-touch-hint/)
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
-    for (const label of ['天气', '点击切换天气', '自动播放', '报价 / 方案', '微信', '下载桌面端']) {
+    for (const label of [
+      '时间',
+      '天气',
+      '点击切换天气',
+      '背景',
+      '自动播放',
+      '报价 / 方案',
+      '微信',
+      '下载桌面端',
+    ]) {
       expect(header).toContain(label)
     }
+    expect(header).toContain('data-picker="time"')
     expect(header).not.toContain('wechat-contact-popover')
-    expect(header).not.toMatch(/data-picker="time"|aria-label="场景"|aria-haspopup="listbox"/)
+    expect(header).not.toMatch(/aria-label="场景"/)
     const rail = html.slice(
       html.indexOf('data-slot="gallery-rail"'),
       html.indexOf('</fieldset>', html.indexOf('data-slot="gallery-rail"')),
     )
     expect(html.indexOf('data-slot="gallery-rail"')).toBeGreaterThan(html.indexOf('</header>'))
-    for (const label of [
-      '智控',
-      '时间',
+    expect(rail).toContain('智控')
+    expect(rail).toContain('data-picker="smart"')
+    expect(rail).not.toContain('data-picker="time"')
+    expect(rail).not.toContain('data-picker="scene"')
+    expect(rail).not.toContain('data-slot="scene-rail"')
+    expect(rail).not.toContain('data-slot="scene-popover"')
+    for (const removedSceneLabel of [
       '场景',
       '归家欢迎',
       '亲友会客',
@@ -168,12 +182,8 @@ describe('首页画廊', () => {
       '柔和起夜',
       '离家布防',
     ]) {
-      expect(rail).toContain(label)
+      expect(rail).not.toContain(removedSceneLabel)
     }
-    expect(rail).toContain('data-slot="scene-rail"')
-    expect(rail).not.toContain('data-slot="scene-popover"')
-    expect(rail.indexOf('data-picker="smart"')).toBeLessThan(rail.indexOf('data-picker="time"'))
-    expect(rail.indexOf('data-picker="time"')).toBeLessThan(rail.indexOf('data-picker="scene"'))
     // 顶栏零实心按钮 / 分段胶囊：不再使用 Astryx Button / IconButton / SegmentedControl 盒子
     expect(header).not.toMatch(/astryx-button|astryx-icon-button|astryx-segmented-control/)
     expect(html).toContain(ICP_FILING_NUMBER)
