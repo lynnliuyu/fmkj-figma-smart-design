@@ -238,7 +238,10 @@ export function createBlueprintMorphController(
   };
 
   const setAllWallsScaleY = (built: BuiltThreeFloorPlan, y: number) => {
-    for (const wh of built.architecture.wallHandles) { wh.fullGroup.scale.set(1, y, 1); wh.cutGroup.scale.set(1, y, 1); }
+    for (const wh of built.architecture.wallHandles) {
+      wh.fullGroup.scale.set(1, y, 1); wh.fullGroup.updateMatrix();
+      wh.cutGroup.scale.set(1, y, 1); wh.cutGroup.updateMatrix();
+    }
   };
 
   let lastSyncedTheme: StudioTheme | null = null, lastSyncedPhotoTex: THREE.Texture | null = null;
@@ -266,10 +269,13 @@ export function createBlueprintMorphController(
   const applyFlat2DPose = (built: BuiltThreeFloorPlan | null, isDark: boolean) => {
     if (built) {
       const { floorGroup, wallsGroup } = getCachedArchGroups(built);
-      if (floorGroup) { floorGroup.visible = true; floorGroup.scale.set(1, 0.001, 1); }
+      if (floorGroup) { floorGroup.visible = true; floorGroup.scale.set(1, 0.001, 1); floorGroup.updateMatrix(); }
       if (wallsGroup) wallsGroup.visible = true;
       setAllWallsScaleY(built, 0.001);
-      for (const e of itemEntries) { const r = built.itemGroups.get(e.itemId); if (r) { r.group.scale.set(0.0001, 0.0001, 0.0001); r.group.position.y = e.baseY; } }
+      for (const e of itemEntries) {
+        const r = built.itemGroups.get(e.itemId);
+        if (r) { r.group.scale.set(0.0001, 0.0001, 0.0001); r.group.position.y = e.baseY; r.group.updateMatrix(); }
+      }
       built.architecturalPolish.setMorphState(0, 0);
     }
     laserScanline.hide(); normSheetUniforms.uDissolve.value = 1; normSheetUniforms.uMistStrength.value = 0;
@@ -280,11 +286,14 @@ export function createBlueprintMorphController(
   const applyFull3DPose = (built: BuiltThreeFloorPlan | null) => {
     if (built) {
       const { floorGroup, wallsGroup, openingEntries } = getCachedArchGroups(built);
-      if (floorGroup) { floorGroup.visible = true; floorGroup.scale.set(1, 1, 1); }
+      if (floorGroup) { floorGroup.visible = true; floorGroup.scale.set(1, 1, 1); floorGroup.updateMatrix(); }
       if (wallsGroup) wallsGroup.visible = true;
       setAllWallsScaleY(built, 1);
-      for (const oe of openingEntries) { oe.group.visible = true; oe.group.scale.set(1, 1, 1); }
-      for (const e of itemEntries) { const r = built.itemGroups.get(e.itemId); if (r) { r.group.scale.set(1, 1, 1); r.group.position.y = e.baseY; } }
+      for (const oe of openingEntries) { oe.group.visible = true; oe.group.scale.set(1, 1, 1); oe.group.updateMatrix(); }
+      for (const e of itemEntries) {
+        const r = built.itemGroups.get(e.itemId);
+        if (r) { r.group.scale.set(1, 1, 1); r.group.position.y = e.baseY; r.group.updateMatrix(); }
+      }
       built.architecturalPolish.setMorphState(1, 1);
     }
     laserScanline.hide();
@@ -365,10 +374,11 @@ export function createBlueprintMorphController(
       setStandaloneSheetAlpha(evaluateStandaloneSheetFade(p, 'to_3d', isApple ? 1 : sheetFullAlpha));
       const wallPhase = 0.16 + (p - 0.04) * 0.44, wallGrow = smootherstep(0.17, 0.378, wallPhase), floorGrow = smootherstep(0.42, 0.64, p);
       if (built) {
-        if (arch?.floorGroup) arch.floorGroup.scale.set(1, Math.max(0.001, floorGrow), 1);
+        if (arch?.floorGroup) { arch.floorGroup.scale.set(1, Math.max(0.001, floorGrow), 1); arch.floorGroup.updateMatrix(); }
         for (const w of built.architecture.wallHandles) {
           const meta = wallWaveById.get(w.wallId);
           w.fullGroup.scale.y = w.cutGroup.scale.y = Math.max(0.001, meta ? wallRise(wallPhase, meta.isExterior, meta.wave) : wallGrow);
+          w.fullGroup.updateMatrix(); w.cutGroup.updateMatrix();
         }
         for (const e of itemEntries) {
           const rec = built.itemGroups.get(e.itemId); if (!rec) continue;
@@ -381,6 +391,7 @@ export function createBlueprintMorphController(
             const ez = easeOutCubic(lt), sxz = lt <= 0.001 ? 0.0001 : 0.86 + 0.14 * ez;
             rec.group.scale.set(sxz, Math.max(0.0001, ez), sxz); rec.group.position.y = e.baseY;
           }
+          rec.group.updateMatrix();
         }
       }
       laserScanline.hide(); built?.architecturalPolish.setMorphState(wallGrow, smoothstep(0.36, 0.72, p));
@@ -390,10 +401,13 @@ export function createBlueprintMorphController(
     if (camera && targetVec) tweenCameraSpherical(camera, targetVec, exitFromCamPos, exitFromTarget, exitFromFov, planCamPos, planTarget, planFov, easeInOutCubic(clamp((p - 0.08) / 0.86, 0, 1)));
     const furnBack = 1 - smootherstep(0, 0.46, p), wallBack = 1 - smootherstep(0.16, 0.74, p), floorBack = 1 - smootherstep(0.28, 0.62, p);
     if (built) {
-      if (arch?.floorGroup) arch.floorGroup.scale.set(1, Math.max(0.001, floorBack), 1);
+      if (arch?.floorGroup) { arch.floorGroup.scale.set(1, Math.max(0.001, floorBack), 1); arch.floorGroup.updateMatrix(); }
       setAllWallsScaleY(built, Math.max(0.001, wallBack));
       const sy = Math.max(0.0001, furnBack), sxz = furnBack <= 0.005 ? 0.0001 : 0.88 + 0.12 * furnBack;
-      for (const e of itemEntries) { const rec = built.itemGroups.get(e.itemId); if (rec) { rec.group.scale.set(sxz, sy, sxz); rec.group.position.y = e.baseY; } }
+      for (const e of itemEntries) {
+        const rec = built.itemGroups.get(e.itemId);
+        if (rec) { rec.group.scale.set(sxz, sy, sxz); rec.group.position.y = e.baseY; rec.group.updateMatrix(); }
+      }
     }
     laserScanline.hide(); built?.architecturalPolish.setMorphState(wallBack, furnBack);
     setStandaloneSheetAlpha(evaluateStandaloneSheetFade(p, 'to_2d', isApple ? 1 : sheetFullAlpha));
@@ -428,12 +442,13 @@ export function createBlueprintMorphController(
     let maxWallGrow = 0;
     if (built) {
       const { floorGroup, wallsGroup, openingEntries } = getCachedArchGroups(built);
-      if (floorGroup) { floorGroup.visible = floorReveal > 0.004; floorGroup.scale.set(1, Math.max(0.001, floorGrow), 1); }
+      if (floorGroup) { floorGroup.visible = floorReveal > 0.004; floorGroup.scale.set(1, Math.max(0.001, floorGrow), 1); floorGroup.updateMatrix(); }
       for (const wh of built.architecture.wallHandles) {
         const meta = wallWaveById.get(wh.wallId) ?? { isExterior: false, wave: 0.5 };
         const wGrow = wallRise(p, meta.isExterior, meta.wave);
         if (wGrow > maxWallGrow) maxWallGrow = wGrow;
-        wh.fullGroup.scale.set(1, Math.max(0.001, wGrow), 1); wh.cutGroup.scale.set(1, Math.max(0.001, wGrow), 1);
+        wh.fullGroup.scale.set(1, Math.max(0.001, wGrow), 1); wh.fullGroup.updateMatrix();
+        wh.cutGroup.scale.set(1, Math.max(0.001, wGrow), 1); wh.cutGroup.updateMatrix();
       }
       if (wallsGroup) wallsGroup.visible = maxWallGrow > 0.004;
       for (const oe of openingEntries) {
@@ -441,6 +456,7 @@ export function createBlueprintMorphController(
         oe.group.visible = openT > 0.004;
         const sx = Math.max(0.0001, oeGrow);
         oe.group.scale.set(sx, openT <= 0.004 ? 0.0001 : Math.max(0.0001, 0.85 + 0.15 * oeGrow), sx);
+        oe.group.updateMatrix();
       }
       for (const e of itemEntries) {
         const rec = built.itemGroups.get(e.itemId); if (!rec) continue;
@@ -448,7 +464,7 @@ export function createBlueprintMorphController(
           : e.tier === 1 ? clamp((p - (0.57 + (e.radialWavePos * 0.62 + e.staggerJitter * 0.38) * 0.085)) / 0.06, 0, 1)
           : e.tier === 3 ? clamp((p - (0.72 + e.radialWavePos * 0.08)) / 0.06, 0, 1)
           : clamp((p - (0.88 + e.radialWavePos * 0.045)) / 0.045, 0, 1);
-        if (p >= 0.99 || lt >= 1) { rec.group.scale.set(1, 1, 1); rec.group.position.y = e.baseY; continue; }
+        if (p >= 0.99 || lt >= 1) { rec.group.scale.set(1, 1, 1); rec.group.position.y = e.baseY; rec.group.updateMatrix(); continue; }
         if (e.tier === 0 || e.tier === 1) {
           const pop = evaluateFurniturePopIn(lt, e.tier);
           rec.group.scale.set(pop.scaleXZ, pop.scaleY, pop.scaleXZ); rec.group.position.y = e.baseY + pop.offsetY;
@@ -456,6 +472,7 @@ export function createBlueprintMorphController(
           const ez = smootherstep(0, 1, lt), sxz = lt <= 0.001 ? 0.0001 : 0.9 + 0.1 * ez;
           rec.group.scale.set(sxz, Math.max(0.0001, ez), sxz); rec.group.position.y = e.baseY - (1 - ez) * 0.05;
         }
+        rec.group.updateMatrix();
       }
     }
     laserScanline.hide();

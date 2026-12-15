@@ -249,10 +249,11 @@ function isOpaqueUntexturedStandardMaterial(mat: THREE.Material): mat is THREE.M
   if (std.userData?.dynamicEmissive) return false;
   if (std.transparent || std.opacity < 0.999 || std.depthWrite === false) return false;
   if (std.wireframe || std.flatShading || std.polygonOffset) return false;
-  if (std.shadowSide !== null && std.shadowSide !== std.side) return false;
   if (std.side !== THREE.FrontSide && std.side !== THREE.DoubleSide) return false;
   const isAlreadyUber = pbrUberMaterialCache.get(std.side) === std;
-  if (!isAlreadyUber && std.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return false;
+  if (isAlreadyUber) return true;
+  if (std.shadowSide !== null && std.shadowSide !== std.side) return false;
+  if (std.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return false;
   return !materialRequiresUv(std);
 }
 

@@ -298,7 +298,7 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
     obj.scale.set(Math.max(0.12, tmpSize.x + Math.max(padMin, tmpSize.x * padFrac)), Math.max(0.12, tmpSize.y + Math.max(padMin, tmpSize.y * padFrac)), Math.max(0.12, tmpSize.z + Math.max(padMin, tmpSize.z * padFrac)));
   };
   const cleanupPulse = (p: ActiveClickPulse) => {
-    if (p.bounceTarget) p.bounceTarget.scale.copy(p.origScale);
+    if (p.bounceTarget) { p.bounceTarget.scale.copy(p.origScale); p.bounceTarget.updateMatrix(); }
     p.waveMat.dispose(); p.flashMat.dispose(); root.remove(p.group);
   };
 
@@ -378,7 +378,10 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
         p.waveMat.uniforms.uProgress.value = t; p.waveMat.uniforms.uTime.value = safeElapsed;
         p.flashMat.opacity = 0.4 * THREE.MathUtils.smoothstep(t, 0, 0.14) * Math.pow(1 - t, 1.6);
         p.flashBrackets.scale.copy(p.baseBracketScale).multiplyScalar(1 + easeOutCubic(t) * 0.05);
-        if (p.bounceTarget) p.bounceTarget.scale.copy(p.origScale).multiplyScalar(1 + Math.sin(t * Math.PI * 1.85) * Math.exp(-t * 4.4) * 0.014);
+        if (p.bounceTarget) {
+          p.bounceTarget.scale.copy(p.origScale).multiplyScalar(1 + Math.sin(t * Math.PI * 1.85) * Math.exp(-t * 4.4) * 0.014);
+          p.bounceTarget.updateMatrix();
+        }
       }
       return needsRender;
     },

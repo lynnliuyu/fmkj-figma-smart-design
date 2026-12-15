@@ -761,8 +761,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         for (let i = 0; i < count; i++) {
           const item = tailQueue.shift()!;
           item.glbGroup.visible = true;
-          if (!isMorphRunning && !item.fromCache) { item.glbGroup.scale.set(0.94, 0.88, 0.94); glbFadeInsRef.current.push({ group: item.glbGroup, startMs: now, durationMs: 260 }); }
-          else item.glbGroup.scale.set(1, 1, 1);
+          if (!isMorphRunning && !item.fromCache) { item.glbGroup.scale.set(0.94, 0.88, 0.94); item.glbGroup.updateMatrix(); glbFadeInsRef.current.push({ group: item.glbGroup, startMs: now, durationMs: 260 }); }
+          else { item.glbGroup.scale.set(1, 1, 1); item.glbGroup.updateMatrix(); }
           if (curState.selectedItemId === item.itemId) setGlbSwapSeq((v) => v + 1);
         }
         needsRenderRef.current = true;
@@ -774,8 +774,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         let writeIdx = 0;
         for (let i = 0; i < fadeList.length; i++) {
           const entry = fadeList[i], u = Math.max(0, Math.min(1, (now - entry.startMs) / entry.durationMs));
-          if (u < 1) { const eased = 1 - Math.pow(1 - u, 3), sXZ = 0.94 + 0.06 * eased; entry.group.scale.set(sXZ, 0.88 + 0.12 * eased, sXZ); fadeList[writeIdx++] = entry; }
-          else entry.group.scale.set(1, 1, 1);
+          if (u < 1) { const eased = 1 - Math.pow(1 - u, 3), sXZ = 0.94 + 0.06 * eased; entry.group.scale.set(sXZ, 0.88 + 0.12 * eased, sXZ); entry.group.updateMatrix(); fadeList[writeIdx++] = entry; }
+          else { entry.group.scale.set(1, 1, 1); entry.group.updateMatrix(); }
         }
         fadeList.length = writeIdx;
       }
@@ -885,6 +885,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         if (!smartFx.root.visible) smartFx.root.visible = true;
         const effectiveSmartState = holdDark && darkMorphSmartStateRef.current ? darkMorphSmartStateRef.current : curState.smartState;
         smartFx.update(effectiveSmartState, dt, elapsed, curState.theme, cutWallIdsRef.current, solarBeamCtx, curState.showWifiCoverage, undefined, { holdDark, freezePointLightShadows: isMorphRunning });
+        if (smartFx.consumeShadowDirty?.()) shadowsDirtyRef.current = true;
         syncBuiltLive(effectiveSmartState);
         const allowLateFx = isTourActive || (!holdDark && (!isHeroScrub || smoothedHeroProgressRef.current >= 0.88));
         const pRes = poweredResidenceFxRef.current;
@@ -1369,7 +1370,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
             if (compiledGenRef.current !== myGen) return;
             const action = resolveTailGlbSwapAction({ warmingUp: morphWarmupActiveRef.current, morphActive: Boolean(blueprintMorphRef.current?.isActive()) });
             if (action === 'immediate_silent') {
-              glbGroup.visible = true; glbGroup.scale.set(1, 1, 1);
+              glbGroup.visible = true; glbGroup.scale.set(1, 1, 1); glbGroup.updateMatrix();
               if (stateRef.current.selectedItemId === itemId) setGlbSwapSeq((v) => v + 1);
               return;
             }
@@ -1379,9 +1380,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
             }
             hasTailGlbSwappedAfterPrecompileRef.current = true;
             if (!fromCache && isHero) {
-              glbGroup.scale.set(0.94, 0.88, 0.94);
+              glbGroup.scale.set(0.94, 0.88, 0.94); glbGroup.updateMatrix();
               glbFadeInsRef.current.push({ group: glbGroup, startMs: typeof performance !== 'undefined' ? performance.now() : Date.now(), durationMs: 260 });
-            } else glbGroup.scale.set(1, 1, 1);
+            } else { glbGroup.scale.set(1, 1, 1); glbGroup.updateMatrix(); }
             if (stateRef.current.selectedItemId === itemId) setGlbSwapSeq((v) => v + 1);
             markShadowsDirty(); markNeedsRender(480);
           },
@@ -1411,7 +1412,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           built.architecturalPolish.setMorphState(0, 0);
           const fg = built.architecture.group.getObjectByName('room_floors'); if (fg) fg.visible = false;
           const wg = built.architecture.group.getObjectByName('walls_group'); if (wg) wg.visible = false;
-          for (const { group } of built.itemGroups.values()) group.scale.set(0.0001, 0.0001, 0.0001);
+          for (const { group } of built.itemGroups.values()) { group.scale.set(0.0001, 0.0001, 0.0001); group.updateMatrix(); }
         }
       }
       if (!pedestalRef.current) {

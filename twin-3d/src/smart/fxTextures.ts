@@ -100,7 +100,7 @@ export const createDownlightBeamTexture = () =>
 /** 将最多 6 张程序化 CanvasTexture 打包为 512×512 (2×3) 图集并在源纹理写入 userData.fxAtlasUv */
 export function createSmartFxAtlasTexture(textures: ReadonlyArray<THREE.CanvasTexture | null>): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
-  const cols = 2, rows = 3, w = 512, h = 512, cellW = 256, cellH = Math.floor(h / rows), pad = 2;
+  const cols = 2, rows = 3, w = 512, h = 512, cellW = 256, cellH = 168, pad = 2;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -119,9 +119,13 @@ export function createSmartFxAtlasTexture(textures: ReadonlyArray<THREE.CanvasTe
     packed += 1;
   }
   if (packed === 0) return null;
+  // 底部预留 8px 区域（y=504..512）绘制 6×6 纯白块，供无贴图 AdditiveBlending 静态微光直接合批入加色图集
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(1, 505, 6, 6);
   const atlas = new THREE.CanvasTexture(canvas);
   atlas.colorSpace = THREE.SRGBColorSpace;
   atlas.wrapS = atlas.wrapT = THREE.ClampToEdgeWrapping;
+  atlas.userData.solidWhiteUv = [4 / w, 1 - 508 / h] as [number, number];
   atlas.needsUpdate = true;
   return atlas;
 }

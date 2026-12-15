@@ -101,8 +101,7 @@ export function createModelSpecialsFxSubsystem(opts: {
   const applianceByItemId = new Map<string, SmartHomeState['appliances'][number]>();
   const activeTvIds = new Set<string>(), apertureMatByRoom = new Map<string, THREE.MeshBasicMaterial>();
   const batchedSwitchEntries: Array<{ group: THREE.Group; slotIndices: number[]; matrices: THREE.Matrix4[]; lastOp: number }> = [];
-  const batchedStatusDots: Array<{ group: THREE.Group; slotIdx: number; matrix: THREE.Matrix4; lastOp: number }> = [];
-  const switchZeroMat = new THREE.Matrix4().makeScale(0, 0, 0), switchKeyMatrices: THREE.Matrix4[] = [], statusDotMatrices: THREE.Matrix4[] = [];
+  const switchZeroMat = new THREE.Matrix4().makeScale(0, 0, 0), switchKeyMatrices: THREE.Matrix4[] = [];
   const dusk = new THREE.Color(0xffb56b), sky = new THREE.Color(0x6fa7bd);
 
   for (const resolved of compiled.resolvedItems) {
@@ -206,15 +205,11 @@ export function createModelSpecialsFxSubsystem(opts: {
       batchedSwitchEntries.push(switchEntry);
     }
 
-    let statusDotEntry: (typeof batchedStatusDots)[number] | undefined;
+    let statusDotMat: THREE.MeshBasicMaterial | undefined;
     if (kind === 'screen') {
-      const sensor = fxMesh(g, new THREE.CircleGeometry(0.0007, 12), fxBasicMat(0xebd9b5, 0), 21, [bounds.w * 0.34, bounds.h * 0.455, bounds.maxZ + 0.001]);
-      sensor.name = 'fx_panel_status_window'; sensor.layers.set(2);
-      g.updateMatrixWorld(true);
-      const wm = sensor.matrixWorld.clone(), slotIdx = statusDotMatrices.length;
-      statusDotMatrices.push(wm);
-      statusDotEntry = { group: g, slotIdx, matrix: wm, lastOp: -1 };
-      batchedStatusDots.push(statusDotEntry);
+      statusDotMat = fxBasicMat(0xebd9b5, 0);
+      const sensor = fxMesh(g, new THREE.CircleGeometry(0.0007, 12), statusDotMat, 21, [bounds.w * 0.34, bounds.h * 0.455, bounds.maxZ + 0.001]);
+      sensor.name = 'fx_panel_status_window';
     }
 
     const lifecycle = createPoweredFxLifecycleTracker();
@@ -228,7 +223,7 @@ export function createModelSpecialsFxSubsystem(opts: {
       if (powerLevel === 0 && !g.visible) return;
       g.visible = powerLevel > 0;
       if (switchEntry) switchEntry.lastOp = powerLevel; else effect.update(elapsed, powerLevel, app?.mode);
-      if (statusDotEntry) statusDotEntry.lastOp = 0.65 * powerLevel;
+      if (statusDotMat) statusDotMat.opacity = 0.65 * powerLevel;
       if (cinema) {
         const night = theme === 'night', sunset = theme === 'sunset', movie = state.activeScene === 'cinema';
         const light = powerLevel * (0.94 + 0.035 * Math.sin(elapsed * 2.1) + 0.025 * Math.sin(elapsed * 4.1));
@@ -258,9 +253,6 @@ export function createModelSpecialsFxSubsystem(opts: {
     }));
     switchKeysInstanced = makeInstanced(unitKeyGeo, switchKeysMat, switchKeyMatrices.length, 'fx_switch_keys_batch', 20);
   }
-  const statusDotsInstanced = statusDotMatrices.length > 0
-    ? makeInstanced(trackGeo(new THREE.CircleGeometry(0.0007, 12)), fxBasicMat(0xebd9b5, 0.65), statusDotMatrices.length, 'fx_panel_status_dots_batch', 21)
-    : null;
 
   const mergedShaderGroups: Array<{ mesh: THREE.Mesh; sources: THREE.Mesh[] }> = [];
   const mergeNamedShaderMeshes = (targetName: string, mergedName: string) => {
@@ -297,7 +289,7 @@ export function createModelSpecialsFxSubsystem(opts: {
     }
   } else mergeNamedShaderMeshes('fx_sensor_halo', 'fx_sensor_halos_batch');
 
-  let lastSwitchVisMask = '', lastDotVisMask = '';
+  let lastSwitchVisMask = '';
   freezeStaticSubtree(tvGroup);
   freezeStaticSubtree(deviceSpecialsGroup);
   const hasVisibleSource = (srcs: THREE.Mesh[]) => srcs.some((s) => s.visible && (!s.parent || s.parent.visible));
@@ -332,16 +324,6 @@ export function createModelSpecialsFxSubsystem(opts: {
       }
       switchKeysInstanced.visible = anySw;
       if (anySw && opDirty) switchOpacityAttr.needsUpdate = true;
-    }
-    if (statusDotsInstanced) {
-      let anyDot = false, dotMask = '';
-      for (const d of batchedStatusDots) { const active = d.group.visible && d.lastOp > 0.01; dotMask += active ? '1' : '0'; if (active) anyDot = true; }
-      if (dotMask !== lastDotVisMask) {
-        lastDotVisMask = dotMask;
-        for (const d of batchedStatusDots) statusDotsInstanced.setMatrixAt(d.slotIdx, d.group.visible && d.lastOp > 0.01 ? d.matrix : switchZeroMat);
-        statusDotsInstanced.instanceMatrix.needsUpdate = true;
-      }
-      statusDotsInstanced.visible = anyDot;
     }
   };
 

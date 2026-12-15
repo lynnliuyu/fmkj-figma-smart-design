@@ -269,20 +269,33 @@ export function createResidentialCurtainSubsystem(opts: CreateResidentialCurtain
   }
 
   const curtainRigByOpeningId = new Map(curtainRigs.map((r) => [r.openingId, r]));
-  let moonlightInstanced: THREE.InstancedMesh | null = null;
-  const moonZeroMat = new THREE.Matrix4().makeScale(0, 0, 0), moonMatScratch = new THREE.Matrix4();
-  const moonPosScratch = new THREE.Vector3(), moonQuatScratch = new THREE.Quaternion(), moonScaleScratch = new THREE.Vector3(), moonColorScratch = new THREE.Color();
+  let moonlightMesh: THREE.Mesh | null = null;
+  let moonPosAttr: THREE.BufferAttribute | null = null, moonColAttr: THREE.BufferAttribute | null = null;
+  const moonColorScratch = new THREE.Color();
   if (moonlightTex && curtainRigs.length > 0) {
+    const n = curtainRigs.length;
+    const pos = new Float32Array(n * 12), uvs = new Float32Array(n * 8), cols = new Float32Array(n * 12), idx: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const b = i * 4;
+      uvs.set([0, 1, 1, 1, 0, 0, 1, 0], i * 8);
+      idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+    }
+    const moonGeo = tGeo(new THREE.BufferGeometry());
+    moonPosAttr = new THREE.BufferAttribute(pos, 3);
+    moonColAttr = new THREE.BufferAttribute(cols, 3);
+    moonGeo.setAttribute('position', moonPosAttr);
+    moonGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    moonGeo.setAttribute('color', moonColAttr);
+    moonGeo.setIndex(idx);
     const sharedMoonMat = tMat(new THREE.MeshBasicMaterial({
-      map: moonlightTex, color: 0xffffff, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending,
-      polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+      map: moonlightTex, color: 0xffffff, vertexColors: true, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     }));
-    moonlightInstanced = new THREE.InstancedMesh(tGeo(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)), sharedMoonMat, curtainRigs.length);
-    moonlightInstanced.name = 'fx_curtain_floor_glows'; moonlightInstanced.renderOrder = 6;
-    moonlightInstanced.frustumCulled = false; moonlightInstanced.raycast = () => {}; moonlightInstanced.visible = false;
-    for (let i = 0; i < curtainRigs.length; i++) moonlightInstanced.setMatrixAt(i, moonZeroMat);
-    moonlightInstanced.instanceMatrix.needsUpdate = true;
-    curtainsGroup.add(moonlightInstanced);
+    moonlightMesh = new THREE.Mesh(moonGeo, sharedMoonMat);
+    moonlightMesh.name = 'fx_curtain_floor_glows'; moonlightMesh.renderOrder = 6;
+    moonlightMesh.frustumCulled = false; moonlightMesh.raycast = () => {}; moonlightMesh.visible = false;
+    moonlightMesh.userData.dynamicTransform = true;
+    curtainsGroup.add(moonlightMesh);
   }
   freezeStaticSubtree(curtainsGroup);
 
@@ -350,30 +363,34 @@ export function createResidentialCurtainSubsystem(opts: CreateResidentialCurtain
         }
         wingBatchSig = Math.imul(wingBatchSig ^ (Math.round(cur.currentOpenPercent * 10) * 31 + (isWallCut ? 7 : 1) + (cur.wingsGroup.visible ? 3 : 0)), 16777619);
 
-        if (moonlightInstanced) {
+        if (moonlightMesh && moonPosAttr && moonColAttr) {
           const mp = moonlightPlacements[i];
           const beamHex = isNight ? 0xcbd9ee : isMist ? 0xeff2f6 : isSunny ? 0xfff8eb : 0xffcf88;
           const maxOp = isNight ? 0.34 : isMist ? 0.46 : isSunny ? 0.56 : 0.52;
           const strength = hasActiveSolarBeam || cur.currentOpenPercent <= 4 ? 0 : Math.pow((cur.currentOpenPercent - 4) / 96, 0.85) * maxOp;
           cur.currentMoonOpacity = THREE.MathUtils.lerp(cur.currentMoonOpacity, strength, lerpSmooth);
-          if (cur.currentMoonOpacity < 0.004 || mp.widthM <= 0) moonlightInstanced.setMatrixAt(i, moonZeroMat);
-          else {
+          const pArr = moonPosAttr.array as Float32Array, cArr = moonColAttr.array as Float32Array, off = i * 12;
+          if (cur.currentMoonOpacity < 0.004 || mp.widthM <= 0) {
+            pArr.fill(0, off, off + 12);
+            cArr.fill(0, off, off + 12);
+          } else {
             anyMoonVisible = true;
-            moonPosScratch.set(mp.pos[0], mp.pos[1], mp.pos[2]);
-            moonQuatScratch.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, mp.rotY);
-            moonScaleScratch.set(mp.widthM * (0.38 + 0.62 * openFrac), 1, mp.depthM);
-            moonlightInstanced.setMatrixAt(i, moonMatScratch.compose(moonPosScratch, moonQuatScratch, moonScaleScratch));
-            moonlightInstanced.setColorAt(i, moonColorScratch.setHex(beamHex).multiplyScalar(cur.currentMoonOpacity));
+            const hw = mp.widthM * (0.38 + 0.62 * openFrac) * 0.5, hd = mp.depthM * 0.5;
+            const cos = Math.cos(mp.rotY), sin = Math.sin(mp.rotY), cx = mp.pos[0], cy = mp.pos[1], cz = mp.pos[2];
+            const wx = cos * hw, wz = -sin * hw, dx = sin * hd, dz = cos * hd;
+            pArr[off] = cx - wx - dx; pArr[off + 1] = cy; pArr[off + 2] = cz - wz - dz;
+            pArr[off + 3] = cx + wx - dx; pArr[off + 4] = cy; pArr[off + 5] = cz + wz - dz;
+            pArr[off + 6] = cx - wx + dx; pArr[off + 7] = cy; pArr[off + 8] = cz - wz + dz;
+            pArr[off + 9] = cx + wx + dx; pArr[off + 10] = cy; pArr[off + 11] = cz + wz + dz;
+            moonColorScratch.setHex(beamHex).multiplyScalar(cur.currentMoonOpacity);
+            for (let v = 0; v < 4; v++) { cArr[off + v * 3] = moonColorScratch.r; cArr[off + v * 3 + 1] = moonColorScratch.g; cArr[off + v * 3 + 2] = moonColorScratch.b; }
           }
         }
       }
 
-      if (moonlightInstanced) {
-        moonlightInstanced.visible = anyMoonVisible;
-        if (anyMoonVisible) {
-          moonlightInstanced.instanceMatrix.needsUpdate = true;
-          if (moonlightInstanced.instanceColor) moonlightInstanced.instanceColor.needsUpdate = true;
-        }
+      if (moonlightMesh && moonPosAttr && moonColAttr) {
+        moonlightMesh.visible = anyMoonVisible;
+        if (anyMoonVisible) { moonPosAttr.needsUpdate = true; moonColAttr.needsUpdate = true; }
       }
       syncDynamicStaticBatch(curtainWingsStaticBatch, curtainsGroup, !anyCurtainMoving && curtainRigs.length >= 2, wingBatchSig >>> 0, () => {
         curtainsGroup.updateMatrixWorld(true);

@@ -586,7 +586,11 @@ function bindDynamicGlbAnchors(
       for (let p: THREE.Object3D | null = m; p && p !== clone; p = p.parent) if (dynamicCarParts.has(p)) return true;
       return false;
     };
-    mergeGroupMeshesByMaterial(clone as THREE.Group, { keepPredicate: isDynamicCarMesh, disposeOriginals: false });
+    const ownedGeos = (wrapper.userData.ownedGeometries as THREE.BufferGeometry[] | undefined) ?? [];
+    mergeGroupMeshesByMaterial(clone as THREE.Group, {
+      keepPredicate: isDynamicCarMesh, disposeOriginals: false,
+      onCreatedGeometry: (g) => { ownedGeos.push(g); },
+    });
 
     const uberMergeSubtree = (host: THREE.Object3D, skipFn?: (m: THREE.Mesh) => boolean) => {
       const candidates: THREE.Mesh[] = [];
@@ -599,6 +603,7 @@ function bindDynamicGlbAnchors(
       if (candidates.length < 1 || (candidates.length < 2 && !candidates.some((c) => Array.isArray(c.material)))) return;
       const built = buildNonDestructiveMergedBatch(candidates, host, { enableOpaquePbrUberBatch: true, unifyOpaqueReceiveShadow: true });
       if (built.batchedSources.length >= 1) {
+        ownedGeos.push(...built.createdGeometries);
         for (const m of built.batchedSources) m.parent?.remove(m);
         for (const ch of [...built.group.children]) { ch.raycast = THREE.Mesh.prototype.raycast; host.add(ch); }
       } else {
@@ -634,11 +639,13 @@ function bindDynamicGlbAnchors(
     shadowProxyMesh.raycast = () => {};
     shadowProxyMesh.userData = { isShadowProxy: true, triangleCount: proxyPositions.length / 9 };
     wrapper.add(shadowProxyMesh);
+    ownedGeos.push(shadowProxyGeo);
 
     const owned = (wrapper.userData.ownedMaterials as THREE.Material[] | undefined) ?? [];
     owned.push(sharedCarShadowProxyMat);
     Object.assign(wrapper.userData, {
       ownedMaterials: owned,
+      ownedGeometries: ownedGeos,
       shadowProxyMesh,
       shadowProxyTriangles: proxyPositions.length / 9,
       wheelMeshes,

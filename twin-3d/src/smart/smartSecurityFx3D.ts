@@ -31,12 +31,14 @@ interface SecurityLockRig {
 }
 interface SecurityContactRig {
   id: string; wallId: string; group: THREE.Group;
+  ledMat: THREE.MeshBasicMaterial; perimMesh: THREE.Mesh; perimMat: THREE.MeshBasicMaterial;
   baseX: number; baseZ: number; fullY: number; rotY: number; currentColor: THREE.Color;
 }
 type PhasedRingSlot = { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial; phaseOffset: number };
 interface SecurityRadarRig { group: THREE.Group; maxRadiusM: number; rings: PhasedRingSlot[]; }
 interface SecurityHazardRig {
   id: string; roomId: string; kind: 'smoke' | 'water_leak'; group: THREE.Group;
+  dotMat: THREE.MeshBasicMaterial;
   optics: ReturnType<typeof buildHazardOptics>; floorY: number; dotLocalY: number; currentTriggerLevel: number;
 }
 
@@ -71,8 +73,6 @@ export interface SecurityFxSubsystem {
 }
 
 const MAX_SEC_INST = 48;
-const MAX_HAZARD_INST = 24;
-const IDENTITY_QUAT = new THREE.Quaternion();
 
 export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): SecurityFxSubsystem {
   const { compiled, builders, wallMap, wallGeoMap, roomMap, roomMetricMap, openingMap, boundsCenter, getPreparedWallBoxes } = deps;
@@ -87,9 +87,15 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   const contactRigs = new Map<string, SecurityContactRig>();
   const hazardRigs = new Map<string, SecurityHazardRig>();
 
-  const rotRing = (inner: number, outer: number, segs: number) => {
+  const rotRing = (inner: number, outer: number, segs: number, whiteColors = false) => {
     const g = trackGeo(new THREE.RingGeometry(inner, outer, segs));
     g.rotateX(-Math.PI / 2);
+    if (whiteColors) {
+      const n = g.getAttribute('position').count;
+      const cols = new Float32Array(n * 4);
+      cols.fill(1);
+      g.setAttribute('color', new THREE.BufferAttribute(cols, 4));
+    }
     return g;
   };
   const camPodCollarGeo = trackGeo(new THREE.CylinderGeometry(0.062, 0.076, 0.062, 12));
@@ -102,8 +108,8 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   const camPodAccentMat = fxStdMat(0xb8bec6, 0.22, 0.84);
   const camHitGeo = trackGeo(new THREE.BoxGeometry(0.38, 0.38, 0.38));
 
-  const lockRingGeo = rotRing(0.118, 0.1245, 48);
-  const lockOuterWaveGeo = rotRing(0.15, 0.1545, 48);
+  const lockRingGeo = rotRing(0.118, 0.1245, 48, true);
+  const lockOuterWaveGeo = rotRing(0.15, 0.1545, 48, true);
 
   const contactMainGeo = trackGeo(new THREE.BoxGeometry(0.056, 0.016, 0.014));
   const contactMagGeo = trackGeo(new THREE.BoxGeometry(0.024, 0.013, 0.012));
@@ -135,16 +141,13 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     securityGroup.add(im);
     return im;
   };
-  const contactLedInstanced = mkInst(contactLedGeo, fxBasicMat(0xffffff, 0.85, { blending: THREE.AdditiveBlending }), MAX_SEC_INST, 'fx_security_contact_leds', 8);
-  const contactPerimeterInstanced = mkInst(contactPerimeterGeo, fxBasicMat(0xffffff, 0.85, { blending: THREE.AdditiveBlending }), MAX_SEC_INST, 'fx_security_contact_perimeters', 9);
   const contactWarnRingInstanced = mkInst(contactWarnRingGeo, fxBasicMat(0xef4444, 0.48, { blending: THREE.AdditiveBlending, side: THREE.DoubleSide, poly: -3 }), MAX_SEC_INST, 'fx_security_contact_warn_rings', 8);
-  const hazardDotInstanced = mkInst(hazardPinLedGeo, fxBasicMat(0xffffff, 0.9, { blending: THREE.AdditiveBlending }), MAX_HAZARD_INST, 'fx_security_hazard_leds', 8);
+  contactWarnRingInstanced.userData.dynamicTransform = true;
 
   const instMat = new THREE.Matrix4();
   const instPos = new THREE.Vector3();
   const instQuat = new THREE.Quaternion();
   const instScale = new THREE.Vector3(1, 1, 1);
-  const instOff = new THREE.Vector3();
   const instColor = new THREE.Color();
   const writeInst = (im: THREE.InstancedMesh, idx: number, x: number, y: number, z: number, q: THREE.Quaternion, sx: number, sz: number, col: THREE.Color) => {
     instPos.set(x, y, z);
@@ -282,9 +285,11 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
 
     const g = makeSmartGroup(`sec_lock_${lock.id}`, 'lock', lock.id, [baseX, floorY, baseZ], pose.rotationY);
     const ringMat = fxBasicMat(0xdde0e5, 0, { side: THREE.DoubleSide, poly: -3 });
-    const ringMesh = fxMesh(g, lockRingGeo, ringMat, 9, [0, 0.014, 0.38], { skipRaycast: true, untrackGeo: true, visible: false });
+    ringMat.vertexColors = true;
+    const ringMesh = fxMesh(g, lockRingGeo, ringMat, 9, [0, 0.014, 0.38], { skipRaycast: true, untrackGeo: true, visible: false, userData: { dynamicTransform: true } });
     const outerWaveMat = fxBasicMat(0xdde0e5, 0, { side: THREE.DoubleSide, poly: -3 });
-    const outerWaveMesh = fxMesh(g, lockOuterWaveGeo, outerWaveMat, 9, [0, 0.012, 0.38], { skipRaycast: true, untrackGeo: true, visible: false });
+    outerWaveMat.vertexColors = true;
+    const outerWaveMesh = fxMesh(g, lockOuterWaveGeo, outerWaveMat, 9, [0, 0.012, 0.38], { skipRaycast: true, untrackGeo: true, visible: false, userData: { dynamicTransform: true } });
 
     securityGroup.add(g);
     const rig: SecurityLockRig = {
@@ -309,12 +314,16 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     const g = makeSmartGroup(`sec_contact_${contact.id}`, 'contact', contact.id, [baseX, initialY, baseZ], pose.rotationY);
     fxMesh(g, contactMainGeo, sensorWhiteMat, 0, [-0.012, 0, 0], { untrackGeo: true });
     fxMesh(g, contactMagGeo, sensorWhiteMat, 0, [0.032, 0, 0], { untrackGeo: true });
+    const ledMat = fxBasicMat(0xd4d7dc, 0.24, { blending: THREE.AdditiveBlending });
+    fxMesh(g, contactLedGeo, ledMat, 8, [-0.012, 0, 0.008], { skipRaycast: true, untrackGeo: true });
+    const perimMat = fxBasicMat(0x6ee7b7, 0, { blending: THREE.AdditiveBlending });
+    const perimMesh = fxMesh(g, contactPerimeterGeo, perimMat, 9, [0, 0.028, 0.014], { skipRaycast: true, untrackGeo: true, visible: false });
     fxMesh(g, contactHitGeo, invisibleHitMat, 0, undefined, { untrackGeo: true, layer: 2 });
     freezeStaticSubtree(g);
 
     securityGroup.add(g);
     const rig: SecurityContactRig = {
-      id: contact.id, wallId: pose.wall.id, group: g, baseX, baseZ, fullY, rotY: pose.rotationY,
+      id: contact.id, wallId: pose.wall.id, group: g, ledMat, perimMesh, perimMat, baseX, baseZ, fullY, rotY: pose.rotationY,
       currentColor: new THREE.Color(contact.open ? 0xef4444 : 0xd4d7dc),
     };
     contactRigs.set(contact.id, rig);
@@ -336,13 +345,16 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     bodyMesh.receiveShadow = false;
     fxMesh(g, isSmoke ? smokeVentGeo : leakRingGeo, isSmoke ? sensorDarkVentMat : camPodAccentMat, 0, [0, isSmoke ? sensorY - 0.011 : sensorY + 0.009, 0], { untrackGeo: true });
     fxMesh(g, hazardHitGeo, invisibleHitMat, 0, [0, isSmoke ? sensorY : 0.04, 0], { untrackGeo: true, layer: 2 });
+    const dotLocalY = isSmoke ? sensorY - 0.014 : sensorY + 0.011;
+    const dotMat = fxBasicMat(0xd8dce0, 0.25, { blending: THREE.AdditiveBlending });
+    fxMesh(g, hazardPinLedGeo, dotMat, 8, [0, dotLocalY, 0], { skipRaycast: true, untrackGeo: true });
     const optics = buildHazardOptics(g, hazard.kind, [0, isSmoke ? sensorY - 0.018 : 0.012, 0], isSmoke ? 0.98 : 0.92, 0.98);
     freezeStaticSubtree(g);
 
     securityGroup.add(g);
     const rig: SecurityHazardRig = {
-      id: hazard.id, roomId: hazard.roomId, kind: hazard.kind, group: g, optics,
-      floorY, dotLocalY: isSmoke ? sensorY - 0.014 : sensorY + 0.011, currentTriggerLevel: initialTrig,
+      id: hazard.id, roomId: hazard.roomId, kind: hazard.kind, group: g, dotMat, optics,
+      floorY, dotLocalY, currentTriggerLevel: initialTrig,
     };
     hazardRigs.set(hazard.id, rig);
     return rig;
@@ -351,8 +363,9 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   const securityRadarGroup = new THREE.Group();
   securityRadarGroup.name = 'fx_security_radar';
   securityRadarGroup.visible = false;
+  securityRadarGroup.userData.dynamicTransform = true;
   const securityRadarRigs: SecurityRadarRig[] = [];
-  const securityRadarRingGeo = rotRing(0.955, 1.0, 48);
+  const securityRadarRingGeo = rotRing(0.955, 1.0, 48, true);
   const radarAnchorRooms = compiled.roomMetrics.filter((rm) => {
     const t = roomMap.get(rm.id)?.type;
     return t === 'entry' || t === 'living' || t === 'living_dining';
@@ -363,6 +376,7 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     rg.position.set(mm(rm.centroidMm[0]), mm(roomSpec?.floorElevationMm ?? 0) + 0.04, mm(rm.centroidMm[1]));
     const rings: PhasedRingSlot[] = [0, 1].map((i) => {
       const material = fxBasicMat(0x059669, 0.5, { side: THREE.DoubleSide, poly: -4 });
+      material.vertexColors = true;
       const mesh = fxMesh(rg, securityRadarRingGeo, material, 8, [0, i * 0.0015, 0], { skipRaycast: true, untrackGeo: true });
       return { mesh, material, phaseOffset: i * 0.5 };
     });
@@ -523,7 +537,7 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     for (const [id, rig] of lockRigs) if (!seenLockIds.has(id)) rig.group.visible = false;
 
     seenContactIds.clear();
-    let ledCount = 0, perimCount = 0, warnCount = 0;
+    let warnCount = 0;
     for (let idx = 0; idx < security.contacts.length; idx++) {
       const contact = security.contacts[idx], rig = ensureContactRig(contact, cutWallIds, cutHeightMm);
       if (!rig) continue;
@@ -536,15 +550,14 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
       }
       instQuat.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rig.rotY);
 
-      let ledOp = 0.28;
+      let ledOp = 0.28, showPerim = false;
       if (contact.open && security.armMode !== 'disarmed') {
         const pulse = 0.5 + 0.5 * Math.sin(safeElapsed * 3.2 + idx * 0.7), ringCycle = (safeElapsed * 0.7 + idx * 0.23) % 1;
         rig.currentColor.lerp(tmpColorA.setHex(0xe9a25f).lerp(tmpColorB.setHex(0xf08a8a), 0.35 + 0.65 * pulse), lerpFast);
         ledOp = 0.7 + 0.2 * pulse;
-        if (perimCount < MAX_SEC_INST) {
-          instOff.set(0, 0.028, 0.014).applyQuaternion(instQuat);
-          writeInst(contactPerimeterInstanced, perimCount++, rig.baseX + instOff.x, nextY + instOff.y, rig.baseZ + instOff.z, instQuat, 1, 1, instColor.copy(rig.currentColor).multiplyScalar(0.5 + 0.16 * pulse));
-        }
+        showPerim = true;
+        rig.perimMat.color.copy(rig.currentColor);
+        rig.perimMat.opacity = 0.85 * (0.5 + 0.16 * pulse);
         if (warnCount < MAX_SEC_INST) {
           const sc = THREE.MathUtils.lerp(0.92, 1.9, ringCycle);
           writeInst(contactWarnRingInstanced, warnCount++, rig.baseX, nextY, rig.baseZ, instQuat, sc, sc, instColor.setHex(0xef4444).multiplyScalar(Math.pow(Math.sin(ringCycle * Math.PI), 1.4)));
@@ -553,18 +566,17 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
         const guardPulse = 0.86 + 0.14 * Math.sin(safeElapsed * 2.6 + idx * 0.65);
         rig.currentColor.lerp(tmpColorA.setHex(contact.open ? 0x38bdf8 : isAwayArmed ? (isSecLightBg ? 0x059669 : 0x34d399) : 0xd4d7dc), lerpFast);
         ledOp = contact.open ? 0.72 : isAwayArmed ? 0.9 : 0.28;
-        if (!contact.open && isAwayArmed && perimCount < MAX_SEC_INST) {
-          instOff.set(0, 0.028, 0.014).applyQuaternion(instQuat);
-          writeInst(contactPerimeterInstanced, perimCount++, rig.baseX + instOff.x, nextY + instOff.y, rig.baseZ + instOff.z, instQuat, 1, 1, instColor.setHex(isSecLightBg ? 0x059669 : 0x6ee7b7).multiplyScalar((isSecLightBg ? 0.78 : 0.84) * guardPulse));
+        if (!contact.open && isAwayArmed) {
+          showPerim = true;
+          rig.perimMat.color.setHex(isSecLightBg ? 0x059669 : 0x6ee7b7);
+          rig.perimMat.opacity = 0.85 * (isSecLightBg ? 0.78 : 0.84) * guardPulse;
         }
       }
-      if (ledCount < MAX_SEC_INST) {
-        instOff.set(-0.012, 0, 0.008).applyQuaternion(instQuat);
-        writeInst(contactLedInstanced, ledCount++, rig.baseX + instOff.x, nextY + instOff.y, rig.baseZ + instOff.z, instQuat, 1, 1, instColor.copy(rig.currentColor).multiplyScalar(ledOp));
-      }
+      rig.perimMesh.visible = showPerim;
+      if (!showPerim) rig.perimMat.opacity = 0;
+      rig.ledMat.color.copy(rig.currentColor);
+      rig.ledMat.opacity = 0.85 * ledOp;
     }
-    flushInst(contactLedInstanced, ledCount);
-    flushInst(contactPerimeterInstanced, perimCount);
     flushInst(contactWarnRingInstanced, warnCount);
     for (const [id, rig] of contactRigs) if (!seenContactIds.has(id)) rig.group.visible = false;
 
@@ -586,7 +598,6 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     for (const list of hazardsByRoom.values()) list.length = 0;
     for (const h of security.hazards) (hazardsByRoom.get(h.roomId) ?? hazardsByRoom.set(h.roomId, []).get(h.roomId)!).push(h);
     seenHazardIds.clear();
-    let hazardDotCount = 0;
     for (let idx = 0; idx < security.hazards.length; idx++) {
       const hazard = security.hazards[idx], rig = ensureHazardRig(hazard, isFirstFrame && hazard.triggered ? 1 : 0);
       if (!rig) continue;
@@ -612,14 +623,14 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
       }
       rig.currentTriggerLevel = THREE.MathUtils.lerp(rig.currentTriggerLevel, hazard.triggered ? 1 : 0, lerpFast);
       rig.optics.update(safeElapsed + idx, rig.currentTriggerLevel);
-      if (hazardDotCount < MAX_HAZARD_INST) {
-        const col = rig.currentTriggerLevel < 0.01
-          ? instColor.setHex(0xd8dce0).multiplyScalar(0.28)
-          : instColor.setHex(hazard.kind === 'smoke' ? 0xff986a : 0x99d4e0).multiplyScalar(0.76 + 0.16 * Math.sin((safeElapsed + idx) * 1.85));
-        writeInst(hazardDotInstanced, hazardDotCount++, rig.group.position.x, rig.floorY + rig.dotLocalY, rig.group.position.z, IDENTITY_QUAT, 1, 1, col);
+      if (rig.currentTriggerLevel < 0.01) {
+        rig.dotMat.color.setHex(0xd8dce0);
+        rig.dotMat.opacity = 0.9 * 0.28;
+      } else {
+        rig.dotMat.color.setHex(hazard.kind === 'smoke' ? 0xff986a : 0x99d4e0);
+        rig.dotMat.opacity = 0.9 * (0.76 + 0.16 * Math.sin((safeElapsed + idx) * 1.85));
       }
     }
-    flushInst(hazardDotInstanced, hazardDotCount);
     for (const [id, rig] of hazardRigs) if (!seenHazardIds.has(id)) rig.group.visible = false;
 
     let secSig = 0;

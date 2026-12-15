@@ -68,6 +68,7 @@ export interface SmartEffectsController {
   getInteractivePickables: () => THREE.Object3D[];
   getDeviceObject: (kind: SmartInteractiveKind, entityId: string, segmentName?: string) => THREE.Object3D | null;
   setFirstPersonCeilingMode?: (active: boolean) => void;
+  consumeShadowDirty?: () => boolean;
   getCameraGeoRebuildCount?: () => number;
   dispose: () => void;
 }
@@ -178,7 +179,7 @@ export function syncDynamicStaticBatch(
 
 export interface SmartFxUnifiedBatcher { root: THREE.Group; sync: (enabled: boolean) => void; dispose: () => void; }
 
-/** 顶层跨子系统非破坏性三通合批器：不透明 PBR 硬件 -> 1 DC，2×3 加色图集 -> 1 DC，无贴图透明/LED/Instanced -> 1 RGBA DC */
+/** 顶层跨子系统非破坏性三通合批器：不透明 PBR 硬件 -> 1 DC，2×3 加色图集(含无贴图加色) -> 1 DC，无贴图普通透明 -> 1 RGBA DC（严格跳过所有 InstancedMesh 与 dynamicTransform） */
 export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.Texture | null): SmartFxUnifiedBatcher {
   const batchRoot = new THREE.Group();
   batchRoot.name = 'fx_unified_render_batch';
@@ -187,9 +188,9 @@ export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.T
   const pbrBatch = createDynamicStaticBatch();
 
   interface BasicSlice {
-    source: THREE.Mesh; isInstanced: boolean; instCount: number; baseVertCount: number; startVert: number; totalVerts: number;
+    source: THREE.Mesh; baseVertCount: number; startVert: number; totalVerts: number;
     hasSrcVertexColor: boolean; srcColorStride: number;
-    lastR: number; lastG: number; lastB: number; lastA: number; lastVis: boolean; lastSrcVer: number; lastInstVer: number;
+    lastR: number; lastG: number; lastB: number; lastA: number; lastVis: boolean; lastSrcVer: number;
   }
   interface BasicBucketState {
     sig: string; mesh: THREE.Mesh | null; geo: THREE.BufferGeometry | null; mat: THREE.MeshBasicMaterial | null;
@@ -198,9 +199,10 @@ export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.T
   const makeBucket = (stride: 3 | 4, premultiplyAlpha: boolean): BasicBucketState =>
     ({ sig: '', mesh: null, geo: null, mat: null, colorAttr: null, stride, premultiplyAlpha, slices: [] });
 
-  const atlasAddBucket = makeBucket(3, true), untexNormBucket = makeBucket(4, false);
-  const allBasicBuckets = [atlasAddBucket, untexNormBucket];
-  const tmpVec = new THREE.Vector3(), tmpMat = new THREE.Matrix4(), tmpInstMat = new THREE.Matrix4(), tmpColor = new THREE.Color();
+  const atlasAddBucket = makeBucket(3, true), untexAddBucket = makeBucket(3, true), untexNormBucket = makeBucket(4, false);
+  const allBasicBuckets = [atlasAddBucket, untexAddBucket, untexNormBucket];
+  const solidWhiteUv = atlasTex?.userData?.solidWhiteUv as [number, number] | undefined;
+  const tmpVec = new THREE.Vector3(), tmpMat = new THREE.Matrix4();
 
   const clearBucket = (b: BasicBucketState) => {
     for (const s of b.slices) s.source.layers.set(0);
@@ -236,32 +238,29 @@ export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.T
       const uvAttr = remapAtlasUv ? srcGeo.getAttribute('uv') : null, idxAttr = srcGeo.getIndex();
       const mat = src.material as THREE.MeshBasicMaterial;
       const atlasQuad = remapAtlasUv ? (mat.map?.userData?.fxAtlasUv as [number, number, number, number] | undefined) : undefined;
-      if (remapAtlasUv && (!uvAttr || !atlasQuad)) continue;
-      const isInst = src instanceof THREE.InstancedMesh, instCount = isInst ? src.count : 1;
-      if (instCount <= 0) continue;
+      const useSolidUv = remapAtlasUv && !mat.map && Boolean(solidWhiteUv);
+      if (remapAtlasUv && !useSolidUv && (!uvAttr || !atlasQuad)) continue;
 
       src.updateWorldMatrix(true, false);
       const srcColorAttr = srcGeo.getAttribute('color'), startVert = vertCursor;
-      for (let ii = 0; ii < instCount; ii++) {
-        if (isInst) { src.getMatrixAt(ii, tmpInstMat); tmpMat.multiplyMatrices(rootInv, src.matrixWorld).multiply(tmpInstMat); }
-        else tmpMat.multiplyMatrices(rootInv, src.matrixWorld);
-        const baseOff = vertCursor;
-        for (let vi = 0; vi < posAttr.count; vi++) {
-          tmpVec.fromBufferAttribute(posAttr, vi).applyMatrix4(tmpMat);
-          positions.push(tmpVec.x, tmpVec.y, tmpVec.z);
-          if (remapAtlasUv && uvAttr && atlasQuad) {
-            uvs.push(atlasQuad[0] + clamp(uvAttr.getX(vi), 0, 1) * atlasQuad[2], atlasQuad[1] + clamp(uvAttr.getY(vi), 0, 1) * atlasQuad[3]);
-          }
-          if (b.stride === 4) colors.push(1, 1, 1, 0); else colors.push(0, 0, 0);
+      tmpMat.multiplyMatrices(rootInv, src.matrixWorld);
+      const baseOff = vertCursor;
+      for (let vi = 0; vi < posAttr.count; vi++) {
+        tmpVec.fromBufferAttribute(posAttr, vi).applyMatrix4(tmpMat);
+        positions.push(tmpVec.x, tmpVec.y, tmpVec.z);
+        if (remapAtlasUv) {
+          if (useSolidUv && solidWhiteUv) uvs.push(solidWhiteUv[0], solidWhiteUv[1]);
+          else if (uvAttr && atlasQuad) uvs.push(atlasQuad[0] + clamp(uvAttr.getX(vi), 0, 1) * atlasQuad[2], atlasQuad[1] + clamp(uvAttr.getY(vi), 0, 1) * atlasQuad[3]);
         }
-        if (idxAttr) for (let k = 0; k < idxAttr.count; k++) indices.push(baseOff + idxAttr.getX(k));
-        else for (let k = 0; k < posAttr.count; k++) indices.push(baseOff + k);
-        vertCursor += posAttr.count;
+        if (b.stride === 4) colors.push(1, 1, 1, 0); else colors.push(0, 0, 0);
       }
+      if (idxAttr) for (let k = 0; k < idxAttr.count; k++) indices.push(baseOff + idxAttr.getX(k));
+      else for (let k = 0; k < posAttr.count; k++) indices.push(baseOff + k);
+      vertCursor += posAttr.count;
       b.slices.push({
-        source: src, isInstanced: isInst, instCount, baseVertCount: posAttr.count, startVert, totalVerts: vertCursor - startVert,
+        source: src, baseVertCount: posAttr.count, startVert, totalVerts: vertCursor - startVert,
         hasSrcVertexColor: Boolean(mat.vertexColors && srcColorAttr), srcColorStride: srcColorAttr ? srcColorAttr.itemSize : 3,
-        lastR: -1, lastG: -1, lastB: -1, lastA: -1, lastVis: false, lastSrcVer: -1, lastInstVer: -1,
+        lastR: -1, lastG: -1, lastB: -1, lastA: -1, lastVis: false, lastSrcVer: -1,
       });
     }
     if (b.slices.length < 2 || vertCursor === 0) { b.slices.length = 0; return; }
@@ -297,20 +296,11 @@ export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.T
       const op = vis ? mat.opacity : 0, mr = mat.color.r, mg = mat.color.g, mb = mat.color.b;
       const srcVC = s.hasSrcVertexColor ? (s.source.geometry.getAttribute('color') as THREE.BufferAttribute) : null;
       const srcVer = srcVC ? srcVC.version : 0;
-      const instCol = s.isInstanced ? (s.source as THREE.InstancedMesh).instanceColor : null;
-      const instVer = instCol ? instCol.version : 0;
-      if (vis === s.lastVis && Math.abs(op - s.lastA) < 1e-4 && Math.abs(mr - s.lastR) < 1e-4 && Math.abs(mg - s.lastG) < 1e-4 && Math.abs(mb - s.lastB) < 1e-4 && srcVer === s.lastSrcVer && instVer === s.lastInstVer) continue;
-      s.lastVis = vis; s.lastA = op; s.lastR = mr; s.lastG = mg; s.lastB = mb; s.lastSrcVer = srcVer; s.lastInstVer = instVer; dirty = true;
+      if (vis === s.lastVis && Math.abs(op - s.lastA) < 1e-4 && Math.abs(mr - s.lastR) < 1e-4 && Math.abs(mg - s.lastG) < 1e-4 && Math.abs(mb - s.lastB) < 1e-4 && srcVer === s.lastSrcVer) continue;
+      s.lastVis = vis; s.lastA = op; s.lastR = mr; s.lastG = mg; s.lastB = mb; s.lastSrcVer = srcVer; dirty = true;
 
       const scale = b.premultiplyAlpha ? op : 1;
-      if (s.isInstanced) {
-        const im = s.source as THREE.InstancedMesh;
-        for (let ii = 0; ii < s.instCount; ii++) {
-          if (instCol) im.getColorAt(ii, tmpColor); else tmpColor.setRGB(1, 1, 1);
-          const start = (s.startVert + ii * s.baseVertCount) * stride;
-          fillColorSpan(arr, start, start + s.baseVertCount * stride, stride, mr * tmpColor.r * scale, mg * tmpColor.g * scale, mb * tmpColor.b * scale, op);
-        }
-      } else if (srcVC) {
+      if (srcVC) {
         const sArr = srcVC.array as Float32Array, sStride = s.srcColorStride;
         for (let vi = 0; vi < s.baseVertCount; vi++) {
           const so = vi * sStride, doff = (s.startVert + vi) * stride;
@@ -332,7 +322,7 @@ export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.T
       return;
     }
     lastEnabled = true;
-    const pbrSources: THREE.Mesh[] = [], atlasSources: THREE.Mesh[] = [], untexNormSources: THREE.Mesh[] = [];
+    const pbrSources: THREE.Mesh[] = [], atlasSources: THREE.Mesh[] = [], untexAddSources: THREE.Mesh[] = [], untexNormSources: THREE.Mesh[] = [];
     const existingBasicSet = new Set<THREE.Mesh>();
     for (const b of allBasicBuckets) for (const s of b.slices) existingBasicSet.add(s.source);
     const existingPbrSet = new Set<THREE.Mesh>(pbrBatch.sources);
@@ -345,18 +335,22 @@ export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.T
         for (const m of existingBasicSet) if (hasAncestor(m, (p) => p === obj)) { hasExisting = true; break; }
         if (!hasExisting) return;
       }
-      if (obj instanceof THREE.Mesh) {
+      if (obj instanceof THREE.Mesh && !(obj instanceof THREE.InstancedMesh)) {
         const onLayer0 = (obj.layers.mask & 1) !== 0, inOwnBatch = existingBasicSet.has(obj) || existingPbrSet.has(obj);
         if ((onLayer0 || inOwnBatch) && !Array.isArray(obj.material) && !hasDynamicTransformAncestor(obj) && obj.material.colorWrite !== false) {
-          const mat = obj.material, isInst = obj instanceof THREE.InstancedMesh;
-          if (!isInst && mat.type === 'MeshStandardMaterial' && !mat.transparent && mat.depthWrite !== false && (obj.visible || existingPbrSet.has(obj))) {
+          const mat = obj.material;
+          if (mat.type === 'MeshStandardMaterial' && !mat.transparent && mat.depthWrite !== false && (obj.visible || existingPbrSet.has(obj))) {
             pbrSources.push(obj);
-          } else if (!isInst && mat.type === 'MeshStandardMaterial' && mat.transparent && !(mat as THREE.MeshStandardMaterial).map && isInsideNoMain(obj)) {
+          } else if (mat.type === 'MeshStandardMaterial' && mat.transparent && !(mat as THREE.MeshStandardMaterial).map && isInsideNoMain(obj)) {
             untexNormSources.push(obj);
           } else if (mat instanceof THREE.MeshBasicMaterial && mat.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) {
-            if (!isInst || obj.count > 0) {
-              if (mat.map) { if (atlasTex && mat.blending === THREE.AdditiveBlending && mat.map.userData?.fxAtlasUv) atlasSources.push(obj); }
-              else untexNormSources.push(obj);
+            if (mat.map) {
+              if (atlasTex && mat.blending === THREE.AdditiveBlending && mat.map.userData?.fxAtlasUv) atlasSources.push(obj);
+            } else if (mat.blending === THREE.AdditiveBlending) {
+              if (atlasTex && solidWhiteUv) atlasSources.push(obj);
+              else untexAddSources.push(obj);
+            } else if (mat.blending === THREE.NormalBlending) {
+              untexNormSources.push(obj);
             }
           }
         }
@@ -365,10 +359,9 @@ export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.T
     };
     for (let i = 0; i < root.children.length; i++) visit(root.children[i]);
 
-    // Key InstancedMesh on count only (never instanceMatrix.version) to prevent per-frame batch churn
     const makeSig = (list: THREE.Mesh[]) => {
       let s = '';
-      for (let i = 0; i < list.length; i++) { const m = list[i]; s += `${m.id}:${m instanceof THREE.InstancedMesh ? m.count : 0},`; }
+      for (let i = 0; i < list.length; i++) s += `${list[i].id},`;
       return s;
     };
 
@@ -379,6 +372,13 @@ export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.T
       atlasAddBucket.sig = atlasSig;
     }
     syncBucketColors(atlasAddBucket);
+
+    const addSig = makeSig(untexAddSources);
+    if (addSig !== untexAddBucket.sig) {
+      rebuildBasicBucket(untexAddBucket, untexAddSources, 'fx_unified_basic_additive', { blending: THREE.AdditiveBlending }, 8, false);
+      untexAddBucket.sig = addSig;
+    }
+    syncBucketColors(untexAddBucket);
 
     const normSig = makeSig(untexNormSources);
     if (normSig !== untexNormBucket.sig) {

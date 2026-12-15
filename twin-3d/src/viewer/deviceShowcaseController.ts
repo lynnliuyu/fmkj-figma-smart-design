@@ -71,9 +71,10 @@ function disposeObjectTree(root: THREE.Object3D, sharedMaterials: Set<THREE.Mate
   const visit = (obj: THREE.Object3D): void => {
     if (obj.userData?.isGlbAsset === true) {
       for (const m of (obj.userData.ownedMaterials as THREE.Material[] | undefined) ?? []) {
-        if (m && !sharedMaterials.has(m)) seenMat.add(m);
+        if (m && !sharedMaterials.has(m) && !m.userData?.sharedCachedMaterial) seenMat.add(m);
       }
       for (const t of (obj.userData.ownedTextures as THREE.Texture[] | undefined) ?? []) if (t) seenTex.add(t);
+      for (const g of (obj.userData.ownedGeometries as THREE.BufferGeometry[] | undefined) ?? []) if (g) seenGeo.add(g);
       const sp = obj.userData.shadowProxyMesh as THREE.Mesh | undefined;
       if (sp?.geometry) seenGeo.add(sp.geometry);
       const sr = obj.userData.statusRingMesh as THREE.Mesh | undefined;
@@ -85,7 +86,7 @@ function disposeObjectTree(root: THREE.Object3D, sharedMaterials: Set<THREE.Mate
     if (anyObj.material) {
       const list = Array.isArray(anyObj.material) ? anyObj.material : [anyObj.material];
       for (const mat of list) {
-        if (!mat || sharedMaterials.has(mat) || seenMat.has(mat)) continue;
+        if (!mat || sharedMaterials.has(mat) || mat.userData?.sharedCachedMaterial || seenMat.has(mat)) continue;
         seenMat.add(mat);
         const rec = mat as unknown as Record<string, unknown>;
         for (const p of TEX_PROPS) if (rec[p] instanceof THREE.Texture) seenTex.add(rec[p] as THREE.Texture);
@@ -100,6 +101,7 @@ function disposeObjectTree(root: THREE.Object3D, sharedMaterials: Set<THREE.Mate
   seenMat.forEach((m) => m.dispose());
   return { geometries: seenGeo.size, materials: seenMat.size };
 }
+export { disposeObjectTree as disposeShowcaseObjectTree };
 
 function addBoxMesh(parent: THREE.Group, dims: [number, number, number], mat: THREE.Material, pos: [number, number, number]): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.BoxGeometry(dims[0], dims[1], dims[2]), mat);

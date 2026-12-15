@@ -251,24 +251,31 @@ export function createSmartEffectsController(
     roomLightsGroup.add(floorPoolBatchMesh);
   }
 
-  let ceilingHaloInstanced: THREE.InstancedMesh | null = null;
-  const zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
-  const tmpInstMatrix = new THREE.Matrix4(), tmpInstPos = new THREE.Vector3();
-  const tmpInstQuat = new THREE.Quaternion(), tmpInstScale = new THREE.Vector3(), tmpInstColor = new THREE.Color();
+  let ceilingHaloBatchMesh: THREE.Mesh | null = null;
+  let ceilingHaloColorAttr: THREE.BufferAttribute | null = null;
   if (radialGlowTex && haloConfigs.length > 0) {
-    const unitHaloGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
-    unitHaloGeo.rotateX(-Math.PI / 2);
-    ceilingHaloInstanced = new THREE.InstancedMesh(unitHaloGeo, fxBasicMat(0xffffff, 1, { map: radialGlowTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), haloConfigs.length);
-    ceilingHaloInstanced.name = 'fx_room_ceiling_halos';
-    ceilingHaloInstanced.renderOrder = 3; ceilingHaloInstanced.frustumCulled = false;
-    ceilingHaloInstanced.visible = false; ceilingHaloInstanced.matrixAutoUpdate = false;
-    for (let i = 0; i < haloConfigs.length; i++) {
-      ceilingHaloInstanced.setMatrixAt(i, zeroMatrix);
-      ceilingHaloInstanced.setColorAt(i, tmpInstColor.setRGB(0, 0, 0));
+    const n = haloConfigs.length;
+    const pos = new Float32Array(n * 12), uvs = new Float32Array(n * 8), cols = new Float32Array(n * 12), idx: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const cfg = haloConfigs[i], hr = cfg.diameter * 0.5, [cx, cy, cz] = cfg.pos, o = i * 12, b = i * 4;
+      pos.set([cx - hr, cy, cz - hr, cx + hr, cy, cz - hr, cx - hr, cy, cz + hr, cx + hr, cy, cz + hr], o);
+      uvs.set([0, 1, 1, 1, 0, 0, 1, 0], i * 8);
+      idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
     }
-    ceilingHaloInstanced.instanceMatrix.needsUpdate = true;
-    if (ceilingHaloInstanced.instanceColor) ceilingHaloInstanced.instanceColor.needsUpdate = true;
-    roomLightsGroup.add(ceilingHaloInstanced);
+    const haloGeo = trackGeo(new THREE.BufferGeometry());
+    haloGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    haloGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    ceilingHaloColorAttr = new THREE.BufferAttribute(cols, 3);
+    haloGeo.setAttribute('color', ceilingHaloColorAttr);
+    haloGeo.setIndex(idx);
+    const haloMat = fxBasicMat(0xffffff, 1, { map: radialGlowTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    haloMat.vertexColors = true;
+    ceilingHaloBatchMesh = new THREE.Mesh(haloGeo, haloMat);
+    ceilingHaloBatchMesh.name = 'fx_room_ceiling_halos';
+    ceilingHaloBatchMesh.renderOrder = 3; ceilingHaloBatchMesh.frustumCulled = false;
+    ceilingHaloBatchMesh.visible = false; ceilingHaloBatchMesh.matrixAutoUpdate = false;
+    ceilingHaloBatchMesh.userData.dynamicTransform = true;
+    roomLightsGroup.add(ceilingHaloBatchMesh);
   }
 
   const initSortedRigs = [...roomLightRigs].sort((a, b) => (a.isPool ? 1 : 0) - (b.isPool ? 1 : 0) || b.areaSqm - a.areaSqm || a.roomId.localeCompare(b.roomId));
@@ -552,7 +559,7 @@ export function createSmartEffectsController(
 
   const tmpColorA = new THREE.Color();
   const poolRankBuffer: RoomLightRig[] = [];
-  let lastShadowSlotRoomId = '', lastShadowSlotLit = false;
+  let lastShadowSlotRoomId = '', lastShadowSlotLit = false, shadowSlotDirty = false;
   const curtainStateByOpeningId = new Map<string, SmartHomeState['curtains'][number]>();
   const roomAcStateMap = new Map<string, SmartHomeState['acs'][number]>();
   const activeWallAcIds = new Set<string>();
@@ -579,7 +586,7 @@ export function createSmartEffectsController(
         if (pl.castShadow && freezePointLightShadows) { pl.shadow.autoUpdate = false; pl.shadow.needsUpdate = false; wasPointShadowsFrozen = true; }
       }
       if (floorPoolBatchMesh) floorPoolBatchMesh.visible = false;
-      if (ceilingHaloInstanced) ceilingHaloInstanced.visible = false;
+      if (ceilingHaloBatchMesh) ceilingHaloBatchMesh.visible = false;
       for (const child of modelSpecialsFx.tvGroup.children) {
         let hasPointLight = false;
         for (const sub of child.children) if (sub instanceof THREE.PointLight) { sub.intensity = 0; hasPointLight = true; }
@@ -661,7 +668,7 @@ export function createSmartEffectsController(
     const lightThemeFactor = isNight ? 2.85 : isSunset ? 1.15 : isMist ? 0.36 : 0.18;
     const poolThemeFactor = (isNight ? 0.38 : isSunset ? 0.2 : isMist ? 0.08 : 0.04) * (isNoMainMode ? 0.62 : 1);
     const haloThemeFactor = isNoMainMode ? 0 : isNight ? 0.72 : isSunset ? 0.38 : 0.18;
-    let anyPoolVisible = false, floorPoolDirty = false, anyHaloVisible = false, haloMatrixDirty = false, haloColorDirty = false;
+    let anyPoolVisible = false, floorPoolDirty = false, anyHaloVisible = false, haloColorDirty = false;
 
     for (const rig of roomLightRigs) {
       const stats = roomLightStats.get(rig.roomId);
@@ -702,27 +709,16 @@ export function createSmartEffectsController(
           floorPoolDirty = true;
         }
       }
-      if (rig.ceilingHaloIndex >= 0 && ceilingHaloInstanced) {
+      if (rig.ceilingHaloIndex >= 0 && ceilingHaloColorAttr) {
         const active = rig.currentHaloOpacity > 0.004;
         if (active) anyHaloVisible = true;
-        if (active !== rig.lastHaloActive) {
-          rig.lastHaloActive = active;
-          if (active) {
-            tmpInstPos.set(rig.haloPos[0], rig.haloPos[1], rig.haloPos[2]);
-            tmpInstScale.set(rig.haloDiameter, 1, rig.haloDiameter);
-            tmpInstMatrix.compose(tmpInstPos, tmpInstQuat, tmpInstScale);
-            ceilingHaloInstanced.setMatrixAt(rig.ceilingHaloIndex, tmpInstMatrix);
-          } else {
-            ceilingHaloInstanced.setMatrixAt(rig.ceilingHaloIndex, zeroMatrix);
-          }
-          haloMatrixDirty = true;
-        }
         const hr = active ? rig.currentColor.r * rig.currentHaloOpacity : 0;
         const hg = active ? rig.currentColor.g * rig.currentHaloOpacity : 0;
         const hb = active ? rig.currentColor.b * rig.currentHaloOpacity : 0;
-        if (Math.abs(hr - rig.lastHaloR) + Math.abs(hg - rig.lastHaloG) + Math.abs(hb - rig.lastHaloB) > 0.0012) {
-          rig.lastHaloR = hr; rig.lastHaloG = hg; rig.lastHaloB = hb;
-          ceilingHaloInstanced.setColorAt(rig.ceilingHaloIndex, tmpInstColor.setRGB(hr, hg, hb));
+        if (active !== rig.lastHaloActive || Math.abs(hr - rig.lastHaloR) + Math.abs(hg - rig.lastHaloG) + Math.abs(hb - rig.lastHaloB) > 0.0012) {
+          rig.lastHaloActive = active; rig.lastHaloR = hr; rig.lastHaloG = hg; rig.lastHaloB = hb;
+          const arr = ceilingHaloColorAttr.array as Float32Array, base = rig.ceilingHaloIndex * 12;
+          for (let v = 0; v < 4; v++) { arr[base + v * 3] = hr; arr[base + v * 3 + 1] = hg; arr[base + v * 3 + 2] = hb; }
           haloColorDirty = true;
         }
       }
@@ -732,10 +728,9 @@ export function createSmartEffectsController(
       floorPoolBatchMesh.visible = anyPoolVisible;
       if (floorPoolDirty && floorPoolColorAttr) floorPoolColorAttr.needsUpdate = true;
     }
-    if (ceilingHaloInstanced) {
-      ceilingHaloInstanced.visible = anyHaloVisible;
-      if (haloMatrixDirty) ceilingHaloInstanced.instanceMatrix.needsUpdate = true;
-      if (haloColorDirty && ceilingHaloInstanced.instanceColor) ceilingHaloInstanced.instanceColor.needsUpdate = true;
+    if (ceilingHaloBatchMesh) {
+      ceilingHaloBatchMesh.visible = anyHaloVisible;
+      if (haloColorDirty && ceilingHaloColorAttr) ceilingHaloColorAttr.needsUpdate = true;
     }
 
     // 分配固定 PointLight 池（绝不修改 .visible 或 .castShadow）
@@ -769,7 +764,7 @@ export function createSmartEffectsController(
               pl.shadow.camera.far = rig.lightDistance;
               pl.shadow.camera.updateProjectionMatrix();
             }
-            pl.shadow.needsUpdate = true; lastShadowSlotRoomId = rig.roomId; lastShadowSlotLit = true;
+            pl.shadow.needsUpdate = true; lastShadowSlotRoomId = rig.roomId; lastShadowSlotLit = true; shadowSlotDirty = true;
           }
           wasPointShadowsFrozen = false;
         } else {
@@ -977,5 +972,11 @@ export function createSmartEffectsController(
     curtainSubsystem.setFirstPersonMode(active);
   };
 
-  return { root, update, getInteractivePickables, getDeviceObject, setFirstPersonCeilingMode, getCameraGeoRebuildCount: () => 0, dispose };
+  const consumeShadowDirty = (): boolean => {
+    if (!shadowSlotDirty) return false;
+    shadowSlotDirty = false;
+    return true;
+  };
+
+  return { root, update, getInteractivePickables, getDeviceObject, setFirstPersonCeilingMode, consumeShadowDirty, getCameraGeoRebuildCount: () => 0, dispose };
 }

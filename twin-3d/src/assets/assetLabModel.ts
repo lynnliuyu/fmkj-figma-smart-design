@@ -5,11 +5,20 @@ import { GLB_ASSET_OVERRIDES, loadNormalizedGlbAsset } from '../core/glbAdapter'
 
 export type ModelSource = 'glb' | 'procedural' | 'fallback' | 'loading';
 
-function release(group: THREE.Group) {
+export function releaseLabModelGroup(group: THREE.Group) {
   if (!group.userData.isGlbAsset) disposeObjectGeometries(group);
-  for (const material of group.userData.ownedMaterials ?? []) material.dispose();
-  for (const texture of group.userData.ownedTextures ?? []) texture.dispose();
+  const geos = new Set<THREE.BufferGeometry>(group.userData.ownedGeometries as THREE.BufferGeometry[] | undefined);
+  const spGeo = (group.userData.shadowProxyMesh as THREE.Mesh | undefined)?.geometry;
+  if (spGeo) geos.add(spGeo);
+  const srGeo = (group.userData.statusRingMesh as THREE.Mesh | undefined)?.geometry;
+  if (srGeo) geos.add(srGeo);
+  for (const g of geos) g.dispose();
+  for (const material of (group.userData.ownedMaterials as THREE.Material[] | undefined) ?? []) {
+    if (material && !material.userData?.sharedCachedMaterial) material.dispose();
+  }
+  for (const texture of (group.userData.ownedTextures as THREE.Texture[] | undefined) ?? []) texture.dispose();
 }
+const release = releaseLabModelGroup;
 
 export function mountLabModel(
   host: THREE.Group,

@@ -132,7 +132,8 @@ function fade(level: Fade, enabled: boolean, time: number) {
 interface FloorHeatingZoneRig {
   zoneId: string; roomId: string; group: THREE.Group; coilGroup: THREE.Group; coilHitMesh: THREE.Mesh;
   material: THREE.ShaderMaterial; heat: Fade; xray: Fade;
-  thermostatGroup: THREE.Group | null; thermostatWallId?: string; thermostatElevMm: number; currentColor: THREE.Color;
+  thermostatGroup: THREE.Group | null; thermostatRingMat: THREE.MeshBasicMaterial | null;
+  thermostatWallId?: string; thermostatElevMm: number; currentColor: THREE.Color;
 }
 
 export interface WallMountPlacement { wallId: string; xMm: number; yMm: number; rotationY: number }
@@ -182,8 +183,6 @@ export function createFloorHeatingFxSubsystem(opts: {
   const thermostatRingGeo = trackGeo(new THREE.RingGeometry(0.019, 0.025, 16));
   const thermostatHitGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.24, 0.14));
   const addWhiteMat = () => trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending }));
-  const thermostatRingInstMat = addWhiteMat();
-  const ringPlacements: Array<{ zoneId: string; pos: [number, number, number]; rotY: number }> = [];
 
   for (const rm of compiled.roomMetrics) {
     const roomSpec = roomMap.get(rm.id);
@@ -210,7 +209,7 @@ export function createFloorHeatingFxSubsystem(opts: {
     zoneGroup.add(coilGroup);
 
     const wallMount = findBestWallMount(rm.id, rm.centroidMm);
-    let thermostatGroup: THREE.Group | null = null;
+    let thermostatGroup: THREE.Group | null = null, thermostatRingMat: THREE.MeshBasicMaterial | null = null;
     const thermostatElevMm = floorElevMm + 1380;
     if (wallMount) {
       const tg = new THREE.Group(), tx = mm(wallMount.xMm), ty = mm(thermostatElevMm), tz = mm(wallMount.yMm);
@@ -219,37 +218,22 @@ export function createFloorHeatingFxSubsystem(opts: {
       tg.rotation.y = wallMount.rotationY;
       fxMesh(tg, thermostatFrameGeo, thermostatFrameMat, 0, [0, 0, 0.006], { untrackGeo: true });
       fxMesh(tg, thermostatFaceGeo, thermostatBodyMat, 0, [0, 0, 0.011], { untrackGeo: true });
+      thermostatRingMat = addWhiteMat();
+      fxMesh(tg, thermostatRingGeo, thermostatRingMat, 4, [0, 0.004, 0.0165], { untrackGeo: true }).raycast = NO_RAYCAST;
       fxMesh(tg, thermostatHitGeo, invisibleHitMat, 0, [0, 0, 0.03], { untrackGeo: true }).layers.set(2);
       zoneGroup.add(tg);
       thermostatGroup = tg;
-      ringPlacements.push({
-        zoneId, rotY: wallMount.rotationY,
-        pos: [tx + Math.sin(wallMount.rotationY) * 0.0165, ty + 0.004, tz + Math.cos(wallMount.rotationY) * 0.0165],
-      });
     }
     root.add(zoneGroup);
     rigsByZoneId.set(zoneId, {
       zoneId, roomId: rm.id, group: zoneGroup, coilGroup, coilHitMesh, material,
       heat: { from: 0, to: 0, start: 0 }, xray: { from: 0, to: 0, start: 0 },
-      thermostatGroup, thermostatWallId: wallMount?.wallId, thermostatElevMm, currentColor: new THREE.Color(0xff7d38),
+      thermostatGroup, thermostatRingMat, thermostatWallId: wallMount?.wallId, thermostatElevMm, currentColor: new THREE.Color(0xff7d38),
     });
   }
 
-  let thermostatRingsInstanced: THREE.InstancedMesh | null = null;
-  const ringInstMatrix = new THREE.Matrix4(), ringInstQuat = new THREE.Quaternion();
-  const ringInstPos = new THREE.Vector3(), ringInstScale = new THREE.Vector3(1, 1, 1);
-  const ringZeroMat = new THREE.Matrix4().makeScale(0, 0, 0), ringInstColor = new THREE.Color();
-  if (ringPlacements.length > 0) {
-    thermostatRingsInstanced = new THREE.InstancedMesh(thermostatRingGeo, thermostatRingInstMat, ringPlacements.length);
-    thermostatRingsInstanced.name = 'fx_fh_thermostat_rings';
-    thermostatRingsInstanced.renderOrder = 4;
-    thermostatRingsInstanced.frustumCulled = false;
-    thermostatRingsInstanced.raycast = NO_RAYCAST;
-    root.add(thermostatRingsInstanced);
-  }
-
   let manifoldGroup: THREE.Group | null = null, manifoldWallId: string | undefined;
-  let manifoldBarsInstanced: THREE.InstancedMesh | null = null;
+  let manifoldBarMats: [THREE.MeshBasicMaterial, THREE.MeshBasicMaterial] | null = null;
   const kitchenRoom = compiled.roomMetrics.find((r) => r.type === 'kitchen') ?? compiled.roomMetrics.find((r) => r.type === 'entry');
   const mMount = kitchenRoom ? findBestWallMount(kitchenRoom.id, kitchenRoom.centroidMm) : null;
   if (mMount) {
@@ -258,14 +242,11 @@ export function createFloorHeatingFxSubsystem(opts: {
     mg.position.set(mm(mMount.xMm), 0.62, mm(mMount.yMm));
     mg.rotation.y = mMount.rotationY;
     fxMesh(mg, new THREE.BoxGeometry(0.36, 0.24, 0.036), manifoldBodyMat, 0, [0, 0, 0.018]);
-    manifoldBarsInstanced = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(0.28, 0.012, 0.008)), addWhiteMat(), 2);
-    manifoldBarsInstanced.raycast = NO_RAYCAST;
-    ringInstQuat.identity();
-    [0.042, -0.042].forEach((y, i) => {
-      manifoldBarsInstanced!.setMatrixAt(i, ringInstMatrix.compose(ringInstPos.set(0, y, 0.038), ringInstQuat, ringInstScale));
-    });
-    manifoldBarsInstanced.instanceMatrix.needsUpdate = true;
-    mg.add(manifoldBarsInstanced);
+    const barGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.012, 0.008));
+    const supplyBarMat = addWhiteMat(), returnBarMat = addWhiteMat();
+    fxMesh(mg, barGeo, supplyBarMat, 4, [0, 0.042, 0.038], { untrackGeo: true }).raycast = NO_RAYCAST;
+    fxMesh(mg, barGeo, returnBarMat, 4, [0, -0.042, 0.038], { untrackGeo: true }).raycast = NO_RAYCAST;
+    manifoldBarMats = [supplyBarMat, returnBarMat];
     root.add(mg);
     manifoldGroup = mg;
     manifoldWallId = mMount.wallId;
@@ -283,7 +264,6 @@ export function createFloorHeatingFxSubsystem(opts: {
 
   const fhStateById = new Map<string, SmartHomeState['floorHeating'][number]>();
   const tmpColorA = new THREE.Color(), tmpColorB = new THREE.Color();
-  let lastRingVisMask = '';
 
   const update = (state: SmartHomeState, elapsedSec: number, theme: StudioTheme, cutWallIds: Set<string>, cutHeightMm: number, lerpSmooth: number) => {
     const isNight = theme === 'night';
@@ -304,32 +284,19 @@ export function createFloorHeatingFxSubsystem(opts: {
         u.uTemperature.value = THREE.MathUtils.lerp(u.uTemperature.value, target, lerpSmooth);
         rig.currentColor.lerp(tmpColorA.setHex(0xff9d42).lerp(tmpColorB.setHex(0xff5c28), target), lerpSmooth);
       }
-      if (rig.thermostatGroup) rig.thermostatGroup.visible = !isWallCutHidden(rig.thermostatWallId, rig.thermostatElevMm - 50, cutWallIds, cutHeightMm);
-    }
-
-    if (thermostatRingsInstanced) {
-      let anyRingVisible = false, visMask = '';
-      for (let i = 0; i < ringPlacements.length; i++) {
-        const rig = rigsByZoneId.get(ringPlacements[i].zoneId), visible = Boolean(rig?.thermostatGroup?.visible);
-        visMask += visible ? '1' : '0';
-        if (!visible || !rig) continue;
-        anyRingVisible = true;
-        const zone = fhStateById.get(rig.zoneId);
-        thermostatRingsInstanced.setColorAt(i, zone?.on
-          ? ringInstColor.copy(rig.currentColor).multiplyScalar(0.92 * (0.85 + 0.15 * Math.sin(elapsedSec * 3.0)))
-          : ringInstColor.setHex(0x64748b).multiplyScalar(isNight ? 0.42 : 0.28));
-      }
-      if (visMask !== lastRingVisMask) {
-        lastRingVisMask = visMask;
-        for (let i = 0; i < ringPlacements.length; i++) {
-          const rp = ringPlacements[i], rig = rigsByZoneId.get(rp.zoneId);
-          thermostatRingsInstanced.setMatrixAt(i, !rig?.thermostatGroup?.visible ? ringZeroMat
-            : ringInstMatrix.compose(ringInstPos.set(...rp.pos), ringInstQuat.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rp.rotY), ringInstScale));
+      if (rig.thermostatGroup) {
+        const visible = !isWallCutHidden(rig.thermostatWallId, rig.thermostatElevMm - 50, cutWallIds, cutHeightMm);
+        rig.thermostatGroup.visible = visible;
+        if (visible && rig.thermostatRingMat) {
+          if (zone?.on) {
+            rig.thermostatRingMat.color.copy(rig.currentColor);
+            rig.thermostatRingMat.opacity = 0.92 * (0.85 + 0.15 * Math.sin(elapsedSec * 3.0));
+          } else {
+            rig.thermostatRingMat.color.setHex(0x64748b);
+            rig.thermostatRingMat.opacity = isNight ? 0.42 : 0.28;
+          }
         }
-        thermostatRingsInstanced.instanceMatrix.needsUpdate = true;
       }
-      thermostatRingsInstanced.visible = anyRingVisible;
-      if (anyRingVisible && thermostatRingsInstanced.instanceColor) thermostatRingsInstanced.instanceColor.needsUpdate = true;
     }
 
     const wantBatch = cutWallIds.size === 0 && rigsByZoneId.size >= 2, nextSig = rigsByZoneId.size;
@@ -358,14 +325,13 @@ export function createFloorHeatingFxSubsystem(opts: {
       }
     }
 
-    if (manifoldGroup && manifoldBarsInstanced) {
+    if (manifoldGroup && manifoldBarMats) {
       const hideManifold = Boolean(manifoldWallId && cutWallIds.has(manifoldWallId));
       manifoldGroup.visible = !hideManifold;
       if (!hideManifold) {
         const flowPulse = 0.84 + 0.16 * Math.sin(elapsedSec * 2.6);
-        manifoldBarsInstanced.setColorAt(0, ringInstColor.setHex(0xff6b2b).multiplyScalar(anyFloorHeatingOn ? 0.9 * flowPulse : 0.18));
-        manifoldBarsInstanced.setColorAt(1, ringInstColor.setHex(0xf59e0b).multiplyScalar(anyFloorHeatingOn ? 0.72 * flowPulse : 0.14));
-        if (manifoldBarsInstanced.instanceColor) manifoldBarsInstanced.instanceColor.needsUpdate = true;
+        manifoldBarMats[0].color.setHex(0xff6b2b); manifoldBarMats[0].opacity = anyFloorHeatingOn ? 0.9 * flowPulse : 0.18;
+        manifoldBarMats[1].color.setHex(0xf59e0b); manifoldBarMats[1].opacity = anyFloorHeatingOn ? 0.72 * flowPulse : 0.14;
       }
     }
   };

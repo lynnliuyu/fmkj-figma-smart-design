@@ -663,11 +663,15 @@ export function buildThreeFloorPlan(
 
   const disposeOwnedResources = (obj: THREE.Object3D) => {
     const owned = obj.userData?.ownedMaterials as THREE.Material[] | undefined;
-    if (owned) for (const m of owned) if (!m.userData?.sharedCachedMaterial) m.dispose();
+    if (owned) for (const m of owned) if (m && !m.userData?.sharedCachedMaterial) m.dispose();
     const ownedTex = obj.userData?.ownedTextures as THREE.Texture[] | undefined;
     if (ownedTex) for (const t of ownedTex) t.dispose();
-    (obj.userData?.shadowProxyMesh as THREE.Mesh | undefined)?.geometry?.dispose();
-    (obj.userData?.statusRingMesh as THREE.Mesh | undefined)?.geometry?.dispose();
+    const geos = new Set<THREE.BufferGeometry>(obj.userData?.ownedGeometries as THREE.BufferGeometry[] | undefined);
+    const spGeo = (obj.userData?.shadowProxyMesh as THREE.Mesh | undefined)?.geometry;
+    if (spGeo) geos.add(spGeo);
+    const srGeo = (obj.userData?.statusRingMesh as THREE.Mesh | undefined)?.geometry;
+    if (srGeo) geos.add(srGeo);
+    for (const g of geos) g.dispose();
   };
 
   let lastFixtureSyncKey = '', lastStripSyncKey = '';

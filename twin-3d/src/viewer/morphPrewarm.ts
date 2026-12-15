@@ -73,17 +73,17 @@ export function prewarmMorphScene(input: PrewarmMorphSceneInput): PrewarmMorphSc
 
     if (built) {
       if (restoreHero2dPose) {
-        if (floorGroup) { showTemporarily(savedVis, floorGroup); floorGroup.scale.set(1, 1, 1); }
+        if (floorGroup) { showTemporarily(savedVis, floorGroup); floorGroup.scale.set(1, 1, 1); floorGroup.updateMatrix(); }
         if (wallsGroup) showTemporarily(savedVis, wallsGroup);
         for (const wh of built.architecture.wallHandles) {
-          wh.fullGroup.scale.set(1, 1, 1);
-          wh.cutGroup.scale.set(1, 1, 1);
+          wh.fullGroup.scale.set(1, 1, 1); wh.fullGroup.updateMatrix();
+          wh.cutGroup.scale.set(1, 1, 1); wh.cutGroup.updateMatrix();
           for (const rootGrp of [wh.fullGroup, wh.cutGroup]) {
             for (const child of rootGrp.children) {
               if (child.userData?.openingsGroup === true) {
                 showTemporarily(savedVis, child);
                 savedOpeningScales.push({ group: child, sx: child.scale.x, sy: child.scale.y, sz: child.scale.z });
-                child.scale.set(1, 1, 1);
+                child.scale.set(1, 1, 1); child.updateMatrix();
               }
             }
           }
@@ -92,6 +92,7 @@ export function prewarmMorphScene(input: PrewarmMorphSceneInput): PrewarmMorphSc
           savedItemScales.push({ group, sx: group.scale.x, sy: group.scale.y, sz: group.scale.z, py: group.position.y });
           group.scale.set(1, 1, 1);
           group.position.y = resolved.elevationMm / 1000;
+          group.updateMatrix();
         }
         built.architecturalPolish.setMorphState(1, 1);
       }
@@ -169,8 +170,8 @@ export function prewarmMorphScene(input: PrewarmMorphSceneInput): PrewarmMorphSc
     if (materials && isHeroBlend) materials.setTranslucentBlend?.(curTranslucentFactor);
     for (let i = savedVis.length - 1; i >= 0; i--) savedVis[i].obj.visible = savedVis[i].visible;
     if (built && restoreHero2dPose) {
-      for (const rec of savedOpeningScales) rec.group.scale.set(rec.sx, rec.sy, rec.sz);
-      for (const rec of savedItemScales) { rec.group.scale.set(rec.sx, rec.sy, rec.sz); rec.group.position.y = rec.py; }
+      for (const rec of savedOpeningScales) { rec.group.scale.set(rec.sx, rec.sy, rec.sz); rec.group.updateMatrix(); }
+      for (const rec of savedItemScales) { rec.group.scale.set(rec.sx, rec.sy, rec.sz); rec.group.position.y = rec.py; rec.group.updateMatrix(); }
       built.architecturalPolish.setMorphState(0, 0);
     }
     if (smartFx) {
