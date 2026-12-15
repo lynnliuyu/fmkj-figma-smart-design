@@ -10,6 +10,8 @@ export type ShowcasePoint = {
   rx: number
   ry: number
   room: string | null
+  /** 点位对应的具体产品 ID（多型号或兼容类型映射如 ceiling-ap → ap-node 时精确关联报价行） */
+  productId?: string | null
   angle?: number
   stripPath?: [number, number][]
   stripLengthMm?: number | null
@@ -49,7 +51,14 @@ export type ShowcaseQuote = {
   status?: string | null
   isFinalized?: boolean
   lines: ShowcaseLine[]
-  pendingPriceLines?: { type: string; name: string; sku: string; unit: string; quantity: number }[]
+  pendingPriceLines?: {
+    type: string
+    name: string
+    sku: string
+    unit: string
+    quantity: number
+    productId?: string | null
+  }[]
   fees: { name: string; amount: number }[]
   discount: number
   productTotal: number

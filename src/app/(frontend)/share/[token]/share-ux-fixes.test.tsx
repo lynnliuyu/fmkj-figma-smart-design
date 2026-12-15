@@ -923,3 +923,161 @@ describe('Issue #581 车道 C：密码未解锁阻断、过期屏与 page.tsx �
     expect(pageSrc).toMatch(/overflow-x-(clip|hidden)/)
   })
 })
+
+describe('Issue #691 P1: 分享页本层设备小计与全屋报价合计严格一致（消灭 ceiling-ap / 多型号少算 ¥699）', () => {
+  it('单层项目 ceiling-ap 点位映射到 ap-node 吸顶 AP 报价行时，本层设备小计与全屋报价合计 1 分不差', () => {
+    const base = makeShowcase({
+      sheets: [
+        {
+          id: 'sh-1',
+          name: 'source-floorplan',
+          floor: '一层',
+          url: '/demo-plans/gy-1f-light.png',
+          points: [
+            // 客厅 N2 为 ceiling-ap，主卧 N4 / 儿童房 N6 为 ap-node，报价单聚合在 ap-node 行 qty=3（¥699）
+            { id: 'p-n2', type: 'ceiling-ap', code: 'N2', rx: 0.3, ry: 0.4, room: '客厅' },
+            { id: 'p-n4', type: 'ap-node', code: 'N4', rx: 0.6, ry: 0.3, room: '主卧' },
+            { id: 'p-n6', type: 'ap-node', code: 'N6', rx: 0.8, ry: 0.5, room: '儿童房' },
+            { id: 'p-k1', type: 'switch-2', code: 'K1', rx: 0.2, ry: 0.2, room: '客厅' },
+          ],
+          areas: [
+            { id: 'a-1', name: '客厅', x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.6 },
+            { id: 'a-2', name: '主卧', x0: 0.5, y0: 0.1, x1: 0.75, y1: 0.6 },
+            { id: 'a-3', name: '儿童房', x0: 0.75, y0: 0.1, x1: 0.95, y1: 0.6 },
+          ],
+        },
+      ],
+      pointCount: 4,
+      roomCount: 3,
+      quote: {
+        title: '160平大横厅报价',
+        status: 'draft',
+        isFinalized: false,
+        lines: [
+          {
+            type: 'ap-node',
+            name: 'H3C 小贝 BE3600 吸顶 AP',
+            sku: 'H3C-BE3600-CEILING',
+            unit: '台',
+            price: 699,
+            qty: 3,
+            image: null,
+            brandName: 'H3C',
+            productId: 'prod-h3c-be3600',
+          },
+          {
+            type: 'switch-2',
+            name: 'Yeelight 双键开关',
+            sku: 'YL-SW2',
+            unit: '个',
+            price: 128,
+            qty: 1,
+            image: null,
+            brandName: '易来',
+            productId: 'prod-sw2',
+          },
+        ],
+        fees: [],
+        discount: 0,
+        productTotal: 2225, // 699 * 3 + 128 = 2225
+        total: 2225,
+        quoteCount: 1,
+      },
+    })
+
+    // 即使点位未显式携带 productId，也能通过兼容设备类型（ceiling-ap → ap-node 吸顶款）精准命中 ¥699
+    const htmlWithoutPid = renderToStaticMarkup(React.createElement(PlanDemo, { data: base }))
+    expect(htmlWithoutPid).toContain(
+      '本层设备小计</span><span class="font-medium tabular-nums">¥2,225</span>',
+    )
+    expect(htmlWithoutPid).not.toContain('未选型')
+
+    // 按房间归属聚合时，客厅的 ceiling-ap 也准确分配到「客厅」而不是掉进「全屋统筹」
+    const groups = groupShareQuoteByRoom(base)
+    const living = groups.find((g) => g.roomName === '客厅')
+    expect(living?.rows.some((r) => r.sku === 'H3C-BE3600-CEILING' && r.qty === 1)).toBe(true)
+    expect(groups.find((g) => g.roomName === '全屋统筹')).toBeUndefined()
+    expect(groups.reduce((sum, g) => sum + g.subtotal, 0)).toBe(2225)
+  })
+
+  it('同设备类型不同单价型号（带 productId）按实际单价分别汇总，不误用首条报价单价', () => {
+    const multiSku = makeShowcase({
+      sheets: [
+        {
+          id: 'sh-1',
+          name: '一层',
+          floor: '一层',
+          url: '/demo-plans/gy-1f-light.png',
+          points: [
+            {
+              id: 'dl-1',
+              type: 'downlight',
+              code: 'L1',
+              rx: 0.2,
+              ry: 0.3,
+              room: '客厅',
+              productId: 'prod-dl-std',
+            },
+            {
+              id: 'dl-2',
+              type: 'downlight',
+              code: 'L2',
+              rx: 0.4,
+              ry: 0.3,
+              room: '客厅',
+              productId: 'prod-dl-std',
+            },
+            {
+              id: 'dl-3',
+              type: 'downlight',
+              code: 'L3',
+              rx: 0.7,
+              ry: 0.3,
+              room: '主卧',
+              productId: 'prod-dl-pro',
+            },
+          ],
+          areas: [],
+        },
+      ],
+      pointCount: 3,
+      roomCount: 2,
+      quote: {
+        title: '双型号筒灯测试',
+        status: 'draft',
+        lines: [
+          {
+            type: 'downlight',
+            name: '标准筒灯',
+            sku: 'DL-STD',
+            unit: '盏',
+            price: 199,
+            qty: 2,
+            image: null,
+            productId: 'prod-dl-std',
+          },
+          {
+            type: 'downlight',
+            name: '高显指防眩筒灯 Pro',
+            sku: 'DL-PRO',
+            unit: '盏',
+            price: 299,
+            qty: 1,
+            image: null,
+            productId: 'prod-dl-pro',
+          },
+        ],
+        fees: [],
+        discount: 0,
+        productTotal: 697, // 199 * 2 + 299 * 1 = 697
+        total: 697,
+        quoteCount: 1,
+      },
+    })
+
+    const html = renderToStaticMarkup(React.createElement(PlanDemo, { data: multiSku }))
+    expect(html).toContain('本层设备小计</span><span class="font-medium tabular-nums">¥697</span>')
+    expect(html).toContain('标准筒灯')
+    expect(html).toContain('高显指防眩筒灯 Pro')
+  })
+})

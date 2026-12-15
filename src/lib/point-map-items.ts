@@ -5,7 +5,10 @@ import {
   isCeilingApProduct,
   isCompatibleDeviceType,
   isHighPowerLivingCeilingLight,
+  isIndoorPreferredCameraProduct,
   isMultiUnitBundleProduct,
+  isOutdoorCameraProduct,
+  isOutdoorRoom,
   isSmallOrUtilityRoom,
   type RoomContext,
   type SelectableProduct,
@@ -69,13 +72,17 @@ function matchesDeviceType(product: ResolvableProduct | undefined, deviceType: s
 export function isValidAutoDefaultProduct(
   product: ResolvableProduct | undefined,
   deviceType: string,
-  opts?: { room?: RoomContext | null; excludeHighPowerLivingCeilingLight?: boolean },
+  opts?: {
+    room?: RoomContext | null
+    excludeHighPowerLivingCeilingLight?: boolean
+    excludeOutdoorCamera?: boolean
+  },
 ): product is ResolvableProduct {
   return (
     matchesDeviceType(product, deviceType) &&
     !isMultiUnitBundleProduct({ name: product?.name ?? '' }) &&
     !isAutoSelectMismatchedProduct(
-      { name: product?.name ?? '', deviceType: product?.deviceType },
+      { name: product?.name ?? '', deviceType: product?.deviceType, sku: product?.sku },
       deviceType,
       opts,
     )
@@ -144,11 +151,16 @@ export function fillDefaultProducts(
   const ceilingOnlySmallRooms = Boolean(
     ceilingRooms && ceilingRooms.length > 0 && ceilingRooms.every((r) => isSmallOrUtilityRoom(r)),
   )
+  const cameraRooms = opts?.roomContextsByType?.camera
+  const cameraOnlyOutdoorRooms = Boolean(
+    cameraRooms && cameraRooms.length > 0 && cameraRooms.every((r) => isOutdoorRoom(r)),
+  )
   const missing = DEVICE_TYPE_ORDER.filter((t) => {
     const id = out[t]
     const p = id ? byId.get(id) : undefined
     const valid = isValidAutoDefaultProduct(p, t, {
       excludeHighPowerLivingCeilingLight: t === 'ceiling-light' && ceilingOnlySmallRooms,
+      excludeOutdoorCamera: t === 'camera' && !cameraOnlyOutdoorRooms,
     })
     if (valid) return false
     if (id) delete out[t]
@@ -233,6 +245,22 @@ export function resolvePoint(
         continue
       }
       if (!fbHigh && curHigh) continue
+    }
+    if (deviceType === 'camera') {
+      const outdoorRoom = isOutdoorRoom(cd.room)
+      const camRank = (item: ResolvableProduct) => {
+        const meta = { name: item.name ?? '', sku: item.sku }
+        if (outdoorRoom) return isOutdoorCameraProduct(meta) ? 1 : 0
+        if (isOutdoorCameraProduct(meta)) return 0
+        return isIndoorPreferredCameraProduct(meta) ? 2 : 1
+      }
+      const fbRank = camRank(fallback)
+      const curRank = camRank(p)
+      if (curRank > fbRank) {
+        fallback = p
+        continue
+      }
+      if (curRank < fbRank) continue
     }
     const fbHasPrice =
       typeof fallback.price === 'number' && Number.isFinite(fallback.price) && fallback.price > 0

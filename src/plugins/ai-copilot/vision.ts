@@ -164,7 +164,7 @@ export async function callVision<
         ...(opts.system ? [{ role: 'system', content: opts.system }] : []),
         { role: 'user', content },
       ],
-      max_tokens: Math.max(opts.maxTokens ?? 2000, heavy ? 16_384 : 0),
+      max_tokens: Math.max(opts.maxTokens ?? 2000, heavy ? 32_768 : 0),
       stream: true,
       stream_options: { include_usage: true },
     }

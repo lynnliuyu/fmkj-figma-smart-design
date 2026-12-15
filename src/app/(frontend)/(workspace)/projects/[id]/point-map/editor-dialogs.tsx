@@ -598,7 +598,7 @@ export const PointMapDialogs = memo(function PointMapDialogs({
           footer={
             <LayoutFooter hasDivider>
               <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                {onSkipStandardizeToAutoGen ? (
+                {onSkipStandardizeToAutoGen && !(standardizeError && !standardizeAuthExpired) ? (
                   <Button
                     variant="ghost"
                     size="sm"

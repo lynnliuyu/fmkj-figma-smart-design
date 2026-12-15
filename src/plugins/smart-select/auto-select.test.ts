@@ -683,3 +683,186 @@ describe('Issue #584：小空间/功能间禁止默认匹配大功率客厅主�
     expect(filled['ceiling-light']).toBe(SMALL_24W_CEILING.id)
   })
 })
+
+describe('Issue #691 P2: 室内监控自动选型排除室外/户外/枪机并优先室内云台/画屏/看护款', () => {
+  const OUTDOOR_TRIPLE_CAM: SelectableProduct = {
+    id: 'prod-cam-outdoor-4pro',
+    name: '小米智能室外摄像机 4 Pro 三摄变焦版',
+    sku: 'XIAOMI-CAMERA-4PRO-3LENS-ZOOM',
+    price: 449,
+    status: 'active',
+    deviceType: 'camera',
+    platforms: ['米家'],
+    brand: { name: '小米' },
+    image: { url: '/media/cam-outdoor.png' },
+  }
+  const OUTDOOR_BULLET_CAM: SelectableProduct = {
+    id: 'prod-cam-bullet',
+    name: '萤石 H3 户外高清枪机',
+    sku: 'EZVIZ-H3-BULLET',
+    price: 299,
+    status: 'active',
+    deviceType: 'camera',
+    platforms: ['通用'],
+    brand: { name: '萤石' },
+    image: { url: '/media/cam-bullet.png' },
+  }
+  const INDOOR_PLAIN_CAM: SelectableProduct = {
+    id: 'prod-cam-plain',
+    name: '小米智能摄像机 C700',
+    sku: 'XIAOMI-C700',
+    price: 349,
+    status: 'active',
+    deviceType: 'camera',
+    platforms: ['米家'],
+    brand: { name: '小米' },
+    image: { url: '/media/cam-c700.png' },
+  }
+  const INDOOR_PTZ_CAM: SelectableProduct = {
+    id: 'prod-cam-ptz',
+    name: '小米智能摄像机 3 云台版',
+    sku: 'XIAOMI-CAM3-PTZ',
+    price: 249,
+    status: 'active',
+    deviceType: 'camera',
+    platforms: ['米家'],
+    brand: { name: '小米' },
+    image: { url: '/media/cam-ptz.png' },
+  }
+  const INDOOR_SCREEN_CAM: SelectableProduct = {
+    id: 'prod-cam-screen',
+    name: '小米智能画屏看护摄像机',
+    sku: 'XIAOMI-CAM-SCREEN',
+    price: 399,
+    status: 'active',
+    deviceType: 'camera',
+    platforms: ['米家'],
+    brand: { name: '小米' },
+    image: { url: '/media/cam-screen.png' },
+  }
+
+  it('客厅/玄关等室内区域排除室外三摄与枪机，优先选中云台/画屏/看护摄像机', () => {
+    const catalog = [
+      OUTDOOR_TRIPLE_CAM,
+      OUTDOOR_BULLET_CAM,
+      INDOOR_PLAIN_CAM,
+      INDOOR_PTZ_CAM,
+      INDOOR_SCREEN_CAM,
+    ]
+
+    // 室内单点防错配断言
+    expect(
+      isAutoSelectMismatchedProduct(OUTDOOR_TRIPLE_CAM, 'camera', {
+        room: { areaType: 'living', name: '客厅' },
+      }),
+    ).toBe(true)
+    expect(
+      isAutoSelectMismatchedProduct(OUTDOOR_BULLET_CAM, 'camera', {
+        room: { areaType: 'entrance', name: '玄关' },
+      }),
+    ).toBe(true)
+    expect(
+      isAutoSelectMismatchedProduct(INDOOR_PTZ_CAM, 'camera', {
+        room: { areaType: 'living', name: '客厅' },
+      }),
+    ).toBe(false)
+
+    // 无论经济/标准/高端档次，客厅与玄关绝不选室外三摄变焦版，且优先云台/画屏款
+    for (const tier of ['economy', 'standard', 'premium'] as const) {
+      const { chosen } = autoSelectProducts(catalog, ['camera'], {
+        platform: '米家',
+        tier,
+        roomContextsByType: {
+          camera: [
+            { areaType: 'entrance', name: '玄关' },
+            { areaType: 'living', name: '客厅' },
+          ],
+        },
+      })
+      expect(chosen).toHaveLength(1)
+      expect([INDOOR_PTZ_CAM.id, INDOOR_SCREEN_CAM.id]).toContain(chosen[0]!.product.id)
+      expect(chosen[0]!.product.id).not.toBe(OUTDOOR_TRIPLE_CAM.id)
+    }
+
+    // 仅有室外监控时，室内场景宁可留待选型也不硬塞室外三摄
+    const outdoorOnly = autoSelectProducts([OUTDOOR_TRIPLE_CAM], ['camera'], {
+      platform: '米家',
+      tier: 'standard',
+      roomContextsByType: { camera: [{ areaType: 'living', name: '客厅' }] },
+    })
+    expect(outdoorOnly.chosen).toEqual([])
+    expect(outdoorOnly.missing).toEqual(['camera'])
+  })
+
+  it('庭院/露台/门外/室外/车库外等纯室外区域允许并优先选择室外监控', () => {
+    const catalog = [OUTDOOR_TRIPLE_CAM, INDOOR_PTZ_CAM]
+    for (const room of [
+      { areaType: 'courtyard', name: '庭院' },
+      { areaType: 'terrace', name: '露台' },
+      { name: '门外' },
+      { name: '室外走廊' },
+      { name: '车库外' },
+    ]) {
+      expect(isAutoSelectMismatchedProduct(OUTDOOR_TRIPLE_CAM, 'camera', { room })).toBe(false)
+      const { chosen } = autoSelectProducts(catalog, ['camera'], {
+        platform: '米家',
+        tier: 'standard',
+        roomContextsByType: { camera: [room] },
+      })
+      expect(chosen[0]?.product.id).toBe(OUTDOOR_TRIPLE_CAM.id)
+    }
+  })
+
+  it('resolvePoint 与 fillDefaultProducts 自动替换历史误存的室外监控默认项，同时保留设计师手工指定', () => {
+    const catalog = [OUTDOOR_TRIPLE_CAM, INDOOR_PTZ_CAM]
+    const byId = new Map<string, ResolvableProduct>(
+      catalog.map((p) => [
+        p.id,
+        {
+          id: p.id,
+          name: p.name,
+          sku: p.sku,
+          deviceType: p.deviceType,
+          status: p.status,
+          price: p.price,
+          image: p.image,
+        },
+      ]),
+    )
+    const staleDefaults = { camera: OUTDOOR_TRIPLE_CAM.id }
+
+    expect(
+      resolvePoint(
+        { deviceType: 'camera', room: { areaType: 'living', name: '客厅' } },
+        byId,
+        staleDefaults,
+      ),
+    ).toEqual({
+      deviceType: 'camera',
+      productId: INDOOR_PTZ_CAM.id,
+      source: 'default',
+    })
+
+    // 设计师手工单点指定室外监控仍完全尊重
+    expect(
+      resolvePoint(
+        {
+          deviceType: 'camera',
+          productId: OUTDOOR_TRIPLE_CAM.id,
+          room: { areaType: 'living', name: '客厅' },
+        },
+        byId,
+        staleDefaults,
+      ),
+    ).toEqual({
+      deviceType: 'camera',
+      productId: OUTDOOR_TRIPLE_CAM.id,
+      source: 'point',
+    })
+
+    const filled = fillDefaultProducts(staleDefaults, catalog, '米家', 'standard', {
+      roomContextsByType: { camera: [{ areaType: 'entrance', name: '玄关' }] },
+    })
+    expect(filled.camera).toBe(INDOOR_PTZ_CAM.id)
+  })
+})

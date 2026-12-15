@@ -27,18 +27,28 @@ import { PENDING_QUOTE_PRICE_BADGE } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 
 import { money } from './section'
-import { buildLineByType, deviceTypeName } from './showcase-shared'
+import {
+  buildLineByProductId,
+  buildLineByType,
+  deviceTypeName,
+  resolveShowcaseLineForPoint,
+} from './showcase-shared'
 
 /** 点位图坐标系：标准图纸 3:2 */
 const VW = 1200
 const VH = 800
 const ICON = 34
 
+type PendingShowcaseLine = NonNullable<
+  NonNullable<LandingShowcase['quote']>['pendingPriceLines']
+>[number]
+
 type Row = {
+  key: string
   type: string
   qty: number
   line: ShowcaseLine | null
-  pendingLine: { type: string; name: string; sku: string; unit: string; quantity: number } | null
+  pendingLine: PendingShowcaseLine | null
   subtotal: number
 }
 
@@ -73,16 +83,15 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
   const focusType = hoverType ?? pinnedType
 
   const lineOf = useMemo(() => buildLineByType(quote?.lines), [quote?.lines])
-  const pendingLineOf = useMemo(() => {
-    const map = new Map<
-      string,
-      { type: string; name: string; sku: string; unit: string; quantity: number }
-    >()
-    for (const p of quote?.pendingPriceLines ?? []) {
-      if (!map.has(p.type)) map.set(p.type, p)
-    }
-    return map
-  }, [quote?.pendingPriceLines])
+  const lineByProductId = useMemo(() => buildLineByProductId(quote?.lines), [quote?.lines])
+  const pendingLineOf = useMemo(
+    () => buildLineByType(quote?.pendingPriceLines),
+    [quote?.pendingPriceLines],
+  )
+  const pendingByProductId = useMemo(
+    () => buildLineByProductId(quote?.pendingPriceLines),
+    [quote?.pendingPriceLines],
+  )
   const allPendingQuote = Boolean(
     quote &&
     quote.lines.length === 0 &&
@@ -111,17 +120,59 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
   )
 
   const { rows, floorTotal } = useMemo(() => {
-    const qty = new Map<string, number>()
-    for (const p of visible) qty.set(p.type, (qty.get(p.type) ?? 0) + 1)
-    const list: Row[] = [...qty]
-      .map(([type, n]) => {
-        const line = lineOf.get(type) ?? null
-        const pendingLine = !line ? (pendingLineOf.get(type) ?? null) : null
-        return { type, qty: n, line, pendingLine, subtotal: line ? line.price * n : 0 }
-      })
+    const grouped = new Map<
+      string,
+      {
+        type: string
+        qty: number
+        line: ShowcaseLine | null
+        pendingLine: PendingShowcaseLine | null
+      }
+    >()
+    for (const p of visible) {
+      const line = resolveShowcaseLineForPoint(p, quote?.lines, lineByProductId, lineOf)
+      const pendingLine = !line
+        ? resolveShowcaseLineForPoint(
+            p,
+            quote?.pendingPriceLines,
+            pendingByProductId,
+            pendingLineOf,
+          )
+        : null
+      const identity = line
+        ? (line.productId ?? `${line.sku}|${line.name}|${line.price}`)
+        : pendingLine
+          ? (pendingLine.productId ?? `${pendingLine.sku}|${pendingLine.name}`)
+          : ''
+      const key = identity ? `${p.type}::${identity}` : p.type
+      const existing = grouped.get(key)
+      if (existing) {
+        existing.qty += 1
+      } else {
+        grouped.set(key, { type: p.type, qty: 1, line, pendingLine })
+      }
+    }
+    const list: Row[] = [...grouped.entries()]
+      .map(([key, entry]) => ({
+        key,
+        type: entry.type,
+        qty: entry.qty,
+        line: entry.line,
+        pendingLine: entry.pendingLine,
+        subtotal: entry.line ? Math.round(entry.line.price * entry.qty * 100) / 100 : 0,
+      }))
       .sort((a, b) => catOrder(a.type) - catOrder(b.type) || b.subtotal - a.subtotal)
-    return { rows: list, floorTotal: list.reduce((s, r) => s + r.subtotal, 0) }
-  }, [visible, lineOf, pendingLineOf])
+    const total = Math.round(list.reduce((s, r) => s + r.subtotal, 0) * 100) / 100
+    return { rows: list, floorTotal: total }
+  }, [
+    visible,
+    quote?.lines,
+    quote?.pendingPriceLines,
+    lineByProductId,
+    lineOf,
+    pendingByProductId,
+    pendingLineOf,
+  ])
 
   if (!sheet) return null
   const vw = sheet.width && sheet.width > 0 ? sheet.width : VW
@@ -145,8 +196,18 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
       else next.add(slug)
       return next
     })
-  const ticketLine = ticket ? lineOf.get(ticket.type) : undefined
-  const ticketPendingLine = ticket && !ticketLine ? pendingLineOf.get(ticket.type) : undefined
+  const ticketLine = ticket
+    ? resolveShowcaseLineForPoint(ticket, quote?.lines, lineByProductId, lineOf)
+    : null
+  const ticketPendingLine =
+    ticket && !ticketLine
+      ? resolveShowcaseLineForPoint(
+          ticket,
+          quote?.pendingPriceLines,
+          pendingByProductId,
+          pendingLineOf,
+        )
+      : null
 
   return (
     <div
@@ -383,7 +444,7 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
             <ul className="min-h-0 flex-1 divide-y divide-border/60 overflow-y-auto">
               {rows.map((r, i) => (
                 <li
-                  key={r.type}
+                  key={r.key}
                   className="px-1.5 motion-safe:animate-ledger-in"
                   style={{ animationDelay: `${120 + i * 40}ms` }}
                 >

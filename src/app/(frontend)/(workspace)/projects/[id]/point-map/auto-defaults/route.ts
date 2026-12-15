@@ -2,6 +2,7 @@ import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
 import {
   autoSelectProducts,
+  isOutdoorRoom,
   isSelectionTier,
   isSmallOrUtilityRoom,
   type RoomContext,
@@ -68,12 +69,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const ceilingOnlySmallRooms = Boolean(
     ceilingRooms && ceilingRooms.length > 0 && ceilingRooms.every((r) => isSmallOrUtilityRoom(r)),
   )
+  const cameraRooms = roomContextsByType.camera
+  const cameraOnlyOutdoorRooms = Boolean(
+    cameraRooms && cameraRooms.length > 0 && cameraRooms.every((r) => isOutdoorRoom(r)),
+  )
   // 「其他设备」范围太宽，不自动选型，由设计师指定
   const inUse = [...new Set(scoped.map((p) => p.deviceType))].filter(
     (t) => isDeviceType(t) && t !== 'other',
   )
-  // 已设置且通过防错配/套装/小空间客厅主灯护栏的在售默认型号保留（除非要求全部重选）；
-  // 历史项目曾自动写入的失效默认型号（如灯带→一体电源、吸顶灯→循环扇灯、小空间吸顶灯→160W大客厅灯、全屋套装）即使 overwrite=false 也重新选型或清理。
+  // 已设置且通过防错配/套装/小空间客厅主灯/室内室外监控护栏的在售默认型号保留（除非要求全部重选）；
+  // 历史项目曾自动写入的失效默认型号（如灯带→一体电源、吸顶灯→循环扇灯、小空间吸顶灯→160W大客厅灯、室内监控→室外枪机、全屋套装）即使 overwrite=false 也重新选型或清理。
   const targets = inUse.filter(
     (t) =>
       body.overwrite === true ||
@@ -81,6 +86,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         defaults[t] &&
         isValidAutoDefaultProduct(byId.get(defaults[t]), t, {
           excludeHighPowerLivingCeilingLight: t === 'ceiling-light' && ceilingOnlySmallRooms,
+          excludeOutdoorCamera: t === 'camera' && !cameraOnlyOutdoorRooms,
         })
       ),
   )
