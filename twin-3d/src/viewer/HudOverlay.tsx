@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useMemo, useState } from 'react';
 import {
   AlertTriangle, Camera, CheckCircle2, Clock, Cloud, CloudRain, Code2, Compass,
-  Copy, Eye, Gauge, Grid, Lock, MoreHorizontal, Ruler, Share2, ShieldAlert,
+  Copy, Eye, Footprints, Gauge, Grid, Lock, MoreHorizontal, Ruler, Share2, ShieldAlert,
   ShieldCheck, Snowflake, Sparkles, Sun, Thermometer, Wifi, X, Zap,
 } from 'lucide-react';
 import { ALL_ASSETS, CATEGORY_LABELS } from '../assets/registry';
@@ -104,6 +104,7 @@ export interface HudOverlayProps {
   onReplayMorph?: () => void;
   onExportRenderPng?: () => void;
   onOpenAssetLab?: () => void;
+  onStartFirstPersonTour?: () => void;
 }
 
 type ModalKind = null | 'json' | 'manifest' | 'standards' | 'share';
@@ -266,7 +267,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   shareMode = 'none', shareTitle, embedMode = 'standalone', selectedEeveePoint = null, quoteContext = null,
   showWifiCoverage = true, onToggleWifiCoverage, onOpenQuoteItem, qualityProfile = 'auto', onQualityProfileChange,
   pendingCount = 0, commandNotice, onDismissCommandNotice, viewDimension = '3d', onViewDimensionChange,
-  onReplayMorph, onExportRenderPng, onOpenAssetLab,
+  onReplayMorph, onExportRenderPng, onOpenAssetLab, onStartFirstPersonTour,
 }) => {
   const isShareView = shareMode !== 'none' || embedMode === 'share';
   const isHostEmbedded = embedMode !== 'standalone';
@@ -404,6 +405,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <button type="button" className={`dim-seg-btn ${viewDimension === '2d' ? 'active' : ''}`} onClick={() => onViewDimensionChange('2d')}><Grid size={12} /> 2D</button>
               <button type="button" className={`dim-seg-btn ${viewDimension === '3d' ? 'active' : ''}`} onClick={() => (viewDimension === '3d' ? onReplayMorph?.() : onViewDimensionChange('3d'))}><Compass size={12} /> 3D</button>
             </div>
+          )}
+
+          {onStartFirstPersonTour && !isDesignEmbed && (
+            <button
+              type="button"
+              data-slot="twin3d-first-person-tour"
+              className="glass-pill action-pill"
+              onClick={onStartFirstPersonTour}
+              title="第一人称 6 幕智能生活沉浸漫游（远景入户 → 回家 → 影院 → 过道感应 → 主卧 → 睡眠）"
+            >
+              <Footprints size={13} /> 漫游
+            </button>
           )}
 
           <button className={`glass-pill action-pill ${translucentMode ? 'active-cyan' : ''}`} onClick={onToggleTranslucent} title="磨砂玻璃墙体 / 实体白模墙体">

@@ -40,6 +40,7 @@ import {
   clipWallSpanToRoomContour,
   resolveWallSideRoomClips,
 } from './roomContourClamp';
+import { FIRST_PERSON_NOMAIN_LIGHT_Y_OFFSET_M } from './firstPersonCeiling3D';
 import { createArchLightingFxSubsystem } from './smartArchLightingFx3D';
 import {
   buildDynamicQuadGeometry,
@@ -270,13 +271,26 @@ export function createSmartEffectsController(
   roomLightsGroup.name = 'fx_room_lights';
   const roomLightRigs: RoomLightRig[] = [];
 
+  const HERO_CORE_PRIORITY_TYPES = new Set<RoomType>([
+    'living',
+    'living_dining',
+    'dining',
+    'master_bedroom',
+    'entry',
+    'hallway',
+  ]);
   const heroCoreLightRoomIds = heroMode
-    ? new Set(
-        [...compiled.roomMetrics]
-          .sort((a, b) => b.areaSqm - a.areaSqm || a.id.localeCompare(b.id))
-          .slice(0, 4)
-          .map((r) => r.id)
-      )
+    ? (() => {
+        const sorted = [...compiled.roomMetrics].sort((a, b) => {
+          const aPri = HERO_CORE_PRIORITY_TYPES.has(a.type) ? 1 : 0;
+          const bPri = HERO_CORE_PRIORITY_TYPES.has(b.type) ? 1 : 0;
+          if (aPri !== bPri) return bPri - aPri;
+          return b.areaSqm - a.areaSqm || a.id.localeCompare(b.id);
+        });
+        const priorityCount = sorted.filter((r) => HERO_CORE_PRIORITY_TYPES.has(r.type)).length;
+        const limit = clamp(Math.max(4, priorityCount), 4, 6);
+        return new Set(sorted.slice(0, limit).map((r) => r.id));
+      })()
     : null;
 
   for (const rm of compiled.roomMetrics) {
@@ -1255,11 +1269,16 @@ export function createSmartEffectsController(
     return null;
   };
 
+  const setFirstPersonCeilingMode = (active: boolean): void => {
+    archLightingFx.noMainLightingGroup.position.y = active ? FIRST_PERSON_NOMAIN_LIGHT_Y_OFFSET_M : 0;
+  };
+
   return {
     root,
     update,
     getInteractivePickables,
     getDeviceObject,
+    setFirstPersonCeilingMode,
     getCameraGeoRebuildCount: () => cameraGeoRebuilds,
     dispose,
   };

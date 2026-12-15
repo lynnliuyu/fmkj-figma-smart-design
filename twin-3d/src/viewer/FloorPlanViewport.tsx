@@ -27,6 +27,11 @@ import {
   type StudioBackdropController,
 } from '../smart/sandboxPedestal3D';
 import {
+  createFirstPersonCeilingController,
+  type FirstPersonCeilingController,
+} from '../smart/firstPersonCeiling3D';
+import type { FirstPersonTourActKey, FirstPersonTourHudSnapshot } from '../smart/firstPersonTour';
+import {
   createSmartEffectsController, type SelectedSmartDevice, type SmartEffectsController,
   type SolarBeamContext,
 } from '../smart/smartEffects3D';
@@ -52,6 +57,11 @@ import {
   shouldAllowScenePrecompile,
   shouldWarmupBeforeClientMorph,
 } from './client3dBootPolicy';
+import {
+  FirstPersonTourRuntime,
+  type FirstPersonTourControlPayload,
+  type FirstPersonTourRuntimeCallbacks,
+} from './firstPersonTourController';
 import {
   isAnyTransitionMorphActive,
   prewarmMorphScene,
@@ -210,6 +220,10 @@ export interface FloorPlanViewportProps {
   onMorphActiveChange?: (active: boolean) => void;
   onGarageDoorPhysicalOpenChange?: (openingId: string, openPercent: number) => void;
   onVehicleDoorwayStatusesChange?: (statuses: ReadonlyArray<VehiclePhysicalDoorwayStatus>) => void;
+  onRegisterFirstPersonTour?: (handler: ((cmd: FirstPersonTourControlPayload) => void) | null) => void;
+  onFirstPersonTourHudChange?: (hud: FirstPersonTourHudSnapshot) => void;
+  onFirstPersonTourActTrigger?: (actKey: FirstPersonTourActKey, actIndex: number) => void;
+  onFirstPersonTourModeChange?: (active: boolean) => void;
 }
 
 export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
@@ -224,6 +238,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   onRegisterHeroWake, onRegisterDirectorCamera, onHeroWheel,
   standby = false, warmupBeforeMorph = false, onIntroCurtainChange, onMorphActiveChange,
   onGarageDoorPhysicalOpenChange, onVehicleDoorwayStatusesChange,
+  onRegisterFirstPersonTour, onFirstPersonTourHudChange, onFirstPersonTourActTrigger,
+  onFirstPersonTourModeChange,
 }) => {
   const effectiveSolarHour = solarHour ?? defaultSolarHourForTheme(theme);
 
@@ -274,6 +290,15 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   onGarageDoorPhysicalOpenRef.current = onGarageDoorPhysicalOpenChange;
   const onVehicleDoorwayStatusesRef = useRef(onVehicleDoorwayStatusesChange);
   onVehicleDoorwayStatusesRef.current = onVehicleDoorwayStatusesChange;
+  const onFirstPersonTourHudRef = useRef(onFirstPersonTourHudChange);
+  onFirstPersonTourHudRef.current = onFirstPersonTourHudChange;
+  const onFirstPersonTourActRef = useRef(onFirstPersonTourActTrigger);
+  onFirstPersonTourActRef.current = onFirstPersonTourActTrigger;
+  const onFirstPersonTourModeRef = useRef(onFirstPersonTourModeChange);
+  onFirstPersonTourModeRef.current = onFirstPersonTourModeChange;
+  const firstPersonCeilingRef = useRef<FirstPersonCeilingController | null>(null);
+  const firstPersonTourRef = useRef<FirstPersonTourRuntime | null>(null);
+  const firstPersonActiveRef = useRef(false);
   const [glbSwapSeq, setGlbSwapSeq] = useState(0);
   const glbFadeInsRef = useRef<Array<{ group: THREE.Group; startMs: number; durationMs: number }>>([]);
   const tailGlbRevealQueueRef = useRef<Array<{ itemId: string; glbGroup: THREE.Group; fromCache: boolean }>>([]);
@@ -681,6 +706,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     };
     const onPointerLeave = () => clearHover(120);
     const onPointerMove = (e: PointerEvent) => {
+      if (firstPersonActiveRef.current) {
+        renderer.domElement.style.cursor = 'default';
+        clearHover();
+        return;
+      }
       if (isPointerDragging) {
         renderer.domElement.style.cursor = 'grabbing';
         clearHover();
@@ -704,6 +734,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     };
     const onPointerUp = (e: PointerEvent) => {
       isPointerDragging = false;
+      if (firstPersonActiveRef.current) return;
       renderer.domElement.style.cursor = 'grab';
       if (e.button !== 0 || Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 6) return;
       const hit = pickAt(e.clientX, e.clientY);
@@ -757,6 +788,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const finalIsoPosVec = new THREE.Vector3();
     const finalIsoTargetVec = new THREE.Vector3();
     const breathingPosVec = new THREE.Vector3();
+    const tourPosVec = new THREE.Vector3();
+    const tourTargetVec = new THREE.Vector3();
     const prevOrbitCamPos = new THREE.Vector3();
     const prevOrbitTarget = new THREE.Vector3();
     const solarScratch = createPhysicalSolarLightingScratch();
@@ -915,12 +948,15 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           ? viewDimensionRef.current === '3d'
           : smoothedHeroProgressRef.current >= 0.99 && !heroUserOrbitRef.current);
 
+      const tourRuntime = firstPersonTourRef.current;
+      const isTourActive = Boolean(tourRuntime?.isActive());
+      const isTourPlaying = tourRuntime?.getStatus() === 'playing';
       const hasInteractionFx =
         interactionFx.getHoverActive() ||
         interactionFx.getSelectedActive() ||
         interactionFx.getActivePulseCount() > 0;
       const isInteractiveActive =
-        morphActiveNow || heroScrubMoving || camAnimRef.current.active || solarMoving ||
+        isTourPlaying || morphActiveNow || heroScrubMoving || camAnimRef.current.active || solarMoving ||
         translucentMoving || isPointerDragging || hasInteractionFx || hasGlbFadeIn ||
         now < activeBurstUntilRef.current || needsRenderRef.current;
 
@@ -942,6 +978,16 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       prevRenderMs = now;
       frameCounter += 1;
 
+      const tourPoseNow =
+        isTourActive && tourRuntime
+          ? tourRuntime.step(dt, {
+              onHudChange: (hud) => onFirstPersonTourHudRef.current?.(hud),
+              onTriggerActSmartState: (actKey, actIndex) => onFirstPersonTourActRef.current?.(actKey, actIndex),
+              onEnterTour: () => {},
+              onExitTour: () => {},
+            })
+          : null;
+
       const built = builtRef.current;
       if (built) {
         if (built !== prevBuiltForCallbacks) {
@@ -955,7 +1001,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           if (!openingOpenMap.has(l.openingId)) openingOpenMap.set(l.openingId, !l.locked);
         }
         for (const gd of curState.smartState.garageDoors) openingOpenMap.set(gd.openingId, gd.openPercent / 100);
-        openingsAnimating = built.syncOpeningStates(openingOpenMap, Math.min(0.28, dt * 8));
+        if (tourPoseNow) {
+          for (const [openingId, openScale] of tourPoseNow.doorOverrides.entries()) {
+            openingOpenMap.set(openingId, openScale);
+          }
+        }
+        openingsAnimating = built.syncOpeningStates(openingOpenMap, Math.min(0.32, dt * (tourPoseNow ? 10 : 8)));
         if (curState.smartState.garageDoors.length > 0 && onGarageDoorPhysicalOpenRef.current) {
           for (const gd of curState.smartState.garageDoors) {
             const actualPct = built.getGarageDoorActualOpenFraction(gd.openingId) * 100;
@@ -1071,7 +1122,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         if (controls.enablePan !== allowZoomPanNow) controls.enablePan = allowZoomPanNow;
       }
 
-      if ((!isMorphRunning || camAnimIsDirectorRef.current) && camAnimRef.current.active) {
+      if (tourPoseNow) {
+        tourPosVec.set(tourPoseNow.position[0], tourPoseNow.position[1], tourPoseNow.position[2]);
+        tourTargetVec.set(tourPoseNow.target[0], tourPoseNow.target[1], tourPoseNow.target[2]);
+        snapCameraPose(camera, controls, tourPosVec, tourTargetVec, tourPoseNow.fov, true);
+      } else if ((!isMorphRunning || camAnimIsDirectorRef.current) && camAnimRef.current.active) {
         const anim = camAnimRef.current;
         const minDur = camAnimIsDirectorRef.current ? 16 : 120;
         const rawT = Math.max(0, Math.min(1, (now - anim.startTimeMs) / Math.max(minDur, anim.durationMs)));
@@ -1266,6 +1321,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         lightAlpha;
       built?.architecturalPolish.updateTheme(curState.theme);
       built?.architecturalPolish.setWallMode(curState.wallMode);
+      firstPersonCeilingRef.current?.updateTheme(curState.theme);
       pedestalRef.current?.update(curState.theme, curState.weather, elapsed);
 
       solarBeamCtx.sunDir.copy(solar.sunDir);
@@ -1430,6 +1486,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       controls.dispose();
       annotationsOverlay.clear();
       disposeBuiltRef(scene, builtRef);
+      disposeSubsystemRef(scene, firstPersonCeilingRef);
       disposeSubsystemRef(scene, smartEffectsRef);
       disposeSubsystemRef(scene, blueprintMorphRef);
       disposeSubsystemRef(scene, pedestalRef);
@@ -1537,6 +1594,114 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     return () => onRegisterDirectorCamera(null);
   }, [onRegisterDirectorCamera, ensureStudioEnvReady, startCameraFlight, markNeedsRender, setDirectorCameraLock]);
 
+  useEffect(() => {
+    if (!onRegisterFirstPersonTour) return;
+    const makeCallbacks = (): FirstPersonTourRuntimeCallbacks => ({
+      onHudChange: (hud) => onFirstPersonTourHudRef.current?.(hud),
+      onTriggerActSmartState: (actKey, actIndex) => onFirstPersonTourActRef.current?.(actKey, actIndex),
+      onEnterTour: () => {
+        firstPersonActiveRef.current = true;
+        setDirectorCameraLock(true);
+        breathingPermYieldedRef.current = true;
+        breathingActiveRef.current = false;
+        camAnimRef.current.active = false;
+        camAnimIsDirectorRef.current = false;
+        if (cameraRef.current) {
+          cameraRef.current.near = 0.08;
+          cameraRef.current.updateProjectionMatrix();
+        }
+        firstPersonCeilingRef.current?.setActive(true);
+        firstPersonCeilingRef.current?.updateTheme('night');
+        smartEffectsRef.current?.setFirstPersonCeilingMode?.(true);
+        onFirstPersonTourModeRef.current?.(true);
+      },
+      onExitTour: () => {
+        firstPersonActiveRef.current = false;
+        firstPersonCeilingRef.current?.setActive(false);
+        smartEffectsRef.current?.setFirstPersonCeilingMode?.(false);
+        setDirectorCameraLock(false);
+        onFirstPersonTourModeRef.current?.(false);
+      },
+    });
+    const handleTourControl = (cmd: FirstPersonTourControlPayload) => {
+      const cam = cameraRef.current;
+      const ctrl = controlsRef.current;
+      if (!cam || !ctrl) return;
+      if (!firstPersonTourRef.current) {
+        firstPersonTourRef.current = new FirstPersonTourRuntime(stateRef.current.compiled);
+      }
+      const tour = firstPersonTourRef.current;
+      const cbs = makeCallbacks();
+      const applyPoseNow = (snapDoors: boolean) => {
+        const pose = tour.getLatestPose();
+        snapCameraPose(
+          cam,
+          ctrl,
+          new THREE.Vector3(...pose.position),
+          new THREE.Vector3(...pose.target),
+          pose.fov,
+          true,
+        );
+        if (snapDoors && builtRef.current) {
+          builtRef.current.syncOpeningStates(pose.doorOverrides, 1);
+        }
+      };
+
+      if (cmd.action === 'start') {
+        if (ensureDeferredReadyRef.current) {
+          ensureStudioEnvReady();
+          ensureDeferredReadyRef.current();
+        }
+        // 确保从 2D 蓝图或首页入场中途进入漫游时立即落定完整 3D 实体几何
+        if (heroExternalProgressRef.current) heroExternalProgressRef.current.current = 1;
+        smoothedHeroProgressRef.current = 1;
+        heroVelocityRef.current = 0;
+        blueprintMorphRef.current?.skip(builtRef.current, '3d');
+        if (pedestalRef.current) {
+          pedestalRef.current.root.visible = true;
+          pedestalRef.current.root.scale.set(1, 1, 1);
+        }
+        curTranslucentFactorRef.current = 0;
+        materialsRef.current?.setTranslucentBlend?.(0);
+        tour.start(cam, ctrl.target, cbs);
+        applyPoseNow(true);
+        markShadowsDirty();
+        markNeedsRender(2600);
+        return;
+      }
+      if (cmd.action === 'stop') {
+        const saved = tour.stop(cbs);
+        if (saved) {
+          cam.near = saved.near;
+          snapCameraPose(cam, ctrl, saved.pos, saved.target, saved.fov, true);
+          ctrl.update();
+        }
+        markShadowsDirty();
+        markNeedsRender(1600);
+        return;
+      }
+      if (!tour.isActive()) return;
+      if (cmd.action === 'pause') {
+        tour.pause(cbs);
+      } else if (cmd.action === 'resume') {
+        tour.resume(cbs);
+      } else if (cmd.action === 'restart') {
+        tour.restart(cbs);
+        applyPoseNow(true);
+      } else if (cmd.action === 'jump' && typeof cmd.actIndex === 'number') {
+        tour.jumpToAct(cmd.actIndex, cbs);
+        applyPoseNow(true);
+      } else if (cmd.action === 'seek' && typeof cmd.timeSec === 'number') {
+        tour.seekTo(cmd.timeSec, cbs, true);
+        applyPoseNow(true);
+      }
+      markShadowsDirty();
+      markNeedsRender(1600);
+    };
+    onRegisterFirstPersonTour(handleTourControl);
+    return () => onRegisterFirstPersonTour(null);
+  }, [onRegisterFirstPersonTour, ensureStudioEnvReady, markNeedsRender, markShadowsDirty, setDirectorCameraLock]);
+
   const didMountStateSyncRef = useRef(false);
   useEffect(() => {
     if (!didMountStateSyncRef.current) {
@@ -1578,7 +1743,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     builtPlanIdsRef.current.push(compiled.spec.meta.id);
 
     disposeBuiltRef(scene, builtRef);
+    disposeSubsystemRef(scene, firstPersonCeilingRef);
     disposeSubsystemRef(scene, smartEffectsRef);
+    firstPersonActiveRef.current = false;
+    if (firstPersonTourRef.current) {
+      firstPersonTourRef.current.setCompiled(compiled);
+    } else {
+      firstPersonTourRef.current = new FirstPersonTourRuntime(compiled);
+    }
     disposeSubsystemRef(scene, blueprintMorphRef);
     disposeSubsystemRef(scene, pedestalRef);
     disposeSubsystemRef(scene, weatherRef);
@@ -1743,6 +1915,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         });
         sceneRef.current.add(built.root);
         builtRef.current = built;
+        if (!firstPersonCeilingRef.current) {
+          const ceiling = createFirstPersonCeilingController(compiled);
+          ceiling.updateTheme(stateRef.current.theme);
+          sceneRef.current.add(ceiling.root);
+          firstPersonCeilingRef.current = ceiling;
+        }
 
         const cur = stateRef.current;
         const cutWalls = built.architecture.setWallDisplayMode(cur.wallMode, camera.position);
@@ -2111,7 +2289,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   return (
     <div
       className="viewport-root"
-      onWheel={embedHero && onHeroWheel ? (e) => { if (!heroFreeExploreRef.current) onHeroWheel(e.deltaY); } : undefined}
+      onWheel={embedHero && onHeroWheel ? (e) => { if (!heroFreeExploreRef.current && !firstPersonActiveRef.current) onHeroWheel(e.deltaY); } : undefined}
     >
       <div ref={containerRef} className="viewport-canvas" />
       <div ref={hoverTipRef} className="powered-hover-tip" role="tooltip" style={{ opacity: 0, visibility: 'hidden' }}>

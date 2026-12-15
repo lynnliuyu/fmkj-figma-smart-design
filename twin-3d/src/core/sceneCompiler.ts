@@ -1745,8 +1745,15 @@ export function buildThreeFloorPlan(
           continue;
         }
 
-        const isOpen = typeof rawVal === 'number' ? rawVal > 0.05 : Boolean(rawVal);
-        const targetRad = isOpen ? ((obj.userData.openRad as number) ?? 0.6) : ((obj.userData.closedRad as number) ?? 0);
+        const closedRad = (obj.userData.closedRad as number) ?? 0;
+        const openRad = (obj.userData.openRad as number) ?? 0.6;
+        const openFrac =
+          typeof rawVal === 'number'
+            ? Math.max(0, Math.min(1.45, rawVal))
+            : rawVal
+              ? 1
+              : 0;
+        const targetRad = closedRad + (openRad - closedRad) * openFrac;
         const diff = targetRad - obj.rotation.y;
         if (Math.abs(diff) > 0.004) {
           if (!animatedOpeningPivots.has(obj)) {

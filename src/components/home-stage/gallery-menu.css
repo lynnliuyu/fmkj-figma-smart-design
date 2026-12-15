@@ -87,9 +87,10 @@
   filter: none;
 }
 
-/* 2D 蓝图模式或全尺寸 iPhone 智控展开时：右侧纵列触发器平滑隐退，绝不遮挡蓝图或手机顶部胶囊 */
+/* 2D 蓝图模式、全尺寸 iPhone 智控展开或第一人称沉浸漫游时：右侧纵列触发器平滑隐退，绝不遮挡画面 */
 .home-gallery[data-view-mode='2d'] .gallery-rail,
-.home-gallery[data-smart-panel-open='true'] .gallery-rail {
+.home-gallery[data-smart-panel-open='true'] .gallery-rail,
+.home-gallery[data-first-person-tour='true'] .gallery-rail {
   opacity: 0;
   translate: 1.5rem 0;
   visibility: hidden;
@@ -98,6 +99,26 @@
     opacity 200ms ease,
     translate 260ms cubic-bezier(0.22, 1, 0.36, 1),
     visibility 0s linear 260ms;
+}
+
+/* 第一人称沉浸漫游时暂隐左下角实时日志，避免与底部极简剧情胶囊视觉重叠（#667） */
+.home-gallery[data-first-person-tour='true'] .home-trigger-log {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 180ms ease,
+    visibility 0s linear 180ms;
+}
+
+/* 第一人称漫游进入亮灯室内时，给无框顶栏叠一层极轻羽化暗渐变，确保暖光吊顶背景下顶栏文字清晰可读（#667） */
+.home-gallery[data-first-person-tour='true'] .gallery-header {
+  background: linear-gradient(
+    180deg,
+    rgba(7, 9, 13, 0.56) 0%,
+    rgba(7, 9, 13, 0.2) 70%,
+    rgba(7, 9, 13, 0) 100%
+  );
 }
 
 /* #655 桌面端右侧仅保留「全屋 智控」唯一入口，完全腾出右侧空间供全尺寸钛金属 iPhone 展开 */
