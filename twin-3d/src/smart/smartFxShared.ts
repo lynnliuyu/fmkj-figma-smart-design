@@ -2,91 +2,25 @@ import * as THREE from 'three';
 import { clamp, mm } from '../core/geometryUtils';
 import { buildNonDestructiveMergedBatch } from '../core/meshMerge';
 import { getOpeningDimensions, type WallGeometryInfo } from '../core/placementSolver';
-import type {
-  CompiledFloorPlan,
-  OpeningSpec,
-  RoomSpec,
-  StudioTheme,
-  Vec2Mm,
-} from '../core/types';
+import type { CompiledFloorPlan, OpeningSpec, RoomSpec, StudioTheme, Vec2Mm } from '../core/types';
 import { distancePointToPolygonBoundaryMm, isPointInPolygon2D } from './roomContourClamp';
 import type { SmartHomeState } from './smartHomeTypes';
 
 export interface SolarBeamContext {
-  /** Unit vector pointing FROM scene center TOWARD the sun/moon (world Y >= 0 when above horizon) */
-  sunDir: THREE.Vector3;
-  /** Elevation angle in degrees (-10..85) */
-  elevationDeg: number;
-  /** Direct sun/moon beam color hex */
-  colorHex: number;
-  /** Beam visibility intensity (0..1) */
-  intensity: number;
-  /** Weather attenuation (1 = clear, ~0.35 = cloudy, ~0.12 = rain/snow) */
-  weatherFactor: number;
+  sunDir: THREE.Vector3; elevationDeg: number; colorHex: number; intensity: number; weatherFactor: number;
 }
-
 export type SmartInteractiveKind =
-  | 'curtain'
-  | 'camera'
-  | 'lock'
-  | 'contact'
-  | 'hazard'
-  | 'light_strip'
-  | 'no_main_light'
-  | 'ac_unit'
-  | 'floor_heating'
-  | 'garage_door'
-  | 'ev_charger'
-  | 'vehicle';
-
-export interface SelectedSmartDevice {
-  kind: SmartInteractiveKind;
-  entityId: string;
-  segmentName?: string;
-  itemId?: string;
-}
-
+  | 'curtain' | 'camera' | 'lock' | 'contact' | 'hazard' | 'light_strip'
+  | 'no_main_light' | 'ac_unit' | 'floor_heating' | 'garage_door' | 'ev_charger' | 'vehicle';
+export interface SelectedSmartDevice { kind: SmartInteractiveKind; entityId: string; segmentName?: string; itemId?: string; }
 export type RoomShadowQualityTier = 'auto' | 'high' | 'balanced' | 'lite';
+export interface RoomShadowBudget { tier: 'high' | 'balanced' | 'lite'; maxShadowLights: number; shadowMapSize: number; }
+export interface SmartEffectsControllerOptions { qualityTier?: RoomShadowQualityTier; heroMode?: boolean; }
+export interface SmartEffectsMorphOptions { holdDark?: boolean; freezePointLightShadows?: boolean; }
+export interface ScalarEaseTrack { from: number; to: number; current: number; elapsed: number; duration: number; }
 
-export interface RoomShadowBudget {
-  tier: 'high' | 'balanced' | 'lite';
-  maxShadowLights: number;
-  shadowMapSize: number;
-}
-
-export interface SmartEffectsControllerOptions {
-  qualityTier?: RoomShadowQualityTier;
-  /** 官网展厅极致性能模式：禁用 PointLight 立方体阴影遍、核心大房间池化点光源、跳过永久隐藏的旧版底网/贴花 */
-  heroMode?: boolean;
-}
-
-/**
- * 全屋无主灯光学统一单一常量配置（Issue #397 项 9）：
- * - 全屋防眩筒灯严格垂直向下（tiltRad = 0），统一 18° 半光束角（36° 全角）与 0.72 柔边羽化；
- * - 磁吸轨道射灯严格垂直向下（tiltRad = 0，彻底消除左右歪斜三角），统一 14° 半光束角（28° 全角）与 0.68 柔边羽化。
- */
-export const DOWNLIGHT_BEAM_SPEC = {
-  tiltRad: 0,
-  halfAngleRad: THREE.MathUtils.degToRad(18),
-  penumbra: 0.72,
-  apertureTopRadiusM: 0.02,
-  poolRadiusFactor: 1.22,
-} as const;
-
-export const SPOTLIGHT_BEAM_SPEC = {
-  tiltRad: 0,
-  halfAngleRad: THREE.MathUtils.degToRad(14),
-  penumbra: 0.68,
-  apertureTopRadiusM: 0.015,
-  poolRadiusFactor: 1.26,
-} as const;
-
-/**
- * 3D 动效柔化时长单一常量配置（Issue #397 项 4）：
- * - 灯光与模式渐变 ≥ 1.2s（1.35s easeInOutCubic）
- * - 电动窗帘静音开合 ≥ 3.0s（3.2s easeInOutCubic）
- * - 特效淡入淡出 ≥ 1.2s（1.25s 平滑过渡）
- */
+export const DOWNLIGHT_BEAM_SPEC = { tiltRad: 0, halfAngleRad: THREE.MathUtils.degToRad(18), penumbra: 0.72, apertureTopRadiusM: 0.02, poolRadiusFactor: 1.22 } as const;
+export const SPOTLIGHT_BEAM_SPEC = { tiltRad: 0, halfAngleRad: THREE.MathUtils.degToRad(14), penumbra: 0.68, apertureTopRadiusM: 0.015, poolRadiusFactor: 1.26 } as const;
 export const LIGHT_TRANSITION_DURATION_SEC = 1.35;
 export const CURTAIN_TRANSITION_DURATION_SEC = 3.2;
 
@@ -95,113 +29,45 @@ export function easeInOutCubic(t: number): number {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
-export interface ScalarEaseTrack {
-  from: number;
-  to: number;
-  current: number;
-  elapsed: number;
-  duration: number;
-}
+export const createScalarEaseTrack = (initial = 0, duration = LIGHT_TRANSITION_DURATION_SEC): ScalarEaseTrack =>
+  ({ from: initial, to: initial, current: initial, elapsed: duration, duration });
 
-export function createScalarEaseTrack(
-  initial = 0,
-  duration = LIGHT_TRANSITION_DURATION_SEC
-): ScalarEaseTrack {
-  return { from: initial, to: initial, current: initial, elapsed: duration, duration };
-}
-
-export function stepScalarEaseTrack(
-  track: ScalarEaseTrack,
-  target: number,
-  dtSec: number,
-  durationSec: number,
-  snapImmediate: boolean
-): number {
+export function stepScalarEaseTrack(track: ScalarEaseTrack, target: number, dtSec: number, durationSec: number, snapImmediate: boolean): number {
   if (snapImmediate) {
-    track.from = target;
-    track.to = target;
-    track.current = target;
-    track.elapsed = durationSec;
-    track.duration = durationSec;
+    track.from = track.to = track.current = target;
+    track.elapsed = track.duration = durationSec;
     return target;
   }
   if (Math.abs(target - track.to) > 1e-4) {
-    track.from = track.current;
-    track.to = target;
-    track.elapsed = 0;
-    track.duration = Math.max(0.05, durationSec);
+    track.from = track.current; track.to = target; track.elapsed = 0; track.duration = Math.max(0.05, durationSec);
   }
   if (track.elapsed < track.duration) {
     track.elapsed = Math.min(track.duration, track.elapsed + Math.max(0, dtSec));
     track.current = track.from + (track.to - track.from) * easeInOutCubic(track.elapsed / track.duration);
-  } else {
-    track.current = track.to;
-  }
+  } else track.current = track.to;
   return track.current;
 }
 
-/**
- * 解析房间主光源受控阴影池预算：
- * - high：最多 4 盏亮灯主房间同步投射 512² 阴影贴图；
- * - balanced（默认桌面端）：最多 2 盏 × 256²，兼顾单/双房亮灯零跨墙泛光与高帧率；
- * - lite（移动/低核/窄屏）：最多 1 盏 × 256²，防止低端 WebGL GPU 爆显存或掉帧。
- */
-export function resolveRoomShadowBudget(
-  qualityTier: RoomShadowQualityTier = 'auto'
-): RoomShadowBudget {
-  const effective: 'high' | 'balanced' | 'lite' = (() => {
-    if (qualityTier !== 'auto') return qualityTier;
-    if (typeof window === 'undefined') return 'balanced';
-    const narrow = window.innerWidth <= 900;
-    const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency ?? 8) : 8;
-    const touch =
-      typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-    if (narrow || touch || cores <= 4) return 'lite';
-    return 'balanced';
-  })();
-
-  if (effective === 'high') return { tier: 'high', maxShadowLights: 4, shadowMapSize: 512 };
-  if (effective === 'lite') return { tier: 'lite', maxShadowLights: 1, shadowMapSize: 256 };
-  return { tier: 'balanced', maxShadowLights: 2, shadowMapSize: 256 };
+export function resolveRoomShadowBudget(qualityTier: RoomShadowQualityTier = 'auto'): RoomShadowBudget {
+  const tier: 'high' | 'balanced' | 'lite' = qualityTier !== 'auto'
+    ? qualityTier
+    : typeof window === 'undefined' ? 'balanced'
+    : (window.innerWidth <= 900 || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) || ((typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : 8) ?? 8) <= 4)
+      ? 'lite' : 'balanced';
+  return { tier, maxShadowLights: 1, shadowMapSize: tier === 'high' ? 512 : 256 };
 }
 
-export interface SmartEffectsMorphOptions {
-  /**
-   * 2D 平面图或 2D→3D 早段暗态：隐藏全部视觉光晕/特效网格并将点光源强度归零，
-   * 但保持所有 PointLight 的 .visible 与 .castShadow 不变，杜绝 NUM_POINT_LIGHTS 变动触发 130ms 全场景着色器重编译（#665）
-   */
-  holdDark?: boolean;
-  /**
-   * 2D⇄3D 连续升维/降维动画期冻结 PointLight 立方体阴影贴图更新（保持 castShadow 不变），
-   * 防止中段每帧执行 6 面立方体阴影重绘引发 33ms 掉帧，动画落稳后自动恢复重烘（#665）
-   */
-  freezePointLightShadows?: boolean;
+export function freezeStaticSubtree(root: THREE.Object3D): void {
+  root.updateMatrixWorld(true);
+  root.traverse((obj) => { obj.matrixAutoUpdate = false; });
 }
 
 export interface SmartEffectsController {
   root: THREE.Group;
-  update: (
-    state: SmartHomeState,
-    dtSec: number,
-    elapsedSec: number,
-    theme: StudioTheme,
-    cutWallIds: Set<string>,
-    solar?: SolarBeamContext,
-    wifiCoverageVisible?: boolean,
-    qualityTier?: RoomShadowQualityTier,
-    morphOpts?: SmartEffectsMorphOptions
-  ) => void;
-  /** 返回所有可在 3D 视口直接点击交互的智能设备实体（窗帘 / 摄像头 / 智能门锁 / 门窗磁 / 烟感水浸 / 暗藏灯带 / 无主灯具） */
+  update: (state: SmartHomeState, dtSec: number, elapsedSec: number, theme: StudioTheme, cutWallIds: Set<string>, solar?: SolarBeamContext, wifiCoverageVisible?: boolean, qualityTier?: RoomShadowQualityTier, morphOpts?: SmartEffectsMorphOptions) => void;
   getInteractivePickables: () => THREE.Object3D[];
-  /** 根据类型与实体 ID 查找对应的 3D 硬件分组（用于渲染选中框） */
-  getDeviceObject: (
-    kind: SmartInteractiveKind,
-    entityId: string,
-    segmentName?: string
-  ) => THREE.Object3D | null;
-  /** 第一人称室内吊顶模式：微调无主灯磁吸轨道与筒灯垂向高度紧贴 2.678m 吊顶底面，退出时 100% 归零（#667） */
+  getDeviceObject: (kind: SmartInteractiveKind, entityId: string, segmentName?: string) => THREE.Object3D | null;
   setFirstPersonCeilingMode?: (active: boolean) => void;
-  /** 摄像头巡航期间视锥几何体重建次数（预分配原地更新后严格为 0） */
   getCameraGeoRebuildCount?: () => number;
   dispose: () => void;
 }
@@ -209,57 +75,28 @@ export interface SmartEffectsController {
 export const expLerpFactor = (speed: number, dtSec: number): number =>
   1 - Math.exp(-speed * (Number.isFinite(dtSec) && dtSec > 0 ? Math.min(dtSec, 1) : 0));
 
-export const isWallCutHidden = (
-  hostWallId: string | undefined,
-  bottomMm: number,
-  cutWallIds: Set<string>,
-  cutHeightMm: number
-): boolean => Boolean(hostWallId && cutWallIds.has(hostWallId)) && bottomMm >= cutHeightMm - 40;
+export const isWallCutHidden = (hostWallId: string | undefined, bottomMm: number, cutWallIds: Set<string>, cutHeightMm: number): boolean =>
+  Boolean(hostWallId && cutWallIds.has(hostWallId)) && bottomMm >= cutHeightMm - 40;
 
 export function makeRoomShape(polygon: readonly Vec2Mm[], ox = 0, oy = 0): THREE.Shape {
   const shape = new THREE.Shape();
-  polygon.forEach(([px, py], i) => {
-    const lx = mm(px - ox);
-    const ly = -mm(py - oy);
-    if (i === 0) shape.moveTo(lx, ly);
-    else shape.lineTo(lx, ly);
-  });
+  polygon.forEach(([px, py], i) => (i === 0 ? shape.moveTo(mm(px - ox), -mm(py - oy)) : shape.lineTo(mm(px - ox), -mm(py - oy))));
   shape.closePath();
   return shape;
 }
 
-export function findRoomAtProbe(
-  px: number,
-  py: number,
-  normal: Vec2Mm,
-  wallThickness: number,
-  rooms: RoomSpec[]
-): RoomSpec | undefined {
+export function findRoomAtProbe(px: number, py: number, normal: Vec2Mm, wallThickness: number, rooms: RoomSpec[]): RoomSpec | undefined {
   for (const offset of [wallThickness / 2 + 170, wallThickness / 2 + 85]) {
-    const tx = px + normal[0] * offset;
-    const ty = py + normal[1] * offset;
-    for (const room of rooms) {
-      if (isPointInPolygon2D(tx, ty, room.polygon)) return room;
-    }
+    const tx = px + normal[0] * offset, ty = py + normal[1] * offset;
+    for (const room of rooms) if (isPointInPolygon2D(tx, ty, room.polygon)) return room;
   }
   return undefined;
 }
 
-export function resolveWallInteriorSide(
-  geo: WallGeometryInfo,
-  px: number,
-  py: number,
-  rooms: RoomSpec[],
-  boundsCenter: Vec2Mm
-): { inwardNormal: Vec2Mm; outwardNormal: Vec2Mm; interiorRoom: RoomSpec | undefined } {
+export function resolveWallInteriorSide(geo: WallGeometryInfo, px: number, py: number, rooms: RoomSpec[], boundsCenter: Vec2Mm) {
   const rightRoom = findRoomAtProbe(px, py, geo.normalRight, geo.thickness, rooms);
   const leftRoom = findRoomAtProbe(px, py, geo.normalLeft, geo.thickness, rooms);
-  const inwardIsRight =
-    rightRoom && !leftRoom
-      ? true
-      : leftRoom && !rightRoom
-        ? false
-        : (boundsCenter[0] - px) * geo.normalRight[0] + (boundsCenter[1] - py) * geo.normalRight[1] >= 0;
+  const inwardIsRight = rightRoom && !leftRoom ? true : leftRoom && !rightRoom ? false : (boundsCenter[0] - px) * geo.normalRight[0] + (boundsCenter[1] - py) * geo.normalRight[1] >= 0;
   return {
     inwardNormal: inwardIsRight ? geo.normalRight : geo.normalLeft,
     outwardNormal: inwardIsRight ? geo.normalLeft : geo.normalRight,
@@ -271,15 +108,11 @@ export function getRoomCeilingHeightMm(room: RoomSpec | undefined, compiled: Com
   if (!room) return compiled.standards.architecture.ceilingHeight;
   if (room.ceilingHeight !== undefined) return room.ceilingHeight;
   return room.isWetArea || room.type === 'kitchen' || room.type === 'bathroom'
-    ? compiled.standards.architecture.wetAreaCeilingHeight
-    : compiled.standards.architecture.ceilingHeight;
+    ? compiled.standards.architecture.wetAreaCeilingHeight : compiled.standards.architecture.ceilingHeight;
 }
 
-/** 计算房间质心到多边形最近墙边的内切安全半径（米），严格约束安防雷达波纹不越界溢出屋外 */
 export const computeRoomInscribedRadiusM = (centroidMm: Vec2Mm, polygon: readonly Vec2Mm[]): number =>
-  polygon.length < 3
-    ? 0.72
-    : clamp(mm(distancePointToPolygonBoundaryMm(centroidMm[0], centroidMm[1], polygon)) - 0.24, 0.5, 1.32);
+  polygon.length < 3 ? 0.72 : clamp(mm(distancePointToPolygonBoundaryMm(centroidMm[0], centroidMm[1], polygon)) - 0.24, 0.5, 1.32);
 
 export function buildDynamicQuadGeometry(): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
@@ -292,117 +125,278 @@ export function buildDynamicQuadGeometry(): THREE.BufferGeometry {
 export function setQuadPositions(
   geo: THREE.BufferGeometry,
   p0x: number, p0y: number, p0z: number, p1x: number, p1y: number, p1z: number,
-  p2x: number, p2y: number, p2z: number, p3x: number, p3y: number, p3z: number
+  p2x: number, p2y: number, p2z: number, p3x: number, p3y: number, p3z: number,
 ): void {
   const attr = geo.getAttribute('position') as THREE.BufferAttribute;
-  attr.setXYZ(0, p0x, p0y, p0z);
-  attr.setXYZ(1, p1x, p1y, p1z);
-  attr.setXYZ(2, p2x, p2y, p2z);
-  attr.setXYZ(3, p3x, p3y, p3z);
+  attr.setXYZ(0, p0x, p0y, p0z); attr.setXYZ(1, p1x, p1y, p1z); attr.setXYZ(2, p2x, p2y, p2z); attr.setXYZ(3, p3x, p3y, p3z);
   attr.needsUpdate = true;
 }
 
-/** 按房间真实多边形裁剪地面柔光光池（防止光池越过隔墙溢散到相邻未开灯的暗房） */
-export function buildRoomClippedFloorPoolGeometry(
-  polygon: Vec2Mm[] | undefined,
-  centroidMm: Vec2Mm,
-  poolRadiusM: number
-): THREE.BufferGeometry {
+export function buildRoomClippedFloorPoolGeometry(polygon: Vec2Mm[] | undefined, centroidMm: Vec2Mm, poolRadiusM: number): THREE.BufferGeometry {
   if (!polygon || polygon.length < 3) return new THREE.PlaneGeometry(poolRadiusM * 2, poolRadiusM * 2);
   const geo = new THREE.ShapeGeometry(makeRoomShape(polygon, centroidMm[0], centroidMm[1]));
-  const pos = geo.getAttribute('position');
-  const uvs = new Float32Array(pos.count * 2);
-  const invSpan = 1 / Math.max(0.2, poolRadiusM * 2);
-  for (let i = 0; i < pos.count; i++) {
-    uvs[i * 2] = 0.5 + pos.getX(i) * invSpan;
-    uvs[i * 2 + 1] = 0.5 + pos.getY(i) * invSpan;
-  }
+  const pos = geo.getAttribute('position'), uvs = new Float32Array(pos.count * 2), invSpan = 1 / Math.max(0.2, poolRadiusM * 2);
+  for (let i = 0; i < pos.count; i++) { uvs[i * 2] = 0.5 + pos.getX(i) * invSpan; uvs[i * 2 + 1] = 0.5 + pos.getY(i) * invSpan; }
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   return geo;
 }
 
 export interface DynamicStaticBatch {
-  signature: string | number;
-  active: boolean;
-  group: THREE.Group | null;
-  sources: THREE.Mesh[];
-  geos: THREE.BufferGeometry[];
+  signature: string | number; active: boolean; group: THREE.Group | null;
+  sources: THREE.Mesh[]; geos: THREE.BufferGeometry[];
 }
-
-export const createDynamicStaticBatch = (): DynamicStaticBatch => ({
-  signature: '',
-  active: false,
-  group: null,
-  sources: [],
-  geos: [],
-});
+export const createDynamicStaticBatch = (): DynamicStaticBatch => ({ signature: '', active: false, group: null, sources: [], geos: [] });
 
 export function clearDynamicStaticBatch(batch: DynamicStaticBatch, parent: THREE.Object3D): void {
-  if (batch.active) {
-    for (const m of batch.sources) m.layers.set(0);
-    batch.active = false;
-  }
-  if (batch.group) {
-    parent.remove(batch.group);
-    batch.group = null;
-  }
+  if (batch.active) { for (const m of batch.sources) m.layers.set(0); batch.active = false; }
+  if (batch.group) { parent.remove(batch.group); batch.group = null; }
   for (const g of batch.geos) g.dispose();
-  batch.geos = [];
-  batch.sources = [];
-  batch.signature = '';
+  batch.geos = []; batch.sources = []; batch.signature = '';
 }
 
 export function syncDynamicStaticBatch(
-  batch: DynamicStaticBatch,
-  parent: THREE.Object3D,
-  shouldEnable: boolean,
-  signature: string | number,
-  collectSources: () => THREE.Mesh[]
+  batch: DynamicStaticBatch, parent: THREE.Object3D, shouldEnable: boolean,
+  signature: string | number, collectSources: () => THREE.Mesh[],
 ): void {
   if (!shouldEnable) {
-    if (batch.active) {
-      for (const m of batch.sources) m.layers.set(0);
-      if (batch.group) batch.group.visible = false;
-      batch.active = false;
-    }
+    if (batch.active) { for (const m of batch.sources) m.layers.set(0); if (batch.group) batch.group.visible = false; batch.active = false; }
     return;
   }
   if (batch.group && batch.signature === signature) {
-    if (!batch.active) {
-      for (const m of batch.sources) m.layers.set(2);
-      batch.group.visible = true;
-      batch.active = true;
-    }
+    if (!batch.active) { for (const m of batch.sources) m.layers.set(2); batch.group.visible = true; batch.active = true; }
     return;
   }
   clearDynamicStaticBatch(batch, parent);
   const candidates = collectSources();
   if (candidates.length < 2) return;
-  const builtBatch = buildNonDestructiveMergedBatch(candidates, parent);
-  if (builtBatch.batchedSources.length < 2) {
-    for (const g of builtBatch.createdGeometries) g.dispose();
-    return;
-  }
-  batch.group = builtBatch.group;
-  batch.sources = builtBatch.batchedSources;
-  batch.geos = builtBatch.createdGeometries;
-  batch.signature = signature;
+  const built = buildNonDestructiveMergedBatch(candidates, parent, { enableOpaquePbrUberBatch: true, unifyOpaqueReceiveShadow: true });
+  if (built.batchedSources.length < 2) { for (const g of built.createdGeometries) g.dispose(); return; }
+  batch.group = built.group; batch.sources = built.batchedSources; batch.geos = built.createdGeometries; batch.signature = signature;
   for (const m of batch.sources) m.layers.set(2);
-  parent.add(batch.group);
-  batch.active = true;
+  parent.add(batch.group); freezeStaticSubtree(batch.group); batch.active = true;
 }
 
-export function collectMeshesFromRoots(
-  roots: Iterable<THREE.Object3D>,
-  predicate: (mesh: THREE.Mesh, rootObj: THREE.Object3D) => boolean
-): THREE.Mesh[] {
-  const out: THREE.Mesh[] = [];
-  for (const r of roots) {
-    if (!r.visible) continue;
-    r.traverse((obj) => {
-      if (obj instanceof THREE.Mesh && obj.visible && predicate(obj, r)) out.push(obj);
-    });
+export interface SmartFxUnifiedBatcher { root: THREE.Group; sync: (enabled: boolean) => void; dispose: () => void; }
+
+/** 顶层跨子系统非破坏性三通合批器：不透明 PBR 硬件 -> 1 DC，2×3 加色图集 -> 1 DC，无贴图透明/LED/Instanced -> 1 RGBA DC */
+export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.Texture | null): SmartFxUnifiedBatcher {
+  const batchRoot = new THREE.Group();
+  batchRoot.name = 'fx_unified_render_batch';
+  batchRoot.matrixAutoUpdate = false;
+  root.add(batchRoot);
+  const pbrBatch = createDynamicStaticBatch();
+
+  interface BasicSlice {
+    source: THREE.Mesh; isInstanced: boolean; instCount: number; baseVertCount: number; startVert: number; totalVerts: number;
+    hasSrcVertexColor: boolean; srcColorStride: number;
+    lastR: number; lastG: number; lastB: number; lastA: number; lastVis: boolean; lastSrcVer: number; lastInstVer: number;
   }
+  interface BasicBucketState {
+    sig: string; mesh: THREE.Mesh | null; geo: THREE.BufferGeometry | null; mat: THREE.MeshBasicMaterial | null;
+    colorAttr: THREE.BufferAttribute | null; stride: 3 | 4; premultiplyAlpha: boolean; slices: BasicSlice[];
+  }
+  const makeBucket = (stride: 3 | 4, premultiplyAlpha: boolean): BasicBucketState =>
+    ({ sig: '', mesh: null, geo: null, mat: null, colorAttr: null, stride, premultiplyAlpha, slices: [] });
+
+  const atlasAddBucket = makeBucket(3, true), untexNormBucket = makeBucket(4, false);
+  const allBasicBuckets = [atlasAddBucket, untexNormBucket];
+  const tmpVec = new THREE.Vector3(), tmpMat = new THREE.Matrix4(), tmpInstMat = new THREE.Matrix4(), tmpColor = new THREE.Color();
+
+  const clearBucket = (b: BasicBucketState) => {
+    for (const s of b.slices) s.source.layers.set(0);
+    b.slices.length = 0;
+    if (b.mesh) { batchRoot.remove(b.mesh); b.mesh = null; }
+    if (b.geo) { b.geo.dispose(); b.geo = null; }
+    if (b.mat) { b.mat.dispose(); b.mat = null; }
+    b.colorAttr = null; b.sig = '';
+  };
+
+  const hasAncestor = (obj: THREE.Object3D, pred: (p: THREE.Object3D) => boolean) => {
+    for (let p: THREE.Object3D | null = obj; p && p !== root; p = p.parent) if (pred(p)) return true;
+    return false;
+  };
+  const isPathVisible = (obj: THREE.Object3D) => !hasAncestor(obj, (p) => !p.visible);
+  const hasDynamicTransformAncestor = (obj: THREE.Object3D) => hasAncestor(obj, (p) => p.userData?.dynamicTransform === true);
+  const isInsideNoMain = (obj: THREE.Object3D) => hasAncestor(obj, (p) => p.name === 'fx_no_main_lighting');
+
+  const rebuildBasicBucket = (
+    b: BasicBucketState, sources: THREE.Mesh[], name: string,
+    matParams: THREE.MeshBasicMaterialParameters, renderOrder: number, remapAtlasUv: boolean,
+  ) => {
+    clearBucket(b);
+    if (sources.length < 2) return;
+    root.updateMatrixWorld(true);
+    const rootInv = root.matrixWorld.clone().invert();
+    const positions: number[] = [], uvs: number[] = [], colors: number[] = [], indices: number[] = [];
+    let vertCursor = 0;
+
+    for (const src of sources) {
+      const srcGeo = src.geometry, posAttr = srcGeo?.getAttribute('position');
+      if (!posAttr || posAttr.count <= 0) continue;
+      const uvAttr = remapAtlasUv ? srcGeo.getAttribute('uv') : null, idxAttr = srcGeo.getIndex();
+      const mat = src.material as THREE.MeshBasicMaterial;
+      const atlasQuad = remapAtlasUv ? (mat.map?.userData?.fxAtlasUv as [number, number, number, number] | undefined) : undefined;
+      if (remapAtlasUv && (!uvAttr || !atlasQuad)) continue;
+      const isInst = src instanceof THREE.InstancedMesh, instCount = isInst ? src.count : 1;
+      if (instCount <= 0) continue;
+
+      src.updateWorldMatrix(true, false);
+      const srcColorAttr = srcGeo.getAttribute('color'), startVert = vertCursor;
+      for (let ii = 0; ii < instCount; ii++) {
+        if (isInst) { src.getMatrixAt(ii, tmpInstMat); tmpMat.multiplyMatrices(rootInv, src.matrixWorld).multiply(tmpInstMat); }
+        else tmpMat.multiplyMatrices(rootInv, src.matrixWorld);
+        const baseOff = vertCursor;
+        for (let vi = 0; vi < posAttr.count; vi++) {
+          tmpVec.fromBufferAttribute(posAttr, vi).applyMatrix4(tmpMat);
+          positions.push(tmpVec.x, tmpVec.y, tmpVec.z);
+          if (remapAtlasUv && uvAttr && atlasQuad) {
+            uvs.push(atlasQuad[0] + clamp(uvAttr.getX(vi), 0, 1) * atlasQuad[2], atlasQuad[1] + clamp(uvAttr.getY(vi), 0, 1) * atlasQuad[3]);
+          }
+          if (b.stride === 4) colors.push(1, 1, 1, 0); else colors.push(0, 0, 0);
+        }
+        if (idxAttr) for (let k = 0; k < idxAttr.count; k++) indices.push(baseOff + idxAttr.getX(k));
+        else for (let k = 0; k < posAttr.count; k++) indices.push(baseOff + k);
+        vertCursor += posAttr.count;
+      }
+      b.slices.push({
+        source: src, isInstanced: isInst, instCount, baseVertCount: posAttr.count, startVert, totalVerts: vertCursor - startVert,
+        hasSrcVertexColor: Boolean(mat.vertexColors && srcColorAttr), srcColorStride: srcColorAttr ? srcColorAttr.itemSize : 3,
+        lastR: -1, lastG: -1, lastB: -1, lastA: -1, lastVis: false, lastSrcVer: -1, lastInstVer: -1,
+      });
+    }
+    if (b.slices.length < 2 || vertCursor === 0) { b.slices.length = 0; return; }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    if (remapAtlasUv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    const colorAttr = new THREE.Float32BufferAttribute(colors, b.stride);
+    geo.setAttribute('color', colorAttr); geo.setIndex(indices);
+
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, vertexColors: true, transparent: true, opacity: 1, depthWrite: false, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, ...matParams,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = name; mesh.renderOrder = renderOrder; mesh.frustumCulled = false; mesh.raycast = noRaycast; mesh.matrixAutoUpdate = false;
+    batchRoot.add(mesh);
+    for (const s of b.slices) s.source.layers.set(2);
+    b.mesh = mesh; b.geo = geo; b.mat = mat; b.colorAttr = colorAttr;
+  };
+
+  const fillColorSpan = (arr: Float32Array, start: number, end: number, stride: 3 | 4, r: number, g: number, b: number, a: number) => {
+    if (stride === 4) { for (let o = start; o < end; o += 4) { arr[o] = r; arr[o + 1] = g; arr[o + 2] = b; arr[o + 3] = a; } }
+    else { for (let o = start; o < end; o += 3) { arr[o] = r; arr[o + 1] = g; arr[o + 2] = b; } }
+  };
+
+  const syncBucketColors = (b: BasicBucketState) => {
+    if (!b.colorAttr || b.slices.length === 0) return;
+    const arr = b.colorAttr.array as Float32Array, stride = b.stride;
+    let dirty = false;
+    for (const s of b.slices) {
+      const vis = isPathVisible(s.source), mat = s.source.material as THREE.MeshBasicMaterial;
+      const op = vis ? mat.opacity : 0, mr = mat.color.r, mg = mat.color.g, mb = mat.color.b;
+      const srcVC = s.hasSrcVertexColor ? (s.source.geometry.getAttribute('color') as THREE.BufferAttribute) : null;
+      const srcVer = srcVC ? srcVC.version : 0;
+      const instCol = s.isInstanced ? (s.source as THREE.InstancedMesh).instanceColor : null;
+      const instVer = instCol ? instCol.version : 0;
+      if (vis === s.lastVis && Math.abs(op - s.lastA) < 1e-4 && Math.abs(mr - s.lastR) < 1e-4 && Math.abs(mg - s.lastG) < 1e-4 && Math.abs(mb - s.lastB) < 1e-4 && srcVer === s.lastSrcVer && instVer === s.lastInstVer) continue;
+      s.lastVis = vis; s.lastA = op; s.lastR = mr; s.lastG = mg; s.lastB = mb; s.lastSrcVer = srcVer; s.lastInstVer = instVer; dirty = true;
+
+      const scale = b.premultiplyAlpha ? op : 1;
+      if (s.isInstanced) {
+        const im = s.source as THREE.InstancedMesh;
+        for (let ii = 0; ii < s.instCount; ii++) {
+          if (instCol) im.getColorAt(ii, tmpColor); else tmpColor.setRGB(1, 1, 1);
+          const start = (s.startVert + ii * s.baseVertCount) * stride;
+          fillColorSpan(arr, start, start + s.baseVertCount * stride, stride, mr * tmpColor.r * scale, mg * tmpColor.g * scale, mb * tmpColor.b * scale, op);
+        }
+      } else if (srcVC) {
+        const sArr = srcVC.array as Float32Array, sStride = s.srcColorStride;
+        for (let vi = 0; vi < s.baseVertCount; vi++) {
+          const so = vi * sStride, doff = (s.startVert + vi) * stride;
+          const sr = sArr[so] * mr, sg = sArr[so + 1] * mg, sb = sArr[so + 2] * mb;
+          if (stride === 4) { arr[doff] = sr; arr[doff + 1] = sg; arr[doff + 2] = sb; arr[doff + 3] = sStride === 4 ? sArr[so + 3] * op : op; }
+          else { arr[doff] = sr * scale; arr[doff + 1] = sg * scale; arr[doff + 2] = sb * scale; }
+        }
+      } else {
+        fillColorSpan(arr, s.startVert * stride, (s.startVert + s.totalVerts) * stride, stride, mr * scale, mg * scale, mb * scale, op);
+      }
+    }
+    if (dirty) b.colorAttr.needsUpdate = true;
+  };
+
+  let lastEnabled = false;
+  const sync = (enabled: boolean) => {
+    if (!enabled) {
+      if (lastEnabled) { clearDynamicStaticBatch(pbrBatch, batchRoot); for (const b of allBasicBuckets) clearBucket(b); lastEnabled = false; }
+      return;
+    }
+    lastEnabled = true;
+    const pbrSources: THREE.Mesh[] = [], atlasSources: THREE.Mesh[] = [], untexNormSources: THREE.Mesh[] = [];
+    const existingBasicSet = new Set<THREE.Mesh>();
+    for (const b of allBasicBuckets) for (const s of b.slices) existingBasicSet.add(s.source);
+    const existingPbrSet = new Set<THREE.Mesh>(pbrBatch.sources);
+
+    const visit = (obj: THREE.Object3D) => {
+      if (obj === batchRoot) return;
+      // Preserve fx_no_main_lighting & already-batched subtrees when hidden so FP toggles don't trigger batch rebuilds
+      if (!obj.visible && obj.name !== 'fx_no_main_lighting') {
+        let hasExisting = false;
+        for (const m of existingBasicSet) if (hasAncestor(m, (p) => p === obj)) { hasExisting = true; break; }
+        if (!hasExisting) return;
+      }
+      if (obj instanceof THREE.Mesh) {
+        const onLayer0 = (obj.layers.mask & 1) !== 0, inOwnBatch = existingBasicSet.has(obj) || existingPbrSet.has(obj);
+        if ((onLayer0 || inOwnBatch) && !Array.isArray(obj.material) && !hasDynamicTransformAncestor(obj) && obj.material.colorWrite !== false) {
+          const mat = obj.material, isInst = obj instanceof THREE.InstancedMesh;
+          if (!isInst && mat.type === 'MeshStandardMaterial' && !mat.transparent && mat.depthWrite !== false && (obj.visible || existingPbrSet.has(obj))) {
+            pbrSources.push(obj);
+          } else if (!isInst && mat.type === 'MeshStandardMaterial' && mat.transparent && !(mat as THREE.MeshStandardMaterial).map && isInsideNoMain(obj)) {
+            untexNormSources.push(obj);
+          } else if (mat instanceof THREE.MeshBasicMaterial && mat.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) {
+            if (!isInst || obj.count > 0) {
+              if (mat.map) { if (atlasTex && mat.blending === THREE.AdditiveBlending && mat.map.userData?.fxAtlasUv) atlasSources.push(obj); }
+              else untexNormSources.push(obj);
+            }
+          }
+        }
+      }
+      for (let i = 0; i < obj.children.length; i++) visit(obj.children[i]);
+    };
+    for (let i = 0; i < root.children.length; i++) visit(root.children[i]);
+
+    // Key InstancedMesh on count only (never instanceMatrix.version) to prevent per-frame batch churn
+    const makeSig = (list: THREE.Mesh[]) => {
+      let s = '';
+      for (let i = 0; i < list.length; i++) { const m = list[i]; s += `${m.id}:${m instanceof THREE.InstancedMesh ? m.count : 0},`; }
+      return s;
+    };
+
+    syncDynamicStaticBatch(pbrBatch, batchRoot, pbrSources.length >= 2, makeSig(pbrSources), () => pbrSources);
+    const atlasSig = makeSig(atlasSources);
+    if (atlasSig !== atlasAddBucket.sig) {
+      rebuildBasicBucket(atlasAddBucket, atlasSources, 'fx_unified_atlas_additive', { map: atlasTex, blending: THREE.AdditiveBlending }, 4, true);
+      atlasAddBucket.sig = atlasSig;
+    }
+    syncBucketColors(atlasAddBucket);
+
+    const normSig = makeSig(untexNormSources);
+    if (normSig !== untexNormBucket.sig) {
+      rebuildBasicBucket(untexNormBucket, untexNormSources, 'fx_unified_basic_normal', { blending: THREE.NormalBlending }, 7, false);
+      untexNormBucket.sig = normSig;
+    }
+    syncBucketColors(untexNormBucket);
+  };
+
+  return {
+    root: batchRoot, sync,
+    dispose() { clearDynamicStaticBatch(pbrBatch, batchRoot); for (const b of allBasicBuckets) clearBucket(b); root.remove(batchRoot); },
+  };
+}
+
+export function collectMeshesFromRoots(roots: Iterable<THREE.Object3D>, predicate: (mesh: THREE.Mesh, rootObj: THREE.Object3D) => boolean): THREE.Mesh[] {
+  const out: THREE.Mesh[] = [];
+  for (const r of roots) if (r.visible) r.traverse((obj) => { if (obj instanceof THREE.Mesh && obj.visible && predicate(obj, r)) out.push(obj); });
   return out;
 }
 
@@ -412,119 +406,34 @@ export interface SmartFxBuilders {
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T;
   trackMat: <T extends THREE.Material>(m: T) => T;
   trackTex: <T extends THREE.Texture | null>(t: T) => T;
-  fxBasicMat: (
-    color: number,
-    opacity: number,
-    opts?: {
-      map?: THREE.Texture | null;
-      blending?: THREE.Blending;
-      side?: THREE.Side;
-      poly?: number;
-      toneMapped?: boolean;
-      depthTest?: boolean;
-    }
-  ) => THREE.MeshBasicMaterial;
-  fxStdMat: (
-    color: number,
-    roughness: number,
-    metalness: number,
-    extra?: THREE.MeshStandardMaterialParameters
-  ) => THREE.MeshStandardMaterial;
+  fxBasicMat: (color: number, opacity: number, opts?: { map?: THREE.Texture | null; blending?: THREE.Blending; side?: THREE.Side; poly?: number; toneMapped?: boolean; depthTest?: boolean }) => THREE.MeshBasicMaterial;
+  fxStdMat: (color: number, roughness: number, metalness: number, extra?: THREE.MeshStandardMaterialParameters) => THREE.MeshStandardMaterial;
   invisibleHitMat: THREE.MeshBasicMaterial;
-  makeSmartGroup: (
-    name: string,
-    deviceKind: SmartInteractiveKind,
-    entityId: string,
-    pos?: [number, number, number],
-    rotY?: number,
-    extraData?: Record<string, unknown>
-  ) => THREE.Group;
-  fxMesh: (
-    parent: THREE.Object3D,
-    geo: THREE.BufferGeometry,
-    mat: THREE.Material,
-    renderOrder: number,
-    pos?: [number, number, number],
-    opts?: {
-      rotX?: number; rotY?: number; rotZ?: number; name?: string;
-      skipRaycast?: boolean; untrackGeo?: boolean; visible?: boolean;
-      layer?: number; castShadow?: boolean; receiveShadow?: boolean;
-      frustumCulled?: boolean; userData?: Record<string, unknown>;
-    }
-  ) => THREE.Mesh;
-  computeWallFreeSpans: (
-    wallId: string,
-    wallLen: number,
-    margin: number,
-    pad: number,
-    filter?: (o: OpeningSpec, dim: ReturnType<typeof getOpeningDimensions>) => boolean
-  ) => Array<[number, number]>;
-  replaceWithMergedMeshes: (
-    meshes: THREE.Mesh[],
-    host: THREE.Object3D,
-    opts?: { singleOnly?: boolean; hideMerged?: boolean }
-  ) => THREE.Mesh[] | null;
+  makeSmartGroup: (name: string, deviceKind: SmartInteractiveKind, entityId: string, pos?: [number, number, number], rotY?: number, extraData?: Record<string, unknown>) => THREE.Group;
+  fxMesh: (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, renderOrder: number, pos?: [number, number, number], opts?: { rotX?: number; rotY?: number; rotZ?: number; name?: string; skipRaycast?: boolean; untrackGeo?: boolean; visible?: boolean; layer?: number; castShadow?: boolean; receiveShadow?: boolean; frustumCulled?: boolean; userData?: Record<string, unknown> }) => THREE.Mesh;
+  computeWallFreeSpans: (wallId: string, wallLen: number, margin: number, pad: number, filter?: (o: OpeningSpec, dim: ReturnType<typeof getOpeningDimensions>) => boolean) => Array<[number, number]>;
+  replaceWithMergedMeshes: (meshes: THREE.Mesh[], host: THREE.Object3D, opts?: { singleOnly?: boolean; hideMerged?: boolean }) => THREE.Mesh[] | null;
   disposeTracked: () => void;
 }
 
-export function createSmartFxBuilders(
-  openingsByWall: Map<string, OpeningSpec[]>,
-  standards: CompiledFloorPlan['standards']
-): SmartFxBuilders {
-  const trackedGeos: THREE.BufferGeometry[] = [];
-  const trackedMats: THREE.Material[] = [];
-  const trackedTexs: THREE.Texture[] = [];
+export function createSmartFxBuilders(openingsByWall: Map<string, OpeningSpec[]>, standards: CompiledFloorPlan['standards']): SmartFxBuilders {
+  const trackedGeos: THREE.BufferGeometry[] = [], trackedMats: THREE.Material[] = [], trackedTexs: THREE.Texture[] = [];
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T) => (trackedGeos.push(g), g);
+  const trackMat = <T extends THREE.Material>(m: T) => (trackedMats.push(m), m);
+  const trackTex = <T extends THREE.Texture | null>(t: T) => (t && trackedTexs.push(t), t);
 
-  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
-    trackedGeos.push(g);
-    return g;
-  };
-  const trackMat = <T extends THREE.Material>(m: T): T => {
-    trackedMats.push(m);
-    return m;
-  };
-  const trackTex = <T extends THREE.Texture | null>(t: T): T => {
-    if (t) trackedTexs.push(t);
-    return t;
-  };
-  const fxBasicMat: SmartFxBuilders['fxBasicMat'] = (color, opacity, opts) =>
-    trackMat(
-      new THREE.MeshBasicMaterial({
-        ...(opts?.map ? { map: opts.map } : {}),
-        color,
-        transparent: true,
-        opacity,
-        depthWrite: false,
-        ...(opts?.blending !== undefined ? { blending: opts.blending } : {}),
-        ...(opts?.side !== undefined ? { side: opts.side } : {}),
-        ...(opts?.toneMapped !== undefined ? { toneMapped: opts.toneMapped } : {}),
-        ...(opts?.depthTest !== undefined ? { depthTest: opts.depthTest } : {}),
-        ...(opts?.poly !== undefined
-          ? { polygonOffset: true, polygonOffsetFactor: opts.poly, polygonOffsetUnits: opts.poly }
-          : {}),
-      })
-    );
+  const fxBasicMat: SmartFxBuilders['fxBasicMat'] = (color, opacity, opts) => trackMat(new THREE.MeshBasicMaterial({
+    ...(opts?.map ? { map: opts.map } : {}), color, transparent: true, opacity, depthWrite: false,
+    ...(opts?.blending !== undefined ? { blending: opts.blending } : {}), ...(opts?.side !== undefined ? { side: opts.side } : {}),
+    ...(opts?.toneMapped !== undefined ? { toneMapped: opts.toneMapped } : {}), ...(opts?.depthTest !== undefined ? { depthTest: opts.depthTest } : {}),
+    ...(opts?.poly !== undefined ? { polygonOffset: true, polygonOffsetFactor: opts.poly, polygonOffsetUnits: opts.poly } : {}),
+  }));
   const fxStdMat: SmartFxBuilders['fxStdMat'] = (color, roughness, metalness, extra) =>
     trackMat(new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra }));
-  const invisibleHitMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      colorWrite: false,
-      side: THREE.DoubleSide,
-    })
-  );
-  const makeSmartGroup: SmartFxBuilders['makeSmartGroup'] = (
-    name,
-    deviceKind,
-    entityId,
-    pos,
-    rotY,
-    extraData
-  ) => {
-    const g = new THREE.Group();
-    g.name = name;
+  const invisibleHitMat = trackMat(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false, side: THREE.DoubleSide }));
+
+  const makeSmartGroup: SmartFxBuilders['makeSmartGroup'] = (name, deviceKind, entityId, pos, rotY, extraData) => {
+    const g = new THREE.Group(); g.name = name;
     if (pos) g.position.set(pos[0], pos[1], pos[2]);
     if (rotY !== undefined) g.rotation.y = rotY;
     g.userData = { selectableType: 'smart_device', deviceKind, entityId, ...extraData };
@@ -533,49 +442,26 @@ export function createSmartFxBuilders(
   const fxMesh: SmartFxBuilders['fxMesh'] = (parent, geo, mat, renderOrder, pos, opts) => {
     const mesh = new THREE.Mesh(opts?.untrackGeo ? geo : trackGeo(geo), mat);
     if (pos) mesh.position.set(pos[0], pos[1], pos[2]);
-    if (opts?.rotX) mesh.rotation.x = opts.rotX;
-    if (opts?.rotY) mesh.rotation.y = opts.rotY;
-    if (opts?.rotZ) mesh.rotation.z = opts.rotZ;
-    if (opts?.name) mesh.name = opts.name;
-    if (opts?.skipRaycast) mesh.raycast = noRaycast;
-    if (opts?.visible === false) mesh.visible = false;
-    if (opts?.layer !== undefined) mesh.layers.set(opts.layer);
-    if (opts?.castShadow !== undefined) mesh.castShadow = opts.castShadow;
-    if (opts?.receiveShadow !== undefined) mesh.receiveShadow = opts.receiveShadow;
-    if (opts?.frustumCulled !== undefined) mesh.frustumCulled = opts.frustumCulled;
-    if (opts?.userData) mesh.userData = opts.userData;
-    mesh.renderOrder = renderOrder;
-    parent.add(mesh);
-    return mesh;
+    if (opts?.rotX) mesh.rotation.x = opts.rotX; if (opts?.rotY) mesh.rotation.y = opts.rotY; if (opts?.rotZ) mesh.rotation.z = opts.rotZ;
+    if (opts?.name) mesh.name = opts.name; if (opts?.skipRaycast) mesh.raycast = noRaycast;
+    if (opts?.visible === false) mesh.visible = false; if (opts?.layer !== undefined) mesh.layers.set(opts.layer);
+    if (opts?.castShadow !== undefined) mesh.castShadow = opts.castShadow; if (opts?.receiveShadow !== undefined) mesh.receiveShadow = opts.receiveShadow;
+    if (opts?.frustumCulled !== undefined) mesh.frustumCulled = opts.frustumCulled; if (opts?.userData) mesh.userData = opts.userData;
+    mesh.renderOrder = renderOrder; parent.add(mesh); return mesh;
   };
-  const computeWallFreeSpans: SmartFxBuilders['computeWallFreeSpans'] = (
-    wallId,
-    wallLen,
-    margin,
-    pad,
-    filter
-  ) => {
-    const blocked = (openingsByWall.get(wallId) ?? [])
-      .map((o) => ({ o, dim: getOpeningDimensions(o, standards) }))
+  const computeWallFreeSpans: SmartFxBuilders['computeWallFreeSpans'] = (wallId, wallLen, margin, pad, filter) => {
+    const blocked = (openingsByWall.get(wallId) ?? []).map((o) => ({ o, dim: getOpeningDimensions(o, standards) }))
       .filter((x) => !filter || filter(x.o, x.dim))
-      .map((x): [number, number] => [
-        Math.max(0, x.o.offsetAlongWall - x.dim.width / 2 - pad),
-        Math.min(wallLen, x.o.offsetAlongWall + x.dim.width / 2 + pad),
-      ])
+      .map((x): [number, number] => [Math.max(0, x.o.offsetAlongWall - x.dim.width / 2 - pad), Math.min(wallLen, x.o.offsetAlongWall + x.dim.width / 2 + pad)])
       .sort((a, b) => a[0] - b[0]);
     const merged: Array<[number, number]> = [];
     for (const [b0, b1] of blocked) {
       const last = merged[merged.length - 1];
-      if (last && b0 <= last[1]) last[1] = Math.max(last[1], b1);
-      else merged.push([b0, b1]);
+      if (last && b0 <= last[1]) last[1] = Math.max(last[1], b1); else merged.push([b0, b1]);
     }
     const spans: Array<[number, number]> = [];
-    let cur = margin;
-    const endLim = Math.max(margin, wallLen - margin);
-    for (const [b0, b1] of merged) {
-      if (b0 > cur) spans.push([cur, Math.min(b0, endLim)]);
-      cur = Math.max(cur, b1);
-    }
+    let cur = margin; const endLim = Math.max(margin, wallLen - margin);
+    for (const [b0, b1] of merged) { if (b0 > cur) spans.push([cur, Math.min(b0, endLim)]); cur = Math.max(cur, b1); }
     if (cur < endLim) spans.push([cur, endLim]);
     return spans;
   };
@@ -583,36 +469,16 @@ export function createSmartFxBuilders(
     if (meshes.length < 2) return null;
     const batch = buildNonDestructiveMergedBatch(meshes, host);
     const created = [...batch.group.children].filter((c): c is THREE.Mesh => c instanceof THREE.Mesh);
-    if (created.length === 0 || (opts?.singleOnly && created.length !== 1)) {
-      for (const g of batch.createdGeometries) g.dispose();
-      return null;
-    }
+    if (created.length === 0 || (opts?.singleOnly && created.length !== 1)) { for (const g of batch.createdGeometries) g.dispose(); return null; }
     for (const g of batch.createdGeometries) trackGeo(g);
     for (const m of batch.batchedSources) m.parent?.remove(m);
-    for (const ch of created) {
-      if (opts?.hideMerged) ch.visible = false;
-      host.add(ch);
-    }
+    for (const ch of created) { if (opts?.hideMerged) ch.visible = false; host.add(ch); }
     return created;
   };
   const disposeTracked = () => {
-    trackedGeos.forEach((g) => g.dispose());
-    trackedMats.forEach((m) => m.dispose());
-    trackedTexs.forEach((t) => t.dispose());
+    trackedGeos.forEach((g) => g.dispose()); trackedMats.forEach((m) => m.dispose()); trackedTexs.forEach((t) => t.dispose());
     trackedGeos.length = trackedMats.length = trackedTexs.length = 0;
   };
 
-  return {
-    trackGeo,
-    trackMat,
-    trackTex,
-    fxBasicMat,
-    fxStdMat,
-    invisibleHitMat,
-    makeSmartGroup,
-    fxMesh,
-    computeWallFreeSpans,
-    replaceWithMergedMeshes,
-    disposeTracked,
-  };
+  return { trackGeo, trackMat, trackTex, fxBasicMat, fxStdMat, invisibleHitMat, makeSmartGroup, fxMesh, computeWallFreeSpans, replaceWithMergedMeshes, disposeTracked };
 }

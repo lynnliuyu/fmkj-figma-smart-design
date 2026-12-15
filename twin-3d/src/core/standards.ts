@@ -1,80 +1,36 @@
 import type { ResidentialStandards, StandardsOverride } from './types';
 
-/**
- * 中国住宅室内设计 & 强弱电施工常用规范（全部单位：mm）
- * Single Source of Truth (SSOT)
- */
 export const DEFAULT_RESIDENTIAL_STANDARDS: ResidentialStandards = {
   architecture: {
-    ceilingHeight: 2800,
-    wetAreaCeilingHeight: 2400,
-    exteriorWallThickness: 240,
-    interiorWallThickness: 120,
-    lightPartitionThickness: 100,
-    halfWallHeight: 1150,
-    baseboardHeight: 80,
-    baseboardThickness: 12,
-    entryDoorWidth: 1000,
-    entryDoorHeight: 2100,
-    bedroomDoorWidth: 900,
-    bedroomDoorHeight: 2100,
-    kitchenBathDoorWidth: 800,
-    kitchenBathDoorHeight: 2100,
-    garageDoorWidth: 5400,
-    garageDoorHeight: 2300,
-    garageCeilingHeight: 2800,
-    standardWindowSill: 900,
-    standardWindowHeight: 1500,
-    bayWindowSill: 500,
-    bayWindowHeight: 1800,
-    floorWindowSill: 100,
-    floorWindowHeight: 2300,
-    cutawayWallHeight: 420,
-    plinthThickness: 240,
-    plinthMargin: 320,
+    ceilingHeight: 2800, wetAreaCeilingHeight: 2400, exteriorWallThickness: 240,
+    interiorWallThickness: 120, lightPartitionThickness: 100, halfWallHeight: 1150,
+    baseboardHeight: 80, baseboardThickness: 12,
+    entryDoorWidth: 1000, entryDoorHeight: 2100, bedroomDoorWidth: 900, bedroomDoorHeight: 2100,
+    kitchenBathDoorWidth: 800, kitchenBathDoorHeight: 2100,
+    garageDoorWidth: 5400, garageDoorHeight: 2300, garageCeilingHeight: 2800,
+    standardWindowSill: 900, standardWindowHeight: 1500, bayWindowSill: 500, bayWindowHeight: 1800,
+    floorWindowSill: 100, floorWindowHeight: 2300,
+    cutawayWallHeight: 420, plinthThickness: 240, plinthMargin: 320,
   },
   mep: {
-    switchHeight: 1300,
-    switchDoorOffset: 180,
-    generalSocketHeight: 300,
-    bedsideSocketHeight: 680,
-    deskCounterSocketHeight: 1150,
-    tvWallSocketHeight: 1050,
-    tvCabinetSocketHeight: 380,
-    acWallSocketHeight: 2100,
-    acIndoorBottomHeight: 2150,
-    fridgeSocketHeight: 500,
-    washerSocketHeight: 1200,
-    vanitySocketHeight: 1150,
-    toiletSocketHeight: 400,
-    distributionBoxBottomHeight: 1600,
-    weakCurrentBoxBottomHeight: 350,
-    rangeHoodBottomHeight: 1550,
-    evChargerElevation: 1350,
+    switchHeight: 1300, switchDoorOffset: 180, generalSocketHeight: 300, bedsideSocketHeight: 680,
+    deskCounterSocketHeight: 1150, tvWallSocketHeight: 1050, tvCabinetSocketHeight: 380,
+    acWallSocketHeight: 2100, acIndoorBottomHeight: 2150, fridgeSocketHeight: 500,
+    washerSocketHeight: 1200, vanitySocketHeight: 1150, toiletSocketHeight: 400,
+    distributionBoxBottomHeight: 1600, weakCurrentBoxBottomHeight: 350,
+    rangeHoodBottomHeight: 1550, evChargerElevation: 1350,
   },
   ergonomics: {
-    kitchenCounterHeight: 850,
-    kitchenCounterDepth: 600,
-    kitchenWallCabinetBottom: 1550,
-    kitchenWallCabinetDepth: 350,
-    diningTableHeight: 750,
-    chairSeatHeight: 450,
-    deskHeight: 750,
-    sofaSeatHeight: 420,
-    coffeeTableGap: 420,
-    tvCenterHeight: 1050,
-    vanityHeight: 830,
-    mirrorCabinetBottom: 1320,
-    showerValveHeight: 1050,
-    showerHeadHeight: 2150,
-    artworkCenterHeight: 1500,
-    mainWalkwayMinWidth: 900,
-    secondaryWalkwayMinWidth: 550,
-    doorSwingClearance: 100,
+    kitchenCounterHeight: 850, kitchenCounterDepth: 600,
+    kitchenWallCabinetBottom: 1550, kitchenWallCabinetDepth: 350,
+    diningTableHeight: 750, chairSeatHeight: 450, deskHeight: 750,
+    sofaSeatHeight: 420, coffeeTableGap: 420, tvCenterHeight: 1050,
+    vanityHeight: 830, mirrorCabinetBottom: 1320,
+    showerValveHeight: 1050, showerHeadHeight: 2150, artworkCenterHeight: 1500,
+    mainWalkwayMinWidth: 900, secondaryWalkwayMinWidth: 550, doorSwingClearance: 100,
   },
 };
 
-/** 标准键名的中文说明，用于 UI 追溯与 AI 字典输出 */
 export const STANDARD_LABELS: Record<string, string> = {
   'architecture.ceilingHeight': '标准层高（净高）',
   'architecture.wetAreaCeilingHeight': '厨卫吊顶净高',
@@ -112,32 +68,14 @@ export const STANDARD_LABELS: Record<string, string> = {
   'ergonomics.artworkCenterHeight': '装饰画中心视线高',
 };
 
-/** 合并户型级覆写参数，产出完整标准表 */
 export function resolveStandards(override?: StandardsOverride): ResidentialStandards {
-  if (!override) {
-    return {
-      architecture: { ...DEFAULT_RESIDENTIAL_STANDARDS.architecture },
-      mep: { ...DEFAULT_RESIDENTIAL_STANDARDS.mep },
-      ergonomics: { ...DEFAULT_RESIDENTIAL_STANDARDS.ergonomics },
-    };
-  }
   return {
-    architecture: {
-      ...DEFAULT_RESIDENTIAL_STANDARDS.architecture,
-      ...(override.architecture ?? {}),
-    },
-    mep: {
-      ...DEFAULT_RESIDENTIAL_STANDARDS.mep,
-      ...(override.mep ?? {}),
-    },
-    ergonomics: {
-      ...DEFAULT_RESIDENTIAL_STANDARDS.ergonomics,
-      ...(override.ergonomics ?? {}),
-    },
+    architecture: { ...DEFAULT_RESIDENTIAL_STANDARDS.architecture, ...override?.architecture },
+    mep: { ...DEFAULT_RESIDENTIAL_STANDARDS.mep, ...override?.mep },
+    ergonomics: { ...DEFAULT_RESIDENTIAL_STANDARDS.ergonomics, ...override?.ergonomics },
   };
 }
 
-/** 按路径（如 'mep.switchHeight'）查询标准数值 */
 export function lookupStandardValue(
   standards: ResidentialStandards,
   key?: string
@@ -146,8 +84,5 @@ export function lookupStandardValue(
   const [group, field] = key.split('.') as [keyof ResidentialStandards, string];
   const bucket = standards[group] as Record<string, number> | undefined;
   if (!bucket || typeof bucket[field] !== 'number') return null;
-  return {
-    value: bucket[field],
-    label: STANDARD_LABELS[key] ?? key,
-  };
+  return { value: bucket[field], label: STANDARD_LABELS[key] ?? key };
 }

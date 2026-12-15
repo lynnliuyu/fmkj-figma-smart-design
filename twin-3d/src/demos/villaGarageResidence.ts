@@ -1,26 +1,18 @@
 import type { FloorPlanSpec } from '../core/types';
 import { atWorld, door, item, onWall, rect, relTo, room, wall, win } from './planHelpers';
 
-/**
- * 示范户型 3：180㎡ 双车位「人·车·家」旗舰独栋别墅样板（15200 × 19700 mm，15 房毫米级精准蓝图）
- */
 export const VILLA_GARAGE_180_PLAN: FloorPlanSpec = {
   meta: {
     id: 'villa_garage_180',
     name: '180㎡ 双车位人车家独栋别墅 · 15.2m×19.7m',
-    description:
-      '15 房 15200×19700mm 独栋别墅旗舰样板：含 41.5㎡ 双车位环氧车库（5890mm 电动分段式卷帘车库门 + 双流线新能源轿跑 + 双壁挂 EV 智能充电桩）、32.6㎡ 户外防腐木露台、9.5㎡ 嵌入式浴缸主卫与全生态「人·车·家」智能联动。',
+    description: '15 房 15200×19700mm 独栋别墅旗舰样板：含 41.5㎡ 双车位环氧车库（5890mm 电动分段式卷帘车库门 + 双流线新能源轿跑 + 双壁挂 EV 智能充电桩）、32.6㎡ 户外防腐木露台、9.5㎡ 嵌入式浴缸主卫与全生态「人·车·家」智能联动。',
     unit: 'mm',
     lightingDesignMode: 'no_main_light',
     acDesignMode: 'central',
     standards: {
       architecture: {
-        ceilingHeight: 2800,
-        wetAreaCeilingHeight: 2450,
-        garageCeilingHeight: 2800,
-        garageDoorWidth: 5890,
-        garageDoorHeight: 2300,
-        cutawayWallHeight: 420,
+        ceilingHeight: 2800, wetAreaCeilingHeight: 2450, garageCeilingHeight: 2800,
+        garageDoorWidth: 5890, garageDoorHeight: 2300, cutawayWallHeight: 420,
       },
     },
   },
@@ -96,14 +88,11 @@ export const VILLA_GARAGE_180_PLAN: FloorPlanSpec = {
     room('villa_terrace', '户外露台', 'terrace', [[7400, 0], [10100, 0], [10100, 500], [15200, 500], [15200, 4500], [7400, 4500]]),
   ],
   items: [
-    // 13. 双车位车库
     item('car_bay_1', 'car_sedan', '1号位特斯拉 Model 3 · 珍珠哑白', 'villa_garage', atWorld(2050, 15950, 180), [2050, 4720, 1440], { bodyColor: '#e4e0d8', chargePortSide: 'left' }),
     item('car_bay_2', 'car_sedan', '2号位特斯拉 Model 3 · 深钛灰', 'villa_garage', atWorld(5150, 15950, 180), [2050, 4720, 1440], { bodyColor: '#4c5059', chargePortSide: 'right' }),
     item('ev_charger_1', 'ev_charger_wallbox', '1号车位 11kW 智能充电桩', 'villa_garage', onWall('W_EXT_W', 'villa_garage', 'start', 2550), undefined, { ratedKw: 11 }),
     item('ev_charger_2', 'ev_charger_wallbox', '2号车位 7kW 智能充电桩', 'villa_garage', onWall('W_GARAGE_E', 'villa_garage', 'end', 1450), undefined, { ratedKw: 7 }),
     item('garage_cam_1', 'smart_camera', '车库广角安防云台', 'villa_garage', onWall('W_GARAGE_N', 'villa_garage', 'center', 0, { elevation: 2380 })),
-
-    // 15. 户外木露台
     item('terrace_dining_table', 'outdoor_dining_table', '户外 6 人防腐木餐桌', 'villa_terrace', atWorld(10850, 2650, 0), [2100, 980, 750]),
     item('terrace_chair_n1', 'dining_chair', '露台餐椅', 'villa_terrace', atWorld(10250, 2000, 0)),
     item('terrace_chair_n2', 'dining_chair', '露台餐椅', 'villa_terrace', atWorld(10850, 2000, 0)),
@@ -116,14 +105,10 @@ export const VILLA_GARAGE_180_PLAN: FloorPlanSpec = {
     item('terrace_coffee_table', 'outdoor_table_round', '露台休闲圆茶几', 'villa_terrace', atWorld(13250, 2550, 0), [720, 720, 480]),
     item('terrace_plant_nw', 'courtyard_tree', '露台庭院景观乔木', 'villa_terrace', atWorld(8250, 780, 0), [1200, 1200, 2650]),
     item('terrace_lounger', 'patio_lounge_chair', '露台 LC4 休闲躺椅', 'villa_terrace', atWorld(8500, 2920, 0), [660, 1840, 850]),
-
-    // 14. 入户门廊 & 1. 玄关
     item('porch_doorbell', 'smart_doorbell', '入户可视智能门铃', 'villa_porch', onWall('W_EXT_S_ENTRY', 'villa_porch', 'opening_latch', 220, { openingId: 'D_ENTRY' })),
     item('entry_cabinet_main', 'entry_cabinet', '玄关通顶收纳柜', 'villa_entry', onWall('W_ENTRY_E', 'villa_entry', 'center', 0), [2200, 420, 2400]),
     item('entry_shoe_bench', 'shoe_bench', '玄关软包换鞋凳', 'villa_entry', onWall('W_GARAGE_E', 'villa_entry', 'end', 920), [1050, 420, 460]),
     item('entry_smart_panel', 'smart_panel_10', '玄关人车家中控屏', 'villa_entry', onWall('W_GARAGE_E', 'villa_entry', 'opening_latch', 240, { openingId: 'D_GARAGE_ENTRY' })),
-
-    // 2. 客餐厨一体
     item('living_rug', 'rug_rect', '客厅编织大地毯', 'villa_living_dining', atWorld(12450, 7650, 0), [2800, 3600, 14]),
     item('living_sofa', 'sofa_l_shape', '客厅宽幅 L 型转角沙发', 'villa_living_dining', atWorld(14880, 7650, -90), [3200, 1750, 780]),
     item('living_coffee_table', 'coffee_table_round_set', '客厅双拼圆形岩板茶几', 'villa_living_dining', atWorld(11850, 7600, 0)),
@@ -144,8 +129,6 @@ export const VILLA_GARAGE_180_PLAN: FloorPlanSpec = {
     item('kitchen_base_s_corner', 'kitchen_base_cabinet', '厨房南侧转角连贯地柜', 'villa_living_dining', onWall('W_EXT_S_KITCHEN', 'villa_living_dining', 'end', 920), [1680, 600, 860]),
     item('kitchen_sink', 'kitchen_sink_cabinet', '窗下台下盆水槽柜', 'villa_living_dining', onWall('W_EXT_S_KITCHEN', 'villa_living_dining', 'end', 2564), [1600, 600, 860]),
     item('kitchen_base_s_east', 'kitchen_base_cabinet', '厨房东侧备餐地柜', 'villa_living_dining', onWall('W_EXT_S_KITCHEN', 'villa_living_dining', 'end', 3968), [1200, 600, 860]),
-
-    // 6. 主卫 & 4. 客卫 & 5. 洗衣房 & 7. 设备锅炉间
     item('mbath_bathtub', 'bathtub', '主卫嵌入式豪华浴缸', 'villa_master_bath', atWorld(5180, 11320, 90), [1850, 860, 580], { style: 'alcove' }),
     item('mbath_vanity', 'double_vanity', '主卫双盆双镜岩板浴室柜', 'villa_master_bath', onWall('W_GARAGE_N', 'villa_master_bath', 'start', 3750), [1500, 560, 1850]),
     item('mbath_toilet', 'toilet_standard', '主卫智能马桶', 'villa_master_bath', onWall('W_BOILER_E', 'villa_master_bath', 'start', 920)),
@@ -153,8 +136,6 @@ export const VILLA_GARAGE_180_PLAN: FloorPlanSpec = {
     item('laundry_washer', 'washer_dryer', '洗衣房热泵洗烘一体机', 'villa_laundry', onWall('W_LAUNDRY_S', 'villa_laundry', 'center', 0)),
     item('utility_boiler', 'wall_boiler', '设备间冷凝采暖壁挂锅炉', 'villa_utility', onWall('W_BEDS_S', 'villa_utility', 'start', 1450)),
     item('utility_sink', 'bathroom_vanity', '设备间家政洗手盆', 'villa_utility', onWall('W_EXT_W', 'villa_utility', 'start', 8650), [720, 460, 830]),
-
-    // 9. 主卧 & 8. 南次卧 & 12. 北次卧 & 11. 衣帽间 & 3. 门厅网络
     item('master_bed', 'bed_master_king', '主卧豪华拉扣 King 大床', 'villa_master_bed', onWall('W_EXT_W', 'villa_master_bed', 'end', 2250), [1950, 2200, 1320]),
     item('master_nightstand_n', 'nightstand', '主卧床头柜', 'villa_master_bed', relTo('master_bed', 'left', 60)),
     item('master_desk', 'desk_study', '主卧临窗书桌', 'villa_master_bed', onWall('W_EXT_W', 'villa_master_bed', 'end', 4750), [1200, 560, 750]),

@@ -1,16 +1,11 @@
 import type { FloorPlanSpec } from '../core/types';
 import { atWorld, door, item, onWall, rect, relTo, room, wall, win } from './planHelpers';
 
-/**
- * 示范户型 2：一室一厅「场景套组（Zones）」极简 AI 驱动示例（8.2m × 6.2m）
- * 展示未来识图 AI 只需调用 5 个标准房间套组 + 少量门口点位，即可零坐标自动生成整套 3D 布置图。
- */
 export const COMPACT_PRESET_APT_PLAN: FloorPlanSpec = {
   meta: {
     id: 'compact_preset_1br',
     name: '套组驱动示范 · 8.2m×6.2m 一室一厅',
-    description:
-      '演示 AI 通过调用 5 个标准场景套组（Zones）一键布置整屋：无需手算任何家具坐标，全部由空间锚点引擎与国标库自动展开。',
+    description: '演示 AI 通过调用 5 个标准场景套组（Zones）一键布置整屋：无需手算任何家具坐标，全部由空间锚点引擎与国标库自动展开。',
     unit: 'mm',
   },
   walls: [
