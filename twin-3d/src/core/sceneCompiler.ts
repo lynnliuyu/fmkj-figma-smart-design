@@ -9,6 +9,10 @@ import {
   type MepGlbAssetMapping, type MepGlbInstancerController, type MepGlbInstancingStats, type PendingMepGlbInstance,
 } from './mepGlbInstancer';
 import { disposeObjectGeometries, mm, type EmbeddedStripZone } from './geometryUtils';
+import {
+  applyFixtureDiffuserStates, rebindGlbWarmGlowDiffusers,
+  type FixtureDiffuserEntry, type FixtureSyncSnapshot,
+} from './fixtureLightingSync';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from './meshMerge';
 export { enforceIndoorFurnitureSafetyNet } from './furniturePlacementGuard';
 import { enhanceGarageDoubleBayItems } from './garageAutoBay';
@@ -204,7 +208,6 @@ const WARDROBE_CABINET_IDS = new Set(['wardrobe', 'wardrobe_l_corner']);
 const WOOD_CABINET_IDS = new Set(['tv_console', 'bathroom_vanity', 'double_vanity', 'sideboard']);
 const CABINET_ASSET_IDS = new Set([...KITCHEN_CABINET_IDS, ...WARDROBE_CABINET_IDS, ...WOOD_CABINET_IDS, 'entry_cabinet', 'bookshelf', 'mirror_cabinet']);
 
-const fixtureKelvinToHex = (k: number) => (k <= 2900 ? 0xffcf92 : k <= 3900 ? 0xffe6c2 : 0xf7f6f2);
 const embeddedStripKelvinToHex = (k: number) => (k <= 2850 ? 0xffb866 : k <= 3350 ? 0xffcb82 : k <= 4000 ? 0xffe1b4 : 0xf1f5f9);
 
 export function classifyAssetMaterialGroup(asset: AssetDefinition): AssetMaterialGroup {
@@ -212,7 +215,6 @@ export function classifyAssetMaterialGroup(asset: AssetDefinition): AssetMateria
   return CABINET_ASSET_IDS.has(asset.id) ? 'cabinet' : 'furniture';
 }
 
-interface FixtureDiffuserEntry { itemId: string; roomId: string; material: THREE.MeshStandardMaterial; }
 interface EmbeddedLightStripEntry { itemId: string; zone: EmbeddedStripZone | 'ceiling_cove'; stripId?: string; material: THREE.MeshStandardMaterial; }
 interface EmbeddedHardwareMats { housing: THREE.MeshStandardMaterial; showcaseFrame: THREE.MeshStandardMaterial; }
 
@@ -702,6 +704,7 @@ export function buildThreeFloorPlan(
   };
 
   let lastFixtureSyncKey = '', lastStripSyncKey = '';
+  let lastFixtureSyncArgs: FixtureSyncSnapshot | null = null;
   const fixtureRoomAccum = new Map<string, { count: number; sumB: number; sumK: number }>();
   const stripByZoneCache = new Map<string, EmbeddedLightStripStateSample>();
   const stripByIdCache = new Map<string, EmbeddedLightStripStateSample>();
@@ -923,6 +926,10 @@ export function buildThreeFloorPlan(
           if (task.mapping.materialMode === 'white_sculpture') {
             applyCategoryMaterialTheme(glbGroup, task.resolved, materials, fixtureDiffusers, embeddedStrips, embeddedHardwareMats, sharedEmbeddedZoneMats, sharedPointStripMats);
           }
+          if (rebindGlbWarmGlowDiffusers(fixtureDiffusers, task.resolved.spec.id, task.resolved.spec.roomId ?? '', glbGroup) && lastFixtureSyncArgs) {
+            lastFixtureSyncKey = '';
+            applyFixtureDiffuserStates(fixtureDiffusers, fixtureRoomAccum, lastFixtureSyncArgs.lights, lastFixtureSyncArgs.theme, lastFixtureSyncArgs.mepHighlight);
+          }
           const wasBatched = settledBatchActive;
           if (settledBatchGroup) { clearSubBatchSlot(root, openingsSlot); disposeMainSettledBatch(); }
           disposeOwnedResources(task.proceduralModel);
@@ -972,33 +979,12 @@ export function buildThreeFloorPlan(
     setLightingDesignMode(mode) { if (lightingDesignMode === mode) return; clearSettledBatch(); lightingDesignMode = mode; applyVisibility(); },
     setAcDesignMode(mode) { if (acDesignMode === mode) return; clearSettledBatch(); acDesignMode = mode; applyVisibility(); },
     syncFixtureLights(lights, theme, mepHighlight) {
+      lastFixtureSyncArgs = { lights, theme, mepHighlight };
       let sig = `${theme}|${+mepHighlight}`;
       for (const l of lights) if (l.on) sig += `|${l.roomId}:${l.brightness}:${l.kelvin}`;
       if (sig === lastFixtureSyncKey) return;
       lastFixtureSyncKey = sig;
-
-      fixtureRoomAccum.clear();
-      for (const l of lights) {
-        if (!l.on) continue;
-        let acc = fixtureRoomAccum.get(l.roomId);
-        if (!acc) fixtureRoomAccum.set(l.roomId, (acc = { count: 0, sumB: 0, sumK: 0 }));
-        acc.count += 1; acc.sumB += Math.max(10, Math.min(100, l.brightness)); acc.sumK += l.kelvin;
-      }
-      const isNight = theme === 'night', themeGain = isNight ? 0.78 : theme === 'sunset' ? 0.56 : 0.32;
-      for (const entry of fixtureDiffusers) {
-        const mat = entry.material;
-        if (mepHighlight) {
-          mat.color.setHex(0x38bdf8); mat.emissive.setHex(0x0284c7); mat.emissiveIntensity = 0.68; mat.opacity = 0.85;
-          continue;
-        }
-        const stats = fixtureRoomAccum.get(entry.roomId);
-        if (stats && stats.count > 0) {
-          const factor = stats.sumB / stats.count / 100, kHex = fixtureKelvinToHex(stats.sumK / stats.count);
-          mat.color.setHex(kHex); mat.emissive.setHex(kHex); mat.emissiveIntensity = (0.3 + 0.58 * factor) * themeGain; mat.opacity = 0.56 + 0.2 * factor;
-        } else {
-          mat.color.setHex(isNight ? 0xb4b6bc : 0xdadce0); mat.emissive.setHex(0x000000); mat.emissiveIntensity = 0; mat.opacity = isNight ? 0.34 : 0.42;
-        }
-      }
+      applyFixtureDiffuserStates(fixtureDiffusers, fixtureRoomAccum, lights, theme, mepHighlight);
     },
     syncEmbeddedLightStrips(strips, theme) {
       let sig = theme;

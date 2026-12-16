@@ -275,6 +275,25 @@ function tuneAutomotiveMaterial(
   const rawName = rawMat.name || '';
   const name = rawName.toLowerCase();
   const targetSide = doubleSided ? THREE.DoubleSide : THREE.FrontSide;
+  const isWarmGlow = name.includes('warm_glow');
+  if (isWarmGlow && rawMat instanceof THREE.MeshStandardMaterial) {
+    const glowClone = rawMat.clone();
+    if (doubleSided !== undefined) glowClone.side = targetSide;
+    glowClone.shadowSide = THREE.FrontSide;
+    glowClone.transparent = false;
+    glowClone.opacity = 1.0;
+    glowClone.depthWrite = true;
+    glowClone.emissiveIntensity = Math.max(glowClone.emissiveIntensity ?? 1.4, 1.4);
+    glowClone.envMapIntensity = Math.max(glowClone.envMapIntensity ?? 0.65, 0.65);
+    glowClone.userData.dynamicEmissive = true;
+    glowClone.userData.isWarmGlowDiffuser = true;
+    glowClone.userData.glbPreservedMultiMaterial = true;
+    glowClone.userData.sharedCachedMaterial = false;
+    glowClone.needsUpdate = true;
+    recordedOwned.add(glowClone);
+    ownedMaterials.push(glowClone);
+    return glowClone;
+  }
   const isPerCarDynamicOrPainted = name.includes('carbody') || name.includes('carheadlight') || name.includes('cartaillight');
   const effectiveKey = isPerCarDynamicOrPainted ? preserveCacheKey : `shared_auto_${name}_${targetSide}`;
   let byKey = preserveMaterialCache.get(rawMat);
@@ -404,8 +423,10 @@ export function applyGlbMaterialMode(
       }
       const assignedMats = Array.isArray(child.material) ? child.material : [child.material];
       const isTranslucent = assignedMats.some((m) => Boolean(m && (m.transparent || m.opacity < 0.98)));
-      child.castShadow = castShadow && !isTranslucent;
-      child.receiveShadow = !isTranslucent;
+      const isWarmGlow = assignedMats.some((m) => Boolean(m?.userData?.isWarmGlowDiffuser));
+      child.castShadow = castShadow && !isTranslucent && !isWarmGlow;
+      child.receiveShadow = !isTranslucent && !isWarmGlow;
+      if (isWarmGlow) child.userData.keepUnmerged = true;
       preservedPbrMeshCount += 1;
     });
     return { preservedPbrMeshCount, slotAssignedMeshCount, mode, ownedMaterials };
@@ -839,17 +860,15 @@ const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.from
   glbSpec('car_sedan', undefined, true, true, { materialMode: 'preserve', doubleSided: false }),
   glbSpec('ev_charger_wallbox', 'brushed_metal', true, false),
   glbSpec('smart_camera', 'brushed_metal', true, false),
-  ...(['bed_guest_minimal', 'bed_single', 'sofa_3seat'] as const).map((id) => glbSpec(id, 'fabric_sofa', false, true)),
+  ...(['bed_guest_minimal', 'bed_single'] as const).map((id) => glbSpec(id, 'fabric_sofa', false, true)),
   ...(['bed_bench', 'shoe_bench'] as const).map((id) => glbSpec(id, 'fabric_sofa', true, true)),
   ...(['bathtub', 'bathroom_vanity', 'double_vanity'] as const).map((id) => glbSpec(id, 'ceramic', false, true, { materialMode: 'preserve' })),
   glbSpec('mirror_cabinet', 'ceramic', false, false, { materialMode: 'preserve' }),
   glbSpec('wall_boiler', 'ceramic', true, false),
   ...(['wardrobe', 'wardrobe_l_corner'] as const).map((id) => glbSpec(id, undefined, false, true, { materialMode: 'preserve' })),
-  ...(['sideboard', 'entry_cabinet', 'bookshelf', 'kitchen_island', 'outdoor_dining_table'] as const).map((id) => glbSpec(id, 'warm_wood', false, true)),
+  ...(['entry_cabinet', 'bookshelf', 'kitchen_island', 'outdoor_dining_table'] as const).map((id) => glbSpec(id, 'warm_wood', false, true)),
   ...(['dining_table_round', 'tea_table', 'dressing_table', 'outdoor_armchair', 'outdoor_table_round', 'patio_lounge_chair'] as const).map((id) => glbSpec(id, 'warm_wood', true, true)),
   glbSpec('bar_stool', 'brushed_metal', true, true),
-  glbSpec('floor_lamp', 'brushed_metal', true, true),
-  glbSpec('pendant_light', 'brushed_metal', true, false),
   glbSpec('courtyard_tree', 'foliage', true, false),
 ]);
 
@@ -881,6 +900,12 @@ export const BLENDER_PACK_EXTERNAL_GLB_OVERRIDES: Record<string, GlbAssetMapping
   externalBlenderPackGlbSpec('coffee_table_rect', false, true, { scaleRefNodeName: 'Body' }),
   externalBlenderPackGlbSpec('tv_console', false, true),
   externalBlenderPackGlbSpec('dining_table', false, true, { autoAlignLongAxis: true }),
+  // Issue #711: 5 款高频软装与灯具 DeepSeek 展厅级精模 Batch 2（外置按需加载，preserve 完整 PBR+AO+Warm_Glow）
+  externalBlenderPackGlbSpec('dining_chair', true, true),
+  externalBlenderPackGlbSpec('sofa_3seat', false, true),
+  externalBlenderPackGlbSpec('sideboard', false, true),
+  externalBlenderPackGlbSpec('pendant_light', true, false),
+  externalBlenderPackGlbSpec('floor_lamp', true, true),
 ]);
 
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {
