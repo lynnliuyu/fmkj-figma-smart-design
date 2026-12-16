@@ -106,10 +106,11 @@ export function recomputeTelemetry(state: SmartHomeState): SmartHomeState {
     nextRooms[roomId] = { ...env, tempC, humidityPct };
   }
 
+  const roundedWatts = Math.round(watts * 10) / 10;
   return {
     ...state, floorHeating: nextFloorHeating,
     security: { ...state.security, activeAlert }, rooms: nextRooms,
-    totalPowerW: watts, todayEnergyKwh: Number((6.2 + Number(((watts / 1000) * 1.35).toFixed(1))).toFixed(1)),
+    totalPowerW: roundedWatts, todayEnergyKwh: Number((6.2 + Number(((roundedWatts / 1000) * 1.35).toFixed(1))).toFixed(1)),
   };
 }
 

@@ -39,7 +39,7 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     sanitaryCeramic: 0xb6b2aa, sanitaryMetal: 0x9c9ea4, fridgeBody: 0x63666d, fridgeTrim: 0x32353b,
     applianceMist: 0x33373f, applianceGunmetal: 0x1e2127,
     bedFrame: 0x5c4f44, bedLinens: 0xbeb7ab, bedThrowMaster: 0x9b7556, bedThrowGuest: 0x867e74,
-    sofaFabric: 0x7b756d, sofaPillow: 0x9e7454, rugFabric: 0x7a736a, stoneCounter: 0xb4afa7,
+    sofaFabric: 0x7b756d, sofaPillow: 0x9e7454, rugFabric: 0xbcb3a4, stoneCounter: 0xb4afa7,
     woodLight: 0x9a846c, woodWalnut: 0x6a5342,
     cabinet: 0x4b4c50, cabinetKitchen: 0x45484e, cabinetWardrobe: 0x565452, cabinetWood: 0x4d4a46, cabinetAccent: 0x38393e,
     furniture: 0x7c7974, furnitureSoft: 0x84817b, furnitureAccent: 0x545350, plant: 0x4f5c4e,
@@ -69,7 +69,7 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     sanitaryCeramic: 0xf9f8f4, sanitaryMetal: 0xd5d8dc, fridgeBody: 0xc1c4c8, fridgeTrim: 0x62656b,
     applianceMist: 0xd5d9de, applianceGunmetal: 0x5f636b,
     bedFrame: 0xa5a09a, bedLinens: 0xf8f5ef, bedThrowMaster: 0xb6b0a6, bedThrowGuest: 0xa4aaa7,
-    sofaFabric: 0xedeae3, sofaPillow: 0xaea99f, rugFabric: 0xa29f99, stoneCounter: 0xf1eee7,
+    sofaFabric: 0xedeae3, sofaPillow: 0xaea99f, rugFabric: 0xbdb7ac, stoneCounter: 0xf1eee7,
     woodLight: 0xccc6bc, woodWalnut: 0x827d75,
     cabinet: 0x969592, cabinetKitchen: 0x8e9197, cabinetWardrobe: 0xa6a29c, cabinetWood: 0x948f88, cabinetAccent: 0x7e7e80,
     furniture: 0xd6d3cc, furnitureSoft: 0xdfdcd5, furnitureAccent: 0x94918c, plant: 0x81917f,
@@ -488,6 +488,8 @@ export function createWhiteModelMaterials(
   attachFloorCyclesLightmapShader(floorMat, cyclesLightmapUniforms);
   attachFloorCyclesLightmapShader(floorWoodMat, cyclesLightmapUniforms);
   attachFloorCyclesLightmapShader(floorWetMat, cyclesLightmapUniforms);
+  const rugFabricMat = makeSoft(p.rugFabric, 0.95, 0.94, 0);
+  attachFloorCyclesLightmapShader(rugFabricMat, cyclesLightmapUniforms);
   const floorGarageMat = makeFloorMat(p.floorGarage, 0.83, 0.04);
   const floorDeckMat = makeFloorMat(p.floorDeck, 0.64, 0.02);
   const floorPorchMat = makeFloorMat(p.floorPorch, 0.78, 0.03);
@@ -514,7 +516,7 @@ export function createWhiteModelMaterials(
     bedFrame: makeSoft(p.bedFrame, 0.84, 0.9), bedLinens: makeSoft(p.bedLinens, 0.86, 0.92),
     bedThrowMaster: makeSoft(p.bedThrowMaster, 0.88, 0.93), bedThrowGuest: makeSoft(p.bedThrowGuest, 0.88, 0.93),
     sofaFabric: makeSoft(p.sofaFabric, 0.88, 0.91), sofaPillow: makeSoft(p.sofaPillow, 0.86, 0.92),
-    rugFabric: makeSoft(p.rugFabric, 0.95, 0.94, 0), stoneCounter: stoneCounterMat,
+    rugFabric: rugFabricMat, stoneCounter: stoneCounterMat,
     woodWalnut: makeStd(p.woodWalnut, 0.58, 0.02), woodLight: makeStd(p.woodLight, 0.68, 0.01),
     cabinet: cabinetMat, cabinetKitchen: cabinetKitchenMat, cabinetWardrobe: cabinetWardrobeMat, cabinetWood: cabinetWoodMat, cabinetAccent: cabinetAccentMat,
     furniture: makeSoft(p.furniture, 0.62, 0.88, 0.02), furnitureSoft: makeSoft(p.furnitureSoft, 0.82, 0.91),

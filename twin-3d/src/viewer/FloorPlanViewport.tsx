@@ -837,11 +837,15 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       keyLight.color.lerp(solar.keyColor, lightAlpha);
       keyLight.intensity += (solar.keyIntensity + lightningFlash * 1.9 - keyLight.intensity) * lightAlpha;
 
+      const lmBlendNow = cyclesLightmapRef.current?.uniforms.uLmBlend.value ?? 0;
+      const lmHemiScale = 1 - lmBlendNow * 0.32;
+      const lmFillScale = 1 - lmBlendNow * 0.42;
+      const lmNightEnvScale = 1 - lmBlendNow * solar.indoorWarmBalance * 0.30;
       const isFreeWalkDark = isTourActive && tourRuntime?.getMode() === 'freewalk' && curState.smartState.lights.every((l) => !l.on || l.brightness <= 8);
       const sleepEnvScale = tourRuntime?.isSleepMoodActive() || isFreeWalkDark ? 0.34 : 1;
       hemi.color.lerp(solar.hemiSkyColor, lightAlpha); hemi.groundColor.lerp(solar.hemiGroundColor, lightAlpha);
-      hemi.intensity += (solar.hemiIntensity * sleepEnvScale + lightningFlash * 0.48 - hemi.intensity) * lightAlpha;
-      fillLight.color.lerp(solar.fillColor, lightAlpha); fillLight.intensity += (solar.fillIntensity - fillLight.intensity) * lightAlpha;
+      hemi.intensity += (solar.hemiIntensity * sleepEnvScale * lmHemiScale + lightningFlash * 0.48 - hemi.intensity) * lightAlpha;
+      fillLight.color.lerp(solar.fillColor, lightAlpha); fillLight.intensity += (solar.fillIntensity * lmFillScale - fillLight.intensity) * lightAlpha;
       fillLight.position.set(cx - solar.sunDir.x * span * 1.4, span * 0.9, cz + (0.86 - solar.sunDir.z * 1.4) * span);
       rimLight.color.lerp(solar.rimColor, lightAlpha); rimLight.intensity += (solar.rimIntensity - rimLight.intensity) * lightAlpha;
       rimLight.position.set(cx + solar.sunDir.z * span * 1.1, span * 0.65, cz - solar.sunDir.x * span * 1.5);
@@ -854,7 +858,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       studioBackdrop.update(solar, cx, cz, backdropOpacity, lightAlpha, elapsed);
       renderer.toneMappingExposure += (solar.exposure - renderer.toneMappingExposure) * lightAlpha;
       const continuousEnvTarget = Math.max(0.26 + (1 - solar.indoorWarmBalance) * 0.34, solar.envIntensity);
-      scene.environmentIntensity += (Math.min(resolveStudioEnvIntensity(curState.theme, solar.envIntensity), continuousEnvTarget) * sleepEnvScale - scene.environmentIntensity) * lightAlpha;
+      scene.environmentIntensity += (Math.min(resolveStudioEnvIntensity(curState.theme, solar.envIntensity), continuousEnvTarget) * sleepEnvScale * lmNightEnvScale - scene.environmentIntensity) * lightAlpha;
       if (curState.theme !== lastSyncedTheme || built !== lastSyncedBuiltRef) {
         lastSyncedTheme = curState.theme;
         built?.architecturalPolish.updateTheme(curState.theme);
@@ -889,7 +893,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         if (!smartFx.root.visible) smartFx.root.visible = true;
         const effectiveSmartState = holdDark && darkMorphSmartStateRef.current ? darkMorphSmartStateRef.current : curState.smartState;
         effectiveSmartStateForLm = effectiveSmartState;
-        smartFx.update(effectiveSmartState, dt, elapsed, curState.theme, cutWallIdsRef.current, solarBeamCtx, curState.showWifiCoverage, undefined, { holdDark, freezePointLightShadows: isMorphRunning });
+        smartFx.update(effectiveSmartState, dt, elapsed, curState.theme, cutWallIdsRef.current, solarBeamCtx, curState.showWifiCoverage, undefined, {
+          holdDark,
+          freezePointLightShadows: isMorphRunning,
+          cyclesLightmapBlend: lmBlendNow,
+        });
         if (smartFx.consumeShadowDirty?.()) shadowsDirtyRef.current = true;
         syncBuiltLive(effectiveSmartState);
         const allowLateFx = isTourActive || (!holdDark && (!isHeroScrub || smoothedHeroProgressRef.current >= 0.88));

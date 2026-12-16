@@ -19,7 +19,7 @@ import { createServer } from '../node_modules/vite/dist/node/index.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TWIN3D_ROOT = path.resolve(HERE, '..');
 const REPO_ROOT = path.resolve(TWIN3D_ROOT, '..');
-const DEFAULT_OUT_DIR = '/Users/noonebook/Desktop/noone/你的伙伴-eevee/.artifacts/2026-12-16/issue-728/export';
+const DEFAULT_OUT_DIR = '/Users/noonebook/Desktop/noone/你的伙伴-eevee/.artifacts/2026-12-16/issue-733/export';
 const OUT_DIR = path.resolve(process.argv[2] || DEFAULT_OUT_DIR);
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -397,6 +397,8 @@ const SKIP_OCCLUDER_IDS = new Set([
   'smart_panel_4', 'smart_panel_10', 'wifi_ac_router', 'wifi_ceiling_ap',
   'wifi_ap_panel', 'distribution_box', 'weak_current_box', 'ac_wall_indoor',
   'smart_camera',
+  // Issue #733: Exclude flat floor rugs from occluders so BakeTarget_Floor bakes true Cycles GI + sofa/table/bed soft shadows across rug footprints (runtime rugFabric samples lightmap_floor_{day,night,ao} in world XZ!)
+  'rug_rect', 'rug_round',
 ]);
 
 async function main() {
@@ -597,9 +599,14 @@ async function main() {
     furnitureRoot.name = 'Occluder_Furniture_All';
     let glbLoadedCount = 0;
     let proceduralCount = 0;
+    let skippedRugCount = 0;
 
     for (const resolved of compiled.resolvedItems) {
       const assetId = resolved.asset.id;
+      if (assetId === 'rug_rect' || assetId === 'rug_round') {
+        skippedRugCount++;
+        continue;
+      }
       if (SKIP_OCCLUDER_IDS.has(assetId)) continue;
       const mapping = GLB_ASSET_OVERRIDES[assetId];
       let model = null;
@@ -684,14 +691,15 @@ async function main() {
     const solarDay = computePhysicalSolarLighting(13.2, 'clear');
     const solarNight = computePhysicalSolarLighting(22.0, 'clear');
 
+    // Issue #733: Soft ambient ceiling bounce (reduced ~78% vs #728 so narrow-beam architectural spotlights drive crisp chiaroscuro & contact shadows)
     const roomDownlights = compiled.roomMetrics.map((rm) => {
       const room = compiled.spec.rooms.find((r) => r.id === rm.id);
       const isWet = Boolean(room?.isWetArea || room?.type === 'bathroom' || room?.type === 'kitchen');
       const isPrimary = room?.type === 'living' || room?.type === 'dining' || room?.type === 'master_bedroom';
-      const threePos = [mm(rm.centroidMm[0]), mm(rm.ceilingHeightMm) - 0.18, mm(rm.centroidMm[1])];
-      const kelvin = isWet ? 3800 : room?.type === 'study' ? 3500 : 3000;
-      const watts = Number((Math.max(14, rm.areaSqm * (isPrimary ? 4.2 : 3.4))).toFixed(1));
-      const sizeM = Number(Math.min(1.35, Math.max(0.55, Math.sqrt(rm.areaSqm) * 0.28)).toFixed(2));
+      const threePos = [mm(rm.centroidMm[0]), mm(rm.ceilingHeightMm) - 0.16, mm(rm.centroidMm[1])];
+      const kelvin = isWet ? 3800 : room?.type === 'study' ? 3500 : 2950;
+      const watts = Number((Math.max(3.5, rm.areaSqm * (isPrimary ? 0.92 : 0.78))).toFixed(1));
+      const sizeM = Number(Math.min(1.15, Math.max(0.5, Math.sqrt(rm.areaSqm) * 0.24)).toFixed(2));
       return {
         roomId: rm.id,
         roomName: rm.name,
@@ -703,7 +711,7 @@ async function main() {
         threePos: threePos.map((v) => Number(v.toFixed(4))),
         blenderPos: threeToBlenderPos(threePos),
         kelvin,
-        colorRgb: kelvin >= 3700 ? [1.0, 0.94, 0.85] : kelvin >= 3400 ? [1.0, 0.89, 0.74] : [1.0, 0.83, 0.62],
+        colorRgb: kelvin >= 3700 ? [1.0, 0.94, 0.85] : kelvin >= 3400 ? [1.0, 0.89, 0.74] : [1.0, 0.82, 0.58],
         watts,
         areaSizeM: sizeM,
         polygonThreeM: (room?.polygon || []).map(([x, y]) => [Number(mm(x).toFixed(4)), Number(mm(y).toFixed(4))]),
@@ -713,26 +721,71 @@ async function main() {
       };
     });
 
-    // Architectural warm accent strips matching smartArchLightingFx3D.ts (living cove, master bed headboard, TV backdrop, kitchen under-cabinet, entry art wash)
+    // Issue #733: Real architectural 22°-48° deep-cup recessed spotlights (Blender SPOT lights) for dramatic chiaroscuro,
+    // rug/furniture soft contact shadows, and authentic parabolic IES wall-wash scallops ("洗墙小山丘")!
+    const spotlights = [
+      // Living room north gallery wall scallops (W_MASTER_S inner face z=3.675, Morandi painting centered at [8.22, 1.56, 3.69])
+      { id: 'spot_living_wall_scallop_w', roomId: 'living_room', role: 'wall_wash', threePos: [7.32, 2.66, 4.02], threeTarget: [7.32, 1.42, 3.68], spotSizeDeg: 38, spotBlend: 0.62, radiusM: 0.045, kelvin: 2900, watts: 46 },
+      { id: 'spot_living_art_hero', roomId: 'living_room', role: 'art_accent', threePos: [8.22, 2.66, 4.02], threeTarget: [8.22, 1.52, 3.68], spotSizeDeg: 32, spotBlend: 0.55, radiusM: 0.042, kelvin: 2950, watts: 68 },
+      { id: 'spot_living_wall_scallop_e', roomId: 'living_room', role: 'wall_wash', threePos: [9.18, 2.66, 4.02], threeTarget: [9.18, 1.42, 3.68], spotSizeDeg: 38, spotBlend: 0.62, radiusM: 0.045, kelvin: 2900, watts: 46 },
+      { id: 'spot_living_wall_scallop_far_e', roomId: 'living_room', role: 'wall_wash', threePos: [10.02, 2.66, 4.02], threeTarget: [10.02, 1.42, 3.68], spotSizeDeg: 38, spotBlend: 0.62, radiusM: 0.045, kelvin: 2900, watts: 40 },
+      // Living room round rug + curved sofa + coffee table hero focal pools (cast crisp Cycles contact shadows onto round rug!)
+      { id: 'spot_living_coffee_hero', roomId: 'living_room', role: 'focal_downlight', threePos: [8.32, 2.68, 5.55], threeTarget: [8.32, 0.0, 5.62], spotSizeDeg: 32, spotBlend: 0.56, radiusM: 0.045, kelvin: 2900, watts: 120 },
+      { id: 'spot_living_sofa_graze', roomId: 'living_room', role: 'focal_downlight', threePos: [9.28, 2.68, 4.68], threeTarget: [9.25, 0.35, 4.30], spotSizeDeg: 34, spotBlend: 0.62, radiusM: 0.055, kelvin: 2800, watts: 64 },
+      { id: 'spot_living_lounge_w', roomId: 'living_room', role: 'focal_downlight', threePos: [7.18, 2.68, 5.22], threeTarget: [7.12, 0.25, 5.15], spotSizeDeg: 34, spotBlend: 0.62, radiusM: 0.055, kelvin: 2850, watts: 52 },
+      // Dining room table focus + gallery wall scallop west of D_MASTER
+      { id: 'spot_dining_table_w', roomId: 'dining_room', role: 'focal_downlight', threePos: [4.45, 2.68, 5.05], threeTarget: [4.45, 0.0, 5.05], spotSizeDeg: 34, spotBlend: 0.56, radiusM: 0.05, kelvin: 2900, watts: 76 },
+      { id: 'spot_dining_table_e', roomId: 'dining_room', role: 'focal_downlight', threePos: [5.85, 2.68, 5.05], threeTarget: [5.85, 0.0, 5.05], spotSizeDeg: 34, spotBlend: 0.56, radiusM: 0.05, kelvin: 2900, watts: 80 },
+      { id: 'spot_dining_wall_scallop', roomId: 'dining_room', role: 'wall_wash', threePos: [5.22, 2.66, 4.02], threeTarget: [5.22, 1.42, 3.68], spotSizeDeg: 36, spotBlend: 0.60, radiusM: 0.045, kelvin: 2900, watts: 42 },
+      // Master bedroom intimate bedside pins + foot-of-bed rug grazing + closet wash
+      { id: 'spot_master_bedside_w', roomId: 'master_bedroom', role: 'focal_downlight', threePos: [7.35, 2.66, 0.68], threeTarget: [7.35, 0.45, 0.52], spotSizeDeg: 28, spotBlend: 0.58, radiusM: 0.045, kelvin: 2700, watts: 46 },
+      { id: 'spot_master_bedside_e', roomId: 'master_bedroom', role: 'focal_downlight', threePos: [10.00, 2.66, 0.68], threeTarget: [10.00, 0.45, 0.52], spotSizeDeg: 28, spotBlend: 0.58, radiusM: 0.045, kelvin: 2700, watts: 46 },
+      { id: 'spot_master_foot_rug', roomId: 'master_bedroom', role: 'focal_downlight', threePos: [8.68, 2.68, 2.52], threeTarget: [8.68, 0.0, 2.15], spotSizeDeg: 40, spotBlend: 0.64, radiusM: 0.055, kelvin: 2800, watts: 58 },
+      { id: 'spot_master_closet', roomId: 'master_bedroom', role: 'focal_downlight', threePos: [6.00, 2.66, 2.82], threeTarget: [5.85, 0.4, 2.85], spotSizeDeg: 42, spotBlend: 0.62, radiusM: 0.055, kelvin: 3000, watts: 38 },
+      // Entrance museum pin-spot on ceramic vase + gallery wall artwork scallop
+      { id: 'spot_entry_pedestal_pin', roomId: 'entrance_art', role: 'art_accent', threePos: [5.12, 2.68, 8.38], threeTarget: [5.12, 0.55, 8.45], spotSizeDeg: 24, spotBlend: 0.52, radiusM: 0.04, kelvin: 3000, watts: 72 },
+      { id: 'spot_entry_art_wall', roomId: 'entrance_art', role: 'wall_wash', threePos: [6.48, 2.66, 8.22], threeTarget: [6.86, 1.48, 8.22], spotSizeDeg: 34, spotBlend: 0.58, radiusM: 0.045, kelvin: 2950, watts: 48 },
+      { id: 'spot_entry_door', roomId: 'entrance_art', role: 'focal_downlight', threePos: [4.25, 2.68, 8.10], threeTarget: [4.25, 0.0, 8.10], spotSizeDeg: 42, spotBlend: 0.64, radiusM: 0.055, kelvin: 3000, watts: 36 },
+      // Multifunction study twin desk spotlights + raised floor pool
+      { id: 'spot_study_desk_w', roomId: 'multifunction_room', role: 'focal_downlight', threePos: [7.95, 2.66, 7.82], threeTarget: [7.95, 0.75, 7.62], spotSizeDeg: 32, spotBlend: 0.56, radiusM: 0.048, kelvin: 3400, watts: 58 },
+      { id: 'spot_study_desk_e', roomId: 'multifunction_room', role: 'focal_downlight', threePos: [9.15, 2.66, 7.82], threeTarget: [9.15, 0.75, 7.62], spotSizeDeg: 32, spotBlend: 0.56, radiusM: 0.048, kelvin: 3400, watts: 58 },
+      { id: 'spot_study_floor', roomId: 'multifunction_room', role: 'focal_downlight', threePos: [8.80, 2.68, 9.25], threeTarget: [8.80, 0.15, 9.25], spotSizeDeg: 42, spotBlend: 0.65, radiusM: 0.055, kelvin: 3200, watts: 42 },
+      // Kitchen twin task spots (ceiling 2.40m)
+      { id: 'spot_kitchen_n', roomId: 'kitchen', role: 'focal_downlight', threePos: [1.55, 2.28, 4.45], threeTarget: [1.55, 0.85, 4.10], spotSizeDeg: 46, spotBlend: 0.62, radiusM: 0.055, kelvin: 3800, watts: 46 },
+      { id: 'spot_kitchen_s', roomId: 'kitchen', role: 'focal_downlight', threePos: [1.65, 2.28, 5.95], threeTarget: [1.65, 0.85, 6.20], spotSizeDeg: 46, spotBlend: 0.62, radiusM: 0.055, kelvin: 3800, watts: 48 },
+      // Bedroom 2 bed/rug spot + desk spot
+      { id: 'spot_bed2_center', roomId: 'bedroom_2', role: 'focal_downlight', threePos: [1.75, 2.66, 1.92], threeTarget: [1.75, 0.15, 1.92], spotSizeDeg: 44, spotBlend: 0.64, radiusM: 0.055, kelvin: 2900, watts: 58 },
+      { id: 'spot_bed2_desk', roomId: 'bedroom_2', role: 'focal_downlight', threePos: [0.85, 2.66, 2.70], threeTarget: [0.55, 0.75, 2.65], spotSizeDeg: 34, spotBlend: 0.58, radiusM: 0.045, kelvin: 3300, watts: 36 },
+      // Baths & homemaking
+      { id: 'spot_pbath', roomId: 'public_bath', role: 'focal_downlight', threePos: [3.98, 2.28, 1.45], threeTarget: [3.98, 0.4, 1.45], spotSizeDeg: 50, spotBlend: 0.65, radiusM: 0.055, kelvin: 3800, watts: 38 },
+      { id: 'spot_mbath', roomId: 'master_bath', role: 'focal_downlight', threePos: [5.75, 2.28, 1.15], threeTarget: [5.75, 0.4, 1.15], spotSizeDeg: 50, spotBlend: 0.65, radiusM: 0.055, kelvin: 3800, watts: 42 },
+      { id: 'spot_homemaking', roomId: 'homemaking_cloak', role: 'focal_downlight', threePos: [1.95, 2.28, 7.65], threeTarget: [1.95, 0.4, 7.65], spotSizeDeg: 52, spotBlend: 0.65, radiusM: 0.055, kelvin: 3600, watts: 38 },
+    ].map((s) => ({
+      ...s,
+      blenderPos: threeToBlenderPos(s.threePos),
+      blenderTarget: threeToBlenderPos(s.threeTarget),
+      colorRgb: s.kelvin >= 3700 ? [1.0, 0.94, 0.85] : s.kelvin >= 3300 ? [1.0, 0.89, 0.74] : s.kelvin >= 2900 ? [1.0, 0.82, 0.58] : [1.0, 0.76, 0.48],
+    }));
+
+    // Architectural warm accent strips positioned cleanly clear of walls/TV/wardrobes
     const accentStrips = [
-      { id: 'cove_living_north', roomId: 'living_room', threeStart: [6.85, 2.52, 3.72], threeEnd: [10.45, 2.52, 3.72], kelvin: 3000, watts: 26 },
-      { id: 'cove_dining_north', roomId: 'dining_room', threeStart: [4.85, 2.52, 3.72], threeEnd: [6.65, 2.52, 3.72], kelvin: 3000, watts: 18 },
-      { id: 'tv_backdrop_living', roomId: 'living_room', threeStart: [7.25, 1.35, 7.02], threeEnd: [9.75, 1.35, 7.02], kelvin: 2900, watts: 24 },
-      { id: 'master_headboard_glow', roomId: 'master_bedroom', threeStart: [7.65, 1.40, 0.25], threeEnd: [9.70, 1.40, 0.25], kelvin: 2700, watts: 22 },
-      { id: 'master_wardrobe_wash', roomId: 'master_bedroom', threeStart: [7.10, 1.85, 2.95], threeEnd: [10.20, 1.85, 2.95], kelvin: 3000, watts: 20 },
-      { id: 'bed2_headboard_glow', roomId: 'bedroom_2', threeStart: [0.35, 1.15, 0.25], threeEnd: [1.75, 1.15, 0.25], kelvin: 2800, watts: 14 },
-      { id: 'entry_art_spotlight', roomId: 'entrance_art', threeStart: [5.12, 2.45, 8.45], threeEnd: [5.12, 2.45, 8.45], kelvin: 3000, watts: 18 },
-      { id: 'multi_desk_wash', roomId: 'multifunction_room', threeStart: [7.30, 1.65, 7.35], threeEnd: [9.70, 1.65, 7.35], kelvin: 3400, watts: 18 },
+      { id: 'cove_living_north', roomId: 'living_room', threeStart: [6.85, 2.52, 3.80], threeEnd: [10.45, 2.52, 3.80], kelvin: 2950, watts: 18 },
+      { id: 'cove_dining_north', roomId: 'dining_room', threeStart: [4.85, 2.52, 3.80], threeEnd: [6.65, 2.52, 3.80], kelvin: 2950, watts: 14 },
+      { id: 'tv_backdrop_living', roomId: 'living_room', threeStart: [7.25, 1.35, 6.94], threeEnd: [9.75, 1.35, 6.94], kelvin: 2850, watts: 20 },
+      { id: 'master_headboard_glow', roomId: 'master_bedroom', threeStart: [7.65, 1.42, 0.30], threeEnd: [9.70, 1.42, 0.30], kelvin: 2700, watts: 22 },
+      { id: 'master_wardrobe_wash', roomId: 'master_bedroom', threeStart: [7.10, 1.85, 2.84], threeEnd: [10.20, 1.85, 2.84], kelvin: 2950, watts: 16 },
+      { id: 'bed2_headboard_glow', roomId: 'bedroom_2', threeStart: [0.35, 1.15, 0.30], threeEnd: [1.75, 1.15, 0.30], kelvin: 2800, watts: 14 },
+      { id: 'multi_desk_wash', roomId: 'multifunction_room', threeStart: [7.30, 1.65, 7.38], threeEnd: [9.70, 1.65, 7.38], kelvin: 3400, watts: 14 },
     ].map((s) => ({
       ...s,
       blenderStart: threeToBlenderPos(s.threeStart),
       blenderEnd: threeToBlenderPos(s.threeEnd),
-      colorRgb: s.kelvin <= 2850 ? [1.0, 0.78, 0.52] : s.kelvin <= 3100 ? [1.0, 0.84, 0.62] : [1.0, 0.90, 0.74],
+      colorRgb: s.kelvin <= 2850 ? [1.0, 0.78, 0.50] : s.kelvin <= 3100 ? [1.0, 0.83, 0.58] : [1.0, 0.90, 0.74],
     }));
 
     const manifest = {
-      schemaVersion: 1,
-      issue: 728,
+      schemaVersion: 2,
+      issue: 733,
       planId: 'reference_residence_110',
       generatedAt: new Date().toISOString(),
       glbFile: 'reference_residence_110_bake_scene.glb',
@@ -742,6 +795,8 @@ async function main() {
         wallTriangles: mergedWallsGeo.getAttribute('position').count / 3,
         furnitureGlbOccluders: glbLoadedCount,
         furnitureProceduralOccluders: proceduralCount,
+        skippedRugOccluders: skippedRugCount,
+        spotlightCount: spotlights.length,
         wallAtlasRectCount: wallAtlas.rects.length,
         wallAtlasPxPerMeter: wallAtlas.pxPerMeter,
       },
@@ -753,7 +808,7 @@ async function main() {
         bakeUvAttribute: 'TEXCOORD_1',
         blenderUvLayerIndex: 1,
         flipY: false,
-        note: 'Blender glTF importer maps glTF v_gltf -> v_blender = 1 - v_gltf; baking to image saves row 0 at top; Three.js loads WebP with flipY=false so texel coordinates match 1:1.',
+        note: 'Blender glTF importer maps glTF v_gltf -> v_blender = 1 - v_gltf; baking to image saves row 0 at top; Three.js loads WebP with flipY=false so texel coordinates match 1:1. Rug meshes are excluded from Occluder_Furniture_All so BakeTarget_Floor cleanly captures furniture soft shadows across rug footprints with zero UV2 overlap.',
       },
       encoding: {
         irradianceScale: LIGHTMAP_IRRADIANCE_SCALE,
@@ -767,8 +822,8 @@ async function main() {
         },
         cyclesAoPass: {
           type: 'AO',
-          aoDistanceM: 1.15,
-          samples: 64,
+          aoDistanceM: 1.05,
+          samples: 256,
           denoise: true,
         },
       },
@@ -788,26 +843,26 @@ async function main() {
         solarHour: 13.2,
         elevationDeg: Number(solarDay.elevationDeg.toFixed(2)),
         azimuthDeg: Number(solarDay.azimuthDeg.toFixed(2)),
-        sunDirThree: threeToBlenderDir([solarDay.sunDir.x, solarDay.sunDir.y, solarDay.sunDir.z]).length
-          ? [Number(solarDay.sunDir.x.toFixed(5)), Number(solarDay.sunDir.y.toFixed(5)), Number(solarDay.sunDir.z.toFixed(5))]
-          : [0, 1, 0],
+        sunDirThree: [Number(solarDay.sunDir.x.toFixed(5)), Number(solarDay.sunDir.y.toFixed(5)), Number(solarDay.sunDir.z.toFixed(5))],
         sunDirBlender: threeToBlenderDir([solarDay.sunDir.x, solarDay.sunDir.y, solarDay.sunDir.z]),
-        sunColorRgb: [1.0, 0.957, 0.878],
-        sunStrength: 3.4,
-        sunAngleDeg: 2.8,
-        skyDomeColorRgb: [0.76, 0.85, 0.98],
-        skyDomeStrength: 0.72,
-        note: 'All indoor lamps OFF for day pass; cutaway architectural open-top allows soft sky dome bounce plus warm crisp sunbeams through windows & top.',
+        sunColorRgb: [1.0, 0.955, 0.865],
+        sunStrength: 4.6,
+        sunAngleDeg: 1.6,
+        skyDomeColorRgb: [0.74, 0.84, 0.98],
+        skyDomeStrength: 0.48,
+        note: 'All indoor lamps OFF for day pass; crisp afternoon sunlight (4.6 strength, 1.6 deg) cuts dramatic window shafts across the living room round rug & oak floors with deep furniture shadows.',
       },
       nightRig: {
         solarHour: 22.0,
         lunarDirThree: [Number(solarNight.sunDir.x.toFixed(5)), Number(solarNight.sunDir.y.toFixed(5)), Number(solarNight.sunDir.z.toFixed(5))],
         lunarDirBlender: threeToBlenderDir([solarNight.sunDir.x, solarNight.sunDir.y, solarNight.sunDir.z]),
-        lunarSkyColorRgb: [0.11, 0.17, 0.28],
-        lunarSkyStrength: 0.14,
+        lunarSkyColorRgb: [0.09, 0.14, 0.25],
+        lunarSkyStrength: 0.08,
         roomDownlights,
+        spotlights,
         accentStrips,
-        note: 'All indoor architectural warm lights ON at home-scene nominal power + subtle cool lunar sky for exterior pedestal rim; runtime modulates per-room warm lightmap vs lunar*AO in real time.',
+        blenderSpotSetupNote: 'Instantiate every nightRig.spotlights entry as a Blender SPOT light at blenderPos aimed at blenderTarget (local -Z along target-pos), energy=watts, color=colorRgb, spot_size=radians(spotSizeDeg), spot_blend=spotBlend, shadow_soft_size=radiusM. Keep roomDownlights AREA lights at their reduced manifest watts (soft bounce only) so 24-38 deg spotlights carve strong luxury chiaroscuro, parabolic wall-wash scallops on W_MASTER_S, and crisp soft shadows of curved sofa / coffee table / chairs onto the round living rug!',
+        note: 'Issue #733 v2 high-contrast architectural lighting: 27 narrow-beam Blender SPOT lights + low ambient bounce + warm architectural strips. Zero rug occlusion holes.',
       },
       outputs: [
         { file: 'lightmap_floor_day.webp', target: 'BakeTarget_Floor', pass: 'DIFFUSE_IRRADIANCE_DAY', resolution: 2048, marginPx: 14, format: 'WEBP', quality: 88 },

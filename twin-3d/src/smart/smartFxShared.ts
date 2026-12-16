@@ -16,7 +16,12 @@ export interface SelectedSmartDevice { kind: SmartInteractiveKind; entityId: str
 export type RoomShadowQualityTier = 'auto' | 'high' | 'balanced' | 'lite';
 export interface RoomShadowBudget { tier: 'high' | 'balanced' | 'lite'; maxShadowLights: number; shadowMapSize: number; }
 export interface SmartEffectsControllerOptions { qualityTier?: RoomShadowQualityTier; heroMode?: boolean; }
-export interface SmartEffectsMorphOptions { holdDark?: boolean; freezePointLightShadows?: boolean; }
+export interface SmartEffectsMorphOptions {
+  holdDark?: boolean;
+  freezePointLightShadows?: boolean;
+  /** Live [0..1] Cycles OptiX pre-baked lightmap blend (suppresses redundant additive floor pools & flat wash when active). */
+  cyclesLightmapBlend?: number;
+}
 export interface ScalarEaseTrack { from: number; to: number; current: number; elapsed: number; duration: number; }
 
 export const DOWNLIGHT_BEAM_SPEC = { tiltRad: 0, halfAngleRad: THREE.MathUtils.degToRad(18), penumbra: 0.72, apertureTopRadiusM: 0.02, poolRadiusFactor: 1.22 } as const;

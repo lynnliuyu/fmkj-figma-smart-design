@@ -202,7 +202,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     const list = Object.values(smartState.rooms);
     return list.length === 0 ? '24.0' : (list.reduce((sum, r) => sum + r.tempC, 0) / list.length).toFixed(1);
   }, [smartState.rooms]);
-  const powerDisplay = smartState.totalPowerW >= 1000 ? `${(smartState.totalPowerW / 1000).toFixed(2)} kW` : `${smartState.totalPowerW} W`;
+  const powerDisplay = smartState.totalPowerW >= 1000 ? `${(smartState.totalPowerW / 1000).toFixed(2)} kW` : `${Number(smartState.totalPowerW.toFixed(1))} W`;
   const securityBadge = useMemo(() => (
     smartState.security.activeAlert ? { text: '安防告警', cls: 'pill-alert', alert: true }
       : smartState.security.armMode === 'away_armed' ? { text: '离家布防', cls: 'pill-amber', alert: false }
