@@ -513,6 +513,8 @@ function buildCamera(ctx: AssetBuildContext) {
     return result;
   }
   const fallback = hardware(body);
+  // 吸顶倒装锚点在 y=0（pivotY='top'），程序化占位向下垂挂至 -height
+  fallback.position.y = -mm(height) * 0.5;
   // Both the house and the turntable replace the procedural child with the
   // loaded GLB synchronously. Listen only for that replacement on this host.
   const mounted = () => {
@@ -520,13 +522,14 @@ function buildCamera(ctx: AssetBuildContext) {
     const host = fallback.parent!;
     const onSwap = ({ child }: { child: THREE.Object3D }) => {
       host.removeEventListener('childadded', onSwap);
-      if (!child.userData.isGlbAsset || !child.userData.glbUrl?.endsWith('/smart_camera.glb')) return;
+      if (!child.userData.isGlbAsset || child.userData.glbMaterialMode === 'preserve' || !child.userData.glbUrl?.endsWith('/smart_camera.glb')) return;
       const shell = new THREE.MeshStandardMaterial({ color: 0xeeeae2, metalness: 0.08, roughness: 0.41 });
       child.traverse((node) => {
         if (node instanceof THREE.Mesh) node.material = shell;
       });
       const trim = hardware(industrialParts(ctx));
       trim.name = 'camera_optics';
+      trim.position.y = -mm(height) * 0.5;
       child.add(trim);
       child.userData.ownedMaterials.push(shell, ...(trim.userData.ownedMaterials ?? []));
       child.userData.ownedTextures = [...(child.userData.ownedTextures ?? []), ...(trim.userData.ownedTextures ?? [])];
@@ -804,9 +807,9 @@ export const MEP_ASSETS: AssetDefinition[] = [
   mep('curtain_motor', '电动窗帘轨电机', 'Smart Curtain Track Motor', [[220, 64, 240], [120, 42, 160], [500, 110, 360]],
     ['窗帘电轨', '智能窗帘电机', 'curtain-track'], '静音智能窗帘顶轨短段与立式电驱马达机身。',
     buildCurtainMotor, { pivotY: 'top', pivotZ: 'center', defaultElevationMm: 2520 }),
-  mep('smart_camera', '智能监控摄像头', 'Smart Security PTZ Camera', [[92, 108, 118], [64, 72, 80], [160, 180, 200]],
-    ['摄像头', '安防监控', '云台摄像机', 'camera'], '旗舰双轴云台监控摄像机，含底座云环与蓝膜广角镜头模组。',
-    buildCamera, { pivotZ: 'center', defaultElevationMm: 2250 }),
+  mep('smart_camera', '智能监控摄像头', 'Smart Security PTZ Camera', [[88, 88, 115], [64, 64, 80], [160, 160, 200]],
+    ['摄像头', '安防监控', '云台摄像机', 'camera'], '旗舰雪岩哑光陶瓷倒装吸顶云台摄像机，配拉丝香槟铜环与 18° 俯角蓝膜广角光学玻璃镜头。',
+    buildCamera, { mountType: 'ceiling', pivotY: 'top', pivotZ: 'center' }),
   mep('smart_doorbell', '可视智能门铃', 'Smart Video Doorbell', [[48, 24, 132], [36, 16, 90], [80, 40, 180]],
     ['门铃', '可视猫眼', 'doorbell'], '超广角高清可视门铃面板，上嵌广角镜头、下置门铃背光圆键。',
     (ctx) => buildSensorOrNode(ctx, 'doorbell'), { defaultElevationMm: 1450 }),
@@ -816,7 +819,7 @@ export const MEP_ASSETS: AssetDefinition[] = [
     buildEntryLock, { mountType: 'opening', pivotY: 'bottom', pivotZ: 'center', defaultElevationMm: 0 }),
   mep('sensor_motion', '人体存在传感器', 'mmWave Presence Sensor', [[58, 58, 28], [38, 38, 18], [100, 100, 60]],
     ['人体传感器', '存在传感器', '毫米波', 'motion-sensor'], '顶装毫米波人体存在感应器模组。',
-    (ctx) => buildSensorOrNode(ctx, 'ceiling_disc'), { mountType: 'ceiling', defaultElevationMm: 2480 }),
+    (ctx) => buildSensorOrNode(ctx, 'ceiling_disc'), { mountType: 'ceiling' }),
   mep('sensor_smoke', '烟雾报警传感器', 'Optical Smoke Sensor', [[105, 105, 34], [70, 70, 22], [150, 150, 60]],
     ['烟感', '烟雾传感器', '消防', 'smoke-sensor'], '吸顶式光电火灾烟雾报警传感器圆盘。',
     (ctx) => buildSensorOrNode(ctx, 'smoke'), { mountType: 'ceiling' }),

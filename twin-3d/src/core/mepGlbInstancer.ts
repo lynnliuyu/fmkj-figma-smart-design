@@ -17,6 +17,8 @@ export interface MepGlbAssetMapping {
   clampHeightMm?: [number, number];
   /** Clamp depth (mm) for slim tracks/fixtures. */
   clampDepthMm?: [number, number];
+  /** For recessed ceiling fixtures (e.g. deep-cup spotlight / BGM speaker / bath heater), mm of decorative trim exposed below ceilingY while the heatsink/back-can embeds upward into the ceiling slab. */
+  recessTrimExposeMm?: number;
   doubleSided?: boolean;
 }
 
@@ -59,20 +61,20 @@ export const MEP_GLB_ASSET_OVERRIDES: Readonly<Record<string, MepGlbAssetMapping
     fixedSizeMm: { width: 65, depth: 65, height: 42 },
   },
 
-  // 无主灯防眩深杯嵌入式筒/射灯（筒灯与射灯共享同一 GLB 原型与 GPU InstancedMesh，全场仅 2 DC）
-  downlight_fixture: { url: ext('recessed_anti_glare_spotlight'), clampHeightMm: [36, 52] },
-  spotlight_fixture: { url: ext('recessed_anti_glare_spotlight'), clampHeightMm: [54, 68] },
+  // 无主灯防眩深杯嵌入式筒/射灯（仅露出 5.5–6.5mm 装饰面环与防眩收口，上方散热铝杯嵌入吊顶内部，绝不悬空垂挂）
+  downlight_fixture: { url: ext('recessed_anti_glare_spotlight'), clampHeightMm: [46, 56], recessTrimExposeMm: 5.5 },
+  spotlight_fixture: { url: ext('recessed_anti_glare_spotlight'), clampHeightMm: [54, 68], recessTrimExposeMm: 6.5 },
 
-  // 预埋式磁吸轨道灯套装
+  // 预埋式磁吸轨道灯套装（顶面严丝合缝贴 ceilingY）
   track_light_bar: { url: ext('magnetic_track_light_kit'), clampHeightMm: [60, 72], clampDepthMm: [44, 52] },
 
   // 静音电动窗帘电机（锁定真实圆柱比例，避免被拉伸为方盒）
   curtain_motor: { url: hw('smart_curtain_motor'), preserveAspect: true },
 
-  // 轨道插座 / 蜂窝吊顶风暖浴霸 / 吸顶 BGM 喇叭（按需外置）
+  // 轨道插座 / 蜂窝吊顶风暖浴霸 / 吸顶 BGM 喇叭（按需外置；后壳嵌入吊顶，仅露出面板/磁吸网罩）
   smart_rail_socket: { url: ext('smart_rail_socket'), minDepthMm: 22.0 },
-  bathroom_heater_ceiling: { url: ext('bathroom_heater_ceiling') },
-  ceiling_bgm_speaker: { url: ext('ceiling_bgm_speaker') },
+  bathroom_heater_ceiling: { url: ext('bathroom_heater_ceiling'), recessTrimExposeMm: 12 },
+  ceiling_bgm_speaker: { url: ext('ceiling_bgm_speaker'), recessTrimExposeMm: 10 },
 };
 
 export interface PendingMepGlbInstance {
@@ -281,7 +283,7 @@ export function computeMepAlignedLocalTransform(
   targetSizeMm: DimensionsMm,
   pivotY: PivotY,
   pivotZ: PivotZ,
-  opts: { pitchXDeg?: number; forwardRotYDeg?: number; preserveAspect?: boolean }
+  opts: { pitchXDeg?: number; forwardRotYDeg?: number; preserveAspect?: boolean; recessTrimExposeMm?: number }
 ): { localMatrix: THREE.Matrix4; localAlignedBox: THREE.Box3 } {
   const orientMatrix = new THREE.Matrix4();
   if (opts.forwardRotYDeg) orientMatrix.multiply(new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(opts.forwardRotYDeg)));
@@ -316,7 +318,11 @@ export function computeMepAlignedLocalTransform(
   const sCenterZ = orientedCenter.z * sz;
 
   const tx = -sCenterX;
-  const ty = pivotY === 'center' ? -sCenterY : pivotY === 'top' ? -sMaxY : -sMinY;
+  const ty = pivotY === 'center'
+    ? -sCenterY
+    : pivotY === 'top'
+      ? (opts.recessTrimExposeMm !== undefined ? -sMinY - mm(opts.recessTrimExposeMm) : -sMaxY)
+      : -sMinY;
   const tz = pivotZ === 'back' ? -sMinZ : -sCenterZ;
 
   const localMatrix = new THREE.Matrix4()
@@ -497,6 +503,7 @@ export function createMepGlbInstancer(
                 pitchXDeg,
                 forwardRotYDeg: mapping.sourceForwardRotationDeg ?? 0,
                 preserveAspect: mapping.preserveAspect,
+                recessTrimExposeMm: resolved.asset.mountType === 'ceiling' ? mapping.recessTrimExposeMm : undefined,
               }
             );
 

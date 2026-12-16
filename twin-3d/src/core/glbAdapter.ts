@@ -76,7 +76,7 @@ const NO_CAST_SHADOW_GLB_IDS = new Set<string>([
 ]);
 
 const SKIP_PROTO_MERGE_URLS = new Set<string>([
-  './models/car_sedan.glb', './models/ev_charger_wallbox.glb', './models/smart_camera.glb',
+  './models/car_sedan.glb', './models/ev_charger_wallbox.glb',
   './models/bathtub.glb', './models/wardrobe.glb', './models/wardrobe_l_corner.glb',
   './models/double_vanity.glb', './models/bathroom_vanity.glb',
   `${EXTERNAL_BLENDER_PACK_URL_PREFIX}coffee_table_rect.glb`,
@@ -343,7 +343,8 @@ function tuneAutomotiveMaterial(
         if (cloned.aoMap) {
           cloned.aoMapIntensity = Math.min(cloned.aoMapIntensity ?? 1.0, 0.85);
         }
-        cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 0.95, 0.95);
+        const isHighClearcoat = cloned instanceof THREE.MeshPhysicalMaterial && cloned.clearcoat > 0.5;
+        cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? (isHighClearcoat ? 1.25 : 0.95), isHighClearcoat ? 1.35 : 0.95);
       }
       cloned.userData.glbPreservedMultiMaterial = true;
       cloned.needsUpdate = true;
@@ -859,7 +860,6 @@ const FINAL_APPLIANCE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fr
 const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
   glbSpec('car_sedan', undefined, true, true, { materialMode: 'preserve', doubleSided: false }),
   glbSpec('ev_charger_wallbox', 'brushed_metal', true, false),
-  glbSpec('smart_camera', 'brushed_metal', true, false),
   ...(['bed_guest_minimal', 'bed_single'] as const).map((id) => glbSpec(id, 'fabric_sofa', false, true)),
   ...(['bed_bench', 'shoe_bench'] as const).map((id) => glbSpec(id, 'fabric_sofa', true, true)),
   ...(['bathtub', 'bathroom_vanity', 'double_vanity'] as const).map((id) => glbSpec(id, 'ceramic', false, true, { materialMode: 'preserve' })),
@@ -906,6 +906,8 @@ export const BLENDER_PACK_EXTERNAL_GLB_OVERRIDES: Record<string, GlbAssetMapping
   externalBlenderPackGlbSpec('sideboard', false, true),
   externalBlenderPackGlbSpec('pendant_light', true, false),
   externalBlenderPackGlbSpec('floor_lamp', true, true),
+  // Issue #713: 旗舰倒装吸顶摄像头 DeepSeek v2（顶盘 y=0.000 贴顶，2 DC，preserve 原生 PBR+AO+Optical_Lens_Glass Clearcoat）
+  externalBlenderPackGlbSpec('smart_camera', true, false),
 ]);
 
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {

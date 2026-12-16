@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isCeilingFlushItem, resolveCeilingMountElevationMm } from '../core/ceilingFlushSync';
 import { mm } from '../core/geometryUtils';
 import type { CompiledFloorPlan, ResolvedItem, RoomSpec, StudioTheme } from '../core/types';
 import { freezeStaticSubtree } from '../smart/smartFxShared';
@@ -20,6 +21,7 @@ export interface ModelSpecialsFxSubsystem {
     state: SmartHomeState, dtSec: number, elapsedSec: number, theme: StudioTheme,
     cutWallIds: Set<string>, cutHeightMm: number, lerpFast: number, lerpSmooth: number, isFirstFrame: boolean
   ) => void;
+  setFirstPersonCeilingMode: (active: boolean) => void;
   dispose: () => void;
 }
 
@@ -97,6 +99,7 @@ export function createModelSpecialsFxSubsystem(opts: {
   const tvGroup = new THREE.Group(); tvGroup.name = 'fx_tv_cinema';
   const deviceSpecialsGroup = new THREE.Group(); deviceSpecialsGroup.name = 'fx_device_specials';
   const updates: Array<ModelSpecialsFxSubsystem['update']> = [], disposers: Array<() => void> = [];
+  const ceilingFxEntries: Array<{ group: THREE.Group; resolved: ResolvedItem }> = [];
   const lightsByRoom = new Map<string, SmartHomeState['lights'][number]>();
   const applianceByItemId = new Map<string, SmartHomeState['appliances'][number]>();
   const activeTvIds = new Set<string>(), apertureMatByRoom = new Map<string, THREE.MeshBasicMaterial>();
@@ -109,16 +112,22 @@ export function createModelSpecialsFxSubsystem(opts: {
     if (!kind || (heroMode && kind !== 'tv')) continue;
     const itemId = resolved.spec.id, roomId = resolved.spec.roomId ?? '';
     const bounds = getLocalBoundsFromSpec(resolved.asset, resolved.size), g = makeItemGroup('fx_' + kind, resolved);
+    if (isCeilingFlushItem(resolved)) ceilingFxEntries.push({ group: g, resolved });
     (kind === 'tv' ? tvGroup : deviceSpecialsGroup).add(g);
 
     if (kind === 'aperture') {
       const track = assetId === 'track_light_bar', panel = assetId === 'panel_light_fixture', { w, d, minY } = bounds;
+      const isRecessedSpot = assetId === 'downlight_fixture' || assetId === 'spotlight_fixture';
+      // 嵌入式防眩深杯筒/射灯：辉光核心内缩到防眩深杯内部 COB 处（+22mm，r=17mm），绝不在吊顶下方盖成惨白大圆饼遮挡深黑防眩内杯
+      const apertureY = isRecessedSpot ? 0.022 : minY - 0.0002;
       let mat = apertureMatByRoom.get(roomId);
       const isRoomLead = !mat;
       if (!mat) { mat = fxBasicMat(0xffe8cb, 0, { blending: THREE.AdditiveBlending }); apertureMatByRoom.set(roomId, mat); }
       for (const x of track ? [-w * 0.26, w * 0.26] : [0]) {
-        const geo = panel ? new THREE.PlaneGeometry(w - 0.014, d - 0.014) : new THREE.CircleGeometry(Math.min(w, d) * (track ? 0.31 : 0.355), 24);
-        fxMesh(g, geo, mat, 4, [x, minY - 0.0002, 0], { rotX: Math.PI / 2 });
+        const geo = panel
+          ? new THREE.PlaneGeometry(w - 0.014, d - 0.014)
+          : new THREE.CircleGeometry(isRecessedSpot ? 0.017 : Math.min(w, d) * (track ? 0.31 : 0.355), 24);
+        fxMesh(g, geo, mat, 4, [x, apertureY, 0], { rotX: Math.PI / 2 });
       }
       const lifecycle = createPoweredFxLifecycleTracker(), sharedMat = mat;
       g.visible = false;
@@ -327,8 +336,18 @@ export function createModelSpecialsFxSubsystem(opts: {
     }
   };
 
+  const setFirstPersonCeilingMode = (active: boolean): void => {
+    for (const entry of ceilingFxEntries) {
+      const nextYM = mm(resolveCeilingMountElevationMm(compiled, entry.resolved, active));
+      if (Math.abs(entry.group.position.y - nextYM) <= 1e-4) continue;
+      entry.group.position.y = nextYM;
+      entry.group.updateMatrix();
+      entry.group.updateMatrixWorld(true);
+    }
+  };
+
   return {
-    tvGroup, deviceSpecialsGroup, update,
+    tvGroup, deviceSpecialsGroup, update, setFirstPersonCeilingMode,
     dispose() {
       for (const release of disposers) release();
       for (const g of trackedGeos) g.dispose();

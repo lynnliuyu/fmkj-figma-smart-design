@@ -92,8 +92,9 @@ describe('#534 architectural hardware', () => {
     }
   });
 
-  it('retains the camera GLB, adds independent optics and never mutates the cached mesh', async () => {
-    const original = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.117, 0.14), new THREE.MeshStandardMaterial());
+  it('mounts the external preserved-PBR camera GLB without legacy shell overwrite or mutating the cached mesh', async () => {
+    const lensMat = new THREE.MeshPhysicalMaterial({ name: 'Optical_Lens_Glass', color: 0x0b1a36, roughness: 0.05, metalness: 0.74, clearcoat: 1.0 });
+    const original = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.115, 0.088), lensMat);
     const source = new THREE.Group();
     source.add(original);
     setGlbLoadHandlerForTest(async () => source);
@@ -103,19 +104,19 @@ describe('#534 architectural hardware', () => {
       await built.glbReadyPromise;
       const host = built.itemGroups.get('smart_camera')!.group;
       expect(host.userData.glbSwapped).toBe(true);
-      const trim = host.getObjectByName('camera_optics')!;
-      expect(trim.parent?.userData.isGlbAsset).toBe(true);
+      const glbChild = host.children.find((c) => c.userData.isGlbAsset)!;
+      expect(glbChild).toBeDefined();
+      expect(glbChild.userData.glbMaterialMode).toBe('preserve');
+      expect(host.getObjectByName('camera_optics')).toBeUndefined();
       expect(source.children).toEqual([original]);
-      const release = vi.spyOn((trim.children[0] as THREE.Mesh).geometry, 'dispose');
       const cached = vi.spyOn(original.geometry, 'dispose');
       built.disposeDynamicMaterials();
-      expect(release).toHaveBeenCalledTimes(1);
       expect(cached).not.toHaveBeenCalled();
     } finally {
       disposeObjectGeometries(built.root);
       materials.dispose();
       original.geometry.dispose();
-      original.material.dispose();
+      lensMat.dispose();
     }
   });
 });

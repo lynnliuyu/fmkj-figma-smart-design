@@ -1055,6 +1055,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         camAnimRef.current.active = false; camAnimIsDirectorRef.current = false;
         if (cameraRef.current) { cameraRef.current.near = 0.08; cameraRef.current.updateProjectionMatrix(); }
         firstPersonCeilingRef.current?.setActive(true); firstPersonCeilingRef.current?.updateTheme('night');
+        builtRef.current?.setFirstPersonCeilingMode?.(true);
         luxuryStageRef.current?.setFirstPersonActive(true); luxuryStageRef.current?.updateTheme('night');
         smartEffectsRef.current?.setFirstPersonCeilingMode?.(true);
         freeWalkSceneCycleRef.current = inferCurrentSceneCycle(stateRef.current.smartState);
@@ -1063,6 +1064,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       onExitTour: () => {
         firstPersonActiveRef.current = false;
         firstPersonCeilingRef.current?.setActive(false); luxuryStageRef.current?.setFirstPersonActive(false);
+        builtRef.current?.setFirstPersonCeilingMode?.(false);
         smartEffectsRef.current?.setFirstPersonCeilingMode?.(false);
         setFpRadarVisible(false); setFpFreeWalkVisible(false);
         freeWalkAimedTargetRef.current = null; freeWalkLocalTogglesRef.current.clear(); reticleRef.current?.clear();
@@ -1388,6 +1390,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           },
         });
         sceneRef.current.add(built.root); builtRef.current = built;
+        if (firstPersonActiveRef.current) built.setFirstPersonCeilingMode?.(true);
         if (!firstPersonCeilingRef.current) {
           const ceiling = createFirstPersonCeilingController(compiled);
           ceiling.updateTheme(stateRef.current.theme); ceiling.updateSmartState(stateRef.current.smartState);

@@ -155,6 +155,33 @@ export function getFirstPersonCeilingHeightAtM(compiled: CompiledFloorPlan, xM: 
   return mm(FIRST_PERSON_CEILING_UNDERSIDE_MM);
 }
 
+const RECESSED_CUTOUT_ASSET_IDS = new Set(['downlight_fixture', 'spotlight_fixture']);
+const RECESSED_CUTOUT_RADIUS_M = 0.035;
+
+function distPointToSeg2D(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const vx = bx - ax, vy = by - ay;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay);
+  const t = clamp(((px - ax) * vx + (py - ay) * vy) / lenSq, 0, 1);
+  return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+}
+
+function minDistToPolygonEdgesMm(px: number, py: number, poly: ReadonlyArray<Vec2Mm>): number {
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const d = distPointToSeg2D(px, py, a[0], a[1], b[0], b[1]);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+function pushCircularCutoutHole(shape: THREE.Shape, cx: number, cy: number, radiusM: number): void {
+  const hole = new THREE.Path();
+  hole.absarc(cx, cy, radiusM, 0, Math.PI * 2, true);
+  shape.holes.push(hole);
+}
+
 function pushDeepBaffleDownlight(blackTrimParts: THREE.BufferGeometry[], lensParts: THREE.BufferGeometry[], xM: number, zM: number, soffitY: number) {
   const pushCyl = (dst: THREE.BufferGeometry[], rt: number, rb: number, h: number, seg: number, dy: number) => {
     const g = new THREE.CylinderGeometry(rt, rb, h, seg).translate(xM, soffitY + dy, zM);
@@ -209,13 +236,19 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
   const soffitBottomYM = mm(FIRST_PERSON_CEILING_UNDERSIDE_MM), recessTopYM = mm(FIRST_PERSON_CEILING_RECESS_TOP_MM);
   const recessDepthM = recessTopYM - soffitBottomYM;
   const interiorSlabDepthM = recessDepthM + Math.min(0.014, mm(FIRST_PERSON_CEILING_SLAB_THICKNESS_MM));
-  const roofDeckBottomYM = soffitBottomYM + interiorSlabDepthM + 0.001, roofDeckThickM = 0.024;
+  // 留足 68mm 顶板空腔，确保内凹 2785mm 处嵌入式深杯筒射灯的 62mm 散热铝杯完全隐藏于顶板内部不穿顶
+  const roofDeckBottomYM = Math.max(soffitBottomYM + interiorSlabDepthM + 0.001, recessTopYM + 0.068), roofDeckThickM = 0.024;
 
   const soffitParts: THREE.BufferGeometry[] = [], publicCofferParts: THREE.BufferGeometry[] = [], masterCofferParts: THREE.BufferGeometry[] = [];
   const blackTrimParts: THREE.BufferGeometry[] = [], publicGlowParts: THREE.BufferGeometry[] = [], masterGlowParts: THREE.BufferGeometry[] = [];
 
   const ceilingApPoints = compiled.resolvedItems.filter((it) => it.asset.id === 'wifi_ceiling_ap').map((it) => [it.xMm, it.yMm] as const);
-  const isClearOfAps = (xMm: number, yMm: number) => ceilingApPoints.every(([ax, ay]) => Math.hypot(xMm - ax, yMm - ay) >= 340);
+  const realRecessedLightPoints = compiled.resolvedItems
+    .filter((it) => RECESSED_CUTOUT_ASSET_IDS.has(it.asset.id) && it.spec.placement.mode !== 'wall_attach')
+    .map((it) => [it.xMm, it.yMm] as const);
+  const isClearOfAps = (xMm: number, yMm: number) =>
+    ceilingApPoints.every(([ax, ay]) => Math.hypot(xMm - ax, yMm - ay) >= 340) &&
+    realRecessedLightPoints.every(([lx, ly]) => Math.hypot(xMm - lx, yMm - ly) >= 340);
 
   const closedRoofPoly = traceClosedExteriorRoofPolygon(compiled);
   if (closedRoofPoly) pushExtruded(blackTrimParts, polyToShape(closedRoofPoly), roofDeckThickM + 0.008, 1, roofDeckBottomYM, false);
@@ -227,14 +260,37 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
     if (zone.coffer) {
       const c = zone.coffer, cx = mm(c.cxMm), cy = -mm(c.cyMm), w = mm(c.wMm), h = mm(c.hMm), r = mm(c.radiusMm);
       outerShape.holes.push(createRoundedRectShape(cx, cy, w, h, r, true));
+      // 为外圈平顶上的真实嵌入式筒/射灯开 70mm 圆形真实孔洞（完全藏于 95mm 白色装饰面环以内）
+      const outerHoles: Array<[number, number]> = [];
+      for (const [lxMm, lyMm] of realRecessedLightPoints) {
+        if (!isPointInPolygon2D(lxMm, lyMm, zone.polygon)) continue;
+        const inCofferBox = Math.abs(lxMm - c.cxMm) <= c.wMm * 0.5 + 48 && Math.abs(lyMm - c.cyMm) <= c.hMm * 0.5 + 48;
+        if (inCofferBox) continue;
+        if (minDistToPolygonEdgesMm(lxMm, lyMm, zone.polygon) < 48) continue;
+        if (outerHoles.some(([hx, hy]) => Math.hypot(lxMm - hx, lyMm - hy) < 84)) continue;
+        outerHoles.push([lxMm, lyMm]);
+        pushCircularCutoutHole(outerShape, mm(lxMm), -mm(lyMm), RECESSED_CUTOUT_RADIUS_M);
+      }
       pushExtruded(soffitParts, outerShape, interiorSlabDepthM, 12, soffitBottomYM, true);
 
       const lipOuter = createRoundedRectShape(cx, cy, w + 0.024, h + 0.024, r + 0.012, false);
       lipOuter.holes.push(createRoundedRectShape(cx, cy, Math.max(0.5, w - 0.104), Math.max(0.5, h - 0.104), Math.max(0.1, r - 0.052), true));
       pushExtruded(soffitParts, lipOuter, 0.02, 12, soffitBottomYM, true);
-      pushExtruded(soffitParts, createRoundedRectShape(cx, cy, w + 0.08, h + 0.08, r + 0.03, false), Math.max(0.012, interiorSlabDepthM - recessDepthM), 10, recessTopYM + 0.001, true);
 
-      const capGeo = new THREE.ShapeGeometry(createRoundedRectShape(cx, mm(c.cyMm), w + 0.03, h + 0.03, r + 0.012, false), 12)
+      const cofferBackShape = createRoundedRectShape(cx, cy, w + 0.08, h + 0.08, r + 0.03, false);
+      const cofferCapShape = createRoundedRectShape(cx, mm(c.cyMm), w + 0.03, h + 0.03, r + 0.012, false);
+      // 为内凹灯槽顶面上的真实嵌入式筒/射灯同步开孔，确保仰视时可见深黑防眩内杯与暖白 COB
+      const cofferHoles: Array<[number, number]> = [];
+      for (const [lxMm, lyMm] of realRecessedLightPoints) {
+        if (Math.abs(lxMm - c.cxMm) > c.wMm * 0.5 - 65 || Math.abs(lyMm - c.cyMm) > c.hMm * 0.5 - 65) continue;
+        if (cofferHoles.some(([hx, hy]) => Math.hypot(lxMm - hx, lyMm - hy) < 84)) continue;
+        cofferHoles.push([lxMm, lyMm]);
+        pushCircularCutoutHole(cofferBackShape, mm(lxMm), -mm(lyMm), RECESSED_CUTOUT_RADIUS_M);
+        pushCircularCutoutHole(cofferCapShape, mm(lxMm), mm(lyMm), RECESSED_CUTOUT_RADIUS_M);
+      }
+      pushExtruded(soffitParts, cofferBackShape, Math.max(0.012, interiorSlabDepthM - recessDepthM), 10, recessTopYM + 0.001, true);
+
+      const capGeo = new THREE.ShapeGeometry(cofferCapShape, 12)
         .rotateX(Math.PI / 2).translate(0, recessTopYM - 0.001, 0);
       const capPos = capGeo.getAttribute('position'), capUv = new Float32Array(capPos.count * 2);
       const minX = cx - (w + 0.03) * 0.5, minZ = mm(c.cyMm) - (h + 0.03) * 0.5, spanX = w + 0.03, spanZ = h + 0.03;
@@ -259,7 +315,15 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
         if (isPointInPolygon2D(dxMm, dyMm, zone.polygon) && isClearOfAps(dxMm, dyMm)) pushDeepBaffleDownlight(blackTrimParts, targetGlowParts, mm(dxMm), mm(dyMm), soffitBottomYM);
       }
     } else {
-      pushExtruded(soffitParts, outerShape, interiorSlabDepthM, 1, soffitBottomYM, true);
+      const flatHoles: Array<[number, number]> = [];
+      for (const [lxMm, lyMm] of realRecessedLightPoints) {
+        if (!isPointInPolygon2D(lxMm, lyMm, zone.polygon)) continue;
+        if (minDistToPolygonEdgesMm(lxMm, lyMm, zone.polygon) < 48) continue;
+        if (flatHoles.some(([hx, hy]) => Math.hypot(lxMm - hx, lyMm - hy) < 84)) continue;
+        flatHoles.push([lxMm, lyMm]);
+        pushCircularCutoutHole(outerShape, mm(lxMm), -mm(lyMm), RECESSED_CUTOUT_RADIUS_M);
+      }
+      pushExtruded(soffitParts, outerShape, interiorSlabDepthM, flatHoles.length > 0 ? 12 : 1, soffitBottomYM, true);
       if (DOWNLIGHT_ROOM_TYPES.has(zone.type)) {
         const b = computePolygonBounds2D(zone.polygon), cxMm = (b.minX + b.maxX) * 0.5, cyMm = (b.minY + b.maxY) * 0.5;
         const spanX = b.maxX - b.minX, spanY = b.maxY - b.minY, spread = clamp(Math.max(spanX, spanY) * 0.24, 380, 1250);
@@ -296,7 +360,12 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
       pushWallBox(soffitParts, mm(geo.length + 104), sealD, mm(geo.thickness + 104), mm(midX), soffitBottomYM - 0.003 + sealD * 0.5, mm(midY), rotY, true);
     }
     if (!closedRoofPoly) pushWallBox(blackTrimParts, mm(geo.length + 104), roofDeckThickM, mm(geo.thickness + 104), mm(midX), roofDeckBottomYM + roofDeckThickM * 0.5, mm(midY), rotY, false);
-    if (isExt) pushWallBox(blackTrimParts, mm(geo.length + 136), 0.115, mm(geo.thickness + 128), mm(midX), roofDeckBottomYM - 0.035 + 0.0575, mm(midY), rotY, false);
+    if (isExt) {
+      const copingBottomYM = soffitBottomYM + interiorSlabDepthM - 0.034;
+      const copingTopYM = roofDeckBottomYM + roofDeckThickM + 0.022;
+      const copingH = copingTopYM - copingBottomYM;
+      pushWallBox(blackTrimParts, mm(geo.length + 136), copingH, mm(geo.thickness + 128), mm(midX), copingBottomYM + copingH * 0.5, mm(midY), rotY, false);
+    }
   }
 
   const gypsumTex = getGypsumPlasterCeilingTexture(), cofferWashTex = getRecessedCofferWashTexture();

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildHazardOptics, createRoomCameraFanMaterial } from '../assets/poweredEffectsOptics';
+import { resolveCeilingMountElevationMm } from '../core/ceilingFlushSync';
 import { mm } from '../core/geometryUtils';
 import { buildNonDestructiveMergedBatch } from '../core/meshMerge';
 import { facingToRotationY, getOpeningDimensions, type WallGeometryInfo } from '../core/placementSolver';
@@ -20,6 +21,7 @@ import type {
 
 interface SecurityCameraRig extends CameraOptics {
   id: string; itemId?: string; group: THREE.Group; panGroup: THREE.Group;
+  hitMesh: THREE.Mesh; ledMesh: THREE.Mesh;
   fovBuffers: CameraFovDynamicBuffers; wallDistanceLut: Float32Array;
   lutX: number; lutY: number; lutRange: number; fovDeg: number; rangeMm: number;
   sectorY: number; podY: number; lastUpdatedYawRad: number; currentPower: number;
@@ -69,6 +71,7 @@ export interface SecurityFxSubsystem {
   ) => void;
   pushInteractivePickables: (out: THREE.Object3D[]) => void;
   getDeviceObject: (kind: SmartInteractiveKind, entityId: string) => THREE.Object3D | null;
+  setFirstPersonCeilingMode: (active: boolean) => void;
   dispose: () => void;
 }
 
@@ -78,6 +81,17 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   const { compiled, builders, wallMap, wallGeoMap, roomMap, roomMetricMap, openingMap, boundsCenter, getPreparedWallBoxes } = deps;
   const { trackGeo, trackMat, fxBasicMat, fxStdMat, invisibleHitMat, makeSmartGroup, fxMesh } = builders;
   const standards = compiled.standards;
+  const resolvedByItemId = new Map(compiled.resolvedItems.map((r) => [r.spec.id, r]));
+  let firstPersonCeilingActive = false;
+
+  const resolveCameraPodYM = (itemId: string | undefined, fpActive: boolean): number => {
+    if (!itemId) return 2.05;
+    const item = resolvedByItemId.get(itemId);
+    if (!item) return 2.25;
+    const elevMm = resolveCeilingMountElevationMm(compiled, item, fpActive);
+    // pivotY='top' 的新版倒装吸顶摄像头顶盘位于 elevMm，18° 俯角光学玻璃镜头中心在 y = -96mm 处（吸顶与墙装通用）
+    return mm(elevMm) - (item.asset.pivotY === 'top' ? 0.096 : 0);
+  };
 
   const securityGroup = new THREE.Group();
   securityGroup.name = 'fx_security';
@@ -196,14 +210,19 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   const ensureCameraRig = (cam: SecurityCameraState, initialPower: number): SecurityCameraRig => {
     const existing = cameraRigs.get(cam.id);
     const sectorY = mm(roomMap.get(cam.roomId)?.floorElevationMm ?? 0) + 0.012;
-    const podY = cam.itemId ? 2.25 : 2.05;
+    const podY = resolveCameraPodYM(cam.itemId, firstPersonCeilingActive);
     if (existing) {
       const rangeGrew = cam.rangeMm > existing.rangeMm;
+      const podYMoved = Math.abs(existing.podY - podY) > 1e-4;
       syncCameraWallLut(existing, cam);
-      if (existing.fovDeg !== cam.fovDeg || existing.rangeMm !== cam.rangeMm || existing.sectorY !== sectorY) {
-        existing.fovDeg = cam.fovDeg; existing.rangeMm = cam.rangeMm; existing.sectorY = sectorY;
+      if (existing.fovDeg !== cam.fovDeg || existing.rangeMm !== cam.rangeMm || existing.sectorY !== sectorY || podYMoved) {
+        existing.fovDeg = cam.fovDeg; existing.rangeMm = cam.rangeMm; existing.sectorY = sectorY; existing.podY = podY;
         existing.sectorMesh.position.y = sectorY;
-        if (rangeGrew) {
+        if (podYMoved) {
+          existing.hitMesh.position.y = podY; existing.hitMesh.updateMatrix(); existing.hitMesh.updateMatrixWorld(true);
+          existing.ledMesh.position.y = podY; existing.ledMesh.updateMatrix(); existing.ledMesh.updateMatrixWorld(true);
+        }
+        if (rangeGrew || podYMoved) {
           const maxR = Math.max(0.8, mm(cam.rangeMm));
           const sSphere = existing.fovBuffers.sectorGeo.boundingSphere;
           if (sSphere) { sSphere.center.set(0, 0, 0); sSphere.radius = Math.max(maxR, podY) + 0.5; }
@@ -240,11 +259,13 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
       podMount.add(mergedPod.group);
       g.add(podMount);
     }
-    fxMesh(panGroup, camHitGeo, invisibleHitMat, 0, [0, podY, 0.01], { untrackGeo: true, layer: 2 });
+    const hitMesh = fxMesh(panGroup, camHitGeo, invisibleHitMat, 0, [0, podY, 0.01], { untrackGeo: true, layer: 2 });
     const podMat = fxBasicMat(0xe2e5ea, 0.72, { side: THREE.DoubleSide });
     const ledMount = new THREE.Group();
     ledMount.rotation.y = facingRad;
-    fxMesh(ledMount, camPodLedGeo, podMat, 8, [0, podY, 0.072], { untrackGeo: true });
+    const matchedItem = cam.itemId ? resolvedByItemId.get(cam.itemId) : undefined;
+    const ledZ = matchedItem ? 0.039 : 0.072;
+    const ledMesh = fxMesh(ledMount, camPodLedGeo, podMat, 8, [0, podY, ledZ], { untrackGeo: true });
     g.add(ledMount);
 
     const wallDistanceLut = buildCameraWallDistanceLut({
@@ -264,7 +285,7 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
 
     securityGroup.add(g);
     const rig: SecurityCameraRig = {
-      id: cam.id, itemId: cam.itemId, group: g, panGroup, podMat, sectorMesh, sectorMat, arc, arcMat,
+      id: cam.id, itemId: cam.itemId, group: g, panGroup, hitMesh, ledMesh, podMat, sectorMesh, sectorMat, arc, arcMat,
       fovBuffers, wallDistanceLut, lutX: cam.positionMm[0], lutY: cam.positionMm[1], lutRange: cam.rangeMm,
       fovDeg: cam.fovDeg, rangeMm: cam.rangeMm, sectorY, podY, lastUpdatedYawRad: facingRad, currentPower: initialPower,
     };
@@ -674,5 +695,25 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     hazardsByRoom.clear(); securityRadarRigs.length = 0; securityGroup.clear();
   };
 
-  return { securityGroup, update, pushInteractivePickables, getDeviceObject, dispose };
+  const setFirstPersonCeilingMode = (active: boolean): void => {
+    if (active === firstPersonCeilingActive) return;
+    firstPersonCeilingActive = active;
+    for (const rig of cameraRigs.values()) {
+      const nextPodY = resolveCameraPodYM(rig.itemId, active);
+      if (Math.abs(rig.podY - nextPodY) <= 1e-4) continue;
+      rig.podY = nextPodY;
+      rig.hitMesh.position.y = nextPodY;
+      rig.hitMesh.updateMatrix();
+      rig.hitMesh.updateMatrixWorld(true);
+      rig.ledMesh.position.y = nextPodY;
+      rig.ledMesh.updateMatrix();
+      rig.ledMesh.updateMatrixWorld(true);
+      const maxR = Math.max(0.8, mm(rig.rangeMm));
+      const cSphere = rig.fovBuffers.coneGeo.boundingSphere;
+      if (cSphere) { cSphere.center.set(0, nextPodY * 0.5, 0); cSphere.radius = Math.hypot(maxR, nextPodY) + 0.5; }
+      rig.lastUpdatedYawRad = Number.NaN;
+    }
+  };
+
+  return { securityGroup, update, pushInteractivePickables, getDeviceObject, setFirstPersonCeilingMode, dispose };
 }

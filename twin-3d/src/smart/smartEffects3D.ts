@@ -970,6 +970,8 @@ export function createSmartEffectsController(
     archLightingFx.noMainLightingGroup.position.y = active ? FIRST_PERSON_NOMAIN_LIGHT_Y_OFFSET_M : 0;
     archLightingFx.setFirstPersonMode(active);
     curtainSubsystem.setFirstPersonMode(active);
+    modelSpecialsFx.setFirstPersonCeilingMode(active);
+    securityFx.setFirstPersonCeilingMode(active);
   };
 
   const consumeShadowDirty = (): boolean => {
