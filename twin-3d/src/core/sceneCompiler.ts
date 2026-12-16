@@ -176,6 +176,7 @@ export interface BuiltThreeFloorPlan {
   invalidateSettledBatch?: () => void;
   getSettledBatchStats?: () => { active: boolean; toggleCount: number };
   getMepInstancingStats?: () => MepGlbInstancingStats;
+  syncMepInstancing?: () => void;
   getLoadedGlbCount: () => number;
   glbReadyPromise: Promise<GlbLoadingProgressSnapshot>;
   disposeDynamicMaterials: () => void;
@@ -448,7 +449,7 @@ interface SubBatchSlot {
 }
 
 function clearSubBatchSlot(root: THREE.Group, slot: SubBatchSlot): void {
-  for (const m of slot.sources) m.layers.set(0);
+  for (const m of slot.sources) { if (!m.userData?.mepInstancedPickProxy) m.layers.set(0); }
   if (slot.group) { root.remove(slot.group); slot.group = null; }
   for (const g of slot.geos) g.dispose();
   slot.geos = []; slot.sources = []; slot.dirty = true;
@@ -463,7 +464,7 @@ function syncSubBatchSlot(
   collect: () => THREE.Mesh[]
 ): void {
   if (!enabled) {
-    if (slot.group) { for (const m of slot.sources) m.layers.set(0); slot.group.visible = false; }
+    if (slot.group) { for (const m of slot.sources) { if (!m.userData?.mepInstancedPickProxy) m.layers.set(0); } slot.group.visible = false; }
     return;
   }
   if (!slot.dirty && slot.group) {
@@ -658,7 +659,15 @@ export function buildThreeFloorPlan(
   let acDesignMode: AcDesignMode = compiled.spec.meta.acDesignMode ?? 'central';
   let lastAppliedEdges: boolean | null = null;
   let hasAppliedCutaway = false;
+  let morphInteriorVisible = true;
   let mepInstancer: MepGlbInstancerController | null = null;
+
+  const baseSetMorphState = architecturalPolish.setMorphState.bind(architecturalPolish);
+  architecturalPolish.setMorphState = (wallFactor: number, interiorFactor: number) => {
+    baseSetMorphState(wallFactor, interiorFactor);
+    morphInteriorVisible = interiorFactor > 0.01;
+    mepInstancer?.setMorphVisible(morphInteriorVisible);
+  };
 
   const applyVisibility = () => {
     architecture.group.visible = layerState.architecture;
@@ -674,7 +683,7 @@ export function buildThreeFloorPlan(
     }
     if (lastAppliedEdges !== layerState.edges) {
       lastAppliedEdges = layerState.edges;
-      root.traverse((obj) => { if (obj.userData?.isEdgeLine) obj.visible = layerState.edges; });
+      root.traverse((obj) => { if (obj.userData?.isEdgeLine && !obj.userData?.mepInstancedPickProxy) obj.visible = layerState.edges; });
     }
     mepInstancer?.syncVisibility();
   };
@@ -742,7 +751,7 @@ export function buildThreeFloorPlan(
     });
 
   const disposeMainSettledBatch = () => {
-    for (const m of settledBatchedSources) m.layers.set(0);
+    for (const m of settledBatchedSources) { if (!m.userData?.mepInstancedPickProxy) m.layers.set(0); }
     if (settledBatchGroup) { root.remove(settledBatchGroup); settledBatchGroup = null; }
     for (const g of settledBatchGeos) g.dispose();
     settledBatchGeos = []; settledBatchedSources = [];
@@ -764,7 +773,7 @@ export function buildThreeFloorPlan(
     if (!enabled) {
       syncStationaryOpeningsBatch(false);
       syncStationaryVehiclesBatch(false);
-      for (const m of settledBatchedSources) m.layers.set(0);
+      for (const m of settledBatchedSources) { if (!m.userData?.mepInstancedPickProxy) m.layers.set(0); }
       if (settledBatchGroup) settledBatchGroup.visible = false;
       settledBatchActive = false;
       if (!silentRebuild) settledBatchToggleCount += 1;
@@ -865,12 +874,13 @@ export function buildThreeFloorPlan(
         pendingMepInstances,
         (url, onProgress) => loadCachedRawGlbPrototype(url, onProgress, { skipProtoMerge: true }),
         {
+          initialMorphVisible: morphInteriorVisible,
           isUrlCached: isGlbUrlCached,
           onUrlProgress: (urlIdx, loaded, total) => {
             perTaskBytes.set(pendingGlbTasks.length + urlIdx, { loaded, total });
             emitGlbProgress(false);
           },
-          onBatchMounted: ({ mountedCount }) => {
+          onBatchMounted: ({ mountedCount, firstEntry }) => {
             completedCount += 1;
             if (sceneDisposed) return;
             const wasBatched = settledBatchActive;
@@ -878,6 +888,14 @@ export function buildThreeFloorPlan(
             swappedGlbCount += mountedCount;
             if (wasBatched && glbWaveSettled) { settledBatchActive = false; setSettledBatchEnabledInternal(true, true); }
             else if (wasBatched) scheduleDebouncedBatchRebuild();
+            // 通知视口按需重绘（传隔离空 Group + fromCache: true，避免 morph 队列误改 mepInstancer.root.visible）
+            options?.onGlbAssetSwapped?.({
+              itemId: firstEntry.itemId,
+              assetId: firstEntry.assetId,
+              group: firstEntry.holder,
+              glbGroup: new THREE.Group(),
+              fromCache: true,
+            });
             emitGlbProgress(false);
           },
           onUrlFailed: () => {
@@ -1265,6 +1283,7 @@ export function buildThreeFloorPlan(
       pendingInstances: 0, mountedInstances: 0, uniqueUrlsRequested: 0,
       uniqueUrlsLoaded: 0, failedUrls: 0, instancedMeshCount: 0, activeVisibleInstances: 0,
     },
+    syncMepInstancing: () => mepInstancer?.syncVisibility(),
     getLoadedGlbCount: () => swappedGlbCount,
     glbReadyPromise,
     disposeDynamicMaterials() {

@@ -95,6 +95,7 @@ export interface MepGlbInstancingStats {
 export interface MepGlbInstancerController {
   root: THREE.Group;
   readyPromise: Promise<void>;
+  setMorphVisible: (visible: boolean) => void;
   syncVisibility: () => void;
   getStats: () => MepGlbInstancingStats;
   dispose: () => void;
@@ -113,7 +114,7 @@ interface UrlInstanceEntry {
   holder: THREE.Group;
   proceduralModel: THREE.Group;
   resolved: ResolvedItem;
-  matrixInRoot: THREE.Matrix4;
+  localMatrix: THREE.Matrix4;
   localAlignedBox: THREE.Box3;
 }
 
@@ -341,6 +342,7 @@ function demoteProceduralToPickProxyLayer(proceduralModel: THREE.Group): void {
     } else if (obj.userData?.isEdgeLine) {
       obj.layers.set(2);
       obj.visible = false;
+      obj.userData.mepInstancedPickProxy = true;
     }
   });
 }
@@ -349,8 +351,15 @@ export function createMepGlbInstancer(
   pendingInstances: readonly PendingMepGlbInstance[],
   loadPrototype: (url: string, onProgress?: (loadedBytes: number, totalBytes: number) => void) => Promise<THREE.Group>,
   callbacks?: {
+    initialMorphVisible?: boolean;
     onUrlProgress?: (urlIndex: number, loadedBytes: number, totalBytes: number) => void;
-    onBatchMounted?: (info: { url: string; mountedCount: number; instancedMeshCount: number; fromCache: boolean }) => void;
+    onBatchMounted?: (info: {
+      url: string;
+      mountedCount: number;
+      instancedMeshCount: number;
+      fromCache: boolean;
+      firstEntry: { itemId: string; assetId: string; holder: THREE.Group };
+    }) => void;
     onUrlFailed?: (url: string, instanceCount: number) => void;
     isUrlCached?: (url: string) => boolean;
   }
@@ -362,6 +371,7 @@ export function createMepGlbInstancer(
   const ownedMats: THREE.Material[] = [];
   const batches: UrlInstancedBatch[] = [];
   let disposed = false;
+  let morphVisible = callbacks?.initialMorphVisible ?? true;
   let uniqueUrlsLoaded = 0;
   let failedUrls = 0;
   let mountedInstances = 0;
@@ -377,10 +387,44 @@ export function createMepGlbInstancer(
     list.push(inst);
   }
 
+  const tmpHolderQuat = new THREE.Quaternion();
+  const tmpHolderMatrix = new THREE.Matrix4();
+  const tmpInstanceMatrix = new THREE.Matrix4();
+  const MORPH_SCALE_VISIBLE_EPS = 0.05;
+
+  const isHolderShown = (holder: THREE.Group): boolean =>
+    morphVisible &&
+    holder.visible &&
+    holder.scale.x > MORPH_SCALE_VISIBLE_EPS &&
+    holder.scale.y > MORPH_SCALE_VISIBLE_EPS &&
+    holder.scale.z > MORPH_SCALE_VISIBLE_EPS;
+
   const syncBatchVisibility = (batch: UrlInstancedBatch) => {
+    if (!morphVisible) {
+      if (batch.lastVisibilitySignature === '__morph_hidden__') return;
+      batch.lastVisibilitySignature = '__morph_hidden__';
+      batch.activeCount = 0;
+      for (const mesh of batch.meshes) {
+        mesh.count = 0;
+        mesh.visible = false;
+      }
+      return;
+    }
+
     let sig = '';
     for (let i = 0; i < batch.entries.length; i++) {
-      sig += batch.entries[i].holder.visible ? '1' : '0';
+      const h = batch.entries[i].holder;
+      if (!isHolderShown(h)) {
+        sig += '0;';
+      } else {
+        // Quantize scale & Y offset so steady-state 3D calls hit signature cache with 0 matrix work,
+        // while 2D/Hero morph pop-in frames smoothly update every instance transform.
+        const isUnitScale =
+          Math.abs(h.scale.x - 1) < 1e-3 && Math.abs(h.scale.y - 1) < 1e-3 && Math.abs(h.scale.z - 1) < 1e-3;
+        sig += isUnitScale
+          ? `1,${Math.round(h.position.y * 1000)};`
+          : `s,${Math.round(h.scale.x * 1000)},${Math.round(h.scale.y * 1000)},${Math.round(h.scale.z * 1000)},${Math.round(h.position.y * 1000)};`;
+      }
     }
     if (sig === batch.lastVisibilitySignature) return;
     batch.lastVisibilitySignature = sig;
@@ -388,9 +432,13 @@ export function createMepGlbInstancer(
     let activeCount = 0;
     for (let i = 0; i < batch.entries.length; i++) {
       const entry = batch.entries[i];
-      if (!entry.holder.visible) continue;
+      const h = entry.holder;
+      if (!isHolderShown(h)) continue;
+      tmpHolderQuat.setFromEuler(h.rotation);
+      tmpHolderMatrix.compose(h.position, tmpHolderQuat, h.scale);
+      tmpInstanceMatrix.multiplyMatrices(tmpHolderMatrix, entry.localMatrix);
       for (const mesh of batch.meshes) {
-        mesh.setMatrixAt(activeCount, entry.matrixInRoot);
+        mesh.setMatrixAt(activeCount, tmpInstanceMatrix);
       }
       activeCount += 1;
     }
@@ -404,7 +452,14 @@ export function createMepGlbInstancer(
 
   const syncVisibility = () => {
     if (disposed) return;
+    root.visible = morphVisible;
     for (const batch of batches) syncBatchVisibility(batch);
+  };
+
+  const setMorphVisible = (visible: boolean) => {
+    if (disposed) return;
+    morphVisible = visible;
+    syncVisibility();
   };
 
   const urlEntries = Array.from(byUrl.entries());
@@ -428,9 +483,6 @@ export function createMepGlbInstancer(
           ownedMats.push(...extracted.ownedMats);
 
           const batchEntries: UrlInstanceEntry[] = [];
-          const holderMatrix = new THREE.Matrix4();
-          const holderQuat = new THREE.Quaternion();
-          const holderScale = new THREE.Vector3(1, 1, 1);
 
           for (const inst of list) {
             const { resolved, holder, proceduralModel, mapping } = inst;
@@ -448,18 +500,13 @@ export function createMepGlbInstancer(
               }
             );
 
-            // Compute holder transform strictly relative to `root` (itemsRoot sits at identity under root)
-            holderQuat.setFromEuler(holder.rotation);
-            holderMatrix.compose(holder.position, holderQuat, holderScale);
-            const matrixInRoot = new THREE.Matrix4().multiplyMatrices(holderMatrix, localMatrix);
-
             demoteProceduralToPickProxyLayer(proceduralModel);
             holder.userData.glbSwapped = true;
             holder.userData.mepGlbInstanced = true;
             holder.userData.mepGlbUrl = url;
             holder.userData.mepGlbLocalBox = localAlignedBox;
 
-            batchEntries.push({ holder, proceduralModel, resolved, matrixInRoot, localAlignedBox });
+            batchEntries.push({ holder, proceduralModel, resolved, localMatrix, localAlignedBox });
           }
 
           const count = batchEntries.length;
@@ -488,11 +535,23 @@ export function createMepGlbInstancer(
             activeCount: 0,
           };
           batches.push(batch);
+          root.visible = morphVisible;
           syncBatchVisibility(batch);
 
           uniqueUrlsLoaded += 1;
           mountedInstances += count;
-          callbacks?.onBatchMounted?.({ url, mountedCount: count, instancedMeshCount: meshes.length, fromCache });
+          const first = batchEntries[0];
+          callbacks?.onBatchMounted?.({
+            url,
+            mountedCount: count,
+            instancedMeshCount: meshes.length,
+            fromCache,
+            firstEntry: {
+              itemId: first.resolved.spec.id,
+              assetId: first.resolved.asset.id,
+              holder: first.holder,
+            },
+          });
         })
         .catch(() => {
           failedUrls += 1;
@@ -504,6 +563,7 @@ export function createMepGlbInstancer(
   return {
     root,
     readyPromise,
+    setMorphVisible,
     syncVisibility,
     getStats: (): MepGlbInstancingStats => ({
       pendingInstances: pendingInstances.length,

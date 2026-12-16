@@ -20,6 +20,7 @@ import { buildThreeFloorPlan, compileFloorPlan } from '../src/core/sceneCompiler
 import type { FloorPlanSpec } from '../src/core/types';
 import { REFERENCE_RESIDENCE_PLAN } from '../src/demos/referenceResidence';
 import { getZonePreset } from '../src/presets';
+import { createBlueprintMorphController } from '../src/smart/blueprintMorph3D';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_PUBLIC_DIR = path.resolve(HERE, '../../public');
@@ -377,9 +378,151 @@ describe('Issue #705 · 真实项目 MEP 智能硬件全量实装 DeepSeek 精�
     built.syncCutawayWallAttachments(new Set(['W_MASTER_S']), 420);
     expect(built.getMepInstancingStats!().activeVisibleInstances).toBe(12);
 
+    // 切换 edges 开关后，已降级 MEP 边线不应被恢复 visible=true (🟡-4)
+    built.setLayerVisibility({ architecture: true, furniture: true, mep: true, edges: false });
+    built.setLayerVisibility({ architecture: true, furniture: true, mep: true, edges: true });
+    livingPanel.group.traverse((obj) => {
+      if (obj.userData?.isEdgeLine) expect(obj.visible).toBe(false);
+    });
+
     // 清理后 root 中不再残留 mep_glb_instanced_root
     built.disposeDynamicMaterials();
     expect(built.root.getObjectByName('mep_glb_instanced_root')).toBeUndefined();
+    materials.dispose();
+  });
+
+  it('r2 🔴-1 回归：先 prewarmSettledBatch/setSettledBatchEnabled(true) 后异步解析 MEP GLB，Layer-2 代理绝不被打回 Layer 0', async () => {
+    const pendingResolvers: Array<() => void> = [];
+    const swappedEvents: string[] = [];
+    setGlbLoadHandlerForTest(
+      (url) =>
+        new Promise<THREE.Group>((resolve) => {
+          pendingResolvers.push(() => resolve(makeMockPrototype(url)));
+        })
+    );
+
+    const compiled = compileFloorPlan(REFERENCE_RESIDENCE_PLAN, { getAsset: getAssetDefinition, getPreset: getZonePreset });
+    const materials = createWhiteModelMaterials();
+    const built = buildThreeFloorPlan(compiled, materials, {
+      onGlbAssetSwapped: ({ assetId }) => swappedEvents.push(assetId),
+    });
+
+    // 模拟生产冷启动并发时序：MEP GLB 尚未到达前，先触发 prewarm + settledBatch(true)
+    built.prewarmSettledBatch!();
+    built.setSettledBatchEnabled!(true);
+    expect(built.getSettledBatchStats!().active).toBe(true);
+
+    // 随后异步分批释放所有 GLB（触发 onBatchMounted -> disposeMainSettledBatch -> rebuild）
+    while (pendingResolvers.length > 0) {
+      pendingResolvers.shift()!();
+      await Promise.resolve();
+    }
+    await built.glbReadyPromise;
+    await new Promise((r) => setTimeout(r, 0));
+
+    // 🟡-2：MEP 批挂载后通知 onGlbAssetSwapped 以唤醒按需渲染
+    expect(swappedEvents.length).toBeGreaterThan(0);
+
+    const assertAllMepProxiesStayLayer2 = (stage: string) => {
+      let checkedMeshes = 0;
+      for (const { group, resolved } of built.itemGroups.values()) {
+        if (!MEP_GLB_ASSET_OVERRIDES[resolved.asset.id]) continue;
+        expect(group.userData.mepGlbInstanced, `${stage}: ${resolved.spec.id}`).toBe(true);
+        group.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            expect(obj.layers.isEnabled(0), `${stage}: ${resolved.spec.id} leaked to Layer 0`).toBe(false);
+            expect(obj.layers.isEnabled(2), `${stage}: ${resolved.spec.id} missing Layer 2`).toBe(true);
+            checkedMeshes += 1;
+          }
+        });
+      }
+      expect(checkedMeshes).toBeGreaterThan(0);
+    };
+
+    assertAllMepProxiesStayLayer2('after async GLB settle');
+    built.setSettledBatchEnabled!(false);
+    assertAllMepProxiesStayLayer2('after setSettledBatchEnabled(false)');
+    built.setSettledBatchEnabled!(true);
+    built.invalidateSettledBatch!();
+    assertAllMepProxiesStayLayer2('after invalidateSettledBatch()');
+
+    built.disposeDynamicMaterials();
+    materials.dispose();
+  });
+
+  it('r2 🔴-2 + 🟡-1 回归：2D 平面图与 Hero p<0.88 蓝图态下 MEP 实例零悬浮；smart_rail_socket 居中无 +43mm 偏移', async () => {
+    // 🟡-1: smart_rail_socket 程序化回退/拾取代理与 GLB 同中心（y ∈ [-43, +43]mm）
+    const railDef = getAssetDefinition('smart_rail_socket')!;
+    const materials = createWhiteModelMaterials();
+    const railFallback = railDef.build({ size: railDef.defaultSize, materials, showEdges: false });
+    const railBox = new THREE.Box3().setFromObject(railFallback);
+    expect(railBox.min.y).toBeCloseTo(-0.043, 3);
+    expect(railBox.max.y).toBeCloseTo(0.043, 3);
+
+    // 🔴-2a: 同步与异步进入 2D / Hero p=0..0.80 态时，所有 MEP InstancedMesh 必须完全隐藏
+    const pendingResolvers: Array<() => void> = [];
+    setGlbLoadHandlerForTest(
+      (url) =>
+        new Promise<THREE.Group>((resolve) => {
+          pendingResolvers.push(() => resolve(makeMockPrototype(url)));
+        })
+    );
+
+    const compiled = compileFloorPlan(REFERENCE_RESIDENCE_PLAN, { getAsset: getAssetDefinition, getPreset: getZonePreset });
+    const built = buildThreeFloorPlan(compiled, materials);
+    const morph = createBlueprintMorphController(compiled);
+    const cam = new THREE.PerspectiveCamera(45, 1.6, 0.1, 100);
+    const target = new THREE.Vector3();
+    const finalCamPos = new THREE.Vector3(6, 12, 14);
+    const finalTarget = new THREE.Vector3(5, 0, 5);
+
+    // 模拟 FloorPlanViewport Hero 首屏初始化（setMorphState(0,0) + holder.scale=0.0001 在 GLB 到达之前）
+    built.architecturalPolish.setMorphState(0, 0);
+    for (const { group } of built.itemGroups.values()) {
+      group.scale.set(0.0001, 0.0001, 0.0001);
+      group.updateMatrix();
+    }
+
+    while (pendingResolvers.length > 0) {
+      pendingResolvers.shift()!();
+      await Promise.resolve();
+    }
+    await built.glbReadyPromise;
+
+    const instRoot = built.root.getObjectByName('mep_glb_instanced_root')!;
+    expect(instRoot).toBeDefined();
+    expect(instRoot.visible).toBe(false);
+    expect(built.getMepInstancingStats!().activeVisibleInstances).toBe(0);
+
+    // Hero p = 0 与 p = 0.80（墙体/家具已升起但 tier-2 MEP 尚未到达 p=0.88）均不可悬浮显示
+    for (const p of [0, 0.45, 0.80]) {
+      morph.applyHeroProgress(p, 'night', built, cam, target, finalCamPos, finalTarget, 45);
+      expect(built.getMepInstancingStats!().activeVisibleInstances, `Hero p=${p} must hide MEP`).toBe(0);
+      instRoot.traverse((obj) => {
+        if (obj instanceof THREE.InstancedMesh) {
+          expect(obj.count, `Hero p=${p} InstancedMesh.count`).toBe(0);
+          expect(obj.visible, `Hero p=${p} InstancedMesh.visible`).toBe(false);
+        }
+      });
+    }
+
+    // Hero p = 1.0 → 全部 15 台 MEP 硬件正常恢复
+    morph.applyHeroProgress(1.0, 'night', built, cam, target, finalCamPos, finalTarget, 45);
+    expect(instRoot.visible).toBe(true);
+    expect(built.getMepInstancingStats!().activeVisibleInstances).toBe(15);
+
+    // 切回 2D 平面图模式（applyFlat2DPose）→ 全部 15 台 MEP 硬件立刻隐藏，绝不悬浮于 2D 图纸上方
+    morph.skip(built, '2d');
+    expect(instRoot.visible).toBe(false);
+    expect(built.getMepInstancingStats!().activeVisibleInstances).toBe(0);
+
+    // 切回 3D 完整模式（applyFull3DPose）→ 全部 15 台 MEP 硬件恢复
+    morph.skip(built, '3d');
+    expect(instRoot.visible).toBe(true);
+    expect(built.getMepInstancingStats!().activeVisibleInstances).toBe(15);
+
+    morph.dispose();
+    built.disposeDynamicMaterials();
     materials.dispose();
   });
 });

@@ -56,10 +56,10 @@ function buildArchDoorWindowFallback(ctx: AssetBuildContext, isWindow: boolean):
   return g;
 }
 
-function buildWallPanelFallback(ctx: AssetBuildContext, role: 'woodWalnut' | 'stoneCounter' | 'metal'): THREE.Group {
+function buildWallPanelFallback(ctx: AssetBuildContext, role: 'woodWalnut' | 'stoneCounter' | 'metal', centerY = false): THREE.Group {
   const g = new THREE.Group(), hlp = createFallbackHelpers(g, ctx.materials, ctx.showEdges);
   const { width: w, depth: d, height: h } = ctx.size;
-  hlp.box(w, h, d, 0, h * 0.5, d * 0.5, role, { radiusMm: 3 });
+  hlp.box(w, h, d, 0, centerY ? 0 : h * 0.5, d * 0.5, role, { radiusMm: 3 });
   return g;
 }
 
@@ -153,7 +153,7 @@ export const BLENDER_PACK_SCENE_HARDWARE_ASSETS: AssetDefinition[] = [
     [[1000, 22, 86], [500, 18, 76], [1600, 32, 100]],
     ['轨道插座', '电力轨道', '厨房轨道插座', '智能轨道插座', 'smart rail socket', 'rail socket', 'power track'],
     '拉丝枪灰阳极铝轨道 + 3 只旋转五孔/USB-C 适配器与冰蓝安全环（外置按需 Draco GLB）。',
-    (ctx) => buildWallPanelFallback(ctx, 'metal'), { mountType: 'wall', pivotY: 'center', pivotZ: 'back', defaultElevationMm: 1150, ignoreFloorCollision: true }),
+    (ctx) => buildWallPanelFallback(ctx, 'metal', true), { mountType: 'wall', pivotY: 'center', pivotZ: 'back', defaultElevationMm: 1150, ignoreFloorCollision: true }),
 
   defineAsset('ceiling_bgm_speaker', '无边框磁吸全屋背景音乐吸顶喇叭', 'Frameless Magnetic Ceiling BGM Speaker', 'mep',
     [[200, 200, 80], [150, 150, 60], [260, 260, 110]],
