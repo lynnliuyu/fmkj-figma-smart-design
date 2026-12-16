@@ -237,7 +237,7 @@ const ASSET_FALLBACK_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, readonly str
   [/(?:bathtub|soaking[\s_-]*tub|\btub\b|jacuzzi|bañera|banera|浴缸|泡澡)/i, ['bathtub']],
   [/(?:toilet|\bwc\b|commode|inodoro|马桶|坐便器)/i, ['toilet_standard']],
   [/(?:shower[\s_-]*(?:enclosure|cabin|stall)|淋浴房|淋浴间)/i, ['shower_enclosure', 'shower_set']],
-  [/(?:water[\s_-]*bar|beverage[\s_-]*island|tea[\s_-]*bar|水吧台|水吧岛台|茶水岛台|西厨水吧|净饮水吧)/i, ['water_bar_island', 'kitchen_island']],
+  [/(?:water[\s_-]*bar|beverage[\s_-]*island|tea[\s_-]*bar|水吧台|水吧岛台(?!餐桌)|茶水岛台|西厨水吧|净饮水吧)/i, ['water_bar_island', 'kitchen_island']],
   [/(?:laundry[\s_-]*sink|utility[\s_-]*sink|洗衣盆|搓衣盆|洗衣台柜|家政盆|家政台盆|阳台洗衣柜)/i, ['laundry_sink_cabinet', 'bathroom_vanity']],
   [/(?:oven[\s_-]*tall|steam[\s_-]*oven|appliance[\s_-]*tall|蒸烤箱高柜|烤箱高柜|嵌入式蒸烤箱|双联蒸烤箱|厨电高柜)/i, ['oven_tall_cabinet', 'kitchen_tall_cabinet']],
   [/(?:bathroom[\s_-]*heater|ceiling[\s_-]*heater|风暖浴霸|吊顶浴霸|蜂窝浴霸|智能浴霸|浴霸)/i, ['bathroom_heater_ceiling']],

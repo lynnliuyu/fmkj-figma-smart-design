@@ -625,7 +625,7 @@ const FURNITURE_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, SupportedTwin3dFu
 ]
 
 const FURNITURE_MEP_SAFE_NOUN_RE =
-  /(?:cabinet|console|vanity|table|chair|bed|sofa|pool|umbrella|column|planter|stone|elevator|lift|island|screen|partition|bay[_\s-]*window|showcase|display|desk|drying[_\s-]*rack|bathroom[_\s-]*heater|garden[_\s-]*light|landscape[_\s-]*light|pathway[_\s-]*light|bollard[_\s-]*light|lawn[_\s-]*light|courtyard[_\s-]*light|floor[_\s-]*lamp|柜|桌|床|沙发|泳池|伞|柱|花坛|花池|花槽|汀步|电梯|私梯|餐岛|中岛|岛台|首饰|屏风|隔断|飘窗|手办|酒柜|水吧|洗衣盆|蒸烤箱|浴霸|晾衣机|晾衣架|庭院灯|景观灯|草坪灯|落地灯)/i
+  /(?:cabinet|console|vanity|table|chair|bed|sofa|pool|umbrella|column|planter|stone|elevator|lift|island|screen|partition|bay[_\s-]*window|showcase|display|desk|garden[_\s-]*light|landscape[_\s-]*light|pathway[_\s-]*light|bollard[_\s-]*light|lawn[_\s-]*light|courtyard[_\s-]*light|floor[_\s-]*lamp|柜|桌|床|沙发|泳池|伞|柱|花坛|花池|花槽|汀步|电梯|私梯|餐岛|中岛|岛台|首饰|屏风|隔断|飘窗|手办|酒柜|庭院灯|景观灯|草坪灯|落地灯)/i
 
 export const SCREEN_PARTITION_LABEL_RE =
   /(?:screen[_\s-]*partition|fluted[_\s-]*glass[_\s-]*(?:screen|partition)|(?:entry|art|glass)[_\s-]*screen|长虹玻璃(?:艺术)?(?:屏风|隔断)|玄关(?:艺术)?(?:屏风|隔断)|透光(?:玻璃)?屏风|艺术屏风)/iu
@@ -667,7 +667,7 @@ const REFINEMENT_RULES: ReadonlyArray<
   readonly [readonly SupportedTwin3dFurnitureAssetId[], RegExp, SupportedTwin3dFurnitureAssetId]
 > = [
   [
-    ['dining_table', 'dining_table_round', 'kitchen_island'],
+    ['dining_table', 'dining_table_round', 'kitchen_island', 'water_bar_island'],
     ISLAND_DINING_LABEL_RE,
     'island_dining_combo',
   ],
@@ -741,7 +741,7 @@ function matchFurnitureCandidate(
 
 /**
  * 确定性家具 `assetId` 别名归一化与语义降级入口（永绝 AI 叫错名导致主卧大床/露台餐桌椅静默丢失）：
- * 1. 先精确匹配全量 82 款白名单 ID（含 Issue #592 庭院独栋、Issue #648 大平层与 Issue #685 精模资产）；
+ * 1. 先精确匹配全量 87 款白名单 ID（含 Issue #592 庭院独栋、Issue #648 大平层、Issue #685 精模与 Issue #700 外置高频实体）；
  * 2. 再查确定性别名表（支持连字符/大小写变体，如 `double_sink` / `dual_vanity` → `double_vanity`、`餐岛一体` → `island_dining_combo`）；
  * 3. 若 `rawId` 属禁止混入白模的 MEP 点位设备（如 `ev_charger_wallbox`、`smart_switch`）直接返回 `null`；
  * 4. 结合中文/英文标签二次纠偏（如餐岛一体升级 `island_dining_combo`、多功能房长桌不误落 `coffee_table_rect`）；

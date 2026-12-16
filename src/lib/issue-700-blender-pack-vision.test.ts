@@ -68,6 +68,7 @@ describe('Issue #700 · 5 款外置高频房间实体接入 AI 3D 识图与自�
       [{ assetId: 'kitchen_island', label: '爵士白岩板水吧台' }, 'water_bar_island'],
       // 反判据：餐岛一体/水吧岛台餐桌仍归 island_dining_combo
       [{ label: '水吧岛台餐桌' }, 'island_dining_combo'],
+      [{ assetId: 'water_bar_island', label: '水吧岛台餐桌' }, 'island_dining_combo'],
       [{ assetId: 'laundry_sink_cabinet' }, 'laundry_sink_cabinet'],
       [{ label: '家政间陶瓷洗衣盆台柜' }, 'laundry_sink_cabinet'],
       [{ assetId: 'bathroom_vanity', label: '家政洗衣盆柜' }, 'laundry_sink_cabinet'],
@@ -79,9 +80,15 @@ describe('Issue #700 · 5 款外置高频房间实体接入 AI 3D 识图与自�
       [{ assetId: 'bath_heater' }, 'bathroom_heater_ceiling'],
       [{ assetId: 'smart_drying_rack' }, 'smart_drying_rack'],
       [{ label: '生活阳台全隐藏电动智能晾衣机' }, 'smart_drying_rack'],
-      // 反判据：普通 MEP 开关/筒灯/传感器仍严禁混入 furniture 白模
+      // 反判据：普通 MEP 开关/面板/射灯及含浴霸/晾衣机/水吧台复合 MEP 标签均严禁混入 furniture 白模
       [{ assetId: 'smart_switch' }, null],
       [{ label: '客厅射灯' }, null],
+      [{ label: '卫生间浴霸开关' }, null],
+      [{ label: '浴霸控制面板' }, null],
+      [{ assetId: 'bathroom_heater_switch' }, null],
+      [{ label: '阳台晾衣机开关' }, null],
+      [{ label: '晾衣架控制面板' }, null],
+      [{ label: '水吧台射灯' }, null],
     ]
     for (const [input, expected] of cases) {
       expect(resolveTwin3dFurnitureAssetId(input), JSON.stringify(input)).toBe(expected)

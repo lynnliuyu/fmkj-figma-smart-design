@@ -95,6 +95,13 @@ describe('Issue #700 · 19 款外置按需高精 Blender GLB 挂载 + Asset FX L
 
   it('产品库精模硬件 5 → 14 款，新增 9 款全部指向外置按需路径 /models/blender-pack/<id>.glb', () => {
     expect(BLENDER_HARDWARE_GLBS).toHaveLength(14);
+    const ceilingHwIds = new Set([
+      'recessed_anti_glare_spotlight',
+      'magnetic_track_light_kit',
+      'linear_cove_light_module',
+      'bathroom_heater_ceiling',
+      'ceiling_bgm_speaker',
+    ]);
     for (const id of HARDWARE_9_IDS) {
       const entry = findBlenderHardwareById(id);
       expect(entry.id).toBe(id);
@@ -103,6 +110,10 @@ describe('Issue #700 · 19 款外置按需高精 Blender GLB 挂载 + Asset FX L
       expect(entry.dimensionsMm.width).toBeGreaterThan(0);
       expect(entry.dimensionsMm.height).toBeGreaterThan(0);
       expect(entry.dimensionsMm.depth).toBeGreaterThan(0);
+      if (ceilingHwIds.has(id)) {
+        expect(entry.heroAngle.elevationDeg, `${id} upward hero elevation`).toBeLessThan(0);
+        expect(entry.macroAngle.elevationDeg, `${id} upward macro elevation`).toBeLessThan(0);
+      }
     }
   });
 
@@ -181,5 +192,54 @@ describe('Issue #700 · 19 款外置按需高精 Blender GLB 挂载 + Asset FX L
     expect(byId.get('I4')!.elevationMm).toBe(compiled.standards.architecture.wetAreaCeilingHeight);
     expect(byId.get('I5')!.asset.mountType).toBe('ceiling');
     expect(byId.get('I5')!.elevationMm).toBe(compiled.standards.architecture.ceilingHeight);
+  });
+
+  it('r2 回归：主卫（淋浴房+马桶+吊顶浴霸）与室内家政间（洗烘+洗衣盆柜+吊顶晾衣机）同房共存零 2D 互推，且越界吊顶设备仍被安全夹回房内', () => {
+    const plan: FloorPlanSpec = {
+      meta: { id: 'eevee_r2_ceiling_floor_coexist', name: 'R2 Ceiling Floor Coexistence Test', unit: 'mm' },
+      walls: [
+        { id: 'W1', start: [0, 0], end: [6000, 0], type: 'exterior', thickness: 200, height: 2800 },
+        { id: 'W2', start: [6000, 0], end: [6000, 2600], type: 'exterior', thickness: 200, height: 2800 },
+        { id: 'W3', start: [0, 2600], end: [6000, 2600], type: 'exterior', thickness: 200, height: 2800 },
+        { id: 'W4', start: [0, 0], end: [0, 2600], type: 'exterior', thickness: 200, height: 2800 },
+        { id: 'W5', start: [3000, 0], end: [3000, 2600], type: 'interior', thickness: 120, height: 2800 },
+      ],
+      openings: [],
+      rooms: [
+        { id: 'R_BATH', name: '主卫', type: 'bathroom', polygon: [[100, 100], [2940, 100], [2940, 2500], [100, 2500]], isWetArea: true },
+        { id: 'R_LAUNDRY', name: '家政间', type: 'laundry', polygon: [[3060, 100], [5900, 100], [5900, 2500], [3060, 2500]], isWetArea: true },
+      ],
+      items: [
+        // 主卫：淋浴房上方放吊顶浴霸，且另一台吊顶浴霸排在马桶之前并与马桶 XY 重合
+        { id: 'SHOWER', assetId: 'shower_enclosure', roomId: 'R_BATH', placement: { mode: 'world', position: [700, 700], rotationDeg: 0 } },
+        { id: 'BH_OVER_SHOWER', assetId: 'bathroom_heater_ceiling', roomId: 'R_BATH', placement: { mode: 'world', position: [700, 700], rotationDeg: 0 } },
+        { id: 'BH_OVER_TOILET', assetId: 'bathroom_heater_ceiling', roomId: 'R_BATH', placement: { mode: 'world', position: [1800, 1200], rotationDeg: 0 } },
+        { id: 'TOILET', assetId: 'toilet_standard', roomId: 'R_BATH', placement: { mode: 'world', position: [1800, 1200], rotationDeg: 0 } },
+        // 室内家政间（非阳台，会走室内防穿墙守卫）：洗烘机 + 洗衣盆柜上方放吊顶晾衣机
+        { id: 'WASHER', assetId: 'washer_dryer', roomId: 'R_LAUNDRY', placement: { mode: 'world', position: [3800, 600], rotationDeg: 0 } },
+        { id: 'RACK', assetId: 'smart_drying_rack', roomId: 'R_LAUNDRY', placement: { mode: 'world', position: [4200, 750], rotationDeg: 0 } },
+        { id: 'SINK', assetId: 'laundry_sink_cabinet', roomId: 'R_LAUNDRY', placement: { mode: 'world', position: [4800, 1500], rotationDeg: 0 } },
+        // 故意越界的吊顶浴霸仍应被房间多边形夹回
+        { id: 'BH_OOB', assetId: 'bathroom_heater_ceiling', roomId: 'R_BATH', placement: { mode: 'world', position: [120, 150], rotationDeg: 0 } },
+      ],
+    };
+
+    const compiled = compileFloorPlan(plan, { getAsset: getAssetDefinition, getPreset: getZonePreset });
+    const byId = new Map(compiled.resolvedItems.map((r) => [r.spec.id, r]));
+
+    expect([byId.get('BH_OVER_SHOWER')!.worldCenterMm.x, byId.get('BH_OVER_SHOWER')!.worldCenterMm.z]).toEqual([700, 700]);
+    expect([byId.get('BH_OVER_TOILET')!.worldCenterMm.x, byId.get('BH_OVER_TOILET')!.worldCenterMm.z]).toEqual([1800, 1200]);
+    expect([byId.get('TOILET')!.worldCenterMm.x, byId.get('TOILET')!.worldCenterMm.z]).toEqual([1800, 1200]);
+    expect([byId.get('RACK')!.worldCenterMm.x, byId.get('RACK')!.worldCenterMm.z]).toEqual([4200, 750]);
+    expect([byId.get('SINK')!.worldCenterMm.x, byId.get('SINK')!.worldCenterMm.z]).toEqual([4800, 1500]);
+
+    // 越界吊顶浴霸所有角点被夹回 R_BATH [100, 2940] × [100, 2500]
+    const oob = byId.get('BH_OOB')!;
+    for (const [x, y] of oob.footprintCornersMm) {
+      expect(x).toBeGreaterThanOrEqual(100);
+      expect(x).toBeLessThanOrEqual(2940);
+      expect(y).toBeGreaterThanOrEqual(100);
+      expect(y).toBeLessThanOrEqual(2500);
+    }
   });
 });

@@ -27,8 +27,9 @@ function serveSharedStaticDir(
       next();
       return;
     }
-    const target = path.join(dir, relName);
-    if (!fs.existsSync(target)) {
+    const rootDir = path.resolve(dir);
+    const target = path.resolve(rootDir, relName);
+    if (!target.startsWith(`${rootDir}${path.sep}`) || !fs.existsSync(target) || !fs.statSync(target).isFile()) {
       next();
       return;
     }
