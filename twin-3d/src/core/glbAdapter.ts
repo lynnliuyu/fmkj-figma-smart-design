@@ -76,7 +76,7 @@ const NO_CAST_SHADOW_GLB_IDS = new Set<string>([
 ]);
 
 const SKIP_PROTO_MERGE_URLS = new Set<string>([
-  './models/car_sedan.glb', './models/ev_charger_wallbox.glb',
+  './models/car_sedan.glb', `${EXTERNAL_BLENDER_PACK_URL_PREFIX}ev_charger_wallbox.glb`,
   './models/bathtub.glb', './models/wardrobe.glb', './models/wardrobe_l_corner.glb',
   './models/double_vanity.glb', './models/bathroom_vanity.glb',
   `${EXTERNAL_BLENDER_PACK_URL_PREFIX}coffee_table_rect.glb`,
@@ -813,9 +813,10 @@ function bindDynamicGlbAnchors(
     const statusRingMaterial = new THREE.MeshStandardMaterial({
       color: 0x1e2430, emissive: new THREE.Color(0x000000), emissiveIntensity: 0, roughness: 0.22, metalness: 0.15,
     });
-    const statusRingMesh = new THREE.Mesh(new THREE.BoxGeometry(0.011, Math.max(0.11, localSize.y * 0.44), 0.009), statusRingMaterial);
+    // Batch 10 ev_charger_wallbox.glb: front ceramic face sits at maxZ - 18.9mm (raw +0.0411), LED recess floor at maxZ - 20.9mm (raw +0.0391), Type-2 socket collar at maxZ (raw +0.0600)
+    const statusRingMesh = new THREE.Mesh(new THREE.BoxGeometry(0.014, Math.max(0.11, localSize.y * 0.4), 0.003), statusRingMaterial);
     statusRingMesh.name = 'ev_charger_status_strip';
-    statusRingMesh.position.set(0, localBox.min.y + localSize.y * 0.56, localBox.max.z + 0.006);
+    statusRingMesh.position.set(0, localBox.min.y + localSize.y * 0.56, localBox.max.z - localSize.z * 0.16);
     statusRingMesh.userData.keepUnmerged = true;
     wrapper.add(statusRingMesh);
 
@@ -865,9 +866,7 @@ const FINAL_APPLIANCE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fr
 
 const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
   glbSpec('car_sedan', undefined, true, true, { materialMode: 'preserve', doubleSided: false }),
-  glbSpec('ev_charger_wallbox', 'brushed_metal', true, false),
   ...(['bathtub', 'bathroom_vanity', 'double_vanity'] as const).map((id) => glbSpec(id, 'ceramic', false, true, { materialMode: 'preserve' })),
-  glbSpec('wall_boiler', 'ceramic', true, false),
   ...(['wardrobe', 'wardrobe_l_corner'] as const).map((id) => glbSpec(id, undefined, false, true, { materialMode: 'preserve' })),
 ]);
 
@@ -949,6 +948,10 @@ export const BLENDER_PACK_EXTERNAL_GLB_OVERRIDES: Record<string, GlbAssetMapping
   externalBlenderPackGlbSpec('range_hood', true, false),
   externalBlenderPackGlbSpec('mirror_cabinet', false, false),
   externalBlenderPackGlbSpec('shower_set', true, false),
+  // Issue #743: 收官 Batch 10 最后 3 款 DeepSeek 展厅级精模（外置按需加载，preserve 完整 PBR+AO，+Z 正向，y=0 贴地，全库低模清零）
+  externalBlenderPackGlbSpec('ev_charger_wallbox', true, false),
+  externalBlenderPackGlbSpec('wall_boiler', true, false),
+  externalBlenderPackGlbSpec('art_pedestal', true, false),
 ]);
 
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {

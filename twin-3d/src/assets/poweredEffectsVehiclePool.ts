@@ -131,9 +131,9 @@ export function buildGarageDoorActiveFx(h: VehiclePoolFxBuildHelpers): VehiclePo
 
 export function buildEvChargerActiveFx(h: VehiclePoolFxBuildHelpers): VehiclePoolSlotAnimator {
   const { activeGroup, b, bounceTarget, trackGeo, trackMat, addRibbon } = h;
-  const ledHalfH = Math.max(0.06, b.h * 0.23), ledY = b.centerY + b.h * 0.06;
+  const ledHalfH = Math.max(0.06, b.h * 0.21), ledY = b.centerY + b.h * 0.06, ledZ = b.maxZ - b.d * 0.145;
   const statusHudMat = addRibbon(activeGroup,
-    [new THREE.Vector3(0, ledY + ledHalfH, b.maxZ + 0.014), new THREE.Vector3(0, ledY, b.maxZ + 0.016), new THREE.Vector3(0, ledY - ledHalfH, b.maxZ + 0.014)],
+    [new THREE.Vector3(0, ledY + ledHalfH, ledZ), new THREE.Vector3(0, ledY, ledZ + 0.0012), new THREE.Vector3(0, ledY - ledHalfH, ledZ)],
     0.012, 20, { coreColor: 0xf4fffc, haloColor: 0x18d69c, opacity: 0, speed: 0.48, pulseFreq: 1.2, corePower: 7.4, haloFalloff: 5.6, baseVisibility: 0.62, intensity: 1.48 }, 22, 'fx_ev_charger_status_hud');
   const cable = buildPhysicalEvCableAssembly({
     parent: activeGroup, curve: buildShowcaseHangingCableCurve(b).curve, cableRadiusM: 0.0085, tubularSegments: 48, pulseSpeed: 0.62, initialPulseIntensity: 0,
