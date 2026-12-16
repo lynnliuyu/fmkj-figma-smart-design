@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { mm } from './geometryUtils';
+import { disposeObjectGeometries, mm } from './geometryUtils';
 import { EXTERNAL_BLENDER_PACK_URL_PREFIX, getSharedGlbLoader } from './glbAdapter';
+import { buildNonDestructiveMergedBatch } from './meshMerge';
 
 export type OpeningGlbKind = 'entry_door' | 'interior_door' | 'sliding_door';
 
@@ -56,9 +57,22 @@ export interface OpeningGlbMountOptions {
   selectMeta?: Record<string, unknown>;
 }
 
+interface AttachedOverlayBatchState {
+  overlayGroup: THREE.Group | null;
+  batchedSources: THREE.Mesh[];
+  unbatchedSources: THREE.Mesh[];
+  createdGeometries: THREE.BufferGeometry[];
+  hiddenOriginals: THREE.Object3D[];
+  visible: boolean;
+}
+
 const prototypeCache = new Map<OpeningGlbKind, Promise<OpeningGlbPrototype>>();
 let customRawLoader: OpeningGlbRawLoader | null = null;
 const pendingMountPromises = new Set<Promise<boolean>>();
+const overlayBatchStates = new WeakMap<THREE.Object3D, AttachedOverlayBatchState>();
+const hookedBatchGroups = new WeakSet<THREE.Object3D>();
+const pendingBatchRefreshRoots = new Set<THREE.Object3D>();
+let batchRefreshScheduled = false;
 
 /** Override raw GLB loader (used by unit tests to inject synthetic/local prototypes). */
 export function setOpeningGlbRawLoader(loader: OpeningGlbRawLoader | null): void {
@@ -69,13 +83,21 @@ export function setOpeningGlbRawLoader(loader: OpeningGlbRawLoader | null): void
 export function clearOpeningGlbCacheForTests(): void {
   prototypeCache.clear();
   pendingMountPromises.clear();
+  pendingBatchRefreshRoots.clear();
+  batchRefreshScheduled = false;
 }
 
-/** Wait for all currently scheduled opening GLB mounts to settle (handy for tests). */
+/** Wait for all currently scheduled opening GLB mounts (and any coalesced batch refresh) to settle. */
 export async function flushPendingOpeningGlbMounts(): Promise<void> {
-  while (pendingMountPromises.size > 0) {
+  while (pendingMountPromises.size > 0 || pendingBatchRefreshRoots.size > 0) {
     const batch = Array.from(pendingMountPromises);
-    await Promise.allSettled(batch);
+    if (batch.length > 0) {
+      await Promise.allSettled(batch);
+    }
+    if (pendingBatchRefreshRoots.size > 0) {
+      await Promise.resolve();
+      flushPendingBatchRefreshes();
+    }
   }
 }
 
@@ -172,7 +194,7 @@ function tuneOpeningMaterial(
       cloned.userData.dynamicEmissive = true;
       cloned.needsUpdate = true;
     } else {
-      // Fold near-uniform COLOR_0 into material.color on interior doors so stationary_openings_batch merges cleanly with 0 color loss.
+      // Fold near-uniform COLOR_0 into material.color on interior doors so stationary_openings_batch & settled_static_batch merge with 0 color loss.
       const uniformVCol = hasColorAttr ? computeUniformVertexColor(partGeo) : null;
       if (uniformVCol && (kind === 'interior_door' || isLeafPart)) {
         cloned.color.multiply(uniformVCol);
@@ -192,8 +214,8 @@ function tuneOpeningMaterial(
         cloned.roughness = Math.max(cloned.roughness ?? 0.5, 0.46);
         cloned.envMapIntensity = 0.58;
       }
-      // If a mesh has aoMap on channel 1 but will be merged by stationary_openings_batch (which drops uv1), keep aoMap only when uv1 stays intact.
-      if (kind === 'interior_door' && isLeafPart && cloned.aoMap) {
+      // Interior door frames & leaves are merged by settled_static_batch / stationary_openings_batch (which drop uv1), so strip aoMap on both.
+      if (kind === 'interior_door' && cloned.aoMap) {
         cloned.aoMap = null;
       }
       cloned.side = THREE.FrontSide;
@@ -228,6 +250,7 @@ function buildTransformedSplitGeometry(
   const vertTotal = indexAttr ? indexAttr.count : posAttr.count;
   if (vertTotal < 3) return { frameGeo: null, leafGeo: null };
 
+  // Matrix3.getNormalMatrix already computes the inverse-transpose for reflections; do NOT negate normals again.
   const normalMat = new THREE.Matrix3().getNormalMatrix(worldMatrix);
   const flipWinding = worldMatrix.determinant() < 0;
 
@@ -286,7 +309,6 @@ function buildTransformedSplitGeometry(
       n0.fromBufferAttribute(normAttr, i0).applyMatrix3(normalMat).normalize();
       n1.fromBufferAttribute(normAttr, i1).applyMatrix3(normalMat).normalize();
       n2.fromBufferAttribute(normAttr, i2).applyMatrix3(normalMat).normalize();
-      if (flipWinding) { n0.negate(); n1.negate(); n2.negate(); }
     }
 
     const ua = hasUv && uvAttr ? uvAttr.getX(i0) : 0;
@@ -396,22 +418,23 @@ function classifyInteriorDoorTri(
   return maxAbsX < 0.41 && minY > 0.02 && maxY < 2.30;
 }
 
-function shouldMirrorEntryHardware(
-  _x0: number, _y0: number, z0: number,
-  _x1: number, _y1: number, z1: number,
-  _x2: number, _y2: number, z2: number
-): boolean {
-  // Mirror only exterior-face smart lock, keypad, bell ring, camera & metal inlays (z >= 0.032) onto the interior face.
-  return Math.min(z0, z1, z2) >= 0.0318;
+function createEntryHardwareMirrorPredicate(matName: string): TriPredicate | undefined {
+  const lower = matName.toLowerCase();
+  if (lower.includes('armor')) {
+    // Main armored slab spans Z in [-0.0325, +0.0325] on both faces already; mirror ONLY the protruding smart-lock body/keypad (maxZ > 0.0335 & minZ >= 0.032).
+    return (_x0, _y0, z0, _x1, _y1, z1, _x2, _y2, z2) =>
+      Math.min(z0, z1, z2) >= 0.032 && Math.max(z0, z1, z2) > 0.0335;
+  }
+  // Entry_Metal inlays/camera/handle bar and Entry_Emissive bell ring exist only on +Z (0 back triangles in source GLB).
+  return (_x0, _y0, z0, _x1, _y1, z1, _x2, _y2, z2) => Math.min(z0, z1, z2) >= 0.032;
 }
 
-function shouldMirrorInteriorHardware(
-  _x0: number, _y0: number, z0: number,
-  _x1: number, _y1: number, z1: number,
-  _x2: number, _y2: number, z2: number
-): boolean {
-  // Mirror lever handle & keyhole rosette (z >= 0.022) onto both faces of the flush wood door leaf.
-  return Math.min(z0, z1, z2) >= 0.022;
+function createInteriorHardwareMirrorPredicate(matName: string): TriPredicate | undefined {
+  const lower = matName.toLowerCase();
+  // Door_Wood slab already has complete front & back faces (Z in [-0.0225, +0.0226]); never mirror wood slab triangles.
+  if (lower.includes('wood') || lower.includes('leaf') || lower.includes('panel')) return undefined;
+  // Mirror only protruding Door_Metal lever handle & keyhole rosette (Z in [0.0225, 0.038]) onto -Z.
+  return (_x0, _y0, z0, _x1, _y1, z1, _x2, _y2, z2) => Math.min(z0, z1, z2) >= 0.0222;
 }
 
 function buildPrototypeFromRawScene(kind: OpeningGlbKind, url: string, rawRoot: THREE.Group): OpeningGlbPrototype {
@@ -433,9 +456,11 @@ function buildPrototypeFromRawScene(kind: OpeningGlbKind, url: string, rawRoot: 
   const frameParts: OpeningGlbPart[] = [];
   const leafParts: OpeningGlbPart[] = [];
   const slabBox = new THREE.Box3();
+  const rawGeometriesToDispose = new Set<THREE.BufferGeometry>();
 
   rawRoot.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh) || !obj.geometry?.getAttribute('position')) return;
+    rawGeometriesToDispose.add(obj.geometry);
     const rawMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
     if (!rawMat) return;
 
@@ -462,9 +487,9 @@ function buildPrototypeFromRawScene(kind: OpeningGlbKind, url: string, rawRoot: 
       ? (x0, y0, z0, x1, y1, z1, x2, y2, z2) => classifyEntryDoorTri(matName, x0, y0, z0, x1, y1, z1, x2, y2, z2)
       : (x0, y0, z0, x1, y1, z1, x2, y2, z2) => classifyInteriorDoorTri(matName, x0, y0, z0, x1, y1, z1, x2, y2, z2);
 
-    const mirrorPred: TriPredicate = kind === 'entry_door'
-      ? shouldMirrorEntryHardware
-      : shouldMirrorInteriorHardware;
+    const mirrorPred = kind === 'entry_door'
+      ? createEntryHardwareMirrorPredicate(matName)
+      : createInteriorHardwareMirrorPredicate(matName);
 
     const { frameGeo, leafGeo } = buildTransformedSplitGeometry(obj.geometry, bakedMatrix, isLeafPred, mirrorPred);
 
@@ -498,6 +523,11 @@ function buildPrototypeFromRawScene(kind: OpeningGlbKind, url: string, rawRoot: 
       }
     }
   });
+
+  // Dispose temporary decoded raw GLB geometries now that split geometries are built (materials/textures remain owned by tuned clones).
+  for (const rawGeo of rawGeometriesToDispose) {
+    rawGeo.dispose();
+  }
 
   const defaultLeaf = kind === 'entry_door'
     ? { minX: -0.472, maxX: 0.472, minY: 0.012, maxY: 2.17, minZ: -0.0325, maxZ: 0.0325 }
@@ -540,28 +570,203 @@ function findAncestorByName(obj: THREE.Object3D, name: string): THREE.Object3D |
   return null;
 }
 
-function invalidateStaleOpeningsBatchIfNeeded(anchor: THREE.Object3D, removedNodes: THREE.Object3D[]): void {
-  const wasBakedToLayer2 = removedNodes.some((node) => {
-    let baked = false;
-    node.traverse((child) => {
-      if (child instanceof THREE.Mesh && (child.layers.mask & (1 << 2)) !== 0) baked = true;
-    });
-    return baked;
-  });
-  if (!wasBakedToLayer2) return;
+function isPathVisible(obj: THREE.Object3D, stop: THREE.Object3D): boolean {
+  for (let p: THREE.Object3D | null = obj; p && p !== stop; p = p.parent) {
+    if (!p.visible) return false;
+  }
+  return true;
+}
 
-  const archRoot = findAncestorByName(anchor, 'architecture_root');
-  const sceneRoot = archRoot?.parent;
-  const staleBatch = sceneRoot?.getObjectByName('stationary_openings_batch');
-  if (staleBatch) staleBatch.visible = false;
-  if (archRoot) {
-    archRoot.traverse((obj) => {
-      if (obj.userData?.openingPivot !== true) return;
-      obj.traverse((child) => {
-        if (child instanceof THREE.Mesh) child.layers.set(0);
-      });
+function clearAttachedOverlayBatch(batchGroup: THREE.Object3D): void {
+  const state = overlayBatchStates.get(batchGroup);
+  if (!state) return;
+  for (const m of state.batchedSources) m.layers.set(0);
+  for (const m of state.unbatchedSources) m.layers.set(0);
+  if (state.overlayGroup) {
+    batchGroup.remove(state.overlayGroup);
+    state.overlayGroup = null;
+  }
+  for (const g of state.createdGeometries) g.dispose();
+  state.createdGeometries.length = 0;
+  state.batchedSources.length = 0;
+  state.unbatchedSources.length = 0;
+  for (const orig of state.hiddenOriginals) orig.visible = true;
+  state.hiddenOriginals.length = 0;
+}
+
+function ensureOverlayBatchHooks(batchGroup: THREE.Object3D): AttachedOverlayBatchState {
+  let state = overlayBatchStates.get(batchGroup);
+  if (!state) {
+    state = {
+      overlayGroup: null,
+      batchedSources: [],
+      unbatchedSources: [],
+      createdGeometries: [],
+      hiddenOriginals: [],
+      visible: batchGroup.visible,
+    };
+    overlayBatchStates.set(batchGroup, state);
+  }
+  if (!hookedBatchGroups.has(batchGroup)) {
+    hookedBatchGroups.add(batchGroup);
+    Object.defineProperty(batchGroup, 'visible', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return state!.visible;
+      },
+      set(next: boolean) {
+        const flag = Boolean(next);
+        state!.visible = flag;
+        if (state!.overlayGroup) {
+          state!.overlayGroup.visible = flag;
+          for (const m of state!.batchedSources) m.layers.set(flag ? 2 : 0);
+          for (const m of state!.unbatchedSources) m.layers.set(0);
+        }
+      },
+    });
+    batchGroup.addEventListener('removed', () => {
+      clearAttachedOverlayBatch(batchGroup);
     });
   }
+  return state;
+}
+
+/**
+ * Rebuild stationary_openings_batch and batchable GLB static frames in-place when async opening GLBs
+ * finish AFTER sceneCompiler already created settledBatch (zero edits to sceneCompiler.ts, zero DC spike).
+ */
+function refreshExistingSettledBatchesForArch(archRoot: THREE.Object3D): void {
+  const sceneRoot = archRoot.parent;
+  if (!sceneRoot) return;
+
+  // 1. Refresh stationary_openings_batch in-place so all stationary doors/windows stay batched under glb_after_batch race.
+  const openingsBatch = sceneRoot.getObjectByName('stationary_openings_batch');
+  if (openingsBatch && openingsBatch.parent === sceneRoot) {
+    const state = ensureOverlayBatchHooks(openingsBatch);
+    const wasVisible = state.visible;
+    clearAttachedOverlayBatch(openingsBatch);
+
+    const candidates: THREE.Mesh[] = [];
+    const seen = new Set<THREE.Mesh>();
+    archRoot.traverse((obj) => {
+      if (obj.userData?.openingPivot !== true || !isPathVisible(obj, archRoot)) return;
+      // Preserve animated pivots (swung away from their initial build angle) on Layer 0.
+      const baseRotY = typeof obj.userData.openingInitialRotY === 'number'
+        ? (obj.userData.openingInitialRotY as number)
+        : (typeof obj.userData.closedRad === 'number' ? (obj.userData.closedRad as number) : 0);
+      const isGarage = obj.userData.openingKind === 'garage_door';
+      if (isGarage && typeof obj.userData.openFraction === 'number' && obj.userData.openFraction > 1e-4) return;
+      if (!isGarage && Math.abs(obj.rotation.y - baseRotY) > 1e-4) return;
+
+      obj.traverse((child) => {
+        if (!(child instanceof THREE.Mesh) || !child.visible || !isPathVisible(child, obj)) return;
+        if (seen.has(child)) return;
+        seen.add(child);
+        child.layers.set(0);
+        candidates.push(child);
+      });
+    });
+
+    // Hide stale pre-GLB baked children inside stationary_openings_batch (sceneCompiler still owns & disposes their geometries).
+    for (const child of openingsBatch.children) {
+      if (child.visible) {
+        child.visible = false;
+        state.hiddenOriginals.push(child);
+      }
+    }
+
+    if (candidates.length >= 2) {
+      const built = buildNonDestructiveMergedBatch(candidates, sceneRoot, {
+        enableOpaquePbrUberBatch: true,
+        unifyOpaqueReceiveShadow: true,
+      });
+      if (built.batchedSources.length > 0) {
+        const batchedSet = new Set(built.batchedSources);
+        built.group.name = 'opening_glb_rebuilt_stationary_batch';
+        openingsBatch.add(built.group);
+        built.group.updateMatrixWorld(true);
+        built.group.traverse((o) => { o.matrixAutoUpdate = false; });
+        state.overlayGroup = built.group;
+        state.batchedSources = built.batchedSources;
+        state.unbatchedSources = candidates.filter((c) => !batchedSet.has(c));
+        state.createdGeometries = built.createdGeometries;
+        built.group.visible = wasVisible;
+        if (wasVisible) {
+          for (const m of built.batchedSources) m.layers.set(2);
+          for (const m of state.unbatchedSources) m.layers.set(0);
+        }
+      } else {
+        for (const g of built.createdGeometries) g.dispose();
+      }
+    }
+  }
+
+  // 2. Merge newly mounted batchable static GLB frames (e.g. Door_Metal interior frames) inside settled_static_batch if already built.
+  const staticBatch = sceneRoot.getObjectByName('settled_static_batch');
+  if (staticBatch && staticBatch.parent === sceneRoot) {
+    const state = ensureOverlayBatchHooks(staticBatch);
+    const wasVisible = state.visible;
+    clearAttachedOverlayBatch(staticBatch);
+
+    const frameCandidates: THREE.Mesh[] = [];
+    archRoot.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+      if (obj.userData?.openingGlbStaticFrame !== true || obj.userData?.keepUnmerged === true) return;
+      if (!isPathVisible(obj, archRoot)) return;
+      obj.layers.set(0);
+      frameCandidates.push(obj);
+    });
+
+    if (frameCandidates.length >= 2) {
+      const built = buildNonDestructiveMergedBatch(frameCandidates, sceneRoot, {
+        enableOpaquePbrUberBatch: true,
+        unifyOpaqueReceiveShadow: true,
+      });
+      if (built.batchedSources.length > 0) {
+        const batchedSet = new Set(built.batchedSources);
+        built.group.name = 'opening_glb_rebuilt_static_frames_batch';
+        staticBatch.add(built.group);
+        built.group.updateMatrixWorld(true);
+        built.group.traverse((o) => { o.matrixAutoUpdate = false; });
+        state.overlayGroup = built.group;
+        state.batchedSources = built.batchedSources;
+        state.unbatchedSources = frameCandidates.filter((c) => !batchedSet.has(c));
+        state.createdGeometries = built.createdGeometries;
+        built.group.visible = wasVisible;
+        if (wasVisible) {
+          for (const m of built.batchedSources) m.layers.set(2);
+          for (const m of state.unbatchedSources) m.layers.set(0);
+        }
+      } else {
+        for (const g of built.createdGeometries) g.dispose();
+      }
+    }
+  }
+}
+
+function flushPendingBatchRefreshes(): void {
+  batchRefreshScheduled = false;
+  if (pendingBatchRefreshRoots.size === 0) return;
+  const roots = Array.from(pendingBatchRefreshRoots);
+  pendingBatchRefreshRoots.clear();
+  for (const archRoot of roots) {
+    if (archRoot.parent) refreshExistingSettledBatchesForArch(archRoot);
+  }
+}
+
+function scheduleBatchRefreshIfNeeded(archRoot: THREE.Object3D): void {
+  const sceneRoot = archRoot.parent;
+  if (!sceneRoot) return;
+  const hasExistingBatch = Boolean(
+    sceneRoot.getObjectByName('stationary_openings_batch') ||
+    sceneRoot.getObjectByName('settled_static_batch')
+  );
+  if (!hasExistingBatch) return;
+  pendingBatchRefreshRoots.add(archRoot);
+  if (batchRefreshScheduled) return;
+  batchRefreshScheduled = true;
+  queueMicrotask(flushPendingBatchRefreshes);
 }
 
 function createPartMesh(part: OpeningGlbPart, userData?: Record<string, unknown>): THREE.Mesh {
@@ -571,12 +776,20 @@ function createPartMesh(part: OpeningGlbPart, userData?: Record<string, unknown>
   mesh.castShadow = false;
   mesh.receiveShadow = !part.isGlass && !part.isEmissive;
   mesh.renderOrder = part.isGlass ? 4 : part.isEmissive ? 5 : 3;
+  // Mark isGlbAsset: true so disposeObjectGeometries() never destroys shared cached prototype BufferGeometries.
   // Keep multi-color COLOR_0 / uv1 static meshes unmerged so settled_static_batch never strips vertex colors or AO uv1.
   mesh.userData = {
     ...(userData ?? {}),
+    isGlbAsset: true,
     ...(part.preservesVertexColors ? { keepUnmerged: true } : {}),
   };
   return mesh;
+}
+
+function removeAndDisposeFallback(node: THREE.Object3D): void {
+  node.visible = false;
+  node.parent?.remove(node);
+  disposeObjectGeometries(node);
 }
 
 function applyMountedGlbPrototype(proto: OpeningGlbPrototype, opts: OpeningGlbMountOptions): boolean {
@@ -586,6 +799,10 @@ function applyMountedGlbPrototype(proto: OpeningGlbPrototype, opts: OpeningGlbMo
     widthMm, heightMm, wallThicknessMm, casingDepthMm, zCenterMm,
     dirFromHinge = 1, swingSign = 1, selectMeta,
   } = opts;
+
+  // Unmount/detached-tree guard: skip mounting if scene/plan was already switched or unmounted before async GLB resolved.
+  const archRoot = findAncestorByName(fixture, 'architecture_root');
+  if (!fixture.parent || !archRoot) return false;
 
   if (kind === 'sliding_door') {
     if (proto.frameParts.length === 0) return false;
@@ -598,16 +815,18 @@ function applyMountedGlbPrototype(proto: OpeningGlbPrototype, opts: OpeningGlbMo
     holder.name = `glb_sliding_window_${openingId}`;
     holder.position.set(0, 0, mm(zCenterMm));
     holder.scale.set(scaleX, scaleY, scaleZ);
-    holder.userData = { openingGlbMounted: true, openingGlbKind: kind, openingId };
+    holder.userData = { isGlbAsset: true, openingGlbMounted: true, openingGlbKind: kind, openingId };
 
     for (const part of proto.frameParts) {
-      holder.add(createPartMesh(part, { selectableType: 'opening', openingId, openingGlbKind: kind }));
+      holder.add(createPartMesh(part, {
+        selectableType: 'opening',
+        openingId,
+        openingGlbKind: kind,
+        openingGlbStaticFrame: true,
+      }));
     }
 
-    for (const node of fallbackFrameNodes) {
-      node.visible = false;
-      node.parent?.remove(node);
-    }
+    for (const node of fallbackFrameNodes) removeAndDisposeFallback(node);
 
     frameContainer.add(holder);
     holder.updateMatrix();
@@ -615,11 +834,12 @@ function applyMountedGlbPrototype(proto: OpeningGlbPrototype, opts: OpeningGlbMo
     holder.traverse((o) => { o.matrixAutoUpdate = false; });
     fixture.userData.openingGlbMounted = true;
     fixture.userData.openingGlbKind = kind;
+    scheduleBatchRefreshIfNeeded(archRoot);
     return true;
   }
 
   // Hinged door (entry_door or interior_door)
-  if (proto.frameParts.length === 0 || proto.leafParts.length === 0 || !pivot) return false;
+  if (proto.frameParts.length === 0 || proto.leafParts.length === 0 || !pivot || !pivot.parent) return false;
 
   const scaleX = mm(widthMm) / proto.nativeSize.x;
   const scaleY = mm(heightMm) / proto.nativeSize.y;
@@ -629,10 +849,15 @@ function applyMountedGlbPrototype(proto: OpeningGlbPrototype, opts: OpeningGlbMo
   frameHolder.name = `glb_${kind}_frame_${openingId}`;
   frameHolder.position.set(0, 0, mm(zCenterMm));
   frameHolder.scale.set(scaleX, scaleY, scaleZ);
-  frameHolder.userData = { openingGlbMounted: true, openingGlbKind: kind, openingId };
+  frameHolder.userData = { isGlbAsset: true, openingGlbMounted: true, openingGlbKind: kind, openingId };
 
   for (const part of proto.frameParts) {
-    frameHolder.add(createPartMesh(part, { selectableType: 'opening', openingId, openingGlbKind: kind }));
+    frameHolder.add(createPartMesh(part, {
+      selectableType: 'opening',
+      openingId,
+      openingGlbKind: kind,
+      openingGlbStaticFrame: true,
+    }));
   }
 
   const lb = proto.leafBounds;
@@ -647,32 +872,32 @@ function applyMountedGlbPrototype(proto: OpeningGlbPrototype, opts: OpeningGlbMo
   pivot.position.x = -dirFromHinge * hingeOffsetM;
   pivot.updateMatrix();
 
+  // Keep leafHolder scale strictly positive (det > 0) and rotate 180deg around Y when hingeAt==='end' so stationary_openings_batch never flips normals.
   const leafHolder = new THREE.Group();
   leafHolder.name = `glb_${kind}_leaf_${openingId}`;
   leafHolder.position.set(dirFromHinge * hingeOffsetM, 0, -swingSign * leafHalfDepthM);
-  leafHolder.scale.set(dirFromHinge * leafScaleX, scaleY, swingSign * leafScaleZ);
-  leafHolder.userData = { ...(selectMeta ?? {}), openingGlbMounted: true, openingGlbKind: kind, openingId };
+  leafHolder.rotation.y = dirFromHinge < 0 ? Math.PI : 0;
+  leafHolder.scale.set(leafScaleX, scaleY, leafScaleZ);
+  leafHolder.userData = {
+    ...(selectMeta ?? {}),
+    isGlbAsset: true,
+    openingGlbMounted: true,
+    openingGlbKind: kind,
+    openingId,
+  };
 
   for (const part of proto.leafParts) {
     leafHolder.add(createPartMesh(part, { ...(selectMeta ?? {}), openingGlbKind: kind, openingId }));
   }
 
-  for (const node of fallbackFrameNodes) {
-    node.visible = false;
-    node.parent?.remove(node);
-  }
-  invalidateStaleOpeningsBatchIfNeeded(pivot, fallbackLeafNodes);
+  for (const node of fallbackFrameNodes) removeAndDisposeFallback(node);
   for (const node of fallbackLeafNodes) {
     if (smartLockBody && node === smartLockBody) continue;
-    node.visible = false;
-    node.parent?.remove(node);
+    removeAndDisposeFallback(node);
   }
 
   if (kind === 'entry_door' && smartLockBody) {
-    for (const child of [...smartLockBody.children]) {
-      child.visible = false;
-      smartLockBody.remove(child);
-    }
+    for (const child of [...smartLockBody.children]) removeAndDisposeFallback(child);
     const lockLocalX = dirFromHinge * (hingeOffsetM + 0.30 * leafScaleX);
     const lockLocalY = 1.12 * scaleY;
     const lockAnchorZ = swingSign * 0.026;
@@ -704,6 +929,7 @@ function applyMountedGlbPrototype(proto: OpeningGlbPrototype, opts: OpeningGlbMo
   fixture.userData.openingGlbMounted = true;
   fixture.userData.openingGlbKind = kind;
   pivot.userData.openingGlbMounted = true;
+  scheduleBatchRefreshIfNeeded(archRoot);
   return true;
 }
 
@@ -713,6 +939,9 @@ function applyMountedGlbPrototype(proto: OpeningGlbPrototype, opts: OpeningGlbMo
  */
 export function scheduleOpeningGlbUpgrade(opts: OpeningGlbMountOptions): Promise<boolean> | null {
   if (!canScheduleOpeningGlbUpgrade()) return null;
+  if (opts.pivot && opts.pivot.userData.openingInitialRotY === undefined) {
+    opts.pivot.userData.openingInitialRotY = opts.pivot.rotation.y;
+  }
   // Prevent sceneCompiler's settledBatch from baking temporary procedural static frames before async GLB resolves.
   for (const node of opts.fallbackFrameNodes) {
     node.traverse((child) => {
