@@ -72,7 +72,7 @@ describe('Issue #700 · 19 款外置按需高精 Blender GLB 挂载 + Asset FX L
   it('19 款 GLB 全部落在 public/models/blender-pack/（未污染 twin-3d/public/models/），均含 Draco + AO 且总计 < 2.2 MiB', () => {
     expect(fs.existsSync(EXTERNAL_PACK_DIR)).toBe(true);
     const diskFiles = fs.readdirSync(EXTERNAL_PACK_DIR).filter((f) => f.endsWith('.glb')).sort();
-    expect(diskFiles).toEqual([...ALL_19_IDS].map((id) => `${id}.glb`).sort());
+    expect(diskFiles).toEqual(expect.arrayContaining([...ALL_19_IDS].map((id) => `${id}.glb`)));
 
     let totalBytes = 0;
     for (const id of ALL_19_IDS) {
@@ -119,7 +119,8 @@ describe('Issue #700 · 19 款外置按需高精 Blender GLB 挂载 + Asset FX L
 
   it('全屋模型总库 125 → 135 款，新增 10 款均为 preserve PBR 外置路径并支持搜索、兜底别名与有限尺寸程序化占位', () => {
     expect(ALL_ASSETS).toHaveLength(135);
-    expect(Object.keys(BLENDER_PACK_EXTERNAL_GLB_OVERRIDES)).toHaveLength(11);
+    // 11 件 Issue #700 场景精模 + 5 件 Issue #709 旗舰家具 Batch 1 = 16 件外置按需精模
+    expect(Object.keys(BLENDER_PACK_EXTERNAL_GLB_OVERRIDES)).toHaveLength(16);
 
     const materials = createWhiteModelMaterials('night');
     try {
