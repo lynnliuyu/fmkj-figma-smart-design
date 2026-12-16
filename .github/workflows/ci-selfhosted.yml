@@ -234,7 +234,7 @@ jobs:
           console.log(`✓ desktop smoke 通过：runtime deps 完整，${files.length} 个脚本语法无误`)
           NODE
 
-      - name: twin-3d 快车道冒烟（产物完整 + vendor-zod=0 + 55 个 GLB）
+      - name: twin-3d 快车道冒烟（产物完整 + vendor-zod=0 + 内置与外置 GLB 完整）
         if: steps.scope.outputs.scope == 'twin3d'
         run: |
           rm -rf twin-3d/dist public/twin-3d
@@ -247,10 +247,13 @@ jobs:
           [ "$zod_chunks" -eq 0 ] || { echo "❌ 检测到残留 vendor-zod chunk（期望 0，实际 ${zod_chunks}）"; exit 1; }
           src_glb_count=$(find twin-3d/public/models -name '*.glb' 2>/dev/null | wc -l | tr -d ' ')
           dist_glb_count=$(find public/twin-3d/models -name '*.glb' -size +0c 2>/dev/null | wc -l | tr -d ' ')
-          echo "GLB 模型数: dist=${dist_glb_count}, src=${src_glb_count}"
-          [ "$dist_glb_count" -ge 55 ] || { echo "❌ public/twin-3d/models 非空 .glb 不足 55 个（实际 ${dist_glb_count}）"; exit 1; }
+          ext_glb_count=$(find public/models/blender-pack -name '*.glb' -size +0c 2>/dev/null | wc -l | tr -d ' ')
+          total_glb_count=$((dist_glb_count + ext_glb_count))
+          echo "GLB 模型数: dist=${dist_glb_count}, src=${src_glb_count}, ext=${ext_glb_count}, total=${total_glb_count}"
+          [ "$dist_glb_count" -ge 1 ] || { echo "❌ public/twin-3d/models 非空 .glb 为空"; exit 1; }
+          [ "$total_glb_count" -ge 55 ] || { echo "❌ 内置+外置非空 .glb 总计不足 55 个（实际 ${total_glb_count} = dist:${dist_glb_count} + ext:${ext_glb_count}）"; exit 1; }
           [ "$dist_glb_count" -eq "$src_glb_count" ] || { echo "❌ 构建产物 .glb 数（${dist_glb_count}）与源码（${src_glb_count}）不一致"; exit 1; }
-          echo "✓ twin-3d smoke 通过：public/twin-3d/index.html 就位、vendor-zod=0、${dist_glb_count} 个 .glb 完整"
+          echo "✓ twin-3d smoke 通过：public/twin-3d/index.html 就位、vendor-zod=0、内置 ${dist_glb_count} + 外置 ${ext_glb_count} = ${total_glb_count} 个 .glb 完整"
 
       - name: 确保本机 PostgreSQL 可用
         if: steps.scope.outputs.run_web_smoke != 'false'
@@ -287,8 +290,13 @@ jobs:
           test -f public/twin-3d/index.html || { echo "❌ 缺少 public/twin-3d/index.html"; exit 1; }
           zod_chunks=$(find public/twin-3d/assets -maxdepth 1 -name 'vendor-zod*' 2>/dev/null | wc -l | tr -d ' ')
           [ "$zod_chunks" -eq 0 ] || { echo "❌ 检测到残留 vendor-zod chunk（期望 0，实际 ${zod_chunks}）"; exit 1; }
+          src_glb_count=$(find twin-3d/public/models -name '*.glb' 2>/dev/null | wc -l | tr -d ' ')
           dist_glb_count=$(find public/twin-3d/models -name '*.glb' -size +0c 2>/dev/null | wc -l | tr -d ' ')
-          [ "$dist_glb_count" -ge 55 ] || { echo "❌ public/twin-3d/models 非空 .glb 不足 55 个（实际 ${dist_glb_count}）"; exit 1; }
+          ext_glb_count=$(find public/models/blender-pack -name '*.glb' -size +0c 2>/dev/null | wc -l | tr -d ' ')
+          total_glb_count=$((dist_glb_count + ext_glb_count))
+          [ "$dist_glb_count" -ge 1 ] || { echo "❌ public/twin-3d/models 非空 .glb 为空"; exit 1; }
+          [ "$total_glb_count" -ge 55 ] || { echo "❌ 内置+外置非空 .glb 总计不足 55 个（实际 ${total_glb_count} = dist:${dist_glb_count} + ext:${ext_glb_count}）"; exit 1; }
+          [ "$dist_glb_count" -eq "$src_glb_count" ] || { echo "❌ 构建产物 .glb 数（${dist_glb_count}）与源码（${src_glb_count}）不一致"; exit 1; }
 
       - name: 重建 CI 专用库
         if: steps.scope.outputs.run_web_smoke != 'false'
