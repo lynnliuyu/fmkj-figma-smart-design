@@ -44,14 +44,17 @@ describe('Issue #728: Route A Cycles Lightmaps (reference_residence_110) + Route
     getAsset: getAssetDefinition,
     getPreset: getZonePreset,
   });
-  const compiled180 = compileFloorPlan(VILLA_GARAGE_180_PLAN, {
-    getAsset: getAssetDefinition,
-    getPreset: getZonePreset,
-  });
+  const compiledCustom = compileFloorPlan(
+    { ...VILLA_GARAGE_180_PLAN, meta: { ...VILLA_GARAGE_180_PLAN.meta, id: 'custom_client_plan_99' } },
+    {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    }
+  );
 
   it('generates deterministic non-overlapping UV2 floor domain and 44-face wall atlas, and preserves uv1 through build + settled batching', () => {
     expect(isCyclesLightmapPlan('reference_residence_110')).toBe(true);
-    expect(isCyclesLightmapPlan('villa_garage_180')).toBe(false);
+    expect(isCyclesLightmapPlan('villa_garage_180')).toBe(true);
     expect(isCyclesLightmapPlan('custom_client_plan_99')).toBe(false);
 
     // Floor domain covers the full pedestal deck cleanly inside [0.002, 0.998]
@@ -141,11 +144,11 @@ describe('Issue #728: Route A Cycles Lightmaps (reference_residence_110) + Route
     }
   });
 
-  it('makes ZERO lightmap requests on non-baked plans (villa_garage_180) and gracefully keeps uLmBlend === 0', async () => {
+  it('makes ZERO lightmap requests on non-baked custom client plans and gracefully keeps uLmBlend === 0', async () => {
     const { uniforms, disposeFallbacks } = createCyclesLightmapSharedUniforms();
     const loaderSpy = vi.fn(async (_url: string, cs: THREE.ColorSpace) => makeMockTex(128, 128, 128, cs));
-    const ctrl = createCyclesLightmapController(compiled180, uniforms, { textureLoader: loaderSpy });
-    const smartState = deriveSmartHomeState(compiled180);
+    const ctrl = createCyclesLightmapController(compiledCustom, uniforms, { textureLoader: loaderSpy });
+    const smartState = deriveSmartHomeState(compiledCustom);
     try {
       expect(ctrl.supported).toBe(false);
       expect(ctrl.isLoaded()).toBe(false);
@@ -364,7 +367,7 @@ describe('Issue #728: Route A Cycles Lightmaps (reference_residence_110) + Route
     });
     await new Promise((r) => setTimeout(r, 10));
 
-    let ctrl180: ReturnType<typeof createCyclesLightmapController> | null = null;
+    let ctrlCustom: ReturnType<typeof createCyclesLightmapController> | null = null;
     let ctrlPartial: ReturnType<typeof createCyclesLightmapController> | null = null;
     try {
       expect(ctrl110.isLoaded()).toBe(true);
@@ -387,8 +390,8 @@ describe('Issue #728: Route A Cycles Lightmaps (reference_residence_110) + Route
       expect(uniforms.uLmWallsAo.value).toBe(fallbacks.wallsAo);
       for (const spy of disposeSpies) expect(spy).toHaveBeenCalledTimes(1);
 
-      ctrl180 = createCyclesLightmapController(compiled180, uniforms);
-      expect(ctrl180.supported).toBe(false);
+      ctrlCustom = createCyclesLightmapController(compiledCustom, uniforms);
+      expect(ctrlCustom.supported).toBe(false);
       expect(uniforms.uLmFloorDay.value).toBe(fallbacks.floorDay);
       expect(uniforms.uLmWallsAo.value).toBe(fallbacks.wallsAo);
       expect(uniforms.uLmBlend.value).toBe(0);
@@ -422,15 +425,15 @@ describe('Issue #728: Route A Cycles Lightmaps (reference_residence_110) + Route
         expect(sharedMats.get('floor').userData.requiresUv1).toBe(true);
         built110.disposeDynamicMaterials();
 
-        const built180 = buildThreeFloorPlan(compiled180, sharedMats);
+        const builtCustom = buildThreeFloorPlan(compiledCustom, sharedMats);
         expect(sharedMats.get('wall').userData.requiresUv1).toBe(false);
         expect(sharedMats.get('floor').userData.requiresUv1).toBe(false);
-        built180.disposeDynamicMaterials();
+        builtCustom.disposeDynamicMaterials();
       } finally {
         sharedMats.dispose();
       }
     } finally {
-      ctrl180?.dispose();
+      ctrlCustom?.dispose();
       ctrlPartial?.dispose();
       disposeFallbacks();
     }

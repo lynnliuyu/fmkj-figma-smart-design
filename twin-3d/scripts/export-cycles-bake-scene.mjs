@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /* global process, Buffer, console, WebAssembly, setTimeout, clearTimeout, TextDecoder, TextEncoder */
 /**
- * Reproducible Cycles Bake Scene Exporter for Issue #728 (reference_residence_110).
+ * Reproducible Cycles Bake Scene Exporter for Issue #728/#733 (reference_residence_110)
+ * and Issue #739 (villa_garage_180).
  *
  * Uses the EXACT runtime floorplan compiler, wall builder, deterministic UV2 packer,
- * and Draco-decoded Batch 1–7 GLB furniture assets so Windows RTX 4080 Cycles OptiX
+ * and Draco-decoded GLB furniture/exterior assets so Windows RTX 4080 Cycles OptiX
  * lightmaps align to sub-millimeter precision with live Three.js rendering.
  *
  * Usage:
- *   node twin-3d/scripts/export-cycles-bake-scene.mjs [outDir]
+ *   node twin-3d/scripts/export-cycles-bake-scene.mjs [--plan=reference_residence_110|villa_garage_180] [outDir]
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,8 +20,14 @@ import { createServer } from '../node_modules/vite/dist/node/index.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TWIN3D_ROOT = path.resolve(HERE, '..');
 const REPO_ROOT = path.resolve(TWIN3D_ROOT, '..');
-const DEFAULT_OUT_DIR = '/Users/noonebook/Desktop/noone/你的伙伴-eevee/.artifacts/2026-12-16/issue-733/export';
-const OUT_DIR = path.resolve(process.argv[2] || DEFAULT_OUT_DIR);
+const cliArgs = process.argv.slice(2);
+const planFlag = cliArgs.find((a) => a.startsWith('--plan='));
+const TARGET_PLAN_ID = planFlag ? planFlag.slice('--plan='.length) : 'reference_residence_110';
+const positionalOut = cliArgs.find((a) => !a.startsWith('--'));
+const DEFAULT_OUT_DIR = TARGET_PLAN_ID === 'villa_garage_180'
+  ? '/Users/noonebook/Desktop/noone/你的伙伴-eevee/.artifacts/2026-12-16/issue-739/export'
+  : '/Users/noonebook/Desktop/noone/你的伙伴-eevee/.artifacts/2026-12-16/issue-733/export';
+const OUT_DIR = path.resolve(positionalOut || DEFAULT_OUT_DIR);
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 // Minimal FileReader polyfill for Three.js GLTFExporter binary mode under Node.js
@@ -390,14 +397,30 @@ const ASSET_DIFFUSE_BOUNCE_HEX = {
   rug_rect: 0xb0a699,
   rug_round: 0xb7aea2,
   island_dining_combo: 0xbcb5aa,
+  // Issue #739: Villa 180㎡ + Batch 8 exterior + double-bay Tesla garage bounce albedos
+  sofa_l_shape: 0xd5cdc0,
+  dining_table: 0xc8bfb2,
+  bed_double: 0xd2c9bc,
+  bed_guest_minimal: 0xd0c8bc,
+  bathtub: 0xebe7e0,
+  double_vanity: 0x70685f,
+  wall_boiler: 0xe2dfd8,
+  shoe_bench: 0x9c8976,
+  car_sedan: 0x989ca4,
+  ev_charger_wallbox: 0x3b4048,
+  outdoor_dining_table: 0xbca88f,
+  patio_lounge_chair: 0xc9b9a3,
+  outdoor_table_round: 0xc2b6a6,
+  outdoor_armchair: 0xa4886b,
+  courtyard_tree: 0x566c49,
 };
 
 const SKIP_OCCLUDER_IDS = new Set([
   'switch_single', 'switch_double', 'switch_triple', 'switch_quad',
   'smart_panel_4', 'smart_panel_10', 'wifi_ac_router', 'wifi_ceiling_ap',
   'wifi_ap_panel', 'distribution_box', 'weak_current_box', 'ac_wall_indoor',
-  'smart_camera',
-  // Issue #733: Exclude flat floor rugs from occluders so BakeTarget_Floor bakes true Cycles GI + sofa/table/bed soft shadows across rug footprints (runtime rugFabric samples lightmap_floor_{day,night,ao} in world XZ!)
+  'smart_camera', 'smart_doorbell',
+  // Issue #733 / #739: Exclude flat floor rugs from occluders so BakeTarget_Floor bakes true Cycles GI + sofa/table/bed soft shadows across rug footprints (runtime rugFabric samples lightmap_floor_{day,night,ao} in world XZ!)
   'rug_rect', 'rug_round',
 ]);
 
@@ -416,6 +439,7 @@ async function main() {
     await MeshoptDecoder.ready;
 
     const { REFERENCE_RESIDENCE_PLAN } = await vite.ssrLoadModule('/src/demos/referenceResidence.ts');
+    const { VILLA_GARAGE_180_PLAN } = await vite.ssrLoadModule('/src/demos/villaGarageResidence.ts');
     const { compileFloorPlan } = await vite.ssrLoadModule('/src/core/sceneCompiler.ts');
     const { getAssetDefinition } = await vite.ssrLoadModule('/src/assets/registry.ts');
     const { getZonePreset } = await vite.ssrLoadModule('/src/presets/index.ts');
@@ -431,8 +455,10 @@ async function main() {
     const { computePhysicalSolarLighting } = await vite.ssrLoadModule('/src/smart/solarLighting.ts');
     const { mm } = await vite.ssrLoadModule('/src/core/geometryUtils.ts');
 
+    const isVilla180 = TARGET_PLAN_ID === 'villa_garage_180';
+    const planSpec = isVilla180 ? VILLA_GARAGE_180_PLAN : REFERENCE_RESIDENCE_PLAN;
     const draco = await createNodeDracoDecoder();
-    const compiled = compileFloorPlan(REFERENCE_RESIDENCE_PLAN, {
+    const compiled = compileFloorPlan(planSpec, {
       getAsset: getAssetDefinition,
       getPreset: getZonePreset,
     });
@@ -443,7 +469,7 @@ async function main() {
 
     const floorDomain = arch.floorLightmapDomain;
     const wallAtlas = arch.wallLightmapAtlas;
-    if (!floorDomain || !wallAtlas) throw new Error('Expected lightmap UV2 metadata for reference_residence_110');
+    if (!floorDomain || !wallAtlas) throw new Error(`Expected lightmap UV2 metadata for ${TARGET_PLAN_ID}`);
 
     // Verify zero UV2 overlap across all wall atlas rects
     for (let i = 0; i < wallAtlas.rects.length; i++) {
@@ -459,12 +485,19 @@ async function main() {
     }
 
     const exportScene = new THREE.Scene();
-    exportScene.name = 'reference_residence_110_cycles_bake';
+    exportScene.name = `${TARGET_PLAN_ID}_cycles_bake`;
 
-    // 1. BakeTarget_Floor: all upward-facing room floor slabs + exposed outer rim of pedestal deck (NO hidden interior overlap!)
+    // 1. BakeTarget_Floor: all upward-facing room floor slabs (incl. terrace deck, garage epoxy & porch) + exposed outer rim of pedestal deck (NO hidden interior overlap!)
     const floorGeos = [];
     const floorExtraGeos = [];
-    const floorBakeMats = new Set([materials.get('floor'), materials.get('floorWood'), materials.get('floorWet')]);
+    const floorBakeMats = new Set([
+      materials.get('floor'),
+      materials.get('floorWood'),
+      materials.get('floorWet'),
+      materials.get('floorGarage'),
+      materials.get('floorDeck'),
+      materials.get('floorPorch'),
+    ]);
     const floorGroup = arch.group.getObjectByName('room_floors');
     floorGroup.traverse((obj) => {
       if (!obj.isMesh || !obj.geometry) return;
@@ -479,7 +512,7 @@ async function main() {
       }
     });
 
-    // Exposed outer rim of pedestal upper deck at y = -0.052m with exact house perimeter cut out as a hole!
+    // Exposed outer rim of pedestal upper deck at y = -0.052m with exact house+terrace+porch+garage perimeter cut out as a hole!
     const b = compiled.boundsMm;
     const deckHalfW = (mm(b.width) + PEDESTAL_DECK_MARGIN_M) * 0.5;
     const deckHalfD = (mm(b.depth) + PEDESTAL_DECK_MARGIN_M) * 0.5;
@@ -491,12 +524,16 @@ async function main() {
     rimShape.lineTo(cx - deckHalfW, -(cz + deckHalfD));
     rimShape.closePath();
 
-    // House exterior perimeter from exterior wall loop (inset slightly 5mm inside exterior wall outer edge)
     const houseHole = new THREE.Path();
-    const extLoop = [
-      [0, 0], [10695, 0], [10695, 10595], [6950, 10595], [6950, 9150],
-      [3550, 9150], [3550, 8450], [1550, 8450], [1550, 9150], [0, 9150],
-    ];
+    const extLoop = isVilla180
+      ? [
+          [0, 0], [10100, 0], [10100, 500], [15200, 500], [15200, 16560],
+          [10080, 16560], [10080, 19360], [7220, 19360], [7220, 19700], [0, 19700],
+        ]
+      : [
+          [0, 0], [10695, 0], [10695, 10595], [6950, 10595], [6950, 9150],
+          [3550, 9150], [3550, 8450], [1550, 8450], [1550, 9150], [0, 9150],
+        ];
     extLoop.forEach(([x, y], idx) => (idx === 0 ? houseHole.moveTo(mm(x), -mm(y)) : houseHole.lineTo(mm(x), -mm(y))));
     houseHole.closePath();
     rimShape.holes.push(houseHole);
@@ -672,7 +709,8 @@ async function main() {
     const exporter = new GLTFExporter();
     const glbArrayBuf = await exporter.parseAsync(exportScene, { binary: true });
     const glbBuf = Buffer.from(glbArrayBuf);
-    const glbPath = path.join(OUT_DIR, 'reference_residence_110_bake_scene.glb');
+    const glbFileName = `${TARGET_PLAN_ID}_bake_scene.glb`;
+    const glbPath = path.join(OUT_DIR, glbFileName);
     fs.writeFileSync(glbPath, glbBuf);
 
     // Self-check exported GLB header for TEXCOORD_1 on both BakeTarget nodes
@@ -691,15 +729,21 @@ async function main() {
     const solarDay = computePhysicalSolarLighting(13.2, 'clear');
     const solarNight = computePhysicalSolarLighting(22.0, 'clear');
 
-    // Issue #733: Soft ambient ceiling bounce (reduced ~78% vs #728 so narrow-beam architectural spotlights drive crisp chiaroscuro & contact shadows)
+    // Issue #733 / #739: Soft ambient ceiling bounce (reduced ~78% so narrow-beam architectural spotlights drive crisp chiaroscuro & contact shadows)
     const roomDownlights = compiled.roomMetrics.map((rm) => {
       const room = compiled.spec.rooms.find((r) => r.id === rm.id);
-      const isWet = Boolean(room?.isWetArea || room?.type === 'bathroom' || room?.type === 'kitchen');
-      const isPrimary = room?.type === 'living' || room?.type === 'dining' || room?.type === 'master_bedroom';
+      const isWet = Boolean(room?.isWetArea || room?.type === 'bathroom' || room?.type === 'kitchen' || room?.type === 'laundry' || room?.type === 'utility');
+      const isGarage = room?.type === 'garage';
+      const isOutdoor = room?.type === 'terrace' || room?.type === 'porch';
+      const isPrimary = room?.type === 'living' || room?.type === 'living_dining' || room?.type === 'dining' || room?.type === 'master_bedroom';
       const threePos = [mm(rm.centroidMm[0]), mm(rm.ceilingHeightMm) - 0.16, mm(rm.centroidMm[1])];
-      const kelvin = isWet ? 3800 : room?.type === 'study' ? 3500 : 2950;
-      const watts = Number((Math.max(3.5, rm.areaSqm * (isPrimary ? 0.92 : 0.78))).toFixed(1));
-      const sizeM = Number(Math.min(1.15, Math.max(0.5, Math.sqrt(rm.areaSqm) * 0.24)).toFixed(2));
+      const kelvin = isGarage ? 4000 : isWet ? 3800 : room?.type === 'study' ? 3500 : isOutdoor ? 2800 : 2950;
+      const watts = isOutdoor
+        ? Number(Math.max(4.0, Math.min(7.5, rm.areaSqm * 0.22)).toFixed(1))
+        : isGarage
+          ? Number(Math.min(18.0, Math.max(8.0, rm.areaSqm * 0.34)).toFixed(1))
+          : Number((Math.max(3.5, Math.min(48.0, rm.areaSqm * (isPrimary ? 0.72 : 0.68)))).toFixed(1));
+      const sizeM = Number(Math.min(1.35, Math.max(0.5, Math.sqrt(rm.areaSqm) * 0.24)).toFixed(2));
       return {
         roomId: rm.id,
         roomName: rm.name,
@@ -711,7 +755,7 @@ async function main() {
         threePos: threePos.map((v) => Number(v.toFixed(4))),
         blenderPos: threeToBlenderPos(threePos),
         kelvin,
-        colorRgb: kelvin >= 3700 ? [1.0, 0.94, 0.85] : kelvin >= 3400 ? [1.0, 0.89, 0.74] : [1.0, 0.82, 0.58],
+        colorRgb: kelvin >= 3900 ? [0.97, 0.96, 0.92] : kelvin >= 3700 ? [1.0, 0.94, 0.85] : kelvin >= 3400 ? [1.0, 0.89, 0.74] : [1.0, 0.82, 0.58],
         watts,
         areaSizeM: sizeM,
         polygonThreeM: (room?.polygon || []).map(([x, y]) => [Number(mm(x).toFixed(4)), Number(mm(y).toFixed(4))]),
@@ -721,62 +765,127 @@ async function main() {
       };
     });
 
-    // Issue #733: Real architectural 22°-48° deep-cup recessed spotlights (Blender SPOT lights) for dramatic chiaroscuro,
-    // rug/furniture soft contact shadows, and authentic parabolic IES wall-wash scallops ("洗墙小山丘")!
-    const spotlights = [
-      // Living room north gallery wall scallops (W_MASTER_S inner face z=3.675, Morandi painting centered at [8.22, 1.56, 3.69])
-      { id: 'spot_living_wall_scallop_w', roomId: 'living_room', role: 'wall_wash', threePos: [7.32, 2.66, 4.02], threeTarget: [7.32, 1.42, 3.68], spotSizeDeg: 38, spotBlend: 0.62, radiusM: 0.045, kelvin: 2900, watts: 46 },
-      { id: 'spot_living_art_hero', roomId: 'living_room', role: 'art_accent', threePos: [8.22, 2.66, 4.02], threeTarget: [8.22, 1.52, 3.68], spotSizeDeg: 32, spotBlend: 0.55, radiusM: 0.042, kelvin: 2950, watts: 68 },
-      { id: 'spot_living_wall_scallop_e', roomId: 'living_room', role: 'wall_wash', threePos: [9.18, 2.66, 4.02], threeTarget: [9.18, 1.42, 3.68], spotSizeDeg: 38, spotBlend: 0.62, radiusM: 0.045, kelvin: 2900, watts: 46 },
-      { id: 'spot_living_wall_scallop_far_e', roomId: 'living_room', role: 'wall_wash', threePos: [10.02, 2.66, 4.02], threeTarget: [10.02, 1.42, 3.68], spotSizeDeg: 38, spotBlend: 0.62, radiusM: 0.045, kelvin: 2900, watts: 40 },
-      // Living room round rug + curved sofa + coffee table hero focal pools (cast crisp Cycles contact shadows onto round rug!)
-      { id: 'spot_living_coffee_hero', roomId: 'living_room', role: 'focal_downlight', threePos: [8.32, 2.68, 5.55], threeTarget: [8.32, 0.0, 5.62], spotSizeDeg: 32, spotBlend: 0.56, radiusM: 0.045, kelvin: 2900, watts: 120 },
-      { id: 'spot_living_sofa_graze', roomId: 'living_room', role: 'focal_downlight', threePos: [9.28, 2.68, 4.68], threeTarget: [9.25, 0.35, 4.30], spotSizeDeg: 34, spotBlend: 0.62, radiusM: 0.055, kelvin: 2800, watts: 64 },
-      { id: 'spot_living_lounge_w', roomId: 'living_room', role: 'focal_downlight', threePos: [7.18, 2.68, 5.22], threeTarget: [7.12, 0.25, 5.15], spotSizeDeg: 34, spotBlend: 0.62, radiusM: 0.055, kelvin: 2850, watts: 52 },
-      // Dining room table focus + gallery wall scallop west of D_MASTER
-      { id: 'spot_dining_table_w', roomId: 'dining_room', role: 'focal_downlight', threePos: [4.45, 2.68, 5.05], threeTarget: [4.45, 0.0, 5.05], spotSizeDeg: 34, spotBlend: 0.56, radiusM: 0.05, kelvin: 2900, watts: 76 },
-      { id: 'spot_dining_table_e', roomId: 'dining_room', role: 'focal_downlight', threePos: [5.85, 2.68, 5.05], threeTarget: [5.85, 0.0, 5.05], spotSizeDeg: 34, spotBlend: 0.56, radiusM: 0.05, kelvin: 2900, watts: 80 },
-      { id: 'spot_dining_wall_scallop', roomId: 'dining_room', role: 'wall_wash', threePos: [5.22, 2.66, 4.02], threeTarget: [5.22, 1.42, 3.68], spotSizeDeg: 36, spotBlend: 0.60, radiusM: 0.045, kelvin: 2900, watts: 42 },
-      // Master bedroom intimate bedside pins + foot-of-bed rug grazing + closet wash
-      { id: 'spot_master_bedside_w', roomId: 'master_bedroom', role: 'focal_downlight', threePos: [7.35, 2.66, 0.68], threeTarget: [7.35, 0.45, 0.52], spotSizeDeg: 28, spotBlend: 0.58, radiusM: 0.045, kelvin: 2700, watts: 46 },
-      { id: 'spot_master_bedside_e', roomId: 'master_bedroom', role: 'focal_downlight', threePos: [10.00, 2.66, 0.68], threeTarget: [10.00, 0.45, 0.52], spotSizeDeg: 28, spotBlend: 0.58, radiusM: 0.045, kelvin: 2700, watts: 46 },
-      { id: 'spot_master_foot_rug', roomId: 'master_bedroom', role: 'focal_downlight', threePos: [8.68, 2.68, 2.52], threeTarget: [8.68, 0.0, 2.15], spotSizeDeg: 40, spotBlend: 0.64, radiusM: 0.055, kelvin: 2800, watts: 58 },
-      { id: 'spot_master_closet', roomId: 'master_bedroom', role: 'focal_downlight', threePos: [6.00, 2.66, 2.82], threeTarget: [5.85, 0.4, 2.85], spotSizeDeg: 42, spotBlend: 0.62, radiusM: 0.055, kelvin: 3000, watts: 38 },
-      // Entrance museum pin-spot on ceramic vase + gallery wall artwork scallop
-      { id: 'spot_entry_pedestal_pin', roomId: 'entrance_art', role: 'art_accent', threePos: [5.12, 2.68, 8.38], threeTarget: [5.12, 0.55, 8.45], spotSizeDeg: 24, spotBlend: 0.52, radiusM: 0.04, kelvin: 3000, watts: 72 },
-      { id: 'spot_entry_art_wall', roomId: 'entrance_art', role: 'wall_wash', threePos: [6.48, 2.66, 8.22], threeTarget: [6.86, 1.48, 8.22], spotSizeDeg: 34, spotBlend: 0.58, radiusM: 0.045, kelvin: 2950, watts: 48 },
-      { id: 'spot_entry_door', roomId: 'entrance_art', role: 'focal_downlight', threePos: [4.25, 2.68, 8.10], threeTarget: [4.25, 0.0, 8.10], spotSizeDeg: 42, spotBlend: 0.64, radiusM: 0.055, kelvin: 3000, watts: 36 },
-      // Multifunction study twin desk spotlights + raised floor pool
-      { id: 'spot_study_desk_w', roomId: 'multifunction_room', role: 'focal_downlight', threePos: [7.95, 2.66, 7.82], threeTarget: [7.95, 0.75, 7.62], spotSizeDeg: 32, spotBlend: 0.56, radiusM: 0.048, kelvin: 3400, watts: 58 },
-      { id: 'spot_study_desk_e', roomId: 'multifunction_room', role: 'focal_downlight', threePos: [9.15, 2.66, 7.82], threeTarget: [9.15, 0.75, 7.62], spotSizeDeg: 32, spotBlend: 0.56, radiusM: 0.048, kelvin: 3400, watts: 58 },
-      { id: 'spot_study_floor', roomId: 'multifunction_room', role: 'focal_downlight', threePos: [8.80, 2.68, 9.25], threeTarget: [8.80, 0.15, 9.25], spotSizeDeg: 42, spotBlend: 0.65, radiusM: 0.055, kelvin: 3200, watts: 42 },
-      // Kitchen twin task spots (ceiling 2.40m)
-      { id: 'spot_kitchen_n', roomId: 'kitchen', role: 'focal_downlight', threePos: [1.55, 2.28, 4.45], threeTarget: [1.55, 0.85, 4.10], spotSizeDeg: 46, spotBlend: 0.62, radiusM: 0.055, kelvin: 3800, watts: 46 },
-      { id: 'spot_kitchen_s', roomId: 'kitchen', role: 'focal_downlight', threePos: [1.65, 2.28, 5.95], threeTarget: [1.65, 0.85, 6.20], spotSizeDeg: 46, spotBlend: 0.62, radiusM: 0.055, kelvin: 3800, watts: 48 },
-      // Bedroom 2 bed/rug spot + desk spot
-      { id: 'spot_bed2_center', roomId: 'bedroom_2', role: 'focal_downlight', threePos: [1.75, 2.66, 1.92], threeTarget: [1.75, 0.15, 1.92], spotSizeDeg: 44, spotBlend: 0.64, radiusM: 0.055, kelvin: 2900, watts: 58 },
-      { id: 'spot_bed2_desk', roomId: 'bedroom_2', role: 'focal_downlight', threePos: [0.85, 2.66, 2.70], threeTarget: [0.55, 0.75, 2.65], spotSizeDeg: 34, spotBlend: 0.58, radiusM: 0.045, kelvin: 3300, watts: 36 },
-      // Baths & homemaking
-      { id: 'spot_pbath', roomId: 'public_bath', role: 'focal_downlight', threePos: [3.98, 2.28, 1.45], threeTarget: [3.98, 0.4, 1.45], spotSizeDeg: 50, spotBlend: 0.65, radiusM: 0.055, kelvin: 3800, watts: 38 },
-      { id: 'spot_mbath', roomId: 'master_bath', role: 'focal_downlight', threePos: [5.75, 2.28, 1.15], threeTarget: [5.75, 0.4, 1.15], spotSizeDeg: 50, spotBlend: 0.65, radiusM: 0.055, kelvin: 3800, watts: 42 },
-      { id: 'spot_homemaking', roomId: 'homemaking_cloak', role: 'focal_downlight', threePos: [1.95, 2.28, 7.65], threeTarget: [1.95, 0.4, 7.65], spotSizeDeg: 52, spotBlend: 0.65, radiusM: 0.055, kelvin: 3600, watts: 38 },
-    ].map((s) => ({
+    const rawSpotlights = isVilla180
+      ? [
+          // Outdoor Terrace (villa_terrace, open sky: warm resort dining + lounge + olive tree accent + facade wash scallops)
+          { id: 'spot_terrace_facade_w', roomId: 'villa_terrace', role: 'wall_wash', threePos: [9.75, 2.55, 4.02], threeTarget: [9.75, 1.05, 4.38], spotSizeDeg: 40, spotBlend: 0.62, radiusM: 0.05, kelvin: 2800, watts: 56 },
+          { id: 'spot_terrace_facade_e', roomId: 'villa_terrace', role: 'wall_wash', threePos: [13.45, 2.55, 4.02], threeTarget: [13.45, 1.05, 4.38], spotSizeDeg: 40, spotBlend: 0.62, radiusM: 0.05, kelvin: 2800, watts: 56 },
+          { id: 'spot_terrace_dining', roomId: 'villa_terrace', role: 'focal_downlight', threePos: [10.85, 2.85, 2.65], threeTarget: [10.85, 0.0, 2.65], spotSizeDeg: 46, spotBlend: 0.60, radiusM: 0.06, kelvin: 2750, watts: 105 },
+          { id: 'spot_terrace_lounge', roomId: 'villa_terrace', role: 'focal_downlight', threePos: [13.55, 2.75, 2.55], threeTarget: [13.75, 0.2, 2.55], spotSizeDeg: 46, spotBlend: 0.62, radiusM: 0.06, kelvin: 2750, watts: 82 },
+          { id: 'spot_terrace_tree_accent', roomId: 'villa_terrace', role: 'art_accent', threePos: [8.85, 2.72, 1.65], threeTarget: [8.42, 0.45, 0.88], spotSizeDeg: 42, spotBlend: 0.58, radiusM: 0.05, kelvin: 2800, watts: 74 },
+          { id: 'spot_terrace_lounger', roomId: 'villa_terrace', role: 'focal_downlight', threePos: [8.50, 2.68, 2.92], threeTarget: [8.50, 0.1, 2.92], spotSizeDeg: 44, spotBlend: 0.64, radiusM: 0.055, kelvin: 2750, watts: 62 },
+          // Great Room Living Rug + L-Sofa + Coffee Table (crisp soft contact shadows across woven rug!)
+          { id: 'spot_living_coffee_hero', roomId: 'villa_living_dining', role: 'focal_downlight', threePos: [12.05, 2.68, 7.62], threeTarget: [11.95, 0.0, 7.62], spotSizeDeg: 34, spotBlend: 0.56, radiusM: 0.048, kelvin: 2900, watts: 135 },
+          { id: 'spot_living_sofa_n', roomId: 'villa_living_dining', role: 'focal_downlight', threePos: [13.65, 2.68, 6.70], threeTarget: [14.20, 0.25, 6.70], spotSizeDeg: 38, spotBlend: 0.62, radiusM: 0.055, kelvin: 2800, watts: 78 },
+          { id: 'spot_living_sofa_s', roomId: 'villa_living_dining', role: 'focal_downlight', threePos: [13.65, 2.68, 8.60], threeTarget: [14.20, 0.25, 8.60], spotSizeDeg: 38, spotBlend: 0.62, radiusM: 0.055, kelvin: 2800, watts: 78 },
+          // Dining 6-seat slab table twin pins + East pier wall scallops
+          { id: 'spot_dining_n', roomId: 'villa_living_dining', role: 'focal_downlight', threePos: [13.10, 2.68, 12.05], threeTarget: [13.10, 0.0, 12.05], spotSizeDeg: 34, spotBlend: 0.56, radiusM: 0.05, kelvin: 2900, watts: 92 },
+          { id: 'spot_dining_s', roomId: 'villa_living_dining', role: 'focal_downlight', threePos: [13.10, 2.68, 13.15], threeTarget: [13.10, 0.0, 13.15], spotSizeDeg: 34, spotBlend: 0.56, radiusM: 0.05, kelvin: 2900, watts: 92 },
+          { id: 'spot_dining_wall_scallop_mid', roomId: 'villa_living_dining', role: 'wall_wash', threePos: [14.70, 2.66, 10.65], threeTarget: [15.08, 1.42, 10.65], spotSizeDeg: 36, spotBlend: 0.60, radiusM: 0.045, kelvin: 2900, watts: 56 },
+          { id: 'spot_dining_wall_scallop_s', roomId: 'villa_living_dining', role: 'wall_wash', threePos: [14.70, 2.66, 15.10], threeTarget: [15.08, 1.42, 15.10], spotSizeDeg: 36, spotBlend: 0.60, radiusM: 0.045, kelvin: 2900, watts: 52 },
+          // Kitchen work zone task spots
+          { id: 'spot_kitchen_w', roomId: 'villa_living_dining', role: 'focal_downlight', threePos: [11.05, 2.66, 14.55], threeTarget: [10.60, 0.85, 14.55], spotSizeDeg: 44, spotBlend: 0.62, radiusM: 0.055, kelvin: 3600, watts: 66 },
+          { id: 'spot_kitchen_s', roomId: 'villa_living_dining', role: 'focal_downlight', threePos: [12.60, 2.66, 15.65], threeTarget: [12.60, 0.85, 16.05], spotSizeDeg: 44, spotBlend: 0.62, radiusM: 0.055, kelvin: 3600, watts: 68 },
+          // Grand Hallway (villa_hall) signature gallery IES wall scallops + TV feature wall back graze
+          { id: 'spot_hall_scallop_n', roomId: 'villa_hall', role: 'wall_wash', threePos: [7.72, 2.66, 5.65], threeTarget: [7.30, 1.42, 5.65], spotSizeDeg: 36, spotBlend: 0.60, radiusM: 0.045, kelvin: 2900, watts: 52 },
+          { id: 'spot_hall_scallop_mid', roomId: 'villa_hall', role: 'wall_wash', threePos: [7.72, 2.66, 8.85], threeTarget: [7.30, 1.42, 8.85], spotSizeDeg: 36, spotBlend: 0.60, radiusM: 0.045, kelvin: 2900, watts: 52 },
+          { id: 'spot_hall_scallop_s', roomId: 'villa_hall', role: 'wall_wash', threePos: [7.72, 2.66, 10.75], threeTarget: [7.30, 1.42, 10.75], spotSizeDeg: 36, spotBlend: 0.60, radiusM: 0.045, kelvin: 2900, watts: 52 },
+          { id: 'spot_hall_tv_back', roomId: 'villa_hall', role: 'wall_wash', threePos: [8.88, 2.66, 7.52], threeTarget: [9.35, 1.32, 7.52], spotSizeDeg: 38, spotBlend: 0.60, radiusM: 0.045, kelvin: 2900, watts: 48 },
+          // Entry & Porch
+          { id: 'spot_entry_center', roomId: 'villa_entry', role: 'focal_downlight', threePos: [8.65, 2.68, 14.54], threeTarget: [8.65, 0.0, 14.54], spotSizeDeg: 44, spotBlend: 0.62, radiusM: 0.055, kelvin: 3000, watts: 72 },
+          { id: 'spot_entry_cabinet_wash', roomId: 'villa_entry', role: 'wall_wash', threePos: [9.48, 2.66, 14.54], threeTarget: [9.95, 1.35, 14.54], spotSizeDeg: 38, spotBlend: 0.60, radiusM: 0.045, kelvin: 2950, watts: 48 },
+          { id: 'spot_porch_entry', roomId: 'villa_porch', role: 'focal_downlight', threePos: [8.65, 2.66, 17.65], threeTarget: [8.65, 0.0, 17.65], spotSizeDeg: 48, spotBlend: 0.64, radiusM: 0.055, kelvin: 2850, watts: 72 },
+          // Master Suite + Bedrooms + Closet + Corridor
+          { id: 'spot_master_bed_n', roomId: 'villa_master_bed', role: 'focal_downlight', threePos: [0.85, 2.66, 1.15], threeTarget: [0.65, 0.45, 1.15], spotSizeDeg: 30, spotBlend: 0.58, radiusM: 0.045, kelvin: 2700, watts: 48 },
+          { id: 'spot_master_bed_s', roomId: 'villa_master_bed', role: 'focal_downlight', threePos: [0.85, 2.66, 3.35], threeTarget: [0.65, 0.45, 3.35], spotSizeDeg: 30, spotBlend: 0.58, radiusM: 0.045, kelvin: 2700, watts: 48 },
+          { id: 'spot_master_center', roomId: 'villa_master_bed', role: 'focal_downlight', threePos: [2.55, 2.68, 2.35], threeTarget: [2.35, 0.0, 2.35], spotSizeDeg: 42, spotBlend: 0.64, radiusM: 0.055, kelvin: 2800, watts: 64 },
+          { id: 'spot_master_desk', roomId: 'villa_master_bed', role: 'focal_downlight', threePos: [0.85, 2.66, 4.75], threeTarget: [0.55, 0.75, 4.75], spotSizeDeg: 34, spotBlend: 0.58, radiusM: 0.045, kelvin: 3300, watts: 44 },
+          { id: 'spot_bedn_center', roomId: 'villa_bed_north', role: 'focal_downlight', threePos: [5.55, 2.66, 1.95], threeTarget: [5.65, 0.15, 1.95], spotSizeDeg: 44, spotBlend: 0.64, radiusM: 0.055, kelvin: 2850, watts: 62 },
+          { id: 'spot_beds_center', roomId: 'villa_bed_south', role: 'focal_downlight', threePos: [2.05, 2.66, 7.80], threeTarget: [2.05, 0.15, 7.80], spotSizeDeg: 44, spotBlend: 0.64, radiusM: 0.055, kelvin: 2850, watts: 62 },
+          { id: 'spot_closet', roomId: 'villa_closet', role: 'focal_downlight', threePos: [6.20, 2.66, 5.20], threeTarget: [6.45, 0.4, 5.20], spotSizeDeg: 46, spotBlend: 0.62, radiusM: 0.055, kelvin: 3000, watts: 46 },
+          { id: 'spot_corridor_n', roomId: 'villa_corridor', role: 'focal_downlight', threePos: [4.55, 2.66, 5.15], threeTarget: [4.55, 0.0, 5.15], spotSizeDeg: 44, spotBlend: 0.64, radiusM: 0.05, kelvin: 2950, watts: 38 },
+          { id: 'spot_corridor_s', roomId: 'villa_corridor', role: 'focal_downlight', threePos: [5.65, 2.66, 7.25], threeTarget: [5.65, 0.0, 7.25], spotSizeDeg: 44, spotBlend: 0.64, radiusM: 0.05, kelvin: 2950, watts: 38 },
+          // Master Bath (Bathtub + Double Vanity), Guest Bath, Laundry, Utility
+          { id: 'spot_mbath_tub', roomId: 'villa_master_bath', role: 'focal_downlight', threePos: [5.05, 2.32, 11.20], threeTarget: [5.15, 0.35, 11.30], spotSizeDeg: 46, spotBlend: 0.64, radiusM: 0.055, kelvin: 3000, watts: 52 },
+          { id: 'spot_mbath_vanity', roomId: 'villa_master_bath', role: 'focal_downlight', threePos: [3.75, 2.32, 11.55], threeTarget: [3.75, 0.85, 12.10], spotSizeDeg: 46, spotBlend: 0.62, radiusM: 0.055, kelvin: 3800, watts: 50 },
+          { id: 'spot_gbath', roomId: 'villa_guest_bath', role: 'focal_downlight', threePos: [6.52, 2.32, 11.35], threeTarget: [6.52, 0.4, 11.35], spotSizeDeg: 50, spotBlend: 0.65, radiusM: 0.055, kelvin: 3800, watts: 40 },
+          { id: 'spot_laundry', roomId: 'villa_laundry', role: 'focal_downlight', threePos: [6.30, 2.32, 9.15], threeTarget: [6.30, 0.4, 9.15], spotSizeDeg: 50, spotBlend: 0.65, radiusM: 0.055, kelvin: 3800, watts: 40 },
+          { id: 'spot_utility', roomId: 'villa_utility', role: 'focal_downlight', threePos: [1.45, 2.32, 11.05], threeTarget: [1.45, 0.4, 11.05], spotSizeDeg: 52, spotBlend: 0.65, radiusM: 0.055, kelvin: 3800, watts: 42 },
+          // Double-Bay EV Garage (4 automotive showroom 4000K spots carving crisp Tesla Model 3 underbody shadows!)
+          { id: 'spot_garage_bay1_n', roomId: 'villa_garage', role: 'focal_downlight', threePos: [2.05, 2.68, 14.65], threeTarget: [2.05, 0.0, 14.65], spotSizeDeg: 50, spotBlend: 0.60, radiusM: 0.06, kelvin: 4000, watts: 92 },
+          { id: 'spot_garage_bay1_s', roomId: 'villa_garage', role: 'focal_downlight', threePos: [2.05, 2.68, 17.25], threeTarget: [2.05, 0.0, 17.25], spotSizeDeg: 50, spotBlend: 0.60, radiusM: 0.06, kelvin: 4000, watts: 92 },
+          { id: 'spot_garage_bay2_n', roomId: 'villa_garage', role: 'focal_downlight', threePos: [5.15, 2.68, 14.65], threeTarget: [5.15, 0.0, 14.65], spotSizeDeg: 50, spotBlend: 0.60, radiusM: 0.06, kelvin: 4000, watts: 92 },
+          { id: 'spot_garage_bay2_s', roomId: 'villa_garage', role: 'focal_downlight', threePos: [5.15, 2.68, 17.25], threeTarget: [5.15, 0.0, 17.25], spotSizeDeg: 50, spotBlend: 0.60, radiusM: 0.06, kelvin: 4000, watts: 92 },
+        ]
+      : [
+          // Living room north gallery wall scallops (W_MASTER_S inner face z=3.675, Morandi painting centered at [8.22, 1.56, 3.69])
+          { id: 'spot_living_wall_scallop_w', roomId: 'living_room', role: 'wall_wash', threePos: [7.32, 2.66, 4.02], threeTarget: [7.32, 1.42, 3.68], spotSizeDeg: 38, spotBlend: 0.62, radiusM: 0.045, kelvin: 2900, watts: 46 },
+          { id: 'spot_living_art_hero', roomId: 'living_room', role: 'art_accent', threePos: [8.22, 2.66, 4.02], threeTarget: [8.22, 1.52, 3.68], spotSizeDeg: 32, spotBlend: 0.55, radiusM: 0.042, kelvin: 2950, watts: 68 },
+          { id: 'spot_living_wall_scallop_e', roomId: 'living_room', role: 'wall_wash', threePos: [9.18, 2.66, 4.02], threeTarget: [9.18, 1.42, 3.68], spotSizeDeg: 38, spotBlend: 0.62, radiusM: 0.045, kelvin: 2900, watts: 46 },
+          { id: 'spot_living_wall_scallop_far_e', roomId: 'living_room', role: 'wall_wash', threePos: [10.02, 2.66, 4.02], threeTarget: [10.02, 1.42, 3.68], spotSizeDeg: 38, spotBlend: 0.62, radiusM: 0.045, kelvin: 2900, watts: 40 },
+          // Living room round rug + curved sofa + coffee table hero focal pools (cast crisp Cycles contact shadows onto round rug!)
+          { id: 'spot_living_coffee_hero', roomId: 'living_room', role: 'focal_downlight', threePos: [8.32, 2.68, 5.55], threeTarget: [8.32, 0.0, 5.62], spotSizeDeg: 32, spotBlend: 0.56, radiusM: 0.045, kelvin: 2900, watts: 120 },
+          { id: 'spot_living_sofa_graze', roomId: 'living_room', role: 'focal_downlight', threePos: [9.28, 2.68, 4.68], threeTarget: [9.25, 0.35, 4.30], spotSizeDeg: 34, spotBlend: 0.62, radiusM: 0.055, kelvin: 2800, watts: 64 },
+          { id: 'spot_living_lounge_w', roomId: 'living_room', role: 'focal_downlight', threePos: [7.18, 2.68, 5.22], threeTarget: [7.12, 0.25, 5.15], spotSizeDeg: 34, spotBlend: 0.62, radiusM: 0.055, kelvin: 2850, watts: 52 },
+          // Dining room table focus + gallery wall scallop west of D_MASTER
+          { id: 'spot_dining_table_w', roomId: 'dining_room', role: 'focal_downlight', threePos: [4.45, 2.68, 5.05], threeTarget: [4.45, 0.0, 5.05], spotSizeDeg: 34, spotBlend: 0.56, radiusM: 0.05, kelvin: 2900, watts: 76 },
+          { id: 'spot_dining_table_e', roomId: 'dining_room', role: 'focal_downlight', threePos: [5.85, 2.68, 5.05], threeTarget: [5.85, 0.0, 5.05], spotSizeDeg: 34, spotBlend: 0.56, radiusM: 0.05, kelvin: 2900, watts: 80 },
+          { id: 'spot_dining_wall_scallop', roomId: 'dining_room', role: 'wall_wash', threePos: [5.22, 2.66, 4.02], threeTarget: [5.22, 1.42, 3.68], spotSizeDeg: 36, spotBlend: 0.60, radiusM: 0.045, kelvin: 2900, watts: 42 },
+          // Master bedroom intimate bedside pins + foot-of-bed rug grazing + closet wash
+          { id: 'spot_master_bedside_w', roomId: 'master_bedroom', role: 'focal_downlight', threePos: [7.35, 2.66, 0.68], threeTarget: [7.35, 0.45, 0.52], spotSizeDeg: 28, spotBlend: 0.58, radiusM: 0.045, kelvin: 2700, watts: 46 },
+          { id: 'spot_master_bedside_e', roomId: 'master_bedroom', role: 'focal_downlight', threePos: [10.00, 2.66, 0.68], threeTarget: [10.00, 0.45, 0.52], spotSizeDeg: 28, spotBlend: 0.58, radiusM: 0.045, kelvin: 2700, watts: 46 },
+          { id: 'spot_master_foot_rug', roomId: 'master_bedroom', role: 'focal_downlight', threePos: [8.68, 2.68, 2.52], threeTarget: [8.68, 0.0, 2.15], spotSizeDeg: 40, spotBlend: 0.64, radiusM: 0.055, kelvin: 2800, watts: 58 },
+          { id: 'spot_master_closet', roomId: 'master_bedroom', role: 'focal_downlight', threePos: [6.00, 2.66, 2.82], threeTarget: [5.85, 0.4, 2.85], spotSizeDeg: 42, spotBlend: 0.62, radiusM: 0.055, kelvin: 3000, watts: 38 },
+          // Entrance museum pin-spot on ceramic vase + gallery wall artwork scallop
+          { id: 'spot_entry_pedestal_pin', roomId: 'entrance_art', role: 'art_accent', threePos: [5.12, 2.68, 8.38], threeTarget: [5.12, 0.55, 8.45], spotSizeDeg: 24, spotBlend: 0.52, radiusM: 0.04, kelvin: 3000, watts: 72 },
+          { id: 'spot_entry_art_wall', roomId: 'entrance_art', role: 'wall_wash', threePos: [6.48, 2.66, 8.22], threeTarget: [6.86, 1.48, 8.22], spotSizeDeg: 34, spotBlend: 0.58, radiusM: 0.045, kelvin: 2950, watts: 48 },
+          { id: 'spot_entry_door', roomId: 'entrance_art', role: 'focal_downlight', threePos: [4.25, 2.68, 8.10], threeTarget: [4.25, 0.0, 8.10], spotSizeDeg: 42, spotBlend: 0.64, radiusM: 0.055, kelvin: 3000, watts: 36 },
+          // Multifunction study twin desk spotlights + raised floor pool
+          { id: 'spot_study_desk_w', roomId: 'multifunction_room', role: 'focal_downlight', threePos: [7.95, 2.66, 7.82], threeTarget: [7.95, 0.75, 7.62], spotSizeDeg: 32, spotBlend: 0.56, radiusM: 0.048, kelvin: 3400, watts: 58 },
+          { id: 'spot_study_desk_e', roomId: 'multifunction_room', role: 'focal_downlight', threePos: [9.15, 2.66, 7.82], threeTarget: [9.15, 0.75, 7.62], spotSizeDeg: 32, spotBlend: 0.56, radiusM: 0.048, kelvin: 3400, watts: 58 },
+          { id: 'spot_study_floor', roomId: 'multifunction_room', role: 'focal_downlight', threePos: [8.80, 2.68, 9.25], threeTarget: [8.80, 0.15, 9.25], spotSizeDeg: 42, spotBlend: 0.65, radiusM: 0.055, kelvin: 3200, watts: 42 },
+          // Kitchen twin task spots (ceiling 2.40m)
+          { id: 'spot_kitchen_n', roomId: 'kitchen', role: 'focal_downlight', threePos: [1.55, 2.28, 4.45], threeTarget: [1.55, 0.85, 4.10], spotSizeDeg: 46, spotBlend: 0.62, radiusM: 0.055, kelvin: 3800, watts: 46 },
+          { id: 'spot_kitchen_s', roomId: 'kitchen', role: 'focal_downlight', threePos: [1.65, 2.28, 5.95], threeTarget: [1.65, 0.85, 6.20], spotSizeDeg: 46, spotBlend: 0.62, radiusM: 0.055, kelvin: 3800, watts: 48 },
+          // Bedroom 2 bed/rug spot + desk spot
+          { id: 'spot_bed2_center', roomId: 'bedroom_2', role: 'focal_downlight', threePos: [1.75, 2.66, 1.92], threeTarget: [1.75, 0.15, 1.92], spotSizeDeg: 44, spotBlend: 0.64, radiusM: 0.055, kelvin: 2900, watts: 58 },
+          { id: 'spot_bed2_desk', roomId: 'bedroom_2', role: 'focal_downlight', threePos: [0.85, 2.66, 2.70], threeTarget: [0.55, 0.75, 2.65], spotSizeDeg: 34, spotBlend: 0.58, radiusM: 0.045, kelvin: 3300, watts: 36 },
+          // Baths & homemaking
+          { id: 'spot_pbath', roomId: 'public_bath', role: 'focal_downlight', threePos: [3.98, 2.28, 1.45], threeTarget: [3.98, 0.4, 1.45], spotSizeDeg: 50, spotBlend: 0.65, radiusM: 0.055, kelvin: 3800, watts: 38 },
+          { id: 'spot_mbath', roomId: 'master_bath', role: 'focal_downlight', threePos: [5.75, 2.28, 1.15], threeTarget: [5.75, 0.4, 1.15], spotSizeDeg: 50, spotBlend: 0.65, radiusM: 0.055, kelvin: 3800, watts: 42 },
+          { id: 'spot_homemaking', roomId: 'homemaking_cloak', role: 'focal_downlight', threePos: [1.95, 2.28, 7.65], threeTarget: [1.95, 0.4, 7.65], spotSizeDeg: 52, spotBlend: 0.65, radiusM: 0.055, kelvin: 3600, watts: 38 },
+        ];
+
+    const spotlights = rawSpotlights.map((s) => ({
       ...s,
       blenderPos: threeToBlenderPos(s.threePos),
       blenderTarget: threeToBlenderPos(s.threeTarget),
-      colorRgb: s.kelvin >= 3700 ? [1.0, 0.94, 0.85] : s.kelvin >= 3300 ? [1.0, 0.89, 0.74] : s.kelvin >= 2900 ? [1.0, 0.82, 0.58] : [1.0, 0.76, 0.48],
+      colorRgb: s.kelvin >= 3900 ? [0.97, 0.96, 0.92] : s.kelvin >= 3700 ? [1.0, 0.94, 0.85] : s.kelvin >= 3300 ? [1.0, 0.89, 0.74] : s.kelvin >= 2900 ? [1.0, 0.82, 0.58] : [1.0, 0.76, 0.48],
     }));
 
     // Architectural warm accent strips positioned cleanly clear of walls/TV/wardrobes
-    const accentStrips = [
-      { id: 'cove_living_north', roomId: 'living_room', threeStart: [6.85, 2.52, 3.80], threeEnd: [10.45, 2.52, 3.80], kelvin: 2950, watts: 18 },
-      { id: 'cove_dining_north', roomId: 'dining_room', threeStart: [4.85, 2.52, 3.80], threeEnd: [6.65, 2.52, 3.80], kelvin: 2950, watts: 14 },
-      { id: 'tv_backdrop_living', roomId: 'living_room', threeStart: [7.25, 1.35, 6.94], threeEnd: [9.75, 1.35, 6.94], kelvin: 2850, watts: 20 },
-      { id: 'master_headboard_glow', roomId: 'master_bedroom', threeStart: [7.65, 1.42, 0.30], threeEnd: [9.70, 1.42, 0.30], kelvin: 2700, watts: 22 },
-      { id: 'master_wardrobe_wash', roomId: 'master_bedroom', threeStart: [7.10, 1.85, 2.84], threeEnd: [10.20, 1.85, 2.84], kelvin: 2950, watts: 16 },
-      { id: 'bed2_headboard_glow', roomId: 'bedroom_2', threeStart: [0.35, 1.15, 0.30], threeEnd: [1.75, 1.15, 0.30], kelvin: 2800, watts: 14 },
-      { id: 'multi_desk_wash', roomId: 'multifunction_room', threeStart: [7.30, 1.65, 7.38], threeEnd: [9.70, 1.65, 7.38], kelvin: 3400, watts: 14 },
-    ].map((s) => ({
+    const rawAccentStrips = isVilla180
+      ? [
+          { id: 'tv_backdrop_villa', roomId: 'villa_living_dining', threeStart: [9.68, 1.28, 6.45], threeEnd: [9.68, 1.28, 8.60], kelvin: 2850, watts: 22 },
+          { id: 'cove_living_east', roomId: 'villa_living_dining', threeStart: [14.88, 2.52, 5.20], threeEnd: [14.88, 2.52, 11.40], kelvin: 2950, watts: 20 },
+          { id: 'cove_terrace_eave', roomId: 'villa_terrace', threeStart: [7.75, 2.50, 4.18], threeEnd: [14.85, 2.50, 4.18], kelvin: 2800, watts: 20 },
+          { id: 'master_headboard_villa', roomId: 'villa_master_bed', threeStart: [0.34, 1.42, 1.35], threeEnd: [0.34, 1.42, 3.15], kelvin: 2700, watts: 20 },
+          { id: 'master_wardrobe_villa', roomId: 'villa_master_bed', threeStart: [0.90, 1.85, 5.30], threeEnd: [2.90, 1.85, 5.30], kelvin: 2950, watts: 14 },
+          { id: 'bedn_headboard_villa', roomId: 'villa_bed_north', threeStart: [7.06, 1.20, 1.15], threeEnd: [7.06, 1.20, 2.75], kelvin: 2800, watts: 14 },
+          { id: 'beds_headboard_villa', roomId: 'villa_bed_south', threeStart: [1.25, 1.20, 9.26], threeEnd: [2.85, 1.20, 9.26], kelvin: 2800, watts: 14 },
+          { id: 'kitchen_counter_wash', roomId: 'villa_living_dining', threeStart: [10.65, 1.42, 15.85], threeEnd: [14.55, 1.42, 15.85], kelvin: 3500, watts: 16 },
+        ]
+      : [
+          { id: 'cove_living_north', roomId: 'living_room', threeStart: [6.85, 2.52, 3.80], threeEnd: [10.45, 2.52, 3.80], kelvin: 2950, watts: 18 },
+          { id: 'cove_dining_north', roomId: 'dining_room', threeStart: [4.85, 2.52, 3.80], threeEnd: [6.65, 2.52, 3.80], kelvin: 2950, watts: 14 },
+          { id: 'tv_backdrop_living', roomId: 'living_room', threeStart: [7.25, 1.35, 6.94], threeEnd: [9.75, 1.35, 6.94], kelvin: 2850, watts: 20 },
+          { id: 'master_headboard_glow', roomId: 'master_bedroom', threeStart: [7.65, 1.42, 0.30], threeEnd: [9.70, 1.42, 0.30], kelvin: 2700, watts: 22 },
+          { id: 'master_wardrobe_wash', roomId: 'master_bedroom', threeStart: [7.10, 1.85, 2.84], threeEnd: [10.20, 1.85, 2.84], kelvin: 2950, watts: 16 },
+          { id: 'bed2_headboard_glow', roomId: 'bedroom_2', threeStart: [0.35, 1.15, 0.30], threeEnd: [1.75, 1.15, 0.30], kelvin: 2800, watts: 14 },
+          { id: 'multi_desk_wash', roomId: 'multifunction_room', threeStart: [7.30, 1.65, 7.38], threeEnd: [9.70, 1.65, 7.38], kelvin: 3400, watts: 14 },
+        ];
+
+    const accentStrips = rawAccentStrips.map((s) => ({
       ...s,
       blenderStart: threeToBlenderPos(s.threeStart),
       blenderEnd: threeToBlenderPos(s.threeEnd),
@@ -785,10 +894,10 @@ async function main() {
 
     const manifest = {
       schemaVersion: 2,
-      issue: 733,
-      planId: 'reference_residence_110',
+      issue: isVilla180 ? 739 : 733,
+      planId: TARGET_PLAN_ID,
       generatedAt: new Date().toISOString(),
-      glbFile: 'reference_residence_110_bake_scene.glb',
+      glbFile: glbFileName,
       glbBytes: glbBuf.length,
       stats: {
         floorTriangles: mergedFloorGeo.getAttribute('position').count / 3,
