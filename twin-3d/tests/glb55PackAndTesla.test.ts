@@ -71,8 +71,8 @@ describe('Issue #439: 55 GLB catalog expansion, 4 bed variants, and articulated 
     expect(fs.existsSync(path.join(modelsDir, 'CREDITS.md'))).toBe(true);
 
     const diskGlbs = fs.readdirSync(modelsDir).filter((f) => f.endsWith('.glb')).sort();
-    // 内置目录 24 件（#709、#711、#713、#714、#718、#720、#722、#726 共将 36 款旗舰精模升至 public/models/blender-pack/，严守 public/twin-3d <= 8.0 MiB）+ 外置按需目录 47 件 => 总计 71 件
-    expect(diskGlbs.length).toBe(24);
+    // 内置目录 19 件（#709、#711、#713、#714、#718、#720、#722、#726、#732 共将 41 款旗舰精模升至 public/models/blender-pack/，严守 public/twin-3d <= 8.0 MiB）+ 外置按需目录 52 件 => 总计 71 件
+    expect(diskGlbs.length).toBe(19);
     expect(Object.keys(GLB_ASSET_OVERRIDES).length).toBe(71);
 
     const repoPublicDir = path.resolve(__dirname, '../../public');
