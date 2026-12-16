@@ -92,9 +92,9 @@ describe('Issue #392: Meshopt/Draco GLB pipeline, luxury_dark materials, #387 FX
     }
     expect(bundledBytes).toBeLessThan(4.2 * 1024 * 1024);
 
-    // Issue #411 / #726: 严格校验 3 件家电精模的 GLB 2.0 二进制头合法性、体积预算与零外链约束（washer_dryer/air_purifier 升级至外置高定 PBR 精模 <= 180 KB）
+    // Issue #411 / #726 / #735: 严格校验 3 件家电精模的 GLB 2.0 二进制头合法性、体积预算与零外链约束（全部升级至外置高定 PBR 精模 <= 180 KB）
     const finalThreeAppliances = [
-      { id: 'ac_wall_indoor', maxBytes: 100 * 1024 },
+      { id: 'ac_wall_indoor', maxBytes: 180 * 1024 },
       { id: 'washer_dryer', maxBytes: 180 * 1024 },
       { id: 'air_purifier', maxBytes: 180 * 1024 },
     ] as const;

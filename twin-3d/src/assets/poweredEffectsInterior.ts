@@ -85,7 +85,7 @@ export function buildInteriorFx(assetId: string, parent: THREE.Group, b: ModelLo
   const { w, h, d, minY, minZ, maxZ, centerY, centerZ } = b, { receiverY, itemId } = options;
   switch (assetId) {
     case 'range_hood': {
-      const height = THREE.MathUtils.clamp(minY - (receiverY ?? -0.71), 0.25, 1.16), z = minZ + Math.min(w * 0.21, d * 0.51);
+      const height = THREE.MathUtils.clamp(minY - (receiverY ?? -0.71), 0.25, 1.16), z = minZ + d * 0.5104;
       layer('hood_extraction', intake(w, d, height), [0, minY, z], glsl.extraction);
       layer('hood_wash', ground(w * 1.24, d * 1.26), [0, minY - height + 0.012, z + d * 0.11], glsl.cooktop);
       break;
@@ -108,10 +108,11 @@ export function buildInteriorFx(assetId: string, parent: THREE.Group, b: ModelLo
         };
         image.src = posterUrl;
       }
-      const edge = THREE.MathUtils.clamp(Math.min(w, h) * 0.015, 0.008, 0.016);
+      const edge = THREE.MathUtils.clamp(Math.min(w, h) * 0.015, 0.0115, 0.016);
+      const glassRecess = Math.min(0.0014, d * 0.024);
       const plane = () => new THREE.PlaneGeometry(w - 2 * edge, h - 2 * edge);
-      substrate(plane(), [0, centerY, maxZ + 0.001]);
-      layer('screen_luminous', plane(), [0, centerY, maxZ + 0.002], glsl.screen);
+      substrate(plane(), [0, centerY, maxZ - glassRecess]);
+      layer('screen_luminous', plane(), [0, centerY, maxZ - glassRecess + 0.0007], glsl.screen);
       layer('cinema_ambilight', new THREE.PlaneGeometry(w * 1.52, h * 1.88), [0, centerY, minZ + 0.004], glsl.ambilight);
       break;
     }
@@ -122,10 +123,10 @@ export function buildInteriorFx(assetId: string, parent: THREE.Group, b: ModelLo
       break;
     }
     case 'shower_set': {
-      const scale = Math.min(w / 0.1993, h / 0.9608, d / 0.36);
-      const x = -0.0058 * scale, y = minY + 0.874 * scale, z = minZ + 0.277 * scale;
+      const scale = Math.min(w / 0.28, h / 1.15, d / 0.36);
+      const x = 0, y = minY + 1.055 * scale, z = minZ + 0.277 * scale;
       const bottom = receiverY ?? -0.064, height = Math.max(0.15, y - bottom), drift = Math.min(0.24, height * 0.17);
-      layer('rain_silk', rainGeometry(0.069 * scale, height, drift), [x, y, z], glsl.jets, 'fx_rain_silk', glsl.jetVertex);
+      layer('rain_silk', rainGeometry(0.082 * scale, height, drift), [x, y, z], glsl.jets, 'fx_rain_silk', glsl.jetVertex);
       layer('rain_vapour', ground(0.86 * scale, 0.92 * scale, 0.063), [x, bottom + 0.004, z + drift], glsl.vapour);
       break;
     }

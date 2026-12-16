@@ -271,7 +271,7 @@ export function buildApplianceFallback(
   const g = new THREE.Group(), { width: w, depth: d, height: h } = ctx.size, hlp = createFallbackHelpers(g, ctx.materials, ctx.showEdges);
   switch (kind) {
     case 'tv_wall':
-      hlp.box(w, h, Math.max(18, d * 0.65), 0, 0, d * 0.5, 'device'); hlp.box(w - 24, h - 24, 6, 0, 0, d - 3, 'deviceAccent', { edges: false }); break;
+      hlp.box(w, h, Math.max(18, d * 0.65), 0, 0, d * 0.5, 'device'); hlp.box(w - 24, h - 24, 4, 0, 0, d - 5, 'deviceAccent', { edges: false }); break;
     case 'washer_dryer':
       hlp.box(w, h, d, 0, h * 0.5, d * 0.5, 'applianceMist'); hlp.cyl(Math.min(w, h) * 0.3, Math.min(w, h) * 0.3, 28, 0, h * 0.54, d - 6, 'glass', { rotX: Math.PI / 2, segs: 14 }); break;
     case 'air_purifier':

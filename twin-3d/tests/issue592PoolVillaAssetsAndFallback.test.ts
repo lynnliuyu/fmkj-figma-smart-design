@@ -311,22 +311,9 @@ describe('#592 9 villa/courtyard 3D assets, placementSolver fallback, and sanita
       const dblMirrorSize = new THREE.Box3().setFromObject(dblMirror).getSize(new THREE.Vector3());
       expect(dblMirrorSize.z).toBeLessThan(0.03); // Slim mirror glass (< 30 mm)
 
-      // 3. Mirror cabinet must have reflective Bath_MirrorGlass at front (+Z) & warm LED strips
-      const mirAsset = getAssetDefinition('mirror_cabinet')!;
-      const mirModel = await loadNormalizedGlbAsset(
-        GLB_ASSET_OVERRIDES.mirror_cabinet,
-        mirAsset.defaultSize,
-        mirAsset.pivotY,
-        mirAsset.pivotZ,
-        materials,
-        { assetId: 'mirror_cabinet' }
-      );
-      const mirBox = new THREE.Box3().setFromObject(mirModel);
-      expect(mirBox.min.z).toBeCloseTo(0, 3);
-      expect(mirBox.max.z).toBeCloseTo(0.16, 2);
-      const mirPane = mirModel.getObjectByName('MirrorCabinet_Bath_MirrorGlass') as THREE.Mesh;
-      expect(mirPane).toBeInstanceOf(THREE.Mesh);
-      expect(mirPane.material).toBe(dblMirror.material); // Shared physical mirror material!
+      // 3. Mirror cabinet upgraded in Issue #735 to external blender-pack PBR + Mirror_Glass (2 DC)
+      expect(GLB_ASSET_OVERRIDES.mirror_cabinet.url).toBe('/models/blender-pack/mirror_cabinet.glb');
+      expect(GLB_ASSET_OVERRIDES.mirror_cabinet.materialMode).toBe('preserve');
 
       // 4. Single bathroom_vanity preserves multi-material wood/stone/ceramic/metal finishes
       const vanAsset = getAssetDefinition('bathroom_vanity')!;

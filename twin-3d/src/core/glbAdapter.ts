@@ -82,7 +82,7 @@ const SKIP_PROTO_MERGE_URLS = new Set<string>([
   `${EXTERNAL_BLENDER_PACK_URL_PREFIX}coffee_table_rect.glb`,
 ]);
 
-const SANITARY_PRESERVE_IDS = new Set(['bathtub', 'double_vanity', 'bathroom_vanity', 'mirror_cabinet']);
+const SANITARY_PRESERVE_IDS = new Set(['bathtub', 'double_vanity', 'bathroom_vanity']);
 
 export function getSharedGlbLoader(): GLTFLoader {
   if (!sharedLoader) {
@@ -339,6 +339,12 @@ function tuneAutomotiveMaterial(
         cloned.transparent = true;
         cloned.depthWrite = false;
         cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 1.25, 1.35);
+      } else if (name.includes('mirror_glass')) {
+        cloned.metalness = Math.max(cloned.metalness, 0.96);
+        cloned.roughness = Math.min(cloned.roughness, 0.04);
+        cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 1.55, 1.55);
+        cloned.emissive.setHex(0x323b46);
+        cloned.emissiveIntensity = 0.3;
       } else {
         if (cloned.aoMap) {
           cloned.aoMapIntensity = Math.min(cloned.aoMapIntensity ?? 1.0, 0.85);
@@ -852,7 +858,7 @@ export function resetGlbAdapterForTest(): void {
 }
 
 const FINAL_APPLIANCE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
-  glbSpec('ac_wall_indoor', 'ceramic', false, false, { doubleSided: true }),
+  externalBlenderPackGlbSpec('ac_wall_indoor', false, false),
   externalBlenderPackGlbSpec('washer_dryer', false, true),
   externalBlenderPackGlbSpec('air_purifier', true, true),
 ]);
@@ -861,7 +867,6 @@ const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.from
   glbSpec('car_sedan', undefined, true, true, { materialMode: 'preserve', doubleSided: false }),
   glbSpec('ev_charger_wallbox', 'brushed_metal', true, false),
   ...(['bathtub', 'bathroom_vanity', 'double_vanity'] as const).map((id) => glbSpec(id, 'ceramic', false, true, { materialMode: 'preserve' })),
-  glbSpec('mirror_cabinet', 'ceramic', false, false, { materialMode: 'preserve' }),
   glbSpec('wall_boiler', 'ceramic', true, false),
   ...(['wardrobe', 'wardrobe_l_corner'] as const).map((id) => glbSpec(id, undefined, false, true, { materialMode: 'preserve' })),
 ]);
@@ -938,6 +943,12 @@ export const BLENDER_PACK_EXTERNAL_GLB_OVERRIDES: Record<string, GlbAssetMapping
   externalBlenderPackGlbSpec('outdoor_table_round', true, true),
   externalBlenderPackGlbSpec('outdoor_armchair', true, true),
   externalBlenderPackGlbSpec('courtyard_tree', true, false, { doubleSided: true }),
+  // Issue #735: 5 大高频智能家电与卫浴 DeepSeek 展厅级精模 Batch 9 收官（外置按需加载，preserve 完整 PBR+AO，+Z 正向，y=0 贴地）
+  externalBlenderPackGlbSpec('ac_wall_indoor', false, false),
+  externalBlenderPackGlbSpec('tv_wall', false, false),
+  externalBlenderPackGlbSpec('range_hood', true, false),
+  externalBlenderPackGlbSpec('mirror_cabinet', false, false),
+  externalBlenderPackGlbSpec('shower_set', true, false),
 ]);
 
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {
