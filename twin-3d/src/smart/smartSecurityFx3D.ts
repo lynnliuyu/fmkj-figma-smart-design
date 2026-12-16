@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildHazardOptics, createRoomCameraFanMaterial } from '../assets/poweredEffectsOptics';
-import { isCeilingFlushItem, resolveCeilingMountElevationMm } from '../core/ceilingFlushSync';
+import { resolveCeilingMountElevationMm } from '../core/ceilingFlushSync';
 import { mm } from '../core/geometryUtils';
 import { buildNonDestructiveMergedBatch } from '../core/meshMerge';
 import { facingToRotationY, getOpeningDimensions, type WallGeometryInfo } from '../core/placementSolver';
@@ -89,8 +89,8 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     const item = resolvedByItemId.get(itemId);
     if (!item) return 2.25;
     const elevMm = resolveCeilingMountElevationMm(compiled, item, fpActive);
-    // pivotY='top' 的摄像头顶部圆盘位于 elevMm，云台球头镜头中心约在下方 72mm（吸顶与墙装通用）
-    return mm(elevMm) - (item.asset.pivotY === 'top' ? 0.072 : 0);
+    // pivotY='top' 的新版倒装吸顶摄像头顶盘位于 elevMm，18° 俯角光学玻璃镜头中心在 y = -96mm 处（吸顶与墙装通用）
+    return mm(elevMm) - (item.asset.pivotY === 'top' ? 0.096 : 0);
   };
 
   const securityGroup = new THREE.Group();
@@ -264,7 +264,7 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     const ledMount = new THREE.Group();
     ledMount.rotation.y = facingRad;
     const matchedItem = cam.itemId ? resolvedByItemId.get(cam.itemId) : undefined;
-    const ledZ = matchedItem && isCeilingFlushItem(matchedItem) ? 0.040 : 0.072;
+    const ledZ = matchedItem ? 0.039 : 0.072;
     const ledMesh = fxMesh(ledMount, camPodLedGeo, podMat, 8, [0, podY, ledZ], { untrackGeo: true });
     g.add(ledMount);
 

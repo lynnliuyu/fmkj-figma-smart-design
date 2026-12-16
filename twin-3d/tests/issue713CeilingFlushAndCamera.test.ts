@@ -6,6 +6,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { getAssetDefinition } from '../src/assets/registry';
 import { isCeilingFlushItem, resolveCeilingMountElevationMm } from '../src/core/ceilingFlushSync';
 import {
+  BLENDER_PACK_EXTERNAL_GLB_OVERRIDES,
+  EXTERNAL_BLENDER_PACK_URL_PREFIX,
+  GLB_ASSET_OVERRIDES,
+  loadNormalizedGlbAsset,
   resetGlbAdapterForTest,
   setGlbLoadHandlerForTest,
 } from '../src/core/glbAdapter';
@@ -337,7 +341,7 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
       const expectedFpSpotYM = getFirstPersonCeilingHeightAtM(compiled160, spotItem.xMm / 1000, spotItem.yMm / 1000);
       expect(spotFxGroup!.position.y).toBeCloseTo(spotItem.elevationMm / 1000, 4);
 
-      // 2. Security camera rig uses true ceiling-mounted elevation (2.80 - 0.072 = 2.728m), NOT hardcoded 2.25m
+      // 2. Security camera rig uses true ceiling-mounted elevation (2.80 - 0.096 = 2.704m), NOT hardcoded 2.25m
       const camItem = compiled160.resolvedItems.find((i) => i.spec.id === 'v2_living_cam')!;
       const camState = smartState.security.cameras.find((c) => c.itemId === 'v2_living_cam');
       expect(camState).toBeDefined();
@@ -350,25 +354,25 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
         });
         return ys[0];
       };
-      expect(findLedY(camRigGroup!)).toBeCloseTo(2.8 - 0.072, 3);
+      expect(findLedY(camRigGroup!)).toBeCloseTo(2.8 - 0.096, 3);
 
       // Enter FP mode -> both aperture FX and camera LED/podY shift flush to FP ceiling!
       fx.setFirstPersonCeilingMode?.(true);
       fx.update(smartState, 0.016, 1.016, 'night', new Set(), undefined, false);
       expect(spotFxGroup!.position.y).toBeCloseTo(expectedFpSpotYM, 4);
       const expectedFpCamYM = getFirstPersonCeilingHeightAtM(compiled160, camItem.xMm / 1000, camItem.yMm / 1000);
-      expect(findLedY(camRigGroup!)).toBeCloseTo(expectedFpCamYM - 0.072, 3);
+      expect(findLedY(camRigGroup!)).toBeCloseTo(expectedFpCamYM - 0.096, 3);
 
       // Exit FP mode -> both restore cleanly!
       fx.setFirstPersonCeilingMode?.(false);
       fx.update(smartState, 0.016, 1.032, 'night', new Set(), undefined, false);
       expect(spotFxGroup!.position.y).toBeCloseTo(spotItem.elevationMm / 1000, 4);
-      expect(findLedY(camRigGroup!)).toBeCloseTo(2.8 - 0.072, 3);
+      expect(findLedY(camRigGroup!)).toBeCloseTo(2.8 - 0.096, 3);
     } finally {
       fx.dispose();
     }
 
-    // Also verify 180㎡ wall-mounted garage camera FX stays at 2.38 - 0.072 = 2.308m regardless of FP mode!
+    // Also verify 180㎡ wall-mounted garage camera FX stays at 2.38 - 0.096 = 2.284m regardless of FP mode!
     const compiled180 = compileFloorPlan(VILLA_GARAGE_180_PLAN, COMPILE_CTX);
     const state180 = deriveSmartHomeState(compiled180);
     const fx180 = createSmartEffectsController(compiled180, { heroMode: false });
@@ -382,9 +386,9 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
         rig180?.traverse((o) => { if (o instanceof THREE.Mesh && o.renderOrder === 8 && o.position.y > 1.5) out.push(o.position.y); });
         return out;
       };
-      expect(ledYs()[0]).toBeCloseTo(2.38 - 0.072, 3);
+      expect(ledYs()[0]).toBeCloseTo(2.38 - 0.096, 3);
       fx180.setFirstPersonCeilingMode?.(true);
-      expect(ledYs()[0]).toBeCloseTo(2.38 - 0.072, 3);
+      expect(ledYs()[0]).toBeCloseTo(2.38 - 0.096, 3);
     } finally {
       fx180.dispose();
     }
@@ -399,6 +403,89 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
     } finally {
       built110.disposeDynamicMaterials();
       mats110.dispose();
+    }
+  });
+
+  it('mounts DeepSeek v2 smart_camera.glb from external blender-pack with 0mm top flush, preserved PBR+AO+Clearcoat, and removes legacy built-in GLB', async () => {
+    const repoPublicDir = path.resolve(HERE, '../../public');
+    const twin3dPublicDir = path.resolve(HERE, '../public');
+    const extPath = path.join(repoPublicDir, 'models', 'blender-pack', 'smart_camera.glb');
+    const legacyPath = path.join(twin3dPublicDir, 'models', 'smart_camera.glb');
+
+    expect(fs.existsSync(extPath)).toBe(true);
+    expect(fs.existsSync(legacyPath)).toBe(false);
+
+    const buf = fs.readFileSync(extPath);
+    expect(buf.length).toBeLessThanOrEqual(165 * 1024);
+    expect(buf.subarray(0, 4).toString('ascii')).toBe('glTF');
+    expect(buf.readUInt32LE(4)).toBe(2);
+    const jsonLen = buf.readUInt32LE(12);
+    const jsonText = buf.subarray(20, 20 + jsonLen).toString('utf8');
+    expect(jsonText).not.toMatch(/https?:\/\//i);
+
+    const gltf = JSON.parse(jsonText) as {
+      extensionsUsed?: string[];
+      meshes?: Array<{ name?: string; primitives?: Array<{ attributes?: { POSITION?: number } }> }>;
+      materials?: Array<{ name?: string; occlusionTexture?: { texCoord?: number }; extensions?: Record<string, unknown> }>;
+      accessors?: Array<{ min?: number[]; max?: number[] }>;
+    };
+    expect(gltf.extensionsUsed ?? []).toContain('KHR_draco_mesh_compression');
+    expect(gltf.extensionsUsed ?? []).toContain('KHR_materials_clearcoat');
+    expect(gltf.meshes ?? []).toHaveLength(2);
+
+    const atlasMat = (gltf.materials ?? []).find((m) => m.name === 'Atlas_Opaque');
+    const lensMat = (gltf.materials ?? []).find((m) => m.name === 'Optical_Lens_Glass');
+    expect(atlasMat?.occlusionTexture?.texCoord).toBe(1);
+    expect(lensMat?.extensions?.KHR_materials_clearcoat).toBeDefined();
+
+    // Top mounting plate strictly flush at y = 0.000, capsule hangs down to y = -0.115
+    const bodyPosIdx = gltf.meshes![0].primitives![0].attributes!.POSITION!;
+    const bodyAcc = gltf.accessors![bodyPosIdx];
+    expect(bodyAcc.max![1]).toBeCloseTo(0, 4);
+    expect(bodyAcc.min![1]).toBeCloseTo(-0.115, 3);
+
+    // Runtime mapping: external blender-pack + materialMode === 'preserve' (never legacy brushed_metal)
+    const mapping = GLB_ASSET_OVERRIDES.smart_camera;
+    expect(BLENDER_PACK_EXTERNAL_GLB_OVERRIDES.smart_camera).toBeDefined();
+    expect(mapping.url).toBe(`${EXTERNAL_BLENDER_PACK_URL_PREFIX}smart_camera.glb`);
+    expect(mapping.materialMode).toBe('preserve');
+    expect(mapping.materialSlot).toBeUndefined();
+    expect(mapping.preserveAspect).toBe(true);
+
+    // Normalized load aligns top plate to y = 0.000 with preserved clearcoat & AO materials
+    const mockProto = new THREE.Group();
+    const mockBodyGeo = new THREE.BoxGeometry(0.088, 0.115, 0.088);
+    mockBodyGeo.translate(0, -0.0575, 0);
+    const mockAoTex = new THREE.DataTexture(new Uint8Array([220, 220, 220, 255]), 1, 1);
+    const mockAtlas = new THREE.MeshStandardMaterial({ name: 'Atlas_Opaque', aoMap: mockAoTex });
+    const mockLens = new THREE.MeshPhysicalMaterial({ name: 'Optical_Lens_Glass', color: 0x0b1a36, roughness: 0.05, metalness: 0.74, clearcoat: 1.0 });
+    const mockLensGeo = new THREE.SphereGeometry(0.018, 8, 8);
+    mockLensGeo.translate(0, -0.096, 0.019);
+    mockProto.add(new THREE.Mesh(mockBodyGeo, mockAtlas), new THREE.Mesh(mockLensGeo, mockLens));
+
+    setGlbLoadHandlerForTest(async () => mockProto);
+    const mats = createWhiteModelMaterials('night');
+    try {
+      const camAsset = getAssetDefinition('smart_camera')!;
+      const loaded = await loadNormalizedGlbAsset(mapping, camAsset.defaultSize, camAsset.pivotY, camAsset.pivotZ, mats, { assetId: 'smart_camera' });
+      loaded.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(loaded);
+      expect(box.max.y).toBeCloseTo(0, 4);
+      expect(box.min.y).toBeCloseTo(-0.115, 3);
+      expect(loaded.userData.glbMaterialMode).toBe('preserve');
+      const matsOut: THREE.Material[] = [];
+      loaded.traverse((o) => { if (o instanceof THREE.Mesh && !Array.isArray(o.material)) matsOut.push(o.material); });
+      const preservedLens = matsOut.find((m) => m.name === 'Optical_Lens_Glass') as THREE.MeshPhysicalMaterial | undefined;
+      expect(preservedLens).toBeInstanceOf(THREE.MeshPhysicalMaterial);
+      expect(preservedLens!.clearcoat).toBeCloseTo(1.0, 2);
+      expect(preservedLens!.envMapIntensity).toBeGreaterThanOrEqual(1.35);
+    } finally {
+      mats.dispose();
+      mockBodyGeo.dispose();
+      mockLensGeo.dispose();
+      mockAtlas.dispose();
+      mockLens.dispose();
+      mockAoTex.dispose();
     }
   });
 });
