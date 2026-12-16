@@ -861,13 +861,13 @@ const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.from
   glbSpec('car_sedan', undefined, true, true, { materialMode: 'preserve', doubleSided: false }),
   glbSpec('ev_charger_wallbox', 'brushed_metal', true, false),
   glbSpec('bed_single', 'fabric_sofa', false, true),
-  ...(['bed_bench', 'shoe_bench'] as const).map((id) => glbSpec(id, 'fabric_sofa', true, true)),
+  glbSpec('bed_bench', 'fabric_sofa', true, true),
   ...(['bathtub', 'bathroom_vanity', 'double_vanity'] as const).map((id) => glbSpec(id, 'ceramic', false, true, { materialMode: 'preserve' })),
   glbSpec('mirror_cabinet', 'ceramic', false, false, { materialMode: 'preserve' }),
   glbSpec('wall_boiler', 'ceramic', true, false),
   ...(['wardrobe', 'wardrobe_l_corner'] as const).map((id) => glbSpec(id, undefined, false, true, { materialMode: 'preserve' })),
   glbSpec('outdoor_dining_table', 'warm_wood', false, true),
-  ...(['dining_table_round', 'tea_table', 'dressing_table', 'outdoor_armchair', 'outdoor_table_round', 'patio_lounge_chair'] as const).map((id) => glbSpec(id, 'warm_wood', true, true)),
+  ...(['dining_table_round', 'tea_table', 'outdoor_armchair', 'outdoor_table_round', 'patio_lounge_chair'] as const).map((id) => glbSpec(id, 'warm_wood', true, true)),
   glbSpec('courtyard_tree', 'foliage', true, false),
 ]);
 
@@ -919,6 +919,12 @@ export const BLENDER_PACK_EXTERNAL_GLB_OVERRIDES: Record<string, GlbAssetMapping
   externalBlenderPackGlbSpec('side_table_round', true, true),
   externalBlenderPackGlbSpec('desk_study', false, true),
   externalBlenderPackGlbSpec('office_chair', true, true),
+  // Issue #720: 5 大核心家具与绿植 DeepSeek 展厅级精模 Batch 5（外置按需加载，preserve 完整 PBR+AO+Warm_Glow，+Z 正向，y=0 贴地）
+  externalBlenderPackGlbSpec('fridge_double', false, true),
+  externalBlenderPackGlbSpec('dressing_table', true, true),
+  externalBlenderPackGlbSpec('potted_plant', true, false),
+  externalBlenderPackGlbSpec('bed_double', false, true),
+  externalBlenderPackGlbSpec('shoe_bench', true, true),
 ]);
 
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {
