@@ -310,12 +310,23 @@ describe('Issue #581 车道 C：ShareImmersiveStage 全无框交互、两栏抽�
     vi.restoreAllMocks()
   })
 
-  it('有 3D 项目：默认全屏 3D + hud=frameless、无模板/样式选项、一键切天气、右侧时间/场景、多楼层切层与 2D/3D 切换', async () => {
+  it('有 3D 项目：默认全屏 3D + hud=frameless、顶栏居中时间/天气、彻底移除右侧外部场景列、展开智控隐藏触发器防叠字、多楼层与 2D/3D 切换 (#699)', async () => {
     await renderStage({ readonly3d: true, footerSlot: <span>繁梦空间 · 18874232381</span> })
     expectText(
       dom.container.textContent,
       [],
-      ['业主方案预览', '报价版式', '视觉风格', 'QX-DEMO', '示例项目'],
+      [
+        '业主方案预览',
+        '报价版式',
+        '视觉风格',
+        'QX-DEMO',
+        '示例项目',
+        '归家欢迎',
+        '亲友会客',
+        '家庭影院',
+        '柔和起夜',
+        '离家布防',
+      ],
     )
 
     const iframe = dom.q<HTMLIFrameElement>('iframe')!
@@ -341,52 +352,40 @@ describe('Issue #581 车道 C：ShareImmersiveStage 全无框交互、两栏抽�
       embedMode: 'share',
     })
 
+    // 顶栏居中天气一键循环切换
     const weatherBtn = actionBtn('cycle-weather')!
-    expect(weatherBtn.textContent?.trim()).toBe('晴')
+    expect(weatherBtn.querySelector('strong')?.textContent?.trim()).toBe('晴')
     dom.click(weatherBtn)
-    expect(weatherBtn.textContent?.trim()).toBe('阴')
+    expect(weatherBtn.querySelector('strong')?.textContent?.trim()).toBe('阴')
     expectPosted(postMessage, { kind: 'eevee:set_theme', weather: 'cloudy' })
     for (const label of ['雨', '雪', '晴']) {
       dom.click(weatherBtn)
-      expect(weatherBtn.textContent?.trim()).toBe(label)
+      expect(weatherBtn.querySelector('strong')?.textContent?.trim()).toBe(label)
     }
 
-    const timeBtn = dom.q<HTMLButtonElement>('[data-picker="time"] button')!
+    // 时间选择器位于顶栏居中控制条，右侧无外部时间或场景列
+    const topbarControls = dom.slot('share-topbar-controls')!
+    const timeBtn = topbarControls.querySelector<HTMLButtonElement>('[data-picker="time"] button')!
+    expect(timeBtn).not.toBeNull()
+    expect(dom.slot('scene-rail')).toBeNull()
+    expect(dom.slot('scene-list')).toBeNull()
+    expect(dom.q('[data-picker="scene"]')).toBeNull()
+    expect(dom.q('[data-slot="share-right-controls"] [data-picker="time"]')).toBeNull()
+
     dom.click(timeBtn)
+    expect(dom.q('main')?.dataset.timeOpen).toBe('true')
     const solarPopover = dom.slot('solar-time-popover')
     expect(solarPopover?.querySelector('[role="slider"]')).not.toBeNull()
     expect(solarPopover?.querySelectorAll('[role="option"]')).toHaveLength(4)
 
     pressEsc()
     expect(dom.slot('solar-time-popover')).toBeNull()
+    expect(dom.q('main')?.dataset.timeOpen).toBe('false')
 
     dom.click(timeBtn)
     dom.click(dom.q('[data-slot="solar-time-popover"] [data-value="day"]'))
     expect(dom.q('main')?.dataset.darkStage).toBe('false')
     expectPosted(postMessage, { kind: 'eevee:set_theme', theme: 'sunny', solarHour: 11.2 })
-
-    expect(dom.slot('scene-popover')).toBeNull()
-    expect(dom.q('[data-picker="scene"] [aria-haspopup="listbox"]')).toBeNull()
-    const shareSceneBtns = dom.container.querySelectorAll<HTMLButtonElement>(
-      '[data-slot="share-right-controls"] [data-slot="scene-list"] button',
-    )
-    expect(Array.from(shareSceneBtns, (btn) => btn.textContent?.trim())).toEqual([
-      '归家欢迎',
-      '亲友会客',
-      '家庭影院',
-      '柔和起夜',
-      '离家布防',
-    ])
-    expect(shareSceneBtns[0].getAttribute('aria-pressed')).toBe('true')
-
-    dom.click(timeBtn)
-    expect(dom.slot('solar-time-popover')).not.toBeNull()
-    dom.click(dom.q<HTMLButtonElement>('[data-slot="scene-list"] [data-value="cinema"]'))
-    expect(dom.slot('solar-time-popover')).toBeNull()
-    expect(
-      dom.q('[data-slot="scene-list"] [data-value="cinema"]')?.getAttribute('aria-pressed'),
-    ).toBe('true')
-    expectPosted(postMessage, { kind: 'eevee:set_scene', sceneId: 'cinema' })
 
     const floor2Btn = dom.q<HTMLButtonElement>('[data-floor-select="sh-2"]')!
     expect(floor2Btn).not.toBeNull()
@@ -405,37 +404,52 @@ describe('Issue #581 车道 C：ShareImmersiveStage 全无框交互、两栏抽�
     const floor2Iframe = dom.q<HTMLIFrameElement>('iframe')!
     postMessage = vi.spyOn(floor2Iframe.contentWindow!, 'postMessage').mockImplementation(() => {})
     emitTwinReady(floor2Iframe)
+
+    // 右侧栏仅保留唯一极简「全屋 智控」开关
+    const shareRail = dom.slot<HTMLFieldSetElement>('share-right-controls')!
     expect(
-      Array.from(
-        dom.container.querySelectorAll('[data-slot="share-right-controls"] .share-rail-item'),
-        (el) => el.getAttribute('data-picker'),
+      Array.from(shareRail.querySelectorAll('.share-rail-item'), (el) =>
+        el.getAttribute('data-picker'),
       ),
-    ).toEqual(['smart-panel', 'time', 'scene'])
+    ).toEqual(['smart-panel'])
 
     const smartBtn = actionBtn('toggle-smart-panel')!
     const expectSmartClosed = (trigger: () => void) => {
       postMessage.mockClear()
       trigger()
       expect(smartBtn.getAttribute('aria-pressed')).toBe('false')
+      expect(shareRail.getAttribute('data-hidden')).toBe('false')
+      expect(shareRail.inert).toBe(false)
       expectPosted(postMessage, { kind: 'eevee:set_smart_panel_open', open: false })
     }
     expect(smartBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(shareRail.getAttribute('data-hidden')).toBe('false')
 
+    // 展开全屋智控：互斥关闭顶栏时间浮层，同时干净隐藏右侧触发器防止与钛金属 iPhone 叠字
     dom.click(timeBtn)
     expect(dom.slot('solar-time-popover')).not.toBeNull()
     postMessage.mockClear()
     dom.click(smartBtn)
     expect(dom.slot('solar-time-popover')).toBeNull()
     expect(smartBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(shareRail.getAttribute('data-hidden')).toBe('true')
+    expect(shareRail.inert).toBe(true)
+    expect(shareRail.getAttribute('aria-hidden')).toBe('true')
     expectPosted(postMessage, { kind: 'eevee:set_smart_panel_open', open: true })
     expectPosted(postMessage, { kind: 'eevee:toggle_smart_panel', collapsed: false })
 
+    // 即使右侧触发器已隐退，按 Esc 仍可正常收起智控并恢复触发器
     expectSmartClosed(pressEsc)
 
+    // iframe 回传展开状态同样隐藏右侧触发器；点击顶栏时间按钮可互斥关闭智控
     dispatchFromIframe(floor2Iframe, { kind: 'eevee:smart_panel_state', open: true })
     expect(smartBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(shareRail.getAttribute('data-hidden')).toBe('true')
+    expect(shareRail.inert).toBe(true)
     expectSmartClosed(() => dom.click(timeBtn))
+    expect(dom.slot('solar-time-popover')).not.toBeNull()
 
+    // 切到 2D 时同步关闭智控与时间浮层，并卸载 3D 顶栏时间/天气与右侧入口
     dom.click(smartBtn)
     expect(smartBtn.getAttribute('aria-pressed')).toBe('true')
     postMessage.mockClear()
@@ -443,6 +457,7 @@ describe('Issue #581 车道 C：ShareImmersiveStage 全无框交互、两栏抽�
     expectPosted(postMessage, { kind: 'eevee:set_smart_panel_open', open: false })
     expectSlots(dom.container, ['share-2d-viewport'], ['share-right-controls'])
     expect(actionBtn('cycle-weather')).toBeNull()
+    expect(dom.q('[data-picker="time"]')).toBeNull()
     expect(dom.q('main')?.classList.contains('dark')).toBe(false)
 
     dom.click(dom.q<HTMLButtonElement>('[data-view-mode-btn="3d"]'))
@@ -474,13 +489,17 @@ describe('Issue #581 车道 C：ShareImmersiveStage 全无框交互、两栏抽�
     const postMessage = vi.spyOn(iframe.contentWindow!, 'postMessage').mockImplementation(() => {})
     emitTwinReady(iframe)
 
+    const shareRail = dom.slot<HTMLFieldSetElement>('share-right-controls')!
     const smartBtn = actionBtn('toggle-smart-panel')!
     dom.click(smartBtn)
     expect(smartBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(shareRail.getAttribute('data-hidden')).toBe('true')
 
     postMessage.mockClear()
     dom.click(actionBtn('open-decision'))
     expect(smartBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(shareRail.getAttribute('data-hidden')).toBe('true')
+    expect(shareRail.inert).toBe(true)
     expectPosted(postMessage, { kind: 'eevee:set_smart_panel_open', open: false })
 
     const drawer = bodySlot('share-proposal-drawer')!

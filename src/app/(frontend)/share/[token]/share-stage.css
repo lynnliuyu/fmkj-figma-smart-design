@@ -105,6 +105,10 @@
   );
 }
 
+.share-stage[data-time-open='true'] .share-topbar {
+  z-index: 45;
+}
+
 :is(.share-topbar, .share-rail-trigger) svg {
   flex-shrink: 0;
   filter: drop-shadow(0 0 4px var(--share-halo));
@@ -115,8 +119,7 @@
 }
 
 .share-topbar :is(button, a),
-.share-rail-trigger,
-.share-scene-btn {
+.share-rail-trigger {
   appearance: none;
   margin: 0;
   border: 0;
@@ -214,12 +217,18 @@
   justify-self: center;
   display: flex;
   align-items: center;
-  gap: clamp(1rem, 2vw, 1.75rem);
+  gap: clamp(0.75rem, 1.35vw, 1.25rem);
   min-width: 0;
 }
 
 .share-topbar-controls:disabled {
   opacity: 0.55;
+}
+
+.share-time-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
 }
 
 .share-view-switch {
@@ -230,7 +239,7 @@
 }
 
 .share-view-switch[data-has-divider='true'] {
-  padding-inline-start: clamp(0.875rem, 1.5vw, 1.25rem);
+  padding-inline-start: clamp(0.75rem, 1.35vw, 1.125rem);
 }
 
 .share-topbar-end {
@@ -243,6 +252,7 @@
 }
 
 .share-tab-btn,
+.share-time-btn,
 .share-weather-btn,
 .share-action-btn {
   position: relative;
@@ -273,6 +283,7 @@
 }
 
 .share-tab-btn::after,
+.share-time-btn::after,
 .share-rail-trigger::after {
   content: '';
   position: absolute;
@@ -292,26 +303,64 @@
 }
 
 .share-tab-btn[aria-pressed='true']::after,
+.share-time-btn[aria-expanded='true']::after,
 .share-rail-trigger:is([aria-expanded='true'], [aria-pressed='true'])::after {
   opacity: 1;
   transform: none;
 }
 
+.share-time-btn,
 .share-weather-btn {
   color: var(--color-text-primary);
 }
 
+:is(.share-time-btn, .share-weather-btn) small {
+  font-size: 0.6875rem;
+  letter-spacing: 0.12em;
+  color: var(--color-text-secondary);
+  opacity: 0.8;
+  margin-inline-end: 0.125rem;
+}
+
+.share-time-btn > svg:first-of-type,
 .share-weather-btn > svg {
   color: var(--color-icon-accent);
 }
 
-.share-weather-btn strong {
+:is(.share-time-btn, .share-weather-btn) strong {
   font-weight: 500;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
 }
 
+.share-time-btn em {
+  font-style: normal;
+  margin-inline-start: 0.375rem;
+  color: var(--color-text-secondary);
+}
+
+.share-time-btn > svg:last-of-type {
+  opacity: 0.5;
+  transition:
+    rotate 180ms ease,
+    opacity 160ms ease;
+}
+
+.share-time-btn[aria-expanded='true'] > svg:last-of-type {
+  rotate: 180deg;
+  opacity: 0.9;
+}
+
+.share-time-btn:is(:hover, [aria-expanded='true']) strong,
 .share-weather-btn:hover strong {
   color: var(--color-text-accent);
+}
+
+.share-weather-btn > svg {
+  transition: rotate 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.share-weather-btn:active > svg {
+  rotate: -18deg;
 }
 
 .share-action-btn {
@@ -336,31 +385,32 @@
   text-decoration-color: currentColor;
 }
 
-/* ── 右侧边缘无框控制列（仅 3D 态显示，与新版官网首页 #595 100% 视觉与交互统一） ── */
+/* ── 右上极简无框「全屋 智控」入口（仅 3D 态显示，与官网首页 .gallery-rail 100% 对齐） ── */
 .share-right-rail {
   position: absolute;
-  top: clamp(4.25rem, 8.5vh, 6rem);
+  top: clamp(4.25rem, 7.5vh, 5.25rem);
   right: var(--share-edge);
-  z-index: 21;
+  z-index: 20;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 0.5rem;
+  gap: 0.375rem;
   transition:
     opacity 200ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    translate 260ms cubic-bezier(0.22, 1, 0.36, 1),
     visibility 0s linear 0s;
 }
 
-.share-right-rail[data-hidden='true'] {
+.share-right-rail[data-hidden='true'],
+.share-stage[data-smart-panel-open='true'] .share-right-rail {
   opacity: 0;
-  transform: translateX(0.75rem);
+  translate: 1.5rem 0;
   visibility: hidden;
   pointer-events: none;
   transition:
     opacity 200ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 220ms;
+    translate 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 260ms;
 }
 
 .share-right-rail:disabled {
@@ -410,13 +460,7 @@
   letter-spacing: 0.02em;
 }
 
-.share-rail-trigger em {
-  font-style: normal;
-  margin-inline-start: 0.375rem;
-  color: var(--color-text-secondary);
-}
-
-/* 展开指示朝左（弹层/智控方向），展开后翻向右侧示意收起，与官网首页完全一致 */
+/* 展开指示朝左（指向钛金属 iPhone 展开方向），与官网首页完全一致 */
 .share-rail-trigger > svg:last-of-type {
   rotate: 90deg;
   opacity: 0.55;
@@ -434,133 +478,36 @@
   color: var(--color-text-accent);
 }
 
-/* ── 常驻无框 5 套标准全屋场景（#595，与官网首页无框场景列视觉与交互统一） ── */
-.share-scenes {
-  gap: 0.25rem;
-  min-width: 0;
-}
-
-.share-scenes-rule {
-  display: block;
-  width: 1.5rem;
-  height: 1px;
-  margin-bottom: 0.125rem;
-  background: currentColor;
-  opacity: 0.22;
-}
-
-.share-scenes-heading {
-  font-size: 0.65625rem;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: 0.16em;
-  color: var(--color-text-secondary);
-  opacity: 0.66;
-}
-
-.share-scene-list {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.0625rem;
-  min-width: 0;
-}
-
-.share-scene-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding-block: 0.21875rem;
-  padding-inline: 0 0.625rem;
-  font-size: 0.8125rem;
-  line-height: 1.35;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-  color: var(--color-text-primary);
-  opacity: 0.6;
-  transition:
-    color 160ms ease,
-    opacity 160ms ease;
-}
-
-.share-stage[data-dark-stage='false'] .share-scene-btn {
-  opacity: 0.72;
-}
-
-.share-scene-btn strong {
-  font-weight: 450;
-}
-
-.share-scene-btn::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  right: 0;
-  width: 1.5px;
-  height: 0.8125rem;
-  border-radius: var(--radius-full);
-  background: currentColor;
-  opacity: 0;
-  transform: translateY(-50%) scaleY(0.35);
-  transition:
-    opacity 180ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 160ms ease;
-}
-
-.share-scene-btn:is(:hover, :focus-visible) {
-  color: var(--color-text-primary);
-  opacity: 0.94;
-}
-
-.share-scene-btn:hover::after {
-  opacity: 0.34;
-  transform: translateY(-50%) scaleY(0.7);
-}
-
-.share-scene-btn[aria-pressed='true'] {
-  color: var(--color-text-primary);
-  opacity: 1;
-}
-
-.share-scene-btn[aria-pressed='true'] strong {
-  font-weight: 600;
-}
-
-.share-scene-btn[aria-pressed='true']::after {
-  background: var(--color-accent);
-  opacity: 1;
-  transform: translateY(-50%) scaleY(1);
-}
-
-/* 向左侧轻盈展开的浮层 */
+/* 顶栏居中向下轻盈展开的日照时间浮层（与官网首页 .gallery-header .gallery-solar-popover 对齐） */
 .share-rail-popover {
   position: absolute;
-  top: 0;
-  right: calc(100% + 0.875rem);
-  z-index: 30;
+  top: calc(100% + 0.625rem);
+  left: 50%;
+  translate: -50% 0;
+  z-index: 50;
   width: 12.25rem;
   max-height: min(60svh, 24rem);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0.375rem;
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--color-border) 68%, transparent);
   border-radius: var(--radius-container);
   color: var(--color-text-primary);
+  white-space: normal;
   text-shadow: none;
-  background: color-mix(in srgb, var(--color-background-popover) 88%, transparent);
+  pointer-events: auto;
+  background: color-mix(in srgb, var(--color-background-popover) 92%, transparent);
   -webkit-backdrop-filter: blur(20px) saturate(145%);
   backdrop-filter: blur(20px) saturate(145%);
   box-shadow: var(--shadow-high);
-  animation: share-popover-slide 190ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: share-popover-down 190ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .share-rail-popover svg {
   filter: none;
 }
 
-.share-rail-solar-popover {
+.share-solar-popover {
   width: min(20.5rem, calc(100vw - 2rem));
   padding: 0.75rem 0.875rem;
   max-height: min(64svh, 27rem);
@@ -603,6 +550,7 @@
   min-height: 2.5rem;
   font-size: var(--text-body-size);
   font-weight: 500;
+  white-space: nowrap;
   border-radius: var(--radius-element);
   color: var(--color-text-primary);
   cursor: pointer;
@@ -642,10 +590,10 @@
   outline-offset: -2px;
 }
 
-@keyframes share-popover-slide {
+@keyframes share-popover-down {
   from {
     opacity: 0;
-    transform: translateX(0.5rem);
+    transform: translateY(-0.375rem);
   }
 }
 
@@ -797,8 +745,8 @@
   word-break: break-word;
 }
 
-/* ── 响应式适配：中屏 & 手机端 390×844（零横向溢出、零挤压） ── */
-@media (max-width: 64rem) {
+/* ── 响应式适配：中屏 & 手机端 390×844（与官网首页官方显示一致，零横向溢出、零挤压） ── */
+@media (max-width: 68rem) {
   .share-topbar {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
@@ -807,7 +755,7 @@
     row-gap: 0.125rem;
   }
   .share-topbar-controls {
-    justify-self: start;
+    justify-self: center;
   }
   .share-viewport-2d {
     padding-top: calc(max(env(safe-area-inset-top), 1rem) + 5rem);
@@ -837,22 +785,30 @@
     gap: 0.75rem;
   }
   .share-topbar-controls {
-    gap: 0.875rem;
-    flex-wrap: wrap;
+    justify-self: start;
+    gap: 0.625rem;
+  }
+  :is(.share-time-btn, .share-weather-btn, .share-rail-trigger) small {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .share-time-btn em {
+    display: none;
   }
   .share-right-rail {
-    top: 6rem;
-    left: 1rem;
+    top: calc(max(env(safe-area-inset-top), 0.75rem) + 4.75rem);
+    left: auto;
     right: 1rem;
-    gap: 0.25rem;
     font-size: 0.75rem;
-    pointer-events: none;
   }
   .share-rail-actions {
     flex-direction: row;
     align-items: center;
-    gap: 0.75rem;
-    pointer-events: auto;
+    gap: 0.5rem;
   }
   .share-rail-trigger {
     padding-block: 0.375rem;
@@ -863,79 +819,22 @@
   .share-rail-trigger:is([aria-expanded='true'], [aria-pressed='true']) > svg:last-of-type {
     rotate: 180deg;
   }
-  .share-rail-trigger small {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .share-scenes {
-    width: 100%;
-    flex-direction: row;
-    align-items: center;
-    gap: 0.5rem;
-    pointer-events: auto;
-    transition: opacity 180ms ease;
-  }
-  .share-stage[data-smart-panel-open='true'] .share-scenes {
-    opacity: 0;
-    pointer-events: none;
-  }
-  .share-scenes-rule {
-    display: none;
-  }
-  .share-scenes-heading {
-    flex-shrink: 0;
-    font-size: 0.625rem;
-    letter-spacing: 0.1em;
-    opacity: 0.58;
-  }
-  .share-scene-list {
-    flex: 1;
-    flex-direction: row;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 0.75rem;
-    max-width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-  .share-scene-list::-webkit-scrollbar {
-    display: none;
-  }
-  .share-scene-btn {
-    flex-shrink: 0;
-    padding-block: 0.3125rem;
-    padding-inline: 0;
-    font-size: 0.75rem;
-  }
-  .share-scene-btn::after {
-    top: auto;
-    right: 0;
-    bottom: 0.0625rem;
-    left: 0;
-    width: auto;
-    height: 1.5px;
-    transform: scaleX(0.4);
-  }
-  .share-scene-btn:hover::after {
-    transform: scaleX(0.7);
-  }
-  .share-scene-btn[aria-pressed='true']::after {
-    transform: none;
-  }
-  .share-rail-popover {
+  .share-topbar .share-solar-popover {
     position: fixed;
-    top: 8.75rem;
-    right: 1rem;
-    left: auto;
-    max-width: calc(100vw - 2rem);
+    top: calc(max(env(safe-area-inset-top), 0.75rem) + 5rem);
+    left: 50%;
+    right: auto;
+    translate: -50% 0;
+    width: min(19.5rem, calc(100vw - 1.5rem));
   }
-  .share-rail-solar-popover {
-    width: min(19rem, calc(100vw - 2rem));
+  .share-solar-presets li {
+    padding: 0.4375rem 0.5rem;
+    gap: 0.375rem;
+  }
+  .share-stage[data-time-open='true'] .share-right-rail {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
   }
   .share-corner-footer {
     right: 1rem;
@@ -953,8 +852,7 @@
   }
 }
 
-/* ── 窄屏 <= 640px（390×844 净空微调 #600）：首行严格单行 <= 44px，次行紧凑收在 48px 起，
- * 右侧智控/时间/场景整体上收 42px 释放中部 3D 视口留白，避免房间温湿度浮标紧贴右侧「时间」 ── */
+/* ── 窄屏 <= 640px（390×844 净空微调）：首行严格单行 <= 44px，次行左侧时间/天气/3D|2D，右上收极简「智控」 ── */
 @media (max-width: 40rem) {
   .share-topbar {
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -1010,7 +908,7 @@
   }
   .share-floors {
     grid-column: 1;
-    max-width: 48vw;
+    max-width: 40vw;
     padding-inline: 0 0.625rem;
     margin-inline-end: 0.625rem;
   }
@@ -1021,10 +919,14 @@
     display: none;
   }
   .share-topbar-controls {
-    grid-column: 2 / 4;
+    grid-column: 1 / 4;
+    justify-self: start;
     position: relative;
     gap: 0.625rem;
     max-width: 100%;
+  }
+  .share-topbar-controls[data-has-floors='true'] {
+    grid-column: 2 / 4;
   }
   .share-topbar-controls[data-has-floors='true'],
   .share-view-switch[data-has-divider='true'] {
@@ -1043,28 +945,17 @@
   }
   .share-right-rail {
     top: calc(env(safe-area-inset-top) + 4.875rem);
-    left: 0.875rem;
-    right: 0.75rem;
-    gap: 0.1875rem;
-  }
-  .share-rail-actions {
-    gap: 0.625rem;
+    left: auto;
+    right: 0.875rem;
   }
   .share-rail-trigger {
     padding-block: 0.25rem;
   }
-  .share-rail-popover {
-    top: calc(env(safe-area-inset-top) + 7.25rem);
-    right: 0.75rem;
+  .share-topbar .share-solar-popover {
+    top: calc(env(safe-area-inset-top) + 5.125rem);
   }
   .share-viewport-2d {
     padding-top: calc(env(safe-area-inset-top) + 5.25rem);
-  }
-}
-
-@media (max-width: 30rem) {
-  .share-right-rail [data-picker='time'] .share-rail-trigger em {
-    display: none;
   }
 }
 
