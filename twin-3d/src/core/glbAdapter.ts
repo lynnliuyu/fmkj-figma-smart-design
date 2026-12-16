@@ -24,6 +24,10 @@ export interface GlbAssetMapping {
   addEdgeLines?: boolean;
   castShadow?: boolean;
   doubleSided?: boolean;
+  /** Optional named child node used as scaling & pivot reference (e.g. `Body` for coffee tables with tabletop decor). */
+  scaleRefNodeName?: string;
+  /** Auto-rotate 90deg around Y when target footprint's long axis is perpendicular to raw mesh's long axis (symmetric rectangular tables). */
+  autoAlignLongAxis?: boolean;
 }
 
 export interface GlbLoadingProgressSnapshot {
@@ -75,6 +79,7 @@ const SKIP_PROTO_MERGE_URLS = new Set<string>([
   './models/car_sedan.glb', './models/ev_charger_wallbox.glb', './models/smart_camera.glb',
   './models/bathtub.glb', './models/wardrobe.glb', './models/wardrobe_l_corner.glb',
   './models/double_vanity.glb', './models/bathroom_vanity.glb',
+  `${EXTERNAL_BLENDER_PACK_URL_PREFIX}coffee_table_rect.glb`,
 ]);
 
 const SANITARY_PRESERVE_IDS = new Set(['bathtub', 'double_vanity', 'bathroom_vanity', 'mirror_cabinet']);
@@ -300,6 +305,9 @@ function tuneAutomotiveMaterial(
     if (cloned instanceof THREE.MeshStandardMaterial) {
       if (doubleSided !== undefined) cloned.side = targetSide;
       cloned.shadowSide = THREE.FrontSide;
+      if (cloned.map) cloned.map.colorSpace = THREE.SRGBColorSpace;
+      if (cloned.emissiveMap) cloned.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+      const isTranslucentGlass = cloned.transparent || cloned.opacity < 0.98 || name.includes('smoked_glass');
       if (name.includes('cartire')) {
         cloned.color.setHex(0x16171a); cloned.metalness = 0.02; cloned.roughness = 0.88; cloned.envMapIntensity = 0.25;
       } else if (name.includes('carrim')) {
@@ -308,8 +316,15 @@ function tuneAutomotiveMaterial(
         cloned.color.setHex(0xf3f7ff); cloned.emissive.setHex(0xe5f4ff); cloned.emissiveIntensity = 0.28; cloned.metalness = 0.06; cloned.roughness = 0.14;
       } else if (name.includes('cartaillight')) {
         cloned.color.setHex(0x7c1420); cloned.emissive.setHex(0xf43f5e); cloned.emissiveIntensity = 0.24; cloned.metalness = 0.08; cloned.roughness = 0.16;
+      } else if (isTranslucentGlass) {
+        cloned.transparent = true;
+        cloned.depthWrite = false;
+        cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 1.25, 1.35);
       } else {
-        cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 0.85, 0.85);
+        if (cloned.aoMap) {
+          cloned.aoMapIntensity = Math.min(cloned.aoMapIntensity ?? 1.0, 0.85);
+        }
+        cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 0.95, 0.95);
       }
       cloned.userData.glbPreservedMultiMaterial = true;
       cloned.needsUpdate = true;
@@ -381,14 +396,16 @@ export function applyGlbMaterialMode(
     const recordedOwned = new Set<THREE.Material>();
     clone.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
-      child.castShadow = castShadow;
-      child.receiveShadow = true;
       const rawMat = child.material;
       if (Array.isArray(rawMat)) {
         child.material = rawMat.map((m) => tuneAutomotiveMaterial(m, preserveCacheKey, bodyColorParam, mapping.doubleSided, recordedOwned, ownedMaterials));
       } else if (rawMat) {
         child.material = tuneAutomotiveMaterial(rawMat, preserveCacheKey, bodyColorParam, mapping.doubleSided, recordedOwned, ownedMaterials);
       }
+      const assignedMats = Array.isArray(child.material) ? child.material : [child.material];
+      const isTranslucent = assignedMats.some((m) => Boolean(m && (m.transparent || m.opacity < 0.98)));
+      child.castShadow = castShadow && !isTranslucent;
+      child.receiveShadow = !isTranslucent;
       preservedPbrMeshCount += 1;
     });
     return { preservedPbrMeshCount, slotAssignedMeshCount, mode, ownedMaterials };
@@ -486,6 +503,65 @@ export async function loadCachedRawGlbPrototype(
   return cached;
 }
 
+function swapAttributePair(attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, a: number, b: number): void {
+  const size = attr.itemSize;
+  const x0 = attr.getX(a); attr.setX(a, attr.getX(b)); attr.setX(b, x0);
+  if (size >= 2) { const y0 = attr.getY(a); attr.setY(a, attr.getY(b)); attr.setY(b, y0); }
+  if (size >= 3) { const z0 = attr.getZ(a); attr.setZ(a, attr.getZ(b)); attr.setZ(b, z0); }
+  if (size >= 4) { const w0 = attr.getW(a); attr.setW(a, attr.getW(b)); attr.setW(b, w0); }
+}
+
+/** Positive-determinant X-axis mirror: clones mesh geometries, negates X pos/norm, and reverses triangle winding so scale stays > 0 with intact front-face culling. */
+function mirrorObjectGeometryX(root: THREE.Object3D, ownedGeometries: THREE.BufferGeometry[]): void {
+  root.traverse((obj) => {
+    if (obj !== root && obj.position.x !== 0) obj.position.x = -obj.position.x;
+    if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
+    const geo = obj.geometry.clone();
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
+    if (!pos || pos.itemSize < 3) { geo.dispose(); return; }
+    for (let i = 0; i < pos.count; i++) pos.setX(i, -pos.getX(i));
+    pos.needsUpdate = true;
+
+    const norm = geo.getAttribute('normal') as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
+    if (norm && norm.itemSize >= 3) {
+      for (let i = 0; i < norm.count; i++) norm.setX(i, -norm.getX(i));
+      norm.needsUpdate = true;
+    }
+
+    const tangent = geo.getAttribute('tangent') as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
+    if (tangent && tangent.itemSize >= 3) {
+      for (let i = 0; i < tangent.count; i++) {
+        tangent.setX(i, -tangent.getX(i));
+        if (tangent.itemSize >= 4) tangent.setW(i, -tangent.getW(i));
+      }
+      tangent.needsUpdate = true;
+    }
+
+    const idx = geo.index;
+    if (idx) {
+      for (let i = 0; i + 2 < idx.count; i += 3) {
+        const b = idx.getX(i + 1);
+        const c = idx.getX(i + 2);
+        idx.setX(i + 1, c);
+        idx.setX(i + 2, b);
+      }
+      idx.needsUpdate = true;
+    } else {
+      const attrs = Object.values(geo.attributes) as Array<THREE.BufferAttribute | THREE.InterleavedBufferAttribute>;
+      for (let i = 0; i + 2 < pos.count; i += 3) {
+        for (const attr of attrs) swapAttributePair(attr, i + 1, i + 2);
+      }
+      for (const attr of attrs) attr.needsUpdate = true;
+    }
+
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    obj.geometry = geo;
+    ownedGeometries.push(geo);
+  });
+  root.updateMatrixWorld(true);
+}
+
 export async function loadNormalizedGlbAsset(
   mapping: GlbAssetMapping,
   targetSize: DimensionsMm,
@@ -497,6 +573,10 @@ export async function loadNormalizedGlbAsset(
   const cached = loadCachedRawGlbPrototype(mapping.url, options?.onProgress);
 
   const clone = (await cached).clone(true);
+  const ownedGeometries: THREE.BufferGeometry[] = [];
+  if (options?.assetId === 'sofa_l_shape' && options?.itemParams?.chaiseSide === 'left') {
+    mirrorObjectGeometryX(clone, ownedGeometries);
+  }
   if (mapping.sourceForwardRotationDeg) {
     clone.rotation.y += THREE.MathUtils.degToRad(mapping.sourceForwardRotationDeg);
     clone.updateMatrixWorld(true);
@@ -505,25 +585,48 @@ export async function loadNormalizedGlbAsset(
   const effectiveMapping = options?.materialMode && !mapping.materialMode ? { ...mapping, materialMode: options.materialMode } : mapping;
   const matStats = applyGlbMaterialMode(clone, effectiveMapping, materials, options?.assetId, options?.itemParams);
 
-  const rawSize = new THREE.Box3().setFromObject(clone).getSize(new THREE.Vector3());
+  const refTarget = (mapping.scaleRefNodeName ? clone.getObjectByName(mapping.scaleRefNodeName) : null) ?? clone;
+  let normRoot: THREE.Object3D = clone;
+  if (mapping.autoAlignLongAxis) {
+    const preRawSize = new THREE.Box3().setFromObject(refTarget).getSize(new THREE.Vector3());
+    const rawHasLongAxis = Math.max(preRawSize.x, preRawSize.z) > Math.min(preRawSize.x, preRawSize.z) * 1.15;
+    const targetHasLongAxis = Math.max(targetSize.width, targetSize.depth) > Math.min(targetSize.width, targetSize.depth) * 1.15;
+    if (rawHasLongAxis && targetHasLongAxis && (preRawSize.x > preRawSize.z) !== (targetSize.width > targetSize.depth)) {
+      clone.rotation.y += Math.PI / 2;
+      const rotWrapper = new THREE.Group();
+      rotWrapper.name = 'glb_axis_align';
+      rotWrapper.add(clone);
+      normRoot = rotWrapper;
+      normRoot.updateMatrixWorld(true);
+    }
+  }
+
+  const rawSize = new THREE.Box3().setFromObject(refTarget).getSize(new THREE.Vector3());
   const sx = rawSize.x > 1e-5 ? mm(targetSize.width) / rawSize.x : 1;
   const sy = rawSize.y > 1e-5 ? mm(targetSize.height) / rawSize.y : 1;
   const sz = rawSize.z > 1e-5 ? mm(targetSize.depth) / rawSize.z : 1;
 
   let appliedUniformScale = Math.min(sx, sy, sz);
-  if (mapping.preserveAspect) clone.scale.multiplyScalar(appliedUniformScale);
+  if (mapping.preserveAspect) normRoot.scale.multiplyScalar(appliedUniformScale);
   else {
-    clone.scale.set(clone.scale.x * sx, clone.scale.y * sy, clone.scale.z * sz);
+    normRoot.scale.set(normRoot.scale.x * sx, normRoot.scale.y * sy, normRoot.scale.z * sz);
     appliedUniformScale = (sx + sy + sz) / 3;
   }
-  clone.updateMatrixWorld(true);
+  normRoot.updateMatrixWorld(true);
 
-  const scaledBox = new THREE.Box3().setFromObject(clone);
+  const scaledBox = new THREE.Box3().setFromObject(refTarget);
   const center = scaledBox.getCenter(new THREE.Vector3());
   const offsetY = pivotY === 'center' ? -center.y : pivotY === 'top' ? -scaledBox.max.y : -scaledBox.min.y;
   const offsetZ = pivotZ === 'back' ? -scaledBox.min.z : -center.z;
-  clone.position.set(clone.position.x - center.x, clone.position.y + offsetY, clone.position.z + offsetZ);
-  clone.updateMatrixWorld(true);
+  normRoot.position.set(normRoot.position.x - center.x, normRoot.position.y + offsetY, normRoot.position.z + offsetZ);
+  normRoot.updateMatrixWorld(true);
+
+  if (mapping.scaleRefNodeName) {
+    mergeGroupMeshesByMaterial(clone, {
+      disposeOriginals: false,
+      onCreatedGeometry: (g) => { ownedGeometries.push(g); },
+    });
+  }
 
   const wrapper = new THREE.Group();
   wrapper.name = `glb:${mapping.url}`;
@@ -534,8 +637,9 @@ export async function loadNormalizedGlbAsset(
     glbPreservedPbrMeshCount: matStats.preservedPbrMeshCount,
     glbSlotAssignedMeshCount: matStats.slotAssignedMeshCount,
     ownedMaterials: [...matStats.ownedMaterials],
+    ...(ownedGeometries.length > 0 ? { ownedGeometries } : {}),
   };
-  wrapper.add(clone);
+  wrapper.add(normRoot);
 
   bindDynamicGlbAnchors(wrapper, clone, options?.assetId, appliedUniformScale, options?.itemParams);
   return wrapper;
@@ -735,13 +839,13 @@ const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.from
   glbSpec('car_sedan', undefined, true, true, { materialMode: 'preserve', doubleSided: false }),
   glbSpec('ev_charger_wallbox', 'brushed_metal', true, false),
   glbSpec('smart_camera', 'brushed_metal', true, false),
-  ...(['bed_master_king', 'bed_guest_minimal', 'bed_single', 'sofa_3seat', 'sofa_l_shape'] as const).map((id) => glbSpec(id, 'fabric_sofa', false, true)),
+  ...(['bed_guest_minimal', 'bed_single', 'sofa_3seat'] as const).map((id) => glbSpec(id, 'fabric_sofa', false, true)),
   ...(['bed_bench', 'shoe_bench'] as const).map((id) => glbSpec(id, 'fabric_sofa', true, true)),
   ...(['bathtub', 'bathroom_vanity', 'double_vanity'] as const).map((id) => glbSpec(id, 'ceramic', false, true, { materialMode: 'preserve' })),
   glbSpec('mirror_cabinet', 'ceramic', false, false, { materialMode: 'preserve' }),
   glbSpec('wall_boiler', 'ceramic', true, false),
   ...(['wardrobe', 'wardrobe_l_corner'] as const).map((id) => glbSpec(id, undefined, false, true, { materialMode: 'preserve' })),
-  ...(['dining_table', 'coffee_table_rect', 'tv_console', 'sideboard', 'entry_cabinet', 'bookshelf', 'kitchen_island', 'outdoor_dining_table'] as const).map((id) => glbSpec(id, 'warm_wood', false, true)),
+  ...(['sideboard', 'entry_cabinet', 'bookshelf', 'kitchen_island', 'outdoor_dining_table'] as const).map((id) => glbSpec(id, 'warm_wood', false, true)),
   ...(['dining_table_round', 'tea_table', 'dressing_table', 'outdoor_armchair', 'outdoor_table_round', 'patio_lounge_chair'] as const).map((id) => glbSpec(id, 'warm_wood', true, true)),
   glbSpec('bar_stool', 'brushed_metal', true, true),
   glbSpec('floor_lamp', 'brushed_metal', true, true),
@@ -771,6 +875,12 @@ export const BLENDER_PACK_EXTERNAL_GLB_OVERRIDES: Record<string, GlbAssetMapping
   externalBlenderPackGlbSpec('recessed_curtain_pelmet', false, false, { doubleSided: true }),
   // 同时服务 AI 3D 识图卫浴吊顶场景（硬件精模展台已收录）
   externalBlenderPackGlbSpec('bathroom_heater_ceiling', false, false),
+  // Issue #709: 5 大旗舰家具 DeepSeek 展厅级精模 Batch 1（外置按需加载，preserve 完整 PBR+AO）
+  externalBlenderPackGlbSpec('sofa_l_shape', false, true),
+  externalBlenderPackGlbSpec('bed_master_king', false, true),
+  externalBlenderPackGlbSpec('coffee_table_rect', false, true, { scaleRefNodeName: 'Body' }),
+  externalBlenderPackGlbSpec('tv_console', false, true),
+  externalBlenderPackGlbSpec('dining_table', false, true, { autoAlignLongAxis: true }),
 ]);
 
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {

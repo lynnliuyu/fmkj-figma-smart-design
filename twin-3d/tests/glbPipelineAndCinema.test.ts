@@ -75,7 +75,7 @@ describe('Issue #392: Meshopt/Draco GLB pipeline, luxury_dark materials, #387 FX
     expect(stats.localDracoPath).toBe('./draco/');
     expect(stats.localDracoPath).not.toMatch(/^https?:\/\//i);
 
-    // 校验 60 件内置精模（twin-3d/public/models/，严控 < 4.2 MB）+ 11 件外置按需精模（public/models/blender-pack/）= 71 件
+    // 校验 55 件内置精模（twin-3d/public/models/，严控 < 4.2 MB）+ 16 件外置按需精模（public/models/blender-pack/）= 71 件
     const overrideEntries = Object.entries(GLB_ASSET_OVERRIDES);
     expect(overrideEntries.length).toBe(71);
     expect(Object.keys(DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides).length).toBe(20);

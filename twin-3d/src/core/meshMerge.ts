@@ -19,6 +19,7 @@ interface MergeBucket {
   renderOrder: number;
   raycastDisabled: boolean;
   hasUv: boolean;
+  hasUv1: boolean;
   isUber?: boolean;
   entries: BucketEntry[];
 }
@@ -40,6 +41,17 @@ function materialRequiresUv(mat: THREE.Material): boolean {
   return false;
 }
 
+function materialRequiresUv1(mat: THREE.Material): boolean {
+  if (mat instanceof THREE.ShaderMaterial) return true;
+  const m = mat as unknown as Record<string, unknown>;
+  if (m.aoMap || m.lightMap) return true;
+  for (let i = 0; i < UV_MAP_KEYS.length; i++) {
+    const tex = m[UV_MAP_KEYS[i]] as { channel?: number } | undefined;
+    if (tex && typeof tex.channel === 'number' && tex.channel === 1) return true;
+  }
+  return false;
+}
+
 function mergePreparedGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
   if (geos.length === 0) return null;
   if (geos.length === 1) return geos[0];
@@ -53,7 +65,8 @@ function prepareGeometryForBatchMerge(
   src: THREE.BufferGeometry,
   relMatrix: THREE.Matrix4,
   includeUv: boolean,
-  groupRange?: { start: number; count: number }
+  groupRange?: { start: number; count: number },
+  includeUv1 = false
 ): THREE.BufferGeometry | null {
   const posAttr = src.getAttribute('position') as AnyBufferAttribute | undefined;
   if (!posAttr || posAttr.itemSize !== 3 || posAttr.count <= 0) return null;
@@ -70,6 +83,9 @@ function prepareGeometryForBatchMerge(
   const uvAttr = includeUv ? (src.getAttribute('uv') as AnyBufferAttribute | undefined) : undefined;
   const hasValidUv = Boolean(uvAttr && uvAttr.itemSize >= 2 && uvAttr.count >= posAttr.count);
   if (includeUv && !hasValidUv) return null;
+  const uv1Attr = includeUv1 ? (src.getAttribute('uv1') as AnyBufferAttribute | undefined) : undefined;
+  const hasValidUv1 = Boolean(uv1Attr && uv1Attr.itemSize >= 2 && uv1Attr.count >= posAttr.count);
+  if (includeUv1 && !hasValidUv1) return null;
 
   for (let i = 0; i < 16; i++) if (!Number.isFinite(relMatrix.elements[i])) return null;
   const flipWinding = relMatrix.determinant() < 0;
@@ -77,6 +93,7 @@ function prepareGeometryForBatchMerge(
   const positions = new Float32Array(outCount * 3);
   const normals = hasValidNormal ? new Float32Array(outCount * 3) : null;
   const uvs = hasValidUv ? new Float32Array(outCount * 2) : null;
+  const uv1s = hasValidUv1 ? new Float32Array(outCount * 2) : null;
 
   for (let i = 0; i < outCount; i++) {
     const tri = i % 3;
@@ -102,12 +119,18 @@ function prepareGeometryForBatchMerge(
       uvs[i2] = Number.isFinite(u) ? u : 0;
       uvs[i2 + 1] = Number.isFinite(v) ? v : 0;
     }
+    if (uv1s && uv1Attr) {
+      const u = uv1Attr.getX(vi), v = uv1Attr.getY(vi), i2 = i * 2;
+      uv1s[i2] = Number.isFinite(u) ? u : 0;
+      uv1s[i2 + 1] = Number.isFinite(v) ? v : 0;
+    }
   }
 
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3, false));
   if (normals) out.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3, false));
   if (uvs) out.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2, false));
+  if (uv1s) out.setAttribute('uv1', new THREE.Float32BufferAttribute(uv1s, 2, false));
   out.applyMatrix4(relMatrix);
 
   if (flipWinding && normals) {
@@ -140,7 +163,8 @@ export function mergeGroupMeshesByMaterial(root: THREE.Object3D, options?: Merge
 
     const raycastDisabled = obj.raycast !== THREE.Mesh.prototype.raycast;
     const hasUv = materialRequiresUv(obj.material) && Boolean(geo.getAttribute('uv'));
-    const key = `${obj.material.uuid}|${+obj.castShadow}|${+obj.receiveShadow}|${obj.renderOrder}|${+raycastDisabled}|${+hasUv}`;
+    const hasUv1 = materialRequiresUv1(obj.material) && Boolean(geo.getAttribute('uv1'));
+    const key = `${obj.material.uuid}|${+obj.castShadow}|${+obj.receiveShadow}|${obj.renderOrder}|${+raycastDisabled}|${+hasUv}|${+hasUv1}`;
     let bucket = buckets.get(key);
     if (!bucket) {
       bucket = {
@@ -150,6 +174,7 @@ export function mergeGroupMeshesByMaterial(root: THREE.Object3D, options?: Merge
         renderOrder: obj.renderOrder,
         raycastDisabled,
         hasUv,
+        hasUv1,
         entries: [],
       };
       buckets.set(key, bucket);
@@ -167,7 +192,7 @@ export function mergeGroupMeshesByMaterial(root: THREE.Object3D, options?: Merge
     for (const entry of bucket.entries) {
       entry.mesh.updateWorldMatrix(true, false);
       relMatrix.multiplyMatrices(rootInv, entry.mesh.matrixWorld);
-      const geo = prepareGeometryForBatchMerge(entry.mesh.geometry, relMatrix, bucket.hasUv);
+      const geo = prepareGeometryForBatchMerge(entry.mesh.geometry, relMatrix, bucket.hasUv, undefined, bucket.hasUv1);
       if (!geo) continue;
       prepared.push(geo);
       validMeshes.push(entry.mesh);
@@ -363,11 +388,12 @@ export function buildNonDestructiveMergedBatch(
     const effectiveReceiveShadow = (useUber || physBatch) && unifyReceiveShadow ? true : mesh.receiveShadow;
     const effectiveSide = useUber && unifyReceiveShadow ? THREE.DoubleSide : mat.side;
     const hasUv = !useUber && !physBatch && materialRequiresUv(mat) && Boolean(mesh.geometry.getAttribute('uv'));
+    const hasUv1 = !useUber && !physBatch && materialRequiresUv1(mat) && Boolean(mesh.geometry.getAttribute('uv1'));
     const key = useUber
       ? `uber|${effectiveSide}|${+mesh.castShadow}|${+effectiveReceiveShadow}`
       : physBatch
         ? `${physBatch.key}|${+mesh.castShadow}|${+effectiveReceiveShadow}`
-        : `${mat.uuid}|${+mesh.castShadow}|${+mesh.receiveShadow}|${effectiveRenderOrder}|${+hasUv}`;
+        : `${mat.uuid}|${+mesh.castShadow}|${+mesh.receiveShadow}|${effectiveRenderOrder}|${+hasUv}|${+hasUv1}`;
     let bucket = buckets.get(key);
     if (!bucket) {
       bucket = {
@@ -377,6 +403,7 @@ export function buildNonDestructiveMergedBatch(
         renderOrder: effectiveRenderOrder,
         raycastDisabled: true,
         hasUv,
+        hasUv1,
         isUber: useUber,
         entries: [],
       };
@@ -433,7 +460,7 @@ export function buildNonDestructiveMergedBatch(
     let allOk = true;
     for (const part of parts) {
       const bucket = buckets.get(part.bucketKey)!;
-      const g = prepareGeometryForBatchMerge(mesh.geometry, relMatrix, bucket.hasUv, part.entry.groupRange);
+      const g = prepareGeometryForBatchMerge(mesh.geometry, relMatrix, bucket.hasUv, part.entry.groupRange, bucket.hasUv1);
       if (!g) { allOk = false; break; }
       if (bucket.isUber && part.sourceMat instanceof THREE.MeshStandardMaterial) {
         attachPbrVertexAttributes(g, part.sourceMat, mesh.geometry);
