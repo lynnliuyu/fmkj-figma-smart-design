@@ -50,10 +50,10 @@ export const DEFAULT_STUDIO_VISUAL_CONFIG: StudioVisualConfig = {
     externalBlenderPackGlbSpec('indoor_planter', true, false, { doubleSided: true }),
     glbSpec('art_pedestal', 'ceramic', true, false),
     externalBlenderPackGlbSpec('fridge_double', false, true),
-    glbSpec('range_hood', 'appliance_glass', true, false),
-    glbSpec('tv_wall', 'appliance_glass', false, false, { doubleSided: true }),
+    externalBlenderPackGlbSpec('range_hood', true, false),
+    externalBlenderPackGlbSpec('tv_wall', false, false),
     externalBlenderPackGlbSpec('toilet_standard', true, false),
-    glbSpec('shower_set', 'brushed_metal', true, false, { sourceForwardRotationDeg: -90 }),
+    externalBlenderPackGlbSpec('shower_set', true, false),
   ]),
 };
 

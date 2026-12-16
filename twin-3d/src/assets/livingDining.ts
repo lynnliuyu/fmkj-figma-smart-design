@@ -137,7 +137,7 @@ export const LIVING_DINING_ASSETS: AssetDefinition[] = [
       leds: [{ zone: 'tv_backdrop', facing: 'down', yFrac: 0.9, zFrac: 0.5 }, { zone: 'tv_backdrop', facing: 'down', yFrac: 0.16, zFrac: 0.85 }],
     }), { clearance: { front: 600 } }),
   defineAsset('tv_wall', '壁挂平板电视', 'Wall-Mounted Flat TV', 'living',
-    [[1450, 65, 840], [950, 45, 560], [2200, 120, 1300]],
+    [[1450, 58, 840], [950, 45, 560], [2200, 120, 1300]],
     ['壁挂电视', '平板电视', '电视', '客厅', 'wall tv'],
     '超窄边框壁挂平板电视，含背部 VESA 金属壁挂支架与超薄屏幕本体。',
     (ctx) => buildApplianceFallback(ctx, 'tv_wall'),
