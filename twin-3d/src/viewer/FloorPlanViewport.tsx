@@ -7,6 +7,7 @@ import {
   type PoweredResidenceFxController, type SceneInteractionFxOverlay, type SceneInteractionHostTarget,
 } from '../assets/poweredEffects';
 import { applyBreathingCameraPose, computeCinemaCameraPose } from '../core/cinemaCameras';
+import { createCyclesLightmapController, type CyclesLightmapController } from '../core/cyclesLightmapSystem';
 import { disposeObjectGeometries, mm } from '../core/geometryUtils';
 import { GLB_ASSET_OVERRIDES, type GlbLoadingProgressSnapshot } from '../core/glbAdapter';
 import { createWhiteModelMaterials } from '../core/materials';
@@ -154,6 +155,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const blueprintMorphRef = useRef<BlueprintMorphController | null>(null);
   const darkMorphSmartStateRef = useRef<SmartHomeState | null>(null);
   const pedestalRef = useRef<SandboxPedestalController | null>(null);
+  const cyclesLightmapRef = useRef<CyclesLightmapController | null>(null);
   const weatherRef = useRef<WeatherSystemController | null>(null);
   const autoPlayMorphRef = useRef(autoPlayMorph); autoPlayMorphRef.current = autoPlayMorph;
   const viewDimensionRef = useRef<ViewDimensionMode>(viewDimension); viewDimensionRef.current = viewDimension;
@@ -548,6 +550,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       getBuilt: () => builtRef.current, getSmartEffects: () => smartEffectsRef.current,
       getPoweredResidenceFx: () => poweredResidenceFxRef.current, getPedestal: () => pedestalRef.current,
       getWeather: () => weatherRef.current, getMorph: () => blueprintMorphRef.current, getQualityCfg: () => qualityCfgRef.current,
+      getCyclesLightmapStatus: () => cyclesLightmapRef.current?.getStatus() ?? null,
       getCounters: () => ({
         pausedByViewport: isPausedByViewport(), rafRunning: rafId !== 0, rafTickCount, renderedFrames, shadowBakes, dprResizeCount,
         lastFrameShadowPasses, ewmaRenderMs, breathingActive: breathingActiveRef.current, breathingYielded: breathingPermYieldedRef.current,
@@ -880,10 +883,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         }
         built?.syncPoolWater?.(elapsed, curState.theme, st.lights);
       };
+      let effectiveSmartStateForLm = curState.smartState;
       if (smartFx) {
         const holdDark = !isTourActive && (activeViewMode === '2d' || ((isMorphRunning || isHeroScrub) && morphSmartIgnition < 0.02));
         if (!smartFx.root.visible) smartFx.root.visible = true;
         const effectiveSmartState = holdDark && darkMorphSmartStateRef.current ? darkMorphSmartStateRef.current : curState.smartState;
+        effectiveSmartStateForLm = effectiveSmartState;
         smartFx.update(effectiveSmartState, dt, elapsed, curState.theme, cutWallIdsRef.current, solarBeamCtx, curState.showWifiCoverage, undefined, { holdDark, freezePointLightShadows: isMorphRunning });
         if (smartFx.consumeShadowDirty?.()) shadowsDirtyRef.current = true;
         syncBuiltLive(effectiveSmartState);
@@ -893,6 +898,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         const carFx = carHomeFxRef.current;
         if (carFx) { carFx.root.visible = allowLateFx; if (allowLateFx) carFx.update(effectiveSmartState, dt, elapsed); }
       } else syncBuiltLive(curState.smartState);
+
+      const lmCtrl = cyclesLightmapRef.current;
+      if (lmCtrl) {
+        if (lmCtrl.update({ dtSec: dt, indoorWarmBalance: solar.indoorWarmBalance, theme: curState.theme, smartState: effectiveSmartStateForLm })) {
+          needsRenderRef.current = true;
+        }
+        built?.architecturalPolish.setCyclesLightmapBlend?.(lmCtrl.uniforms.uLmBlend.value);
+      }
 
       if (interactionFx.update(dt, elapsed)) needsRenderRef.current = true;
       if (heroMorphChanged) { prevSmoothedHeroP = curPForShadow; shadowsDirtyRef.current = true; }
@@ -969,6 +982,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       controls.dispose(); annotationsOverlay.clear();
       disposeBuiltRef(scene, builtRef); disposeSubsystemRef(scene, firstPersonCeilingRef); disposeSubsystemRef(scene, luxuryStageRef);
       disposeSubsystemRef(scene, smartEffectsRef); disposeSubsystemRef(scene, blueprintMorphRef);
+      cyclesLightmapRef.current?.dispose(); cyclesLightmapRef.current = null;
       disposeSubsystemRef(scene, pedestalRef); disposeSubsystemRef(scene, weatherRef);
       keyLight.shadow.dispose(); ground.geometry.dispose(); ground.material.dispose();
       studioBackdrop.dispose(); studioBackdropRef.current = null;
@@ -1287,6 +1301,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     firstPersonActiveRef.current = false; setFpRadarVisible(false);
     if (firstPersonTourRef.current) firstPersonTourRef.current.setCompiled(compiled); else firstPersonTourRef.current = new FirstPersonTourRuntime(compiled);
     disposeSubsystemRef(scene, blueprintMorphRef); disposeSubsystemRef(scene, pedestalRef);
+    cyclesLightmapRef.current?.dispose(); cyclesLightmapRef.current = null;
+    if (materials.cyclesLightmapUniforms) {
+      cyclesLightmapRef.current = createCyclesLightmapController(compiled, materials.cyclesLightmapUniforms, {
+        onLoaded: () => markNeedsRender(900),
+      });
+    }
     disposeSubsystemRef(scene, weatherRef); disposeSubsystemRef(scene, poweredResidenceFxRef); disposeSubsystemRef(scene, carHomeFxRef);
 
     const isHero = stateRef.current.embedHero;
@@ -1419,7 +1439,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         }
       }
       if (!pedestalRef.current) {
-        const pedestal = createSandboxPedestal(compiled);
+        const pedestal = createSandboxPedestal(compiled, materials.cyclesLightmapUniforms);
         pedestal.root.updateMatrixWorld(true);
         pedestal.root.traverse((o) => { if (o !== pedestal.root) o.matrixAutoUpdate = false; });
         if (isHeroScrubInit && smoothedHeroProgressRef.current < 0.18) pedestal.root.visible = false;

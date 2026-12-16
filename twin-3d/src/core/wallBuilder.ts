@@ -1,4 +1,13 @@
 import * as THREE from 'three';
+import {
+  assignFloorPlanarUv2,
+  assignWallAtlasUv2,
+  buildWallLightmapAtlas,
+  computeFloorLightmapDomain,
+  isCyclesLightmapPlan,
+  type FloorLightmapDomain,
+  type WallLightmapAtlas,
+} from './cyclesLightmapUv';
 import { makeBoxPart, makeCylinderPart, mm } from './geometryUtils';
 import { getDoorFinishes } from './materials';
 import { mergeGroupMeshesByMaterial } from './meshMerge';
@@ -27,6 +36,8 @@ export interface ArchitectureBuildResult {
   group: THREE.Group;
   wallHandles: WallRuntimeHandle[];
   poolWaterRigs: PoolWaterRig[];
+  floorLightmapDomain: FloorLightmapDomain | null;
+  wallLightmapAtlas: WallLightmapAtlas | null;
   setWallDisplayMode: (mode: WallDisplayMode, cameraPosition?: THREE.Vector3) => Set<string>;
 }
 
@@ -171,6 +182,14 @@ export function buildArchitecture(
     profiles.set(w.id, computeVisualProfile(geo));
   }
   const wallTrims = computeWallTrims(plan.walls, wallGeos, profiles);
+  const useCyclesLightmap = isCyclesLightmapPlan(plan.meta.id);
+  const floorLightmapDomain = useCyclesLightmap ? computeFloorLightmapDomain(boundsMm) : null;
+  const wallLightmapAtlas = useCyclesLightmap ? buildWallLightmapAtlas(plan.walls, wallGeos, wallTrims) : null;
+  if (useCyclesLightmap) {
+    for (const role of ['floor', 'floorWood', 'floorWet', 'wall'] as const) {
+      materials.get(role).userData.requiresUv1 = true;
+    }
+  }
 
   const floorGroup = new THREE.Group();
   floorGroup.name = 'room_floors';
@@ -204,6 +223,14 @@ export function buildArchitecture(
     );
     floorGroup.add(sillBase);
   }
+  if (floorLightmapDomain) {
+    floorGroup.updateMatrixWorld(true);
+    floorGroup.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.geometry) {
+        assignFloorPlanarUv2(obj.geometry, obj.matrixWorld, floorLightmapDomain);
+      }
+    });
+  }
   mergeGroupMeshesByMaterial(floorGroup, { keepPredicate: (m) => m.userData?.keepUnmerged === true });
   root.add(floorGroup);
 
@@ -221,7 +248,7 @@ export function buildArchitecture(
     const wallOpenings = (openingsByWall.get(wall.id) ?? []).sort((a, b) => a.offsetAlongWall - b.offsetAlongWall);
     const handle = buildSingleSeamlessWall(
       wall, wallGeos.get(wall.id)!, profiles.get(wall.id)!, wallTrims.get(wall.id)!,
-      wallOpenings, standards, boundsMm, plan.rooms, materials, skipCutGroup
+      wallOpenings, standards, boundsMm, plan.rooms, materials, skipCutGroup, wallLightmapAtlas
     );
     wallsGroup.add(handle.fullGroup, handle.cutGroup);
     wallHandles.push(handle);
@@ -256,7 +283,7 @@ export function buildArchitecture(
   };
 
   setWallDisplayMode('full');
-  return { group: root, wallHandles, poolWaterRigs, setWallDisplayMode };
+  return { group: root, wallHandles, poolWaterRigs, floorLightmapDomain, wallLightmapAtlas, setWallDisplayMode };
 }
 
 const WOOD_ROOM_ID_RE = /bedroom|study|multifunction|cloak/i;
@@ -350,7 +377,8 @@ function buildSeamlessExtrudedWallMeshes(
 function buildSingleSeamlessWall(
   wall: WallSpec, geo: WallGeometryInfo, profile: WallVisualProfile, trim: WallTrimInfo,
   openings: OpeningSpec[], standards: ResidentialStandards, boundsMm: { centerX: number; centerY: number },
-  rooms: RoomSpec[], materials: WhiteModelMaterials, skipCutGroup = false
+  rooms: RoomSpec[], materials: WhiteModelMaterials, skipCutGroup = false,
+  wallLightmapAtlas: WallLightmapAtlas | null = null
 ): WallRuntimeHandle {
   const fullHeight = wall.height ?? (wall.type === 'half' ? geo.height : Math.min(geo.height, 2680));
   const cutHeight = Math.min(fullHeight, standards.architecture.cutawayWallHeight);
@@ -374,7 +402,12 @@ function buildSingleSeamlessWall(
       })
       .filter((x) => x.s1 > x.s0 + 30 && x.y0 < targetHeight - 10);
 
-    for (const m of buildSeamlessExtrudedWallMeshes(xStart, xEnd, targetHeight, profile.visualThickMm, profile.zCenterMm, clipped, materials)) g.add(m);
+    for (const m of buildSeamlessExtrudedWallMeshes(xStart, xEnd, targetHeight, profile.visualThickMm, profile.zCenterMm, clipped, materials)) {
+      if (wallLightmapAtlas) {
+        assignWallAtlasUv2(m.geometry, wall.id, mm(xStart), mm(xEnd), mm(fullHeight), wallLightmapAtlas);
+      }
+      g.add(m);
+    }
 
     const openingsGroup = new THREE.Group();
     openingsGroup.name = `openings_${wall.id}`;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { PoweredResidenceFxController } from '../assets/poweredEffects';
+import type { CyclesLightmapStatus } from '../core/cyclesLightmapSystem';
 import { getLoadedGlbCount } from '../core/glbAdapter';
 import type { BuiltThreeFloorPlan } from '../core/sceneCompiler';
 import type { CinemaCameraPresetId, CompiledFloorPlan } from '../core/types';
@@ -18,6 +19,7 @@ export interface PerfProbeRuntimeDeps {
   getBuilt: () => BuiltThreeFloorPlan | null; getSmartEffects: () => SmartEffectsController | null;
   getPoweredResidenceFx: () => PoweredResidenceFxController | null; getPedestal: () => SandboxPedestalController | null;
   getWeather: () => WeatherSystemController | null; getMorph: () => BlueprintMorphController | null; getQualityCfg: () => ResolvedQualityConfig;
+  getCyclesLightmapStatus?: () => CyclesLightmapStatus | null;
   getCounters: () => {
     pausedByViewport: boolean; rafRunning: boolean; rafTickCount: number; renderedFrames: number; shadowBakes: number;
     dprResizeCount: number; lastFrameShadowPasses: number; ewmaRenderMs: number; breathingActive: boolean; breathingYielded: boolean;
@@ -51,6 +53,7 @@ export function createViewportPerfProbe(deps: PerfProbeRuntimeDeps) {
       renderedFrames: c.renderedFrames, shadowBakes: c.shadowBakes, shadowPassesPerFrame: c.lastFrameShadowPasses,
       ewmaRenderMs: Number(c.ewmaRenderMs.toFixed(1)), cameraGeoRebuilds: deps.getSmartEffects()?.getCameraGeoRebuildCount?.() ?? 0,
       dprResizeCount: c.dprResizeCount, settledBatchActive: settled?.active ?? false, settledBatchToggleCount: settled?.toggleCount ?? 0,
+      cyclesLightmap: deps.getCyclesLightmapStatus?.() ?? null,
       cameraAzimuthDeg: Number(((Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z) * 180) / Math.PI).toFixed(1)),
     };
   };

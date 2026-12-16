@@ -131,9 +131,20 @@ export function checkPublicRoutesAndDocs({ root, walkFiles, rel, dirSizeBytes, a
     `public/models/blender-pack/ 外置 3D 精模体积超 16 MiB 预算：${blenderPackMb.toFixed(2)} MiB`,
   )
 
-  // public/twin-3d/（8 MiB）与按需外置 public/models/blender-pack/（16 MiB）各自有独立预算，此处扣减避免重复计入通用 public/ 40 MiB 上限
+  const lightmapsDir = path.join(root, 'public/models/lightmaps')
+  const lightmapsBytes = fs.existsSync(lightmapsDir) ? dirSizeBytes(lightmapsDir) : 0
+  const lightmapsMb = lightmapsBytes / (1024 * 1024)
+  assert(
+    lightmapsMb <= 8,
+    `public/models/lightmaps/ Cycles 烘焙贴图体积超 8 MiB 预算：${lightmapsMb.toFixed(2)} MiB`,
+  )
+
+  // public/twin-3d/（8 MiB）、public/models/blender-pack/（16 MiB）与 public/models/lightmaps/（8 MiB）各自独立预算，此处扣减避免重复计入通用 public/ 40 MiB 上限
   const publicMb =
-    Math.max(0, dirSizeBytes(path.join(root, 'public')) - twin3dBytes - blenderPackBytes) /
+    Math.max(
+      0,
+      dirSizeBytes(path.join(root, 'public')) - twin3dBytes - blenderPackBytes - lightmapsBytes,
+    ) /
     (1024 * 1024)
   assert(publicMb <= 40, `public/ 资产总体积超 40 MiB 预算：${publicMb.toFixed(2)} MiB`)
 
@@ -144,5 +155,5 @@ export function checkPublicRoutesAndDocs({ root, walkFiles, rel, dirSizeBytes, a
     twin3dStatus = `twin3d=${twin3dMb.toFixed(2)}MiB`
   }
 
-  return `rootMd=${rootMd.length}/5, liveFiles=${liveFiles.length} clean (0 broken links, 0 allowlist), public=${publicMb.toFixed(1)}MiB, blenderPack=${blenderPackMb.toFixed(2)}MiB, ${twin3dStatus}`
+  return `rootMd=${rootMd.length}/5, liveFiles=${liveFiles.length} clean (0 broken links, 0 allowlist), public=${publicMb.toFixed(1)}MiB, blenderPack=${blenderPackMb.toFixed(2)}MiB, lightmaps=${lightmapsMb.toFixed(2)}MiB, ${twin3dStatus}`
 }

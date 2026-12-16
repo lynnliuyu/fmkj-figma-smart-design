@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { CyclesLightmapUniforms } from './cyclesLightmapSystem';
 
 export type Vec2Mm = [number, number];
 
@@ -45,6 +46,7 @@ export interface WhiteModelMaterials {
   setMepHighlight(enabled: boolean): void;
   setTranslucentMode(enabled: boolean): void;
   setTranslucentBlend?(factor: number): void;
+  cyclesLightmapUniforms?: CyclesLightmapUniforms;
   dispose(): void;
 }
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import type { CyclesLightmapUniforms } from '../core/cyclesLightmapSystem';
 import { clamp, mm } from '../core/geometryUtils';
 import { buildNonDestructiveMergedBatch } from '../core/meshMerge';
 import type { CompiledFloorPlan, StudioTheme, WeatherType } from '../core/types';
@@ -37,20 +38,65 @@ const PEDESTAL_THEME_STYLES: Record<StudioTheme, PedestalThemeStyle> = {
 
 const FROST_TINT = new THREE.Color(0xeceff4);
 
-function applySculptedStoneDeckShader(mat: THREE.MeshStandardMaterial, halfW: number, halfD: number) {
+function applySculptedStoneDeckShader(
+  mat: THREE.MeshStandardMaterial,
+  halfW: number,
+  halfD: number,
+  centerX: number,
+  centerZ: number,
+  lmUniforms?: CyclesLightmapUniforms
+) {
   const uniforms = {
     uDeckHalfSize: { value: new THREE.Vector2(Math.max(1, halfW), Math.max(1, halfD)) },
     uEdgeVignette: { value: PEDESTAL_THEME_STYLES.night.edgeVignetteStrength },
+    uPlinthWorldCenterXZ: { value: new THREE.Vector2(centerX, centerZ) },
   };
-  mat.customProgramCacheKey = () => 'eevee_sculpted_stone_plinth_v1';
+  if (lmUniforms) {
+    mat.userData.cyclesPlinthLightmapBound = true;
+    mat.userData.cyclesLightmapUniforms = lmUniforms;
+  }
+  mat.customProgramCacheKey = () => (lmUniforms ? 'eevee_sculpted_stone_plinth_v2_cycles_lm' : 'eevee_sculpted_stone_plinth_v1');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uDeckHalfSize = uniforms.uDeckHalfSize;
     shader.uniforms.uEdgeVignette = uniforms.uEdgeVignette;
+    shader.uniforms.uPlinthWorldCenterXZ = uniforms.uPlinthWorldCenterXZ;
+    if (lmUniforms) {
+      shader.uniforms.uLmFloorDay = lmUniforms.uLmFloorDay;
+      shader.uniforms.uLmFloorNight = lmUniforms.uLmFloorNight;
+      shader.uniforms.uLmFloorAo = lmUniforms.uLmFloorAo;
+      shader.uniforms.uRoomLightMask = lmUniforms.uRoomLightMask;
+      shader.uniforms.uFloorLmDomain = lmUniforms.uFloorLmDomain;
+      shader.uniforms.uLmBlend = lmUniforms.uLmBlend;
+      shader.uniforms.uLmNightMix = lmUniforms.uLmNightMix;
+      shader.uniforms.uLmIrradianceScale = lmUniforms.uLmIrradianceScale;
+    }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vPlinthLocalPos;\nvarying vec3 vPlinthLocalNorm;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlinthLocalPos = position;\nvPlinthLocalNorm = normal;');
+    const fragCommon = lmUniforms
+      ? `
+#include <common>
+varying vec3 vPlinthLocalPos;
+varying vec3 vPlinthLocalNorm;
+uniform vec2 uDeckHalfSize;
+uniform float uEdgeVignette;
+uniform vec2 uPlinthWorldCenterXZ;
+uniform sampler2D uLmFloorDay;
+uniform sampler2D uLmFloorNight;
+uniform sampler2D uLmFloorAo;
+uniform sampler2D uRoomLightMask;
+uniform vec3 uFloorLmDomain;
+uniform float uLmBlend;
+uniform float uLmNightMix;
+uniform float uLmIrradianceScale;`
+      : `
+#include <common>
+varying vec3 vPlinthLocalPos;
+varying vec3 vPlinthLocalNorm;
+uniform vec2 uDeckHalfSize;
+uniform float uEdgeVignette;`;
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vPlinthLocalPos;\nvarying vec3 vPlinthLocalNorm;\nuniform vec2 uDeckHalfSize;\nuniform float uEdgeVignette;')
+      .replace('#include <common>', fragCommon)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 plinthNormXZ = vPlinthLocalPos.xz / max(uDeckHalfSize, vec2(0.5));
         float edgeDist = length(max(abs(plinthNormXZ) - vec2(0.76), vec2(0.0))) / 0.34;
@@ -61,6 +107,28 @@ function applySculptedStoneDeckShader(mat: THREE.MeshStandardMaterial, halfW: nu
         float topGrad = mix(1.03, 1.0 - uEdgeVignette, clamp(edgeDist * edgeDist, 0.0, 1.0));
         float sideGrad = mix(0.84, 1.04, clamp((vPlinthLocalPos.y + 0.07) / 0.14, 0.0, 1.0));
         diffuseColor.rgb *= (0.975 + grain * 0.048) * mix(sideGrad, topGrad, topMask) * (1.0 - 0.03 * (1.0 - topMask));`);
+    if (lmUniforms) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+if ( uLmBlend > 0.001 ) {
+  float plinthTopW = uLmBlend * smoothstep( 0.55, 0.92, vPlinthLocalNorm.y );
+  if ( plinthTopW > 0.001 ) {
+    vec2 pWorldXZ = uPlinthWorldCenterXZ + vPlinthLocalPos.xz;
+    vec2 pUv = clamp( ( pWorldXZ - uFloorLmDomain.xy ) / max( 0.1, uFloorLmDomain.z ), vec2( 0.002 ), vec2( 0.998 ) );
+    float pAo = texture2D( uLmFloorAo, pUv ).r;
+    vec3 pDay = texture2D( uLmFloorDay, pUv ).rgb * uLmIrradianceScale;
+    vec3 pNightRaw = texture2D( uLmFloorNight, pUv ).rgb * uLmIrradianceScale;
+    float pSpill = texture2D( uRoomLightMask, pUv ).r;
+    vec3 pLunar = vec3( 0.024, 0.035, 0.058 ) * mix( 0.42, 1.0, pAo );
+    vec3 pNight = mix( pLunar, pNightRaw, pSpill );
+    vec3 pIrr = mix( pDay, pNight, uLmNightMix );
+    reflectedLight.indirectDiffuse = mix( reflectedLight.indirectDiffuse, diffuseColor.rgb * pIrr * 0.92, plinthTopW * 0.82 );
+    reflectedLight.directDiffuse *= mix( 1.0, mix( 0.36, 0.88, pAo ), plinthTopW );
+  }
+}`
+      );
+    }
   };
   mat.needsUpdate = true;
   return uniforms;
@@ -146,7 +214,10 @@ function createNameplateTexture(): THREE.CanvasTexture | null {
   return tex;
 }
 
-export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedestalController {
+export function createSandboxPedestal(
+  compiled: CompiledFloorPlan,
+  lmUniforms?: CyclesLightmapUniforms
+): SandboxPedestalController {
   const trackedGeos: THREE.BufferGeometry[] = [], trackedMats: THREE.Material[] = [], trackedTexs: THREE.Texture[] = [];
   const tGeo = <T extends THREE.BufferGeometry>(g: T) => { trackedGeos.push(g); return g; };
   const tMat = <T extends THREE.Material>(m: T) => { trackedMats.push(m); return m; };
@@ -168,7 +239,14 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
 
   const night = PEDESTAL_THEME_STYLES.night;
   const deckMat = new THREE.MeshStandardMaterial({ color: night.deckColor, roughness: 0.8, metalness: 0.04 });
-  const deckShaderUniforms = applySculptedStoneDeckShader(deckMat, deckW * 0.5, deckD * 0.5);
+  const deckShaderUniforms = applySculptedStoneDeckShader(
+    deckMat,
+    deckW * 0.5,
+    deckD * 0.5,
+    mm(b.centerX),
+    mm(b.centerY),
+    lmUniforms
+  );
   addTier('pedestal_upper_deck', createBeveledDeckGeometry(deckW, DECK_H, deckD, DECK_R, 3), deckMat, DECK_Y, true);
 
   const collarMat = new THREE.MeshStandardMaterial({ color: night.collarColor, roughness: 0.9, metalness: 0.06 });

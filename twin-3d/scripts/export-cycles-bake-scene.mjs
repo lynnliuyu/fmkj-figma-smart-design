@@ -1,0 +1,839 @@
+#!/usr/bin/env node
+/* global process, Buffer, console, WebAssembly, setTimeout, clearTimeout, TextDecoder, TextEncoder */
+/**
+ * Reproducible Cycles Bake Scene Exporter for Issue #728 (reference_residence_110).
+ *
+ * Uses the EXACT runtime floorplan compiler, wall builder, deterministic UV2 packer,
+ * and Draco-decoded Batch 1–7 GLB furniture assets so Windows RTX 4080 Cycles OptiX
+ * lightmaps align to sub-millimeter precision with live Three.js rendering.
+ *
+ * Usage:
+ *   node twin-3d/scripts/export-cycles-bake-scene.mjs [outDir]
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { createServer } from '../node_modules/vite/dist/node/index.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const TWIN3D_ROOT = path.resolve(HERE, '..');
+const REPO_ROOT = path.resolve(TWIN3D_ROOT, '..');
+const DEFAULT_OUT_DIR = '/Users/noonebook/Desktop/noone/你的伙伴-eevee/.artifacts/2026-12-16/issue-728/export';
+const OUT_DIR = path.resolve(process.argv[2] || DEFAULT_OUT_DIR);
+fs.mkdirSync(OUT_DIR, { recursive: true });
+
+// Minimal FileReader polyfill for Three.js GLTFExporter binary mode under Node.js
+if (typeof globalThis.FileReader === 'undefined') {
+  globalThis.FileReader = class NodeFileReader {
+    readAsArrayBuffer(blob) {
+      blob.arrayBuffer().then((buf) => {
+        this.result = buf;
+        this.onloadend?.({ target: this });
+        this.onload?.({ target: this });
+      }).catch((err) => {
+        this.error = err;
+        this.onerror?.(err);
+      });
+    }
+    readAsDataURL(blob) {
+      blob.arrayBuffer().then((buf) => {
+        const b64 = Buffer.from(buf).toString('base64');
+        this.result = `data:${blob.type || 'application/octet-stream'};base64,${b64}`;
+        this.onloadend?.({ target: this });
+        this.onload?.({ target: this });
+      }).catch((err) => {
+        this.error = err;
+        this.onerror?.(err);
+      });
+    }
+  };
+}
+
+function threeToBlenderPos([x, y, z]) {
+  return [Number(x.toFixed(4)), Number((-z).toFixed(4)), Number(y.toFixed(4))];
+}
+
+function threeToBlenderDir([x, y, z]) {
+  return [Number(x.toFixed(5)), Number((-z).toFixed(5)), Number(y.toFixed(5))];
+}
+
+async function createNodeDracoDecoder() {
+  const wrapperCode = fs.readFileSync(path.join(TWIN3D_ROOT, 'public/draco/draco_wasm_wrapper.js'), 'utf8');
+  const wasmBinary = fs.readFileSync(path.join(TWIN3D_ROOT, 'public/draco/draco_decoder.wasm'));
+  const sandbox = {
+    console, Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array,
+    Float32Array, ArrayBuffer, DataView, WebAssembly, Math, Promise, setTimeout, clearTimeout,
+    TextDecoder, TextEncoder,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(wrapperCode, sandbox);
+  return new Promise((resolve) => {
+    sandbox.DracoDecoderModule({ wasmBinary, onModuleLoaded: (m) => resolve(m) });
+  });
+}
+
+function readGltfAccessorArray(json, bin, accessorIndex) {
+  const acc = json.accessors[accessorIndex];
+  const bv = json.bufferViews[acc.bufferView];
+  const byteOffset = (bv.byteOffset || 0) + (acc.byteOffset || 0);
+  const compCount = acc.type === 'SCALAR' ? 1 : acc.type === 'VEC2' ? 2 : acc.type === 'VEC3' ? 3 : acc.type === 'VEC4' ? 4 : 1;
+  const stride = bv.byteStride || 0;
+  const ctorMap = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
+  const Ctor = ctorMap[acc.componentType];
+  const bpe = Ctor.BYTES_PER_ELEMENT;
+  if (!stride || stride === compCount * bpe) {
+    const view = new Ctor(bin.buffer, bin.byteOffset + byteOffset, acc.count * compCount);
+    return acc.componentType === 5126 ? new Float32Array(view) : new Uint32Array(view);
+  }
+  const out = acc.componentType === 5126 ? new Float32Array(acc.count * compCount) : new Uint32Array(acc.count * compCount);
+  const dv = new DataView(bin.buffer, bin.byteOffset + byteOffset);
+  for (let i = 0; i < acc.count; i++) {
+    for (let c = 0; c < compCount; c++) {
+      const off = i * stride + c * bpe;
+      out[i * compCount + c] =
+        acc.componentType === 5126 ? dv.getFloat32(off, true) :
+        acc.componentType === 5123 ? dv.getUint16(off, true) :
+        acc.componentType === 5125 ? dv.getUint32(off, true) :
+        dv.getUint8(off);
+    }
+  }
+  return out;
+}
+
+function decodeGlbToThreeGroup(diskPath, THREE, draco, meshoptDecoder) {
+  const buf = fs.readFileSync(diskPath);
+  const jsonLen = buf.readUInt32LE(12);
+  const json = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8'));
+  const binStart = 20 + jsonLen + 8;
+  const bin = buf.subarray(binStart);
+
+  const root = new THREE.Group();
+  const nodeObjs = (json.nodes || []).map((n) => {
+    const o = new THREE.Group();
+    if (n.name) o.name = n.name;
+    if (Array.isArray(n.matrix) && n.matrix.length === 16) {
+      const m = new THREE.Matrix4().fromArray(n.matrix);
+      m.decompose(o.position, o.quaternion, o.scale);
+    } else {
+      if (n.translation) o.position.set(n.translation[0], n.translation[1], n.translation[2]);
+      if (n.rotation) o.quaternion.set(n.rotation[0], n.rotation[1], n.rotation[2], n.rotation[3]);
+      if (n.scale) o.scale.set(n.scale[0], n.scale[1], n.scale[2]);
+    }
+    return o;
+  });
+
+  const gltfMats = (json.materials || []).map((m) => {
+    const f = m.pbrMetallicRoughness?.baseColorFactor || [0.78, 0.74, 0.68, 1];
+    const rough = m.pbrMetallicRoughness?.roughnessFactor ?? 0.68;
+    const metal = m.pbrMetallicRoughness?.metallicFactor ?? 0.05;
+    const mat = new THREE.MeshStandardMaterial({
+      name: m.name || 'GlbMat',
+      color: new THREE.Color(f[0], f[1], f[2]),
+      roughness: rough,
+      metalness: metal,
+    });
+    return mat;
+  });
+
+  const decoder = new draco.Decoder();
+  try {
+    (json.nodes || []).forEach((n, ni) => {
+      const obj = nodeObjs[ni];
+      if (Array.isArray(n.children)) {
+        for (const ci of n.children) obj.add(nodeObjs[ci]);
+      }
+      if (typeof n.mesh !== 'number') return;
+      const meshDef = json.meshes[n.mesh];
+      for (const prim of meshDef.primitives || []) {
+        const geo = new THREE.BufferGeometry();
+        const dracoExt = prim.extensions?.KHR_draco_mesh_compression;
+        if (dracoExt) {
+          const bv = json.bufferViews[dracoExt.bufferView];
+          const slice = bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength);
+          const dbuf = new draco.DecoderBuffer();
+          dbuf.Init(new Int8Array(slice.buffer, slice.byteOffset, slice.byteLength), slice.byteLength);
+          const dmesh = new draco.Mesh();
+          const st = decoder.DecodeBufferToMesh(dbuf, dmesh);
+          if (st.ok()) {
+            const numPts = dmesh.num_points();
+            const numFaces = dmesh.num_faces();
+            const posAttr = decoder.GetAttributeByUniqueId(dmesh, dracoExt.attributes.POSITION);
+            if (posAttr) {
+              const arr = new draco.DracoFloat32Array();
+              decoder.GetAttributeFloatForAllPoints(dmesh, posAttr, arr);
+              const out = new Float32Array(numPts * 3);
+              for (let i = 0; i < out.length; i++) out[i] = arr.GetValue(i);
+              geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
+              draco.destroy(arr);
+            }
+            if (typeof dracoExt.attributes.NORMAL === 'number') {
+              const nAttr = decoder.GetAttributeByUniqueId(dmesh, dracoExt.attributes.NORMAL);
+              if (nAttr) {
+                const arr = new draco.DracoFloat32Array();
+                decoder.GetAttributeFloatForAllPoints(dmesh, nAttr, arr);
+                const out = new Float32Array(numPts * 3);
+                for (let i = 0; i < out.length; i++) out[i] = arr.GetValue(i);
+                geo.setAttribute('normal', new THREE.BufferAttribute(out, 3));
+                draco.destroy(arr);
+              }
+            }
+            const idx = new Uint32Array(numFaces * 3);
+            const face = new draco.DracoInt32Array();
+            for (let f = 0; f < numFaces; f++) {
+              decoder.GetFaceFromMesh(dmesh, f, face);
+              idx[f * 3] = face.GetValue(0);
+              idx[f * 3 + 1] = face.GetValue(1);
+              idx[f * 3 + 2] = face.GetValue(2);
+            }
+            draco.destroy(face);
+            geo.setIndex(new THREE.BufferAttribute(idx, 1));
+          }
+          draco.destroy(dmesh);
+          draco.destroy(dbuf);
+        } else {
+          // Handle Meshopt or uncompressed bufferViews
+          const hasMeshopt = (bvIdx) => Boolean(json.bufferViews[bvIdx]?.extensions?.EXT_meshopt_compression);
+          const decodeAccessor = (accIdx) => {
+            const acc = json.accessors[accIdx];
+            const bv = json.bufferViews[acc.bufferView];
+            const mopt = bv?.extensions?.EXT_meshopt_compression;
+            if (mopt && meshoptDecoder) {
+              const src = bin.subarray(mopt.byteOffset || 0, (mopt.byteOffset || 0) + mopt.byteLength);
+              const dst = new Uint8Array(mopt.count * mopt.byteStride);
+              meshoptDecoder.decodeGltfBuffer(dst, mopt.count, mopt.byteStride, src, mopt.mode, mopt.filter || 'NONE');
+              const compCount = acc.type === 'SCALAR' ? 1 : acc.type === 'VEC2' ? 2 : acc.type === 'VEC3' ? 3 : 4;
+              const ctorMap = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
+              const Ctor = ctorMap[acc.componentType];
+              const bpe = Ctor.BYTES_PER_ELEMENT;
+              const out = acc.componentType === 5126 ? new Float32Array(acc.count * compCount) : new Uint32Array(acc.count * compCount);
+              const dv = new DataView(dst.buffer, dst.byteOffset + (acc.byteOffset || 0));
+              for (let i = 0; i < acc.count; i++) {
+                for (let c = 0; c < compCount; c++) {
+                  const off = i * mopt.byteStride + c * bpe;
+                  out[i * compCount + c] =
+                    acc.componentType === 5126 ? dv.getFloat32(off, true) :
+                    acc.componentType === 5123 ? dv.getUint16(off, true) :
+                    acc.componentType === 5125 ? dv.getUint32(off, true) :
+                    dv.getUint8(off);
+                }
+              }
+              return out;
+            }
+            void hasMeshopt;
+            return readGltfAccessorArray(json, bin, accIdx);
+          };
+          if (typeof prim.attributes?.POSITION === 'number') {
+            const pos = decodeAccessor(prim.attributes.POSITION);
+            geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+          }
+          if (typeof prim.attributes?.NORMAL === 'number') {
+            const norm = decodeAccessor(prim.attributes.NORMAL);
+            geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(norm), 3));
+          }
+          if (typeof prim.indices === 'number') {
+            const idx = decodeAccessor(prim.indices);
+            geo.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+          }
+        }
+        if (geo.getAttribute('position')) {
+          if (!geo.getAttribute('normal')) geo.computeVertexNormals();
+          const mat = typeof prim.material === 'number' && gltfMats[prim.material]
+            ? gltfMats[prim.material]
+            : new THREE.MeshStandardMaterial({ color: 0xc8c0b4, roughness: 0.72, metalness: 0.05 });
+          obj.add(new THREE.Mesh(geo, mat));
+        }
+      }
+    });
+  } finally {
+    draco.destroy(decoder);
+  }
+
+  const sceneDef = json.scenes?.[json.scene ?? 0];
+  for (const ni of sceneDef?.nodes || []) root.add(nodeObjs[ni]);
+  return root;
+}
+
+/** Extract only triangles matching predicate into a clean non-indexed world-space BufferGeometry (position, normal, uv, uv1). */
+function extractFilteredWorldGeometry(mesh, THREE, triPredicate, includeUvs = true) {
+  mesh.updateWorldMatrix(true, false);
+  const geo = mesh.geometry;
+  const posAttr = geo.getAttribute('position');
+  if (!posAttr || posAttr.count <= 0) return null;
+  const normAttr = geo.getAttribute('normal');
+  const uvAttr = geo.getAttribute('uv');
+  const uv1Attr = geo.getAttribute('uv1');
+  const indexAttr = geo.index;
+  const totalCount = indexAttr ? indexAttr.count : posAttr.count;
+  const wm = mesh.matrixWorld;
+  const nm = new THREE.Matrix3().getNormalMatrix(wm);
+  const flipWinding = wm.determinant() < 0;
+
+  const outPos = [];
+  const outNorm = [];
+  const outUv = [];
+  const outUv1 = [];
+
+  const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
+  const n0 = new THREE.Vector3(), n1 = new THREE.Vector3(), n2 = new THREE.Vector3();
+  const ln0 = new THREE.Vector3(), ln1 = new THREE.Vector3(), ln2 = new THREE.Vector3();
+
+  for (let i = 0; i + 2 < totalCount; i += 3) {
+    const i0 = indexAttr ? indexAttr.getX(i) : i;
+    const i1 = indexAttr ? indexAttr.getX(flipWinding ? i + 2 : i + 1) : (flipWinding ? i + 2 : i + 1);
+    const i2 = indexAttr ? indexAttr.getX(flipWinding ? i + 1 : i + 2) : (flipWinding ? i + 1 : i + 2);
+
+    v0.fromBufferAttribute(posAttr, i0).applyMatrix4(wm);
+    v1.fromBufferAttribute(posAttr, i1).applyMatrix4(wm);
+    v2.fromBufferAttribute(posAttr, i2).applyMatrix4(wm);
+
+    if (normAttr) {
+      ln0.fromBufferAttribute(normAttr, i0);
+      ln1.fromBufferAttribute(normAttr, i1);
+      ln2.fromBufferAttribute(normAttr, i2);
+      n0.copy(ln0).applyMatrix3(nm).normalize();
+      n1.copy(ln1).applyMatrix3(nm).normalize();
+      n2.copy(ln2).applyMatrix3(nm).normalize();
+    } else {
+      n0.subVectors(v1, v0).cross(new THREE.Vector3().subVectors(v2, v0)).normalize();
+      n1.copy(n0); n2.copy(n0);
+      ln0.copy(n0); ln1.copy(n0); ln2.copy(n0);
+    }
+
+    const triAvgWorldN = new THREE.Vector3().add(n0).add(n1).add(n2).multiplyScalar(1 / 3);
+    const triAvgLocalN = new THREE.Vector3().add(ln0).add(ln1).add(ln2).multiplyScalar(1 / 3);
+    const triCenter = new THREE.Vector3().add(v0).add(v1).add(v2).multiplyScalar(1 / 3);
+
+    if (triPredicate && !triPredicate({ worldN: triAvgWorldN, localN: triAvgLocalN, center: triCenter, i0, i1, i2, uv1Attr })) {
+      continue;
+    }
+
+    outPos.push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z, v2.x, v2.y, v2.z);
+    outNorm.push(n0.x, n0.y, n0.z, n1.x, n1.y, n1.z, n2.x, n2.y, n2.z);
+    if (includeUvs) {
+      for (const vi of [i0, i1, i2]) {
+        outUv.push(uvAttr ? uvAttr.getX(vi) : 0, uvAttr ? uvAttr.getY(vi) : 0);
+        outUv1.push(uv1Attr ? uv1Attr.getX(vi) : 0, uv1Attr ? uv1Attr.getY(vi) : 0);
+      }
+    }
+  }
+
+  if (outPos.length === 0) return null;
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(outPos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(outNorm, 3));
+  if (includeUvs) {
+    out.setAttribute('uv', new THREE.Float32BufferAttribute(outUv, 2));
+    out.setAttribute('uv1', new THREE.Float32BufferAttribute(outUv1, 2));
+  }
+  return out;
+}
+
+function mergeNonIndexedGeos(geos, THREE, includeUvs = true) {
+  const valid = geos.filter(Boolean);
+  if (valid.length === 0) return null;
+  let totalVerts = 0;
+  for (const g of valid) totalVerts += g.getAttribute('position').count;
+  const pos = new Float32Array(totalVerts * 3);
+  const norm = new Float32Array(totalVerts * 3);
+  const uv = includeUvs ? new Float32Array(totalVerts * 2) : null;
+  const uv1 = includeUvs ? new Float32Array(totalVerts * 2) : null;
+  let off = 0;
+  for (const g of valid) {
+    const p = g.getAttribute('position');
+    const n = g.getAttribute('normal');
+    const u0 = includeUvs ? g.getAttribute('uv') : null;
+    const u1 = includeUvs ? g.getAttribute('uv1') : null;
+    const c = p.count;
+    pos.set(p.array, off * 3);
+    if (n) norm.set(n.array, off * 3);
+    if (uv && u0) uv.set(u0.array, off * 2);
+    if (uv1 && u1) uv1.set(u1.array, off * 2);
+    off += c;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+  if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  if (uv1) out.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
+  return out;
+}
+
+const ASSET_DIFFUSE_BOUNCE_HEX = {
+  sofa_curved: 0xd9d1c5,
+  armchair: 0xcabca8,
+  coffee_table_round_set: 0xcdc4b6,
+  side_table_round: 0xd0c7b8,
+  tv_console: 0x5c4433,
+  tv_wall: 0x1a1c22,
+  dining_chair: 0x9b826a,
+  sideboard: 0x5c4433,
+  bed_master_king: 0xd0c6b8,
+  bed_single: 0xd4ccbf,
+  nightstand: 0x614937,
+  wardrobe: 0x7b756d,
+  wardrobe_l_corner: 0x7b756d,
+  entry_cabinet: 0xcdc4b5,
+  desk_study: 0x5c4433,
+  office_chair: 0x8f745a,
+  fridge_double: 0x3b4049,
+  range_hood: 0x30353d,
+  washer_dryer: 0x2c323c,
+  toilet_standard: 0xe6e2da,
+  bathroom_vanity: 0x6c655d,
+  mirror_cabinet: 0x7e838b,
+  shower_set: 0x454952,
+  air_purifier: 0xe3dfd8,
+  indoor_planter: 0x6b7c5e,
+  potted_plant: 0x5a7350,
+  art_pedestal: 0xd2cbc0,
+  rug_rect: 0xb0a699,
+  rug_round: 0xb7aea2,
+  island_dining_combo: 0xbcb5aa,
+};
+
+const SKIP_OCCLUDER_IDS = new Set([
+  'switch_single', 'switch_double', 'switch_triple', 'switch_quad',
+  'smart_panel_4', 'smart_panel_10', 'wifi_ac_router', 'wifi_ceiling_ap',
+  'wifi_ap_panel', 'distribution_box', 'weak_current_box', 'ac_wall_indoor',
+  'smart_camera',
+]);
+
+async function main() {
+  const vite = await createServer({
+    root: TWIN3D_ROOT,
+    logLevel: 'error',
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const THREE = await vite.ssrLoadModule('three');
+    const { GLTFExporter } = await vite.ssrLoadModule('three/examples/jsm/exporters/GLTFExporter.js');
+    const { MeshoptDecoder } = await vite.ssrLoadModule('three/examples/jsm/libs/meshopt_decoder.module.js');
+    await MeshoptDecoder.ready;
+
+    const { REFERENCE_RESIDENCE_PLAN } = await vite.ssrLoadModule('/src/demos/referenceResidence.ts');
+    const { compileFloorPlan } = await vite.ssrLoadModule('/src/core/sceneCompiler.ts');
+    const { getAssetDefinition } = await vite.ssrLoadModule('/src/assets/registry.ts');
+    const { getZonePreset } = await vite.ssrLoadModule('/src/presets/index.ts');
+    const { createWhiteModelMaterials } = await vite.ssrLoadModule('/src/core/materials.ts');
+    const { buildArchitecture, resolveRoomFloorRole } = await vite.ssrLoadModule('/src/core/wallBuilder.ts');
+    const { GLB_ASSET_OVERRIDES, loadNormalizedGlbAsset, setGlbLoadHandlerForTest } = await vite.ssrLoadModule('/src/core/glbAdapter.ts');
+    const {
+      LIGHTMAP_IRRADIANCE_SCALE,
+      assignFloorPlanarUv2,
+      computeFloorLightmapUv,
+    } = await vite.ssrLoadModule('/src/core/cyclesLightmapUv.ts');
+    const { PEDESTAL_DECK_MARGIN_M } = await vite.ssrLoadModule('/src/smart/sandboxPedestal3D.ts');
+    const { computePhysicalSolarLighting } = await vite.ssrLoadModule('/src/smart/solarLighting.ts');
+    const { mm } = await vite.ssrLoadModule('/src/core/geometryUtils.ts');
+
+    const draco = await createNodeDracoDecoder();
+    const compiled = compileFloorPlan(REFERENCE_RESIDENCE_PLAN, {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const materials = createWhiteModelMaterials('night');
+    const arch = buildArchitecture(compiled.spec, compiled.standards, compiled.boundsMm, materials, { skipCutGroup: true });
+    arch.setWallDisplayMode('full');
+    arch.group.updateMatrixWorld(true);
+
+    const floorDomain = arch.floorLightmapDomain;
+    const wallAtlas = arch.wallLightmapAtlas;
+    if (!floorDomain || !wallAtlas) throw new Error('Expected lightmap UV2 metadata for reference_residence_110');
+
+    // Verify zero UV2 overlap across all wall atlas rects
+    for (let i = 0; i < wallAtlas.rects.length; i++) {
+      const a = wallAtlas.rects[i];
+      for (let j = i + 1; j < wallAtlas.rects.length; j++) {
+        const b = wallAtlas.rects[j];
+        const overlapX = a.px < b.px + b.pw + wallAtlas.gutterPx - 1 && a.px + a.pw + wallAtlas.gutterPx - 1 > b.px;
+        const overlapY = a.py < b.py + b.ph + wallAtlas.gutterPx - 1 && a.py + a.ph + wallAtlas.gutterPx - 1 > b.py;
+        if (overlapX && overlapY) {
+          throw new Error(`Wall atlas UV overlap detected between ${a.wallId}(${a.side}) and ${b.wallId}(${b.side})`);
+        }
+      }
+    }
+
+    const exportScene = new THREE.Scene();
+    exportScene.name = 'reference_residence_110_cycles_bake';
+
+    // 1. BakeTarget_Floor: all upward-facing room floor slabs + exposed outer rim of pedestal deck (NO hidden interior overlap!)
+    const floorGeos = [];
+    const floorExtraGeos = [];
+    const floorBakeMats = new Set([materials.get('floor'), materials.get('floorWood'), materials.get('floorWet')]);
+    const floorGroup = arch.group.getObjectByName('room_floors');
+    floorGroup.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry) return;
+      if (floorBakeMats.has(obj.material) && obj.geometry.getAttribute('uv1')) {
+        const topGeo = extractFilteredWorldGeometry(obj, THREE, ({ worldN, center }) => worldN.y > 0.6 && center.y >= -0.004);
+        if (topGeo) floorGeos.push(topGeo);
+        const sideGeo = extractFilteredWorldGeometry(obj, THREE, ({ worldN, center }) => !(worldN.y > 0.6 && center.y >= -0.004), false);
+        if (sideGeo) floorExtraGeos.push(sideGeo);
+      } else {
+        const extraGeo = extractFilteredWorldGeometry(obj, THREE, null, false);
+        if (extraGeo) floorExtraGeos.push(extraGeo);
+      }
+    });
+
+    // Exposed outer rim of pedestal upper deck at y = -0.052m with exact house perimeter cut out as a hole!
+    const b = compiled.boundsMm;
+    const deckHalfW = (mm(b.width) + PEDESTAL_DECK_MARGIN_M) * 0.5;
+    const deckHalfD = (mm(b.depth) + PEDESTAL_DECK_MARGIN_M) * 0.5;
+    const cx = mm(b.centerX), cz = mm(b.centerY);
+    const rimShape = new THREE.Shape();
+    rimShape.moveTo(cx - deckHalfW, -(cz - deckHalfD));
+    rimShape.lineTo(cx + deckHalfW, -(cz - deckHalfD));
+    rimShape.lineTo(cx + deckHalfW, -(cz + deckHalfD));
+    rimShape.lineTo(cx - deckHalfW, -(cz + deckHalfD));
+    rimShape.closePath();
+
+    // House exterior perimeter from exterior wall loop (inset slightly 5mm inside exterior wall outer edge)
+    const houseHole = new THREE.Path();
+    const extLoop = [
+      [0, 0], [10695, 0], [10695, 10595], [6950, 10595], [6950, 9150],
+      [3550, 9150], [3550, 8450], [1550, 8450], [1550, 9150], [0, 9150],
+    ];
+    extLoop.forEach(([x, y], idx) => (idx === 0 ? houseHole.moveTo(mm(x), -mm(y)) : houseHole.lineTo(mm(x), -mm(y))));
+    houseHole.closePath();
+    rimShape.holes.push(houseHole);
+
+    const rimGeo = new THREE.ShapeGeometry(rimShape);
+    rimGeo.rotateX(-Math.PI / 2);
+    rimGeo.translate(0, -0.052, 0);
+    assignFloorPlanarUv2(rimGeo, new THREE.Matrix4(), floorDomain);
+    const rimMesh = new THREE.Mesh(rimGeo);
+    const rimWorldGeo = extractFilteredWorldGeometry(rimMesh, THREE, ({ worldN }) => worldN.y > 0.5);
+    if (rimWorldGeo) floorGeos.push(rimWorldGeo);
+
+    const mergedFloorGeo = mergeNonIndexedGeos(floorGeos, THREE);
+    const floorBakeMat = new THREE.MeshStandardMaterial({
+      name: 'BakeMat_Floor_WoodStone',
+      color: 0xa68e76,
+      roughness: 0.62,
+      metalness: 0.02,
+    });
+    const bakeFloorMesh = new THREE.Mesh(mergedFloorGeo, floorBakeMat);
+    bakeFloorMesh.name = 'BakeTarget_Floor';
+    exportScene.add(bakeFloorMesh);
+
+    // 2. BakeTarget_Walls: vertical wall faces with exact wall-atlas TEXCOORD_1 + Occluder_Architecture_Extras (caps/jambs/frames/doors, NO window glass!)
+    const wallBakeGeos = [];
+    const archExtraGeos = [...floorExtraGeos];
+    const glassMatRef = materials.get('glass');
+    const wallMatRef = materials.get('wall');
+
+    const wallsGroup = arch.group.getObjectByName('walls_group');
+    wallsGroup.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry || !obj.visible) return;
+      // Skip invisible parent groups (cutGroup is hidden because wallMode='full')
+      let p = obj.parent;
+      while (p) { if (!p.visible) return; p = p.parent; }
+      // Skip window glazing panes so sunlight enters unobstructed during Cycles daylight bake!
+      if (obj.material === glassMatRef || obj.material?.transparent) return;
+
+      if (obj.material === wallMatRef && obj.geometry.getAttribute('uv1')) {
+        const vertWallGeo = extractFilteredWorldGeometry(obj, THREE, ({ i0, i1, i2, uv1Attr }) => {
+          const u0 = uv1Attr.getX(i0), v0 = uv1Attr.getY(i0);
+          const u1 = uv1Attr.getX(i1), v1 = uv1Attr.getY(i1);
+          const u2 = uv1Attr.getX(i2), v2 = uv1Attr.getY(i2);
+          return u0 > 0.002 && v0 > 0.002 && u1 > 0.002 && v1 > 0.002 && u2 > 0.002 && v2 > 0.002;
+        });
+        if (vertWallGeo) wallBakeGeos.push(vertWallGeo);
+        const capJambGeo = extractFilteredWorldGeometry(obj, THREE, ({ i0, i1, i2, uv1Attr }) => {
+          const u0 = uv1Attr.getX(i0), v0 = uv1Attr.getY(i0);
+          const u1 = uv1Attr.getX(i1), v1 = uv1Attr.getY(i1);
+          const u2 = uv1Attr.getX(i2), v2 = uv1Attr.getY(i2);
+          return !(u0 > 0.002 && v0 > 0.002 && u1 > 0.002 && v1 > 0.002 && u2 > 0.002 && v2 > 0.002);
+        });
+        if (capJambGeo) archExtraGeos.push(capJambGeo);
+      } else {
+        const extraGeo = extractFilteredWorldGeometry(obj, THREE);
+        if (extraGeo) archExtraGeos.push(extraGeo);
+      }
+    });
+
+    const mergedWallsGeo = mergeNonIndexedGeos(wallBakeGeos, THREE);
+    const wallBakeMat = new THREE.MeshStandardMaterial({
+      name: 'BakeMat_Walls_MicroCement',
+      color: 0xd0c6b8,
+      roughness: 0.86,
+      metalness: 0.02,
+    });
+    const bakeWallsMesh = new THREE.Mesh(mergedWallsGeo, wallBakeMat);
+    bakeWallsMesh.name = 'BakeTarget_Walls';
+    exportScene.add(bakeWallsMesh);
+
+    // Add pedestal lower body as occluder so light never leaks upward from underneath
+    const pedDeckSolid = new THREE.Mesh(new THREE.BoxGeometry(deckHalfW * 2, 0.32, deckHalfD * 2));
+    pedDeckSolid.position.set(cx, -0.22, cz);
+    const pedSolidGeo = extractFilteredWorldGeometry(pedDeckSolid, THREE);
+    if (pedSolidGeo) archExtraGeos.push(pedSolidGeo);
+
+    const mergedArchExtraGeo = mergeNonIndexedGeos(archExtraGeos, THREE, false);
+    if (mergedArchExtraGeo) {
+      const extraMesh = new THREE.Mesh(
+        mergedArchExtraGeo,
+        new THREE.MeshStandardMaterial({ name: 'OccluderMat_Architecture', color: 0x6b645c, roughness: 0.78, metalness: 0.08 })
+      );
+      extraMesh.name = 'Occluder_Architecture_Extras';
+      exportScene.add(extraMesh);
+    }
+
+    // 3. Occluder_Furniture_All: real Batch 1-7 Draco GLB meshes + procedural fallbacks at EXACT runtime transforms!
+    const glbRawCache = new Map();
+    setGlbLoadHandlerForTest(async (url) => {
+      if (glbRawCache.has(url)) return glbRawCache.get(url).clone(true);
+      const diskPath = url.startsWith('/models/blender-pack/')
+        ? path.join(REPO_ROOT, 'public', url.replace(/^\/+/, ''))
+        : path.join(TWIN3D_ROOT, 'public', url.replace(/^\.\//, ''));
+      const decoded = decodeGlbToThreeGroup(diskPath, THREE, draco, MeshoptDecoder);
+      glbRawCache.set(url, decoded);
+      return decoded.clone(true);
+    });
+
+    const furnitureRoot = new THREE.Group();
+    furnitureRoot.name = 'Occluder_Furniture_All';
+    let glbLoadedCount = 0;
+    let proceduralCount = 0;
+
+    for (const resolved of compiled.resolvedItems) {
+      const assetId = resolved.asset.id;
+      if (SKIP_OCCLUDER_IDS.has(assetId)) continue;
+      const mapping = GLB_ASSET_OVERRIDES[assetId];
+      let model = null;
+      if (mapping) {
+        try {
+          model = await loadNormalizedGlbAsset(
+            mapping,
+            resolved.size,
+            resolved.asset.pivotY,
+            resolved.asset.pivotZ,
+            materials,
+            { assetId, itemParams: resolved.spec.params }
+          );
+          glbLoadedCount++;
+        } catch (err) {
+          console.warn(`[export] fallback procedural for ${resolved.spec.id} (${assetId}):`, err.message);
+        }
+      }
+      if (!model) {
+        model = resolved.asset.build({
+          size: resolved.size,
+          materials,
+          showEdges: false,
+          params: resolved.spec.params,
+        });
+        proceduralCount++;
+      }
+
+      const holder = new THREE.Group();
+      holder.name = `item_${resolved.spec.id}_${assetId}`;
+      holder.position.set(mm(resolved.xMm), mm(resolved.elevationMm), mm(resolved.yMm));
+      holder.rotation.y = resolved.rotationRad;
+      holder.add(model);
+      holder.updateMatrixWorld(true);
+
+      const bounceHex = ASSET_DIFFUSE_BOUNCE_HEX[assetId] ?? 0x9b9287;
+      const geos = [];
+      holder.traverse((obj) => {
+        if (!obj.isMesh || !obj.geometry) return;
+        // Skip transparent glass panels (e.g., shower_enclosure glass) so bath light isn't blocked
+        if (obj.material === glassMatRef || (obj.material && obj.material.transparent && obj.material.opacity < 0.5)) return;
+        const g = extractFilteredWorldGeometry(obj, THREE, null, false);
+        if (g) geos.push(g);
+      });
+      const mergedItemGeo = mergeNonIndexedGeos(geos, THREE, false);
+      if (mergedItemGeo) {
+        const itemMesh = new THREE.Mesh(
+          mergedItemGeo,
+          new THREE.MeshStandardMaterial({
+            name: `OccMat_${assetId}`,
+            color: bounceHex,
+            roughness: 0.72,
+            metalness: 0.05,
+          })
+        );
+        itemMesh.name = `Occ_${resolved.spec.id}`;
+        furnitureRoot.add(itemMesh);
+      }
+    }
+    exportScene.add(furnitureRoot);
+
+    // Export binary GLB
+    const exporter = new GLTFExporter();
+    const glbArrayBuf = await exporter.parseAsync(exportScene, { binary: true });
+    const glbBuf = Buffer.from(glbArrayBuf);
+    const glbPath = path.join(OUT_DIR, 'reference_residence_110_bake_scene.glb');
+    fs.writeFileSync(glbPath, glbBuf);
+
+    // Self-check exported GLB header for TEXCOORD_1 on both BakeTarget nodes
+    const jsonLen = glbBuf.readUInt32LE(12);
+    const gltfJson = JSON.parse(glbBuf.subarray(20, 20 + jsonLen).toString('utf8'));
+    const findNodeMeshJson = (name) => {
+      const node = (gltfJson.nodes || []).find((n) => n.name === name);
+      return node && typeof node.mesh === 'number' ? gltfJson.meshes[node.mesh] : null;
+    };
+    const floorJson = findNodeMeshJson('BakeTarget_Floor');
+    const wallsJson = findNodeMeshJson('BakeTarget_Walls');
+    if (!floorJson?.primitives?.[0]?.attributes?.TEXCOORD_1) throw new Error('BakeTarget_Floor missing TEXCOORD_1 in exported GLB!');
+    if (!wallsJson?.primitives?.[0]?.attributes?.TEXCOORD_1) throw new Error('BakeTarget_Walls missing TEXCOORD_1 in exported GLB!');
+
+    // 4. Build bake_manifest.json with exact solar rig, room downlights, architectural strips, and UV2 specs
+    const solarDay = computePhysicalSolarLighting(13.2, 'clear');
+    const solarNight = computePhysicalSolarLighting(22.0, 'clear');
+
+    const roomDownlights = compiled.roomMetrics.map((rm) => {
+      const room = compiled.spec.rooms.find((r) => r.id === rm.id);
+      const isWet = Boolean(room?.isWetArea || room?.type === 'bathroom' || room?.type === 'kitchen');
+      const isPrimary = room?.type === 'living' || room?.type === 'dining' || room?.type === 'master_bedroom';
+      const threePos = [mm(rm.centroidMm[0]), mm(rm.ceilingHeightMm) - 0.18, mm(rm.centroidMm[1])];
+      const kelvin = isWet ? 3800 : room?.type === 'study' ? 3500 : 3000;
+      const watts = Number((Math.max(14, rm.areaSqm * (isPrimary ? 4.2 : 3.4))).toFixed(1));
+      const sizeM = Number(Math.min(1.35, Math.max(0.55, Math.sqrt(rm.areaSqm) * 0.28)).toFixed(2));
+      return {
+        roomId: rm.id,
+        roomName: rm.name,
+        roomType: rm.type,
+        areaSqm: rm.areaSqm,
+        floorRole: resolveRoomFloorRole(room),
+        floorElevationM: mm(room?.floorElevationMm ?? 0),
+        ceilingHeightM: mm(rm.ceilingHeightMm),
+        threePos: threePos.map((v) => Number(v.toFixed(4))),
+        blenderPos: threeToBlenderPos(threePos),
+        kelvin,
+        colorRgb: kelvin >= 3700 ? [1.0, 0.94, 0.85] : kelvin >= 3400 ? [1.0, 0.89, 0.74] : [1.0, 0.83, 0.62],
+        watts,
+        areaSizeM: sizeM,
+        polygonThreeM: (room?.polygon || []).map(([x, y]) => [Number(mm(x).toFixed(4)), Number(mm(y).toFixed(4))]),
+        uvBounds: {
+          center: computeFloorLightmapUv(mm(rm.centroidMm[0]), mm(rm.centroidMm[1]), floorDomain),
+        },
+      };
+    });
+
+    // Architectural warm accent strips matching smartArchLightingFx3D.ts (living cove, master bed headboard, TV backdrop, kitchen under-cabinet, entry art wash)
+    const accentStrips = [
+      { id: 'cove_living_north', roomId: 'living_room', threeStart: [6.85, 2.52, 3.72], threeEnd: [10.45, 2.52, 3.72], kelvin: 3000, watts: 26 },
+      { id: 'cove_dining_north', roomId: 'dining_room', threeStart: [4.85, 2.52, 3.72], threeEnd: [6.65, 2.52, 3.72], kelvin: 3000, watts: 18 },
+      { id: 'tv_backdrop_living', roomId: 'living_room', threeStart: [7.25, 1.35, 7.02], threeEnd: [9.75, 1.35, 7.02], kelvin: 2900, watts: 24 },
+      { id: 'master_headboard_glow', roomId: 'master_bedroom', threeStart: [7.65, 1.40, 0.25], threeEnd: [9.70, 1.40, 0.25], kelvin: 2700, watts: 22 },
+      { id: 'master_wardrobe_wash', roomId: 'master_bedroom', threeStart: [7.10, 1.85, 2.95], threeEnd: [10.20, 1.85, 2.95], kelvin: 3000, watts: 20 },
+      { id: 'bed2_headboard_glow', roomId: 'bedroom_2', threeStart: [0.35, 1.15, 0.25], threeEnd: [1.75, 1.15, 0.25], kelvin: 2800, watts: 14 },
+      { id: 'entry_art_spotlight', roomId: 'entrance_art', threeStart: [5.12, 2.45, 8.45], threeEnd: [5.12, 2.45, 8.45], kelvin: 3000, watts: 18 },
+      { id: 'multi_desk_wash', roomId: 'multifunction_room', threeStart: [7.30, 1.65, 7.35], threeEnd: [9.70, 1.65, 7.35], kelvin: 3400, watts: 18 },
+    ].map((s) => ({
+      ...s,
+      blenderStart: threeToBlenderPos(s.threeStart),
+      blenderEnd: threeToBlenderPos(s.threeEnd),
+      colorRgb: s.kelvin <= 2850 ? [1.0, 0.78, 0.52] : s.kelvin <= 3100 ? [1.0, 0.84, 0.62] : [1.0, 0.90, 0.74],
+    }));
+
+    const manifest = {
+      schemaVersion: 1,
+      issue: 728,
+      planId: 'reference_residence_110',
+      generatedAt: new Date().toISOString(),
+      glbFile: 'reference_residence_110_bake_scene.glb',
+      glbBytes: glbBuf.length,
+      stats: {
+        floorTriangles: mergedFloorGeo.getAttribute('position').count / 3,
+        wallTriangles: mergedWallsGeo.getAttribute('position').count / 3,
+        furnitureGlbOccluders: glbLoadedCount,
+        furnitureProceduralOccluders: proceduralCount,
+        wallAtlasRectCount: wallAtlas.rects.length,
+        wallAtlasPxPerMeter: wallAtlas.pxPerMeter,
+      },
+      coordinateSystem: {
+        source: 'Three.js / glTF 2.0 right-handed Y-up (+X East, +Y Up, +Z South)',
+        blenderOnGltfImport: 'Z-up (X_bl = X_three, Y_bl = -Z_three, Z_bl = Y_three)',
+      },
+      uvConvention: {
+        bakeUvAttribute: 'TEXCOORD_1',
+        blenderUvLayerIndex: 1,
+        flipY: false,
+        note: 'Blender glTF importer maps glTF v_gltf -> v_blender = 1 - v_gltf; baking to image saves row 0 at top; Three.js loads WebP with flipY=false so texel coordinates match 1:1.',
+      },
+      encoding: {
+        irradianceScale: LIGHTMAP_IRRADIANCE_SCALE,
+        cyclesDiffusePass: {
+          type: 'DIFFUSE',
+          use_pass_direct: true,
+          use_pass_indirect: true,
+          use_pass_color: false,
+          postScaleBeforeSrgbEncode: 1 / LIGHTMAP_IRRADIANCE_SCALE,
+          note: 'Bake pure incoming irradiance (use_pass_color=False) while keeping furniture/floor/wall materials colored for accurate GI bounce; multiply linear baked buffer by 0.5 before sRGB WebP encoding so HDR pools up to 2.0 never clip.',
+        },
+        cyclesAoPass: {
+          type: 'AO',
+          aoDistanceM: 1.15,
+          samples: 64,
+          denoise: true,
+        },
+      },
+      bakeTargets: {
+        floorMeshName: 'BakeTarget_Floor',
+        wallsMeshName: 'BakeTarget_Walls',
+        occluderNodeNames: ['Occluder_Architecture_Extras', 'Occluder_Furniture_All'],
+      },
+      floorDomain,
+      wallAtlas: {
+        atlasSize: wallAtlas.atlasSize,
+        gutterPx: wallAtlas.gutterPx,
+        pxPerMeter: wallAtlas.pxPerMeter,
+        rects: wallAtlas.rects,
+      },
+      dayRig: {
+        solarHour: 13.2,
+        elevationDeg: Number(solarDay.elevationDeg.toFixed(2)),
+        azimuthDeg: Number(solarDay.azimuthDeg.toFixed(2)),
+        sunDirThree: threeToBlenderDir([solarDay.sunDir.x, solarDay.sunDir.y, solarDay.sunDir.z]).length
+          ? [Number(solarDay.sunDir.x.toFixed(5)), Number(solarDay.sunDir.y.toFixed(5)), Number(solarDay.sunDir.z.toFixed(5))]
+          : [0, 1, 0],
+        sunDirBlender: threeToBlenderDir([solarDay.sunDir.x, solarDay.sunDir.y, solarDay.sunDir.z]),
+        sunColorRgb: [1.0, 0.957, 0.878],
+        sunStrength: 3.4,
+        sunAngleDeg: 2.8,
+        skyDomeColorRgb: [0.76, 0.85, 0.98],
+        skyDomeStrength: 0.72,
+        note: 'All indoor lamps OFF for day pass; cutaway architectural open-top allows soft sky dome bounce plus warm crisp sunbeams through windows & top.',
+      },
+      nightRig: {
+        solarHour: 22.0,
+        lunarDirThree: [Number(solarNight.sunDir.x.toFixed(5)), Number(solarNight.sunDir.y.toFixed(5)), Number(solarNight.sunDir.z.toFixed(5))],
+        lunarDirBlender: threeToBlenderDir([solarNight.sunDir.x, solarNight.sunDir.y, solarNight.sunDir.z]),
+        lunarSkyColorRgb: [0.11, 0.17, 0.28],
+        lunarSkyStrength: 0.14,
+        roomDownlights,
+        accentStrips,
+        note: 'All indoor architectural warm lights ON at home-scene nominal power + subtle cool lunar sky for exterior pedestal rim; runtime modulates per-room warm lightmap vs lunar*AO in real time.',
+      },
+      outputs: [
+        { file: 'lightmap_floor_day.webp', target: 'BakeTarget_Floor', pass: 'DIFFUSE_IRRADIANCE_DAY', resolution: 2048, marginPx: 14, format: 'WEBP', quality: 88 },
+        { file: 'lightmap_floor_night.webp', target: 'BakeTarget_Floor', pass: 'DIFFUSE_IRRADIANCE_NIGHT', resolution: 2048, marginPx: 14, format: 'WEBP', quality: 88 },
+        { file: 'lightmap_floor_ao.webp', target: 'BakeTarget_Floor', pass: 'AO', resolution: 1024, marginPx: 10, format: 'WEBP', quality: 84 },
+        { file: 'lightmap_walls_day.webp', target: 'BakeTarget_Walls', pass: 'DIFFUSE_IRRADIANCE_DAY', resolution: 2048, marginPx: 10, format: 'WEBP', quality: 88 },
+        { file: 'lightmap_walls_night.webp', target: 'BakeTarget_Walls', pass: 'DIFFUSE_IRRADIANCE_NIGHT', resolution: 2048, marginPx: 10, format: 'WEBP', quality: 88 },
+        { file: 'lightmap_walls_ao.webp', target: 'BakeTarget_Walls', pass: 'AO', resolution: 1024, marginPx: 8, format: 'WEBP', quality: 84 },
+      ],
+    };
+
+    const manifestPath = path.join(OUT_DIR, 'bake_manifest.json');
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+
+    console.log('=== CYCLES BAKE SCENE EXPORTED ===');
+    console.log('GLB:', glbPath, `(${(glbBuf.length / (1024 * 1024)).toFixed(2)} MiB)`);
+    console.log('Manifest:', manifestPath);
+    console.log('Stats:', JSON.stringify(manifest.stats));
+    console.log('Floor domain:', JSON.stringify(floorDomain));
+    console.log('Wall atlas:', `${wallAtlas.rects.length} rects @ ${wallAtlas.pxPerMeter} px/m in ${wallAtlas.atlasSize}x${wallAtlas.atlasSize} (gutter ${wallAtlas.gutterPx}px)`);
+  } finally {
+    await vite.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
