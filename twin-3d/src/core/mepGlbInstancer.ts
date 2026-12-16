@@ -41,7 +41,7 @@ export const MEP_GLB_ASSET_OVERRIDES: Readonly<Record<string, MepGlbAssetMapping
   smart_panel_10: { url: hw('aqara_panel_s1_plus'), minDepthMm: 16.0 },
   smart_control_panel: {
     url: hw('aqara_panel_s1_plus'),
-    // 保持 2:1 S1 Plus 真实宽屏比例，同时高 110mm×厚 14.5mm 完整遮蔽旧 118mm 程序化屏幕贴片 (106.2mm @ z=12.65mm)
+    // 保持 2:1 S1 Plus 真实宽屏比例 (220×110×14.5mm)，宽/高与默认程序化拾取壳 (220×12×110mm) 对齐，厚 14.5mm 完整遮蔽程序化屏幕贴片 (z=12.65mm)
     fixedSizeMm: { width: 220, height: 110, depth: 14.5 },
   },
   smart_panel_4: { url: hw('aqara_switch_s1e'), minDepthMm: 13.2 },
@@ -337,7 +337,55 @@ export function computeMepAlignedLocalTransform(
   return { localMatrix, localAlignedBox };
 }
 
-function demoteProceduralToPickProxyLayer(proceduralModel: THREE.Group): void {
+function alignPickProxyToBox(proceduralModel: THREE.Group, targetBox: THREE.Box3): void {
+  if (targetBox.isEmpty()) return;
+  const parent = proceduralModel.parent;
+  if (parent) parent.updateMatrixWorld(true);
+  else proceduralModel.updateMatrixWorld(true);
+  const invParent = parent ? parent.matrixWorld.clone().invert() : new THREE.Matrix4();
+  const procLocalBox = new THREE.Box3();
+  const tmpBox = new THREE.Box3();
+  const relMat = new THREE.Matrix4();
+  proceduralModel.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
+    if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+    if (!obj.geometry.boundingBox || obj.geometry.boundingBox.isEmpty()) return;
+    relMat.multiplyMatrices(invParent, obj.matrixWorld);
+    tmpBox.copy(obj.geometry.boundingBox).applyMatrix4(relMat);
+    procLocalBox.union(tmpBox);
+  });
+  if (procLocalBox.isEmpty()) return;
+  const procSize = procLocalBox.getSize(new THREE.Vector3());
+  const targetSize = targetBox.getSize(new THREE.Vector3());
+  if (procSize.x < 1e-4 || procSize.y < 1e-4 || procSize.z < 1e-4) return;
+  if (
+    Math.abs(targetSize.x - procSize.x) <= 0.004 &&
+    Math.abs(targetSize.y - procSize.y) <= 0.004 &&
+    Math.abs(targetSize.z - procSize.z) <= 0.004
+  ) {
+    return;
+  }
+  const sx = targetSize.x / procSize.x;
+  const sy = targetSize.y / procSize.y;
+  const sz = targetSize.z / procSize.z;
+  const procCenter = procLocalBox.getCenter(new THREE.Vector3());
+  const targetCenter = targetBox.getCenter(new THREE.Vector3());
+  proceduralModel.scale.set(
+    proceduralModel.scale.x * sx,
+    proceduralModel.scale.y * sy,
+    proceduralModel.scale.z * sz
+  );
+  proceduralModel.position.set(
+    targetCenter.x - (procCenter.x - proceduralModel.position.x) * sx,
+    targetCenter.y - (procCenter.y - proceduralModel.position.y) * sy,
+    targetCenter.z - (procCenter.z - proceduralModel.position.z) * sz
+  );
+  proceduralModel.updateMatrix();
+  proceduralModel.updateMatrixWorld(true);
+}
+
+function demoteProceduralToPickProxyLayer(proceduralModel: THREE.Group, alignToBox?: THREE.Box3): void {
+  if (alignToBox) alignPickProxyToBox(proceduralModel, alignToBox);
   proceduralModel.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
       obj.layers.set(2);
@@ -507,7 +555,7 @@ export function createMepGlbInstancer(
               }
             );
 
-            demoteProceduralToPickProxyLayer(proceduralModel);
+            demoteProceduralToPickProxyLayer(proceduralModel, mapping.fixedSizeMm ? localAlignedBox : undefined);
             holder.userData.glbSwapped = true;
             holder.userData.mepGlbInstanced = true;
             holder.userData.mepGlbUrl = url;

@@ -756,7 +756,7 @@ export const MEP_ASSETS: AssetDefinition[] = [
   mep('socket_double_panel', '146型双联插座', 'Dual-Gang Wall Socket', [[146, 10, 86], [120, 7, 70], [180, 34, 110]],
     ['双插', '双联插座', '146面板'], '146型双联五孔墙面电源插座。', (ctx) => buildWallSocket(ctx, 'double_panel'),
     { defaultElevationKey: 'mep.socketHeight', defaultElevationMm: 350 }),
-  mep('smart_control_panel', '智能中控屏', 'Smart Wall Control Panel', [[118, 12, 118], [86, 8, 86], [280, 36, 210]],
+  mep('smart_control_panel', '智能中控屏', 'Smart Wall Control Panel', [[220, 12, 110], [86, 8, 86], [280, 36, 210]],
     ['中控屏', '超级面板', '智能触控屏', 'touch-panel'], '金属倒角边框全面屏壁挂智能中控面板，内置微光UI视窗与语音麦克风开孔。',
     (ctx) => buildSmartScreen(ctx, '10in'), { defaultElevationMm: 1350 }),
   mep('smart_panel_10', '10寸智能中控屏', '10-Inch Smart Central Control Screen', [[256, 13, 172], [210, 9, 140], [320, 36, 220]],

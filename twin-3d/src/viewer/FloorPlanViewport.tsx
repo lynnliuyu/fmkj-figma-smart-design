@@ -49,7 +49,8 @@ import {
 } from './viewportHeroFraming';
 import { collectSmartStatePulseTargets, resolvePickTargetMeta, resolveViewportRaycastTarget } from './viewportInteraction';
 import {
-  createAdaptiveDprState, createShadowBakeThrottle, evaluateShadowBakeThrottle, resolveRenderQuality, shouldEnableSettledBatch, stepAdaptiveDpr,
+  createAdaptiveDprState, createShadowBakeThrottle, evaluateShadowBakeThrottle, isStandaloneViewDimensionMorphAllowed,
+  resolveLiveHeroProgress, resolveRenderQuality, shouldEnableSettledBatch, stepAdaptiveDpr,
   type AdaptiveDprState, type ResolvedQualityConfig, type ShadowBakeThrottleState, type ViewportQualityProfile,
 } from './viewportPerfPolicy';
 import { createViewportPerfProbe } from './viewportPerfProbe';
@@ -579,7 +580,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       if (skippedForStandbyOrWarmup) { prevRenderMs = now; skippedForStandbyOrWarmup = false; }
 
       const morph = blueprintMorphRef.current;
-      const liveHeroProgress = heroExternalProgressRef.current?.current ?? curState.heroProgress;
+      const liveHeroProgress = resolveLiveHeroProgress(heroExternalProgressRef.current?.current, curState.heroProgress);
       const isHeroScrub = curState.embedHero && liveHeroProgress !== null;
       const morphActiveNow = !isHeroScrub && Boolean(morph?.isActive());
       const heroScrubMoving = isHeroScrub && (Math.abs((liveHeroProgress ?? 0) - smoothedHeroProgressRef.current) >= 0.0001 || Math.abs(heroVelocityRef.current) >= 0.0001);
@@ -1028,7 +1029,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   useEffect(() => {
     const controls = controlsRef.current;
     if (!controls) return;
-    const isHeroScrubNow = embedHero && (heroExternalProgressRef.current?.current ?? stateRef.current.heroProgress) !== null;
+    const isHeroScrubNow = embedHero && resolveLiveHeroProgress(heroExternalProgressRef.current?.current, stateRef.current.heroProgress) !== null;
     const allow = !isHeroScrubNow || heroFreeExploreRef.current;
     if (directorLockedRef.current) {
       if (savedDirectorControlsStateRef.current) { savedDirectorControlsStateRef.current.enableZoom = allow; savedDirectorControlsStateRef.current.enablePan = allow; }
@@ -1318,7 +1319,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     disposeSubsystemRef(scene, weatherRef); disposeSubsystemRef(scene, poweredResidenceFxRef); disposeSubsystemRef(scene, carHomeFxRef);
 
     const isHero = stateRef.current.embedHero;
-    const liveInitHeroP = heroExternalProgressRef.current?.current ?? stateRef.current.heroProgress;
+    const liveInitHeroP = resolveLiveHeroProgress(heroExternalProgressRef.current?.current, stateRef.current.heroProgress);
     const isHeroScrubInit = isHero && liveInitHeroP !== null;
     const useClientWarmup = shouldWarmupBeforeClientMorph({ warmupBeforeMorph: stateRef.current.warmupBeforeMorph, standby: false, isHeroScrub: isHeroScrubInit, viewDimension: viewDimensionRef.current });
     const blueprintMorph = createBlueprintMorphController(compiled, {
@@ -1326,7 +1327,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       planLeftOffsetRatio: 0, lazyPlanTextures: !isHero && viewDimensionRef.current === '3d', onPhotoLoaded: () => markNeedsRender(120),
     });
     scene.add(blueprintMorph.root); blueprintMorphRef.current = blueprintMorph;
-    if (isHero && stateRef.current.heroProgress !== null) { smoothedHeroProgressRef.current = stateRef.current.heroProgress; heroUserOrbitRef.current = false; }
+    if (isHero && liveInitHeroP !== null) { smoothedHeroProgressRef.current = liveInitHeroP; heroUserOrbitRef.current = false; }
     darkMorphSmartStateRef.current = buildDarkMorphState(stateRef.current.smartState);
 
     const cx = mm(compiled.boundsMm.centerX), cz = mm(compiled.boundsMm.centerY);
@@ -1394,6 +1395,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
               else if (morphWarmupActiveRef.current) finishWarmupAndLaunchMorph();
               else if (isHero && smoothedHeroProgressRef.current < 0.05) precompileCurrentScene({ force: true });
             }
+            if (snap.done || snap.loadedCount > 0) markNeedsRender(240);
             onLoadingProgressRef.current?.(snap);
           },
           onGlbAssetSwapped: ({ itemId, glbGroup, fromCache }) => {
@@ -1509,7 +1511,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const prepareStandaloneMorph = useCallback(() => {
     darkMorphSmartStateRef.current = buildDarkMorphState(stateRef.current.smartState);
     camAnimRef.current.active = false;
-    if (heroExternalProgressRef.current?.current === null && stateRef.current.heroProgress === null) {
+    if (isStandaloneViewDimensionMorphAllowed(heroExternalProgressRef.current?.current, stateRef.current.heroProgress)) {
       if (ensureDeferredReadyRef.current) { ensureStudioEnvReady(); ensureDeferredReadyRef.current(); }
       if (pedestalRef.current) { pedestalRef.current.root.visible = true; pedestalRef.current.root.scale.set(1, 1, 1); }
     }
@@ -1518,7 +1520,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   useEffect(() => {
     if (prevViewDimensionRef.current === viewDimension) return;
     prevViewDimensionRef.current = viewDimension;
-    if (heroExternalProgressRef.current?.current !== null || stateRef.current.heroProgress !== null) return;
+    if (!isStandaloneViewDimensionMorphAllowed(heroExternalProgressRef.current?.current, stateRef.current.heroProgress)) return;
     const morph = blueprintMorphRef.current, camera = cameraRef.current, controls = controlsRef.current;
     if (!morph || !camera || !controls) return;
     prepareStandaloneMorph();

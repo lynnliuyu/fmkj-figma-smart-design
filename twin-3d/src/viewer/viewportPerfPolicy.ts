@@ -120,3 +120,20 @@ export function evaluateShadowBakeThrottle(state: ShadowBakeThrottleState, input
   }
   return { shouldBake: false, clearDirty: false };
 }
+
+/** Normalize optional external Hero ref / prop progress (`undefined` in non-Hero modes becomes `null`). */
+export function resolveLiveHeroProgress(
+  externalRefValue: number | null | undefined,
+  propProgress: number | null | undefined
+): number | null {
+  const candidate = externalRefValue ?? propProgress;
+  return typeof candidate === 'number' && Number.isFinite(candidate) ? candidate : null;
+}
+
+/** Standalone / design / share 3D↔2D morph is allowed whenever no active Hero progress driver owns morphing. */
+export function isStandaloneViewDimensionMorphAllowed(
+  externalRefValue: number | null | undefined,
+  propProgress: number | null | undefined
+): boolean {
+  return resolveLiveHeroProgress(externalRefValue, propProgress) === null;
+}

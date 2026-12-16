@@ -66,7 +66,7 @@ const details: Record<string, [THREE.Vector3Tuple, THREE.Vector3Tuple]> = {
   smart_speaker: [[0, 0.3, 0], [0.58, 0.44, 1.26]],
   wifi_ac_router: [[0, 0.43, -0.19], [0.74, 1.12, 1.89]],
   spotlight_fixture: [[0, 0.66, 0], [1.02, 0.35, 2.69]],
-  smart_camera: [[0, -0.032, 0.012], [0.16, -0.10, 0.28]],
+  smart_camera: [[0, 0.96, 0.08], [0.46, 0.24, 1.05]],
   toilet_standard: [[0, 0.44, 0.36], [1.32, 0.72, 1.94]],
   shower_set: [[0, 0.56, -0.08], [0.95, 0.2, 2.1]],
   pantry_shelving: [[0, 1.08, 0.21], [1.38, 0.52, 2.65]],
