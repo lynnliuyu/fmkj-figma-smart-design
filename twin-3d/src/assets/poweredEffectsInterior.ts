@@ -91,7 +91,7 @@ export function buildInteriorFx(assetId: string, parent: THREE.Group, b: ModelLo
       break;
     }
     case 'washer_dryer': {
-      const r = Math.min(w, h) * 0.265, y = minY + h * 0.5438;
+      const r = Math.min(w, h) * 0.265, y = minY + (h > 1.2 ? h * 0.27035 : h * 0.5438);
       substrate(new THREE.CircleGeometry(r, 80), [0, y, maxZ + 0.002]);
       layer('washer_refraction', porthole(r), [0, y, maxZ + 0.003], glsl.washer, itemId ? 'fx_washer_halo_' + itemId : 'fx_washer_inner_hud');
       layer('washer_progress', new THREE.RingGeometry(r * 0.96, r * 1.17, 96), [0, y, maxZ + 0.004], glsl.progress, itemId ? 'fx_washer_arc_' + itemId : 'fx_washer_outer_hud');

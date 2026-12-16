@@ -853,20 +853,19 @@ export function resetGlbAdapterForTest(): void {
 
 const FINAL_APPLIANCE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
   glbSpec('ac_wall_indoor', 'ceramic', false, false, { doubleSided: true }),
-  glbSpec('washer_dryer', 'ceramic', false, true, { doubleSided: true }),
-  glbSpec('air_purifier', 'ceramic', true, true, { doubleSided: true }),
+  externalBlenderPackGlbSpec('washer_dryer', false, true),
+  externalBlenderPackGlbSpec('air_purifier', true, true),
 ]);
 
 const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
   glbSpec('car_sedan', undefined, true, true, { materialMode: 'preserve', doubleSided: false }),
   glbSpec('ev_charger_wallbox', 'brushed_metal', true, false),
-  glbSpec('bed_single', 'fabric_sofa', false, true),
   ...(['bathtub', 'bathroom_vanity', 'double_vanity'] as const).map((id) => glbSpec(id, 'ceramic', false, true, { materialMode: 'preserve' })),
   glbSpec('mirror_cabinet', 'ceramic', false, false, { materialMode: 'preserve' }),
   glbSpec('wall_boiler', 'ceramic', true, false),
   ...(['wardrobe', 'wardrobe_l_corner'] as const).map((id) => glbSpec(id, undefined, false, true, { materialMode: 'preserve' })),
   glbSpec('outdoor_dining_table', 'warm_wood', false, true),
-  ...(['tea_table', 'outdoor_armchair', 'outdoor_table_round', 'patio_lounge_chair'] as const).map((id) => glbSpec(id, 'warm_wood', true, true)),
+  ...(['outdoor_armchair', 'outdoor_table_round', 'patio_lounge_chair'] as const).map((id) => glbSpec(id, 'warm_wood', true, true)),
   glbSpec('courtyard_tree', 'foliage', true, false),
 ]);
 
@@ -930,6 +929,12 @@ export const BLENDER_PACK_EXTERNAL_GLB_OVERRIDES: Record<string, GlbAssetMapping
   externalBlenderPackGlbSpec('sofa_curved', false, true),
   externalBlenderPackGlbSpec('bed_bench', true, true),
   externalBlenderPackGlbSpec('indoor_planter', true, false, { doubleSided: true }),
+  // Issue #726: 5 大高频室内件与家电卫浴 DeepSeek 展厅级精模 Batch 7（外置按需加载，preserve 完整 PBR+AO，+Z 正向，y=0 贴地）
+  externalBlenderPackGlbSpec('bed_single', false, true),
+  externalBlenderPackGlbSpec('tea_table', true, true),
+  externalBlenderPackGlbSpec('washer_dryer', false, true),
+  externalBlenderPackGlbSpec('toilet_standard', true, false),
+  externalBlenderPackGlbSpec('air_purifier', true, true),
 ]);
 
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {
