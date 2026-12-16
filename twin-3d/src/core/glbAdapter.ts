@@ -903,7 +903,7 @@ export const BLENDER_PACK_EXTERNAL_GLB_OVERRIDES: Record<string, GlbAssetMapping
   externalBlenderPackGlbSpec('sideboard', false, true),
   externalBlenderPackGlbSpec('pendant_light', true, false),
   externalBlenderPackGlbSpec('floor_lamp', true, true),
-  // Issue #713: 旗舰倒装吸顶摄像头 DeepSeek v2（顶盘 y=0.000 贴顶，2 DC，preserve 原生 PBR+AO+Optical_Lens_Glass Clearcoat）
+  // Issue #730: 旗舰超薄吸顶半球摄像头 DeepSeek v3（Ø104×64mm，顶盘 y=0.000 贴顶，2 DC，preserve 原生 PBR+AO+Optical_Lens_Glass Clearcoat）
   externalBlenderPackGlbSpec('smart_camera', true, false),
   // Issue #714: 5 大核心家具 DeepSeek 展厅级精模 Batch 3（外置按需加载，preserve 完整 PBR+AO+Warm_Glow）
   externalBlenderPackGlbSpec('armchair', true, true),

@@ -77,6 +77,11 @@ export interface SecurityFxSubsystem {
 
 const MAX_SEC_INST = 48;
 
+/** Issue #730: v3 超薄吸顶半球摄像头（104×104×64mm，pivotY='top'）Optical_Lens_Glass 实测中心垂降与 12 点状态指示灯位 */
+export const SMART_CAMERA_LENS_DROP_M = 0.0404;
+export const SMART_CAMERA_LED_DROP_M = 0.0266;
+export const SMART_CAMERA_LED_Z_M = 0.0295;
+
 export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): SecurityFxSubsystem {
   const { compiled, builders, wallMap, wallGeoMap, roomMap, roomMetricMap, openingMap, boundsCenter, getPreparedWallBoxes } = deps;
   const { trackGeo, trackMat, fxBasicMat, fxStdMat, invisibleHitMat, makeSmartGroup, fxMesh } = builders;
@@ -89,8 +94,13 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     const item = resolvedByItemId.get(itemId);
     if (!item) return 2.25;
     const elevMm = resolveCeilingMountElevationMm(compiled, item, fpActive);
-    // pivotY='top' 的新版倒装吸顶摄像头顶盘位于 elevMm，18° 俯角光学玻璃镜头中心在 y = -96mm 处（吸顶与墙装通用）
-    return mm(elevMm) - (item.asset.pivotY === 'top' ? 0.096 : 0);
+    // pivotY='top' 的 v3 超薄吸顶半球摄像头顶盘位于 elevMm，22° 俯角 Optical_Lens_Glass 光学镜头中心在 y = -40.4mm 处（吸顶与墙装通用）
+    return mm(elevMm) - (item.asset.pivotY === 'top' ? SMART_CAMERA_LENS_DROP_M : 0);
+  };
+
+  const resolveCameraLedYM = (itemId: string | undefined, podY: number): number => {
+    const matched = itemId ? resolvedByItemId.get(itemId) : undefined;
+    return matched?.asset.pivotY === 'top' ? podY + (SMART_CAMERA_LENS_DROP_M - SMART_CAMERA_LED_DROP_M) : podY;
   };
 
   const securityGroup = new THREE.Group();
@@ -116,7 +126,7 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   const camPodLensGeo = trackGeo(new THREE.CylinderGeometry(0.036, 0.046, 0.095, 10));
   camPodLensGeo.rotateX(Math.PI / 2);
   const camPodAccentRingGeo = trackGeo(new THREE.TorusGeometry(0.039, 0.0065, 5, 14));
-  const camPodLedGeo = trackGeo(new THREE.SphereGeometry(0.012, 8, 6));
+  const camPodLedGeo = trackGeo(new THREE.SphereGeometry(0.0032, 10, 8));
   const camPodBodyMat = fxStdMat(0xf1eee9, 0.24, 0.08);
   const camPodLensMat = fxStdMat(0x1b1d22, 0.14, 0.42);
   const camPodAccentMat = fxStdMat(0xb8bec6, 0.22, 0.84);
@@ -220,7 +230,7 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
         existing.sectorMesh.position.y = sectorY;
         if (podYMoved) {
           existing.hitMesh.position.y = podY; existing.hitMesh.updateMatrix(); existing.hitMesh.updateMatrixWorld(true);
-          existing.ledMesh.position.y = podY; existing.ledMesh.updateMatrix(); existing.ledMesh.updateMatrixWorld(true);
+          existing.ledMesh.position.y = resolveCameraLedYM(cam.itemId, podY); existing.ledMesh.updateMatrix(); existing.ledMesh.updateMatrixWorld(true);
         }
         if (rangeGrew || podYMoved) {
           const maxR = Math.max(0.8, mm(cam.rangeMm));
@@ -264,8 +274,8 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     const ledMount = new THREE.Group();
     ledMount.rotation.y = facingRad;
     const matchedItem = cam.itemId ? resolvedByItemId.get(cam.itemId) : undefined;
-    const ledZ = matchedItem ? 0.039 : 0.072;
-    const ledMesh = fxMesh(ledMount, camPodLedGeo, podMat, 8, [0, podY, ledZ], { untrackGeo: true });
+    const ledZ = matchedItem ? SMART_CAMERA_LED_Z_M : 0.072;
+    const ledMesh = fxMesh(ledMount, camPodLedGeo, podMat, 8, [0, resolveCameraLedYM(cam.itemId, podY), ledZ], { untrackGeo: true });
     g.add(ledMount);
 
     const wallDistanceLut = buildCameraWallDistanceLut({
@@ -705,7 +715,7 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
       rig.hitMesh.position.y = nextPodY;
       rig.hitMesh.updateMatrix();
       rig.hitMesh.updateMatrixWorld(true);
-      rig.ledMesh.position.y = nextPodY;
+      rig.ledMesh.position.y = resolveCameraLedYM(rig.itemId, nextPodY);
       rig.ledMesh.updateMatrix();
       rig.ledMesh.updateMatrixWorld(true);
       const maxR = Math.max(0.8, mm(rig.rangeMm));
