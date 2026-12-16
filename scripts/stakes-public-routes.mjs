@@ -122,9 +122,19 @@ export function checkPublicRoutesAndDocs({ root, walkFiles, rel, dirSizeBytes, a
   const twin3dPublicDir = path.join(root, 'public/twin-3d')
   const twin3dFiles = walkFiles(twin3dPublicDir)
   const twin3dBytes = twin3dFiles.length > 0 ? dirSizeBytes(twin3dPublicDir) : 0
-  // public/twin-3d/ 为 gitignored 构建产物且下方单独有 8 MiB 预算，此处扣减避免本地预建后重复计入 40 MiB 上限
+
+  const blenderPackDir = path.join(root, 'public/models/blender-pack')
+  const blenderPackBytes = fs.existsSync(blenderPackDir) ? dirSizeBytes(blenderPackDir) : 0
+  const blenderPackMb = blenderPackBytes / (1024 * 1024)
+  assert(
+    blenderPackMb <= 16,
+    `public/models/blender-pack/ 外置 3D 精模体积超 16 MiB 预算：${blenderPackMb.toFixed(2)} MiB`,
+  )
+
+  // public/twin-3d/（8 MiB）与按需外置 public/models/blender-pack/（16 MiB）各自有独立预算，此处扣减避免重复计入通用 public/ 40 MiB 上限
   const publicMb =
-    Math.max(0, dirSizeBytes(path.join(root, 'public')) - twin3dBytes) / (1024 * 1024)
+    Math.max(0, dirSizeBytes(path.join(root, 'public')) - twin3dBytes - blenderPackBytes) /
+    (1024 * 1024)
   assert(publicMb <= 40, `public/ 资产总体积超 40 MiB 预算：${publicMb.toFixed(2)} MiB`)
 
   let twin3dStatus = 'twin3d=unbuilt(gitignored)'
@@ -134,5 +144,5 @@ export function checkPublicRoutesAndDocs({ root, walkFiles, rel, dirSizeBytes, a
     twin3dStatus = `twin3d=${twin3dMb.toFixed(2)}MiB`
   }
 
-  return `rootMd=${rootMd.length}/5, liveFiles=${liveFiles.length} clean (0 broken links, 0 allowlist), public=${publicMb.toFixed(1)}MiB, ${twin3dStatus}`
+  return `rootMd=${rootMd.length}/5, liveFiles=${liveFiles.length} clean (0 broken links, 0 allowlist), public=${publicMb.toFixed(1)}MiB, blenderPack=${blenderPackMb.toFixed(2)}MiB, ${twin3dStatus}`
 }

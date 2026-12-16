@@ -119,8 +119,8 @@ describe('Issue #700 · 19 款外置按需高精 Blender GLB 挂载 + Asset FX L
 
   it('全屋模型总库 125 → 135 款，新增 10 款均为 preserve PBR 外置路径并支持搜索、兜底别名与有限尺寸程序化占位', () => {
     expect(ALL_ASSETS).toHaveLength(135);
-    // 11 件 Issue #700 场景精模 + 5 件 Issue #709 Batch 1 + 5 件 Issue #711 Batch 2 + 1 件 Issue #713 吸顶摄像头 v2 + 5 件 Issue #714 Batch 3 = 27 件外置按需精模
-    expect(Object.keys(BLENDER_PACK_EXTERNAL_GLB_OVERRIDES)).toHaveLength(27);
+    // 11 件 Issue #700 场景精模 + 5 件 #709 Batch 1 + 5 件 #711 Batch 2 + 1 件 #713 吸顶摄像头 v2 + 5 件 #714 Batch 3 + 5 件 #718 Batch 4 = 32 件外置按需精模
+    expect(Object.keys(BLENDER_PACK_EXTERNAL_GLB_OVERRIDES)).toHaveLength(32);
 
     const materials = createWhiteModelMaterials('night');
     try {
