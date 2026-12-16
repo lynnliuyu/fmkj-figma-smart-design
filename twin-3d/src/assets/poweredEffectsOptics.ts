@@ -49,8 +49,9 @@ export const createRoomCameraFanMaterial = () => makeOpticalMaterial('camera_fov
 function cameraFan() {
   const geo = new THREE.PlaneGeometry(1, 1, 44, 9), pos = geo.getAttribute('position'), uv = geo.getAttribute('uv');
   for (let i = 0; i < pos.count; i++) {
+    // 严格匹配 v3 半球摄像头 Optical_Lens_Glass +Z 向下 22° 光轴（tan 22° ≈ 0.404）
     const a = (uv.getX(i) - 0.5) * 1.25, t = uv.getY(i);
-    pos.setXYZ(i, Math.sin(a) * 1.02 * t, -t * (0.22 + 0.08 * a * a), Math.cos(a) * 1.02 * t);
+    pos.setXYZ(i, Math.sin(a) * 0.98 * t, -t * (0.396 + 0.06 * a * a), Math.cos(a) * 0.98 * t);
   }
   geo.computeVertexNormals();
   return geo;
@@ -136,7 +137,8 @@ export function buildOpticalFx(id: string, parent: THREE.Group, b: ModelLocalBou
       [0, audio ? b.maxY + 0.0008 : down ? b.minY - 0.0008 : b.centerY - (router ? 0.333 : 0.25) * b.h, audio || down ? b.centerZ : face]);
     if (audio || down) led.rotation.x = -Math.PI / 2;
   } else if (id === 'smart_camera') {
-    pan = new THREE.Group(); pan.name = 'fx_camera_fov_pan_pivot'; pan.position.set(0, b.centerY + b.h * 0.08, b.maxZ - 0.006);
+    // 对齐 v3 超薄半球摄像头 Optical_Lens_Glass 实测中心 (0, -0.0404m, +0.0258m)
+    pan = new THREE.Group(); pan.name = 'fx_camera_fov_pan_pivot'; pan.position.set(0, b.maxY - b.h * 0.631, b.centerZ + b.d * 0.248);
     parent.add(pan);
     add('fx_camera_fov_sheet', cameraFan(), makeOpticalMaterial('camera_fov_scan', scan), [0, 0, 0], pan);
   } else if (id === 'outdoor_garden_light') {

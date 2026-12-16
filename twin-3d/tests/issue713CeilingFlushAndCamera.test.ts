@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createPoweredAssetFxRig } from '../src/assets/poweredEffects';
 import { getAssetDefinition } from '../src/assets/registry';
 import { isCeilingFlushItem, resolveCeilingMountElevationMm } from '../src/core/ceilingFlushSync';
 import {
@@ -33,6 +34,7 @@ import {
 } from '../src/smart/firstPersonCeiling3D';
 import { createSmartEffectsController } from '../src/smart/smartEffects3D';
 import { deriveSmartHomeState } from '../src/smart/smartHomeEngine';
+import { SMART_CAMERA_LED_DROP_M, SMART_CAMERA_LED_Z_M, SMART_CAMERA_LENS_DROP_M } from '../src/smart/smartSecurityFx3D';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_160_PATH = path.join(HERE, 'fixtures', 'issue697-160sqm-shell.json');
@@ -341,38 +343,49 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
       const expectedFpSpotYM = getFirstPersonCeilingHeightAtM(compiled160, spotItem.xMm / 1000, spotItem.yMm / 1000);
       expect(spotFxGroup!.position.y).toBeCloseTo(spotItem.elevationMm / 1000, 4);
 
-      // 2. Security camera rig uses true ceiling-mounted elevation (2.80 - 0.096 = 2.704m), NOT hardcoded 2.25m
+      // 2. Security camera rig uses true ceiling-mounted elevation: FOV podY aligned to Optical_Lens_Glass (-40.4mm), LED at 12-o'clock indicator (-26.6mm)
       const camItem = compiled160.resolvedItems.find((i) => i.spec.id === 'v2_living_cam')!;
       const camState = smartState.security.cameras.find((c) => c.itemId === 'v2_living_cam');
       expect(camState).toBeDefined();
       const camRigGroup = fx.getDeviceObject('camera', camState!.id);
       expect(camRigGroup).toBeDefined();
-      const findLedY = (root: THREE.Object3D): number => {
+      const findLedPos = (root: THREE.Object3D): THREE.Vector3 => {
+        const out: THREE.Vector3[] = [];
+        root.traverse((o) => {
+          if (o instanceof THREE.Mesh && o.renderOrder === 8 && o.position.y > 1.5) out.push(o.position);
+        });
+        return out[0];
+      };
+      const findHitY = (root: THREE.Object3D): number => {
         const ys: number[] = [];
         root.traverse((o) => {
-          if (o instanceof THREE.Mesh && o.renderOrder === 8 && o.position.y > 1.5) ys.push(o.position.y);
+          if (o instanceof THREE.Mesh && o.layers.isEnabled(2) && o.position.y > 1.5) ys.push(o.position.y);
         });
         return ys[0];
       };
-      expect(findLedY(camRigGroup!)).toBeCloseTo(2.8 - 0.096, 3);
+      expect(findHitY(camRigGroup!)).toBeCloseTo(2.8 - SMART_CAMERA_LENS_DROP_M, 3);
+      expect(findLedPos(camRigGroup!).y).toBeCloseTo(2.8 - SMART_CAMERA_LED_DROP_M, 3);
+      expect(findLedPos(camRigGroup!).z).toBeCloseTo(SMART_CAMERA_LED_Z_M, 4);
 
       // Enter FP mode -> both aperture FX and camera LED/podY shift flush to FP ceiling!
       fx.setFirstPersonCeilingMode?.(true);
       fx.update(smartState, 0.016, 1.016, 'night', new Set(), undefined, false);
       expect(spotFxGroup!.position.y).toBeCloseTo(expectedFpSpotYM, 4);
       const expectedFpCamYM = getFirstPersonCeilingHeightAtM(compiled160, camItem.xMm / 1000, camItem.yMm / 1000);
-      expect(findLedY(camRigGroup!)).toBeCloseTo(expectedFpCamYM - 0.096, 3);
+      expect(findHitY(camRigGroup!)).toBeCloseTo(expectedFpCamYM - SMART_CAMERA_LENS_DROP_M, 3);
+      expect(findLedPos(camRigGroup!).y).toBeCloseTo(expectedFpCamYM - SMART_CAMERA_LED_DROP_M, 3);
 
       // Exit FP mode -> both restore cleanly!
       fx.setFirstPersonCeilingMode?.(false);
       fx.update(smartState, 0.016, 1.032, 'night', new Set(), undefined, false);
       expect(spotFxGroup!.position.y).toBeCloseTo(spotItem.elevationMm / 1000, 4);
-      expect(findLedY(camRigGroup!)).toBeCloseTo(2.8 - 0.096, 3);
+      expect(findHitY(camRigGroup!)).toBeCloseTo(2.8 - SMART_CAMERA_LENS_DROP_M, 3);
+      expect(findLedPos(camRigGroup!).y).toBeCloseTo(2.8 - SMART_CAMERA_LED_DROP_M, 3);
     } finally {
       fx.dispose();
     }
 
-    // Also verify 180㎡ wall-mounted garage camera FX stays at 2.38 - 0.096 = 2.284m regardless of FP mode!
+    // Also verify 180㎡ wall-mounted garage camera FX stays at 2.38 - 0.0266 (LED) / 2.38 - 0.0404 (FOV apex) regardless of FP mode!
     const compiled180 = compileFloorPlan(VILLA_GARAGE_180_PLAN, COMPILE_CTX);
     const state180 = deriveSmartHomeState(compiled180);
     const fx180 = createSmartEffectsController(compiled180, { heroMode: false });
@@ -386,9 +399,9 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
         rig180?.traverse((o) => { if (o instanceof THREE.Mesh && o.renderOrder === 8 && o.position.y > 1.5) out.push(o.position.y); });
         return out;
       };
-      expect(ledYs()[0]).toBeCloseTo(2.38 - 0.096, 3);
+      expect(ledYs()[0]).toBeCloseTo(2.38 - SMART_CAMERA_LED_DROP_M, 3);
       fx180.setFirstPersonCeilingMode?.(true);
-      expect(ledYs()[0]).toBeCloseTo(2.38 - 0.096, 3);
+      expect(ledYs()[0]).toBeCloseTo(2.38 - SMART_CAMERA_LED_DROP_M, 3);
     } finally {
       fx180.dispose();
     }
@@ -406,7 +419,7 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
     }
   });
 
-  it('mounts DeepSeek v2 smart_camera.glb from external blender-pack with 0mm top flush, preserved PBR+AO+Clearcoat, and removes legacy built-in GLB', async () => {
+  it('mounts DeepSeek v3 ultra-thin dome smart_camera.glb (104×104×64mm) from external blender-pack with 0mm top flush, 2 DC preserved PBR+AO+Clearcoat, and exact 22° lens FOV alignment (#730)', async () => {
     const repoPublicDir = path.resolve(HERE, '../../public');
     const twin3dPublicDir = path.resolve(HERE, '../public');
     const extPath = path.join(repoPublicDir, 'models', 'blender-pack', 'smart_camera.glb');
@@ -438,11 +451,34 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
     expect(atlasMat?.occlusionTexture?.texCoord).toBe(1);
     expect(lensMat?.extensions?.KHR_materials_clearcoat).toBeDefined();
 
-    // Top mounting plate strictly flush at y = 0.000, capsule hangs down to y = -0.115
+    // v3 ultra-thin dome: Ø104×64mm, top plate strictly flush at y = 0.000, dome hangs to y = -0.064
     const bodyPosIdx = gltf.meshes![0].primitives![0].attributes!.POSITION!;
     const bodyAcc = gltf.accessors![bodyPosIdx];
     expect(bodyAcc.max![1]).toBeCloseTo(0, 4);
-    expect(bodyAcc.min![1]).toBeCloseTo(-0.115, 3);
+    expect(bodyAcc.min![1]).toBeCloseTo(-0.064, 3);
+    expect(bodyAcc.max![0] - bodyAcc.min![0]).toBeCloseTo(0.104, 3);
+    expect(bodyAcc.max![2] - bodyAcc.min![2]).toBeCloseTo(0.104, 3);
+
+    // Optical_Lens_Glass center matches SMART_CAMERA_LENS_DROP_M (-0.0404m) and projects toward +Z
+    const lensPosIdx = gltf.meshes![1].primitives![0].attributes!.POSITION!;
+    const lensAcc = gltf.accessors![lensPosIdx];
+    const lensCenterY = (lensAcc.min![1] + lensAcc.max![1]) * 0.5;
+    expect(lensCenterY).toBeCloseTo(-SMART_CAMERA_LENS_DROP_M, 3);
+    expect(lensAcc.max![2]).toBeGreaterThan(0.02);
+
+    // Asset spec defaultSize matches v3 104×104×64mm
+    const camAsset = getAssetDefinition('smart_camera')!;
+    expect(camAsset.defaultSize).toEqual({ width: 104, depth: 104, height: 64 });
+
+    // Showcase / Asset Lab FOV pan pivot aligns strictly to Optical_Lens_Glass center & 22° pitch
+    const fxRig = createPoweredAssetFxRig(camAsset, camAsset.defaultSize, { showcaseContext: true });
+    try {
+      const panPivot = fxRig.root.getObjectByName('fx_camera_fov_pan_pivot')!;
+      expect(panPivot.position.y).toBeCloseTo(-SMART_CAMERA_LENS_DROP_M, 3);
+      expect(panPivot.position.z).toBeCloseTo(lensAcc.max![2], 3);
+    } finally {
+      fxRig.dispose();
+    }
 
     // Runtime mapping: external blender-pack + materialMode === 'preserve' (never legacy brushed_metal)
     const mapping = GLB_ASSET_OVERRIDES.smart_camera;
@@ -452,29 +488,29 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
     expect(mapping.materialSlot).toBeUndefined();
     expect(mapping.preserveAspect).toBe(true);
 
-    // Normalized load aligns top plate to y = 0.000 with preserved clearcoat & AO materials
+    // Normalized load aligns top plate to y = 0.000, min.y = -0.064 with preserved 2 DC clearcoat & AO materials
     const mockProto = new THREE.Group();
-    const mockBodyGeo = new THREE.BoxGeometry(0.088, 0.115, 0.088);
-    mockBodyGeo.translate(0, -0.0575, 0);
+    const mockBodyGeo = new THREE.BoxGeometry(0.104, 0.064, 0.104);
+    mockBodyGeo.translate(0, -0.032, 0);
     const mockAoTex = new THREE.DataTexture(new Uint8Array([220, 220, 220, 255]), 1, 1);
     const mockAtlas = new THREE.MeshStandardMaterial({ name: 'Atlas_Opaque', aoMap: mockAoTex });
-    const mockLens = new THREE.MeshPhysicalMaterial({ name: 'Optical_Lens_Glass', color: 0x0b1a36, roughness: 0.05, metalness: 0.74, clearcoat: 1.0 });
-    const mockLensGeo = new THREE.SphereGeometry(0.018, 8, 8);
-    mockLensGeo.translate(0, -0.096, 0.019);
+    const mockLens = new THREE.MeshPhysicalMaterial({ name: 'Optical_Lens_Glass', color: 0x0b1a36, roughness: 0.04, metalness: 0.72, clearcoat: 1.0 });
+    const mockLensGeo = new THREE.SphereGeometry(0.011, 8, 8);
+    mockLensGeo.translate(0, -0.0404, 0.0206);
     mockProto.add(new THREE.Mesh(mockBodyGeo, mockAtlas), new THREE.Mesh(mockLensGeo, mockLens));
 
     setGlbLoadHandlerForTest(async () => mockProto);
     const mats = createWhiteModelMaterials('night');
     try {
-      const camAsset = getAssetDefinition('smart_camera')!;
       const loaded = await loadNormalizedGlbAsset(mapping, camAsset.defaultSize, camAsset.pivotY, camAsset.pivotZ, mats, { assetId: 'smart_camera' });
       loaded.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(loaded);
       expect(box.max.y).toBeCloseTo(0, 4);
-      expect(box.min.y).toBeCloseTo(-0.115, 3);
+      expect(box.min.y).toBeCloseTo(-0.064, 3);
       expect(loaded.userData.glbMaterialMode).toBe('preserve');
       const matsOut: THREE.Material[] = [];
       loaded.traverse((o) => { if (o instanceof THREE.Mesh && !Array.isArray(o.material)) matsOut.push(o.material); });
+      expect(matsOut).toHaveLength(2);
       const preservedLens = matsOut.find((m) => m.name === 'Optical_Lens_Glass') as THREE.MeshPhysicalMaterial | undefined;
       expect(preservedLens).toBeInstanceOf(THREE.MeshPhysicalMaterial);
       expect(preservedLens!.clearcoat).toBeCloseTo(1.0, 2);
