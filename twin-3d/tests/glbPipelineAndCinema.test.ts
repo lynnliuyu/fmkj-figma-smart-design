@@ -92,16 +92,18 @@ describe('Issue #392: Meshopt/Draco GLB pipeline, luxury_dark materials, #387 FX
     }
     expect(bundledBytes).toBeLessThan(4.2 * 1024 * 1024);
 
-    // Issue #411: 严格校验最后 3 件家电精模的 GLB 2.0 二进制头合法性、体积预算与零外链约束
+    // Issue #411 / #726: 严格校验 3 件家电精模的 GLB 2.0 二进制头合法性、体积预算与零外链约束（washer_dryer/air_purifier 升级至外置高定 PBR 精模 <= 180 KB）
     const finalThreeAppliances = [
       { id: 'ac_wall_indoor', maxBytes: 100 * 1024 },
-      { id: 'washer_dryer', maxBytes: 80 * 1024 },
-      { id: 'air_purifier', maxBytes: 60 * 1024 },
+      { id: 'washer_dryer', maxBytes: 180 * 1024 },
+      { id: 'air_purifier', maxBytes: 180 * 1024 },
     ] as const;
     for (const { id, maxBytes } of finalThreeAppliances) {
       const mapping = GLB_ASSET_OVERRIDES[id];
       expect(mapping, `missing GLB override for ${id}`).toBeDefined();
-      const diskPath = path.resolve(__dirname, '../public', mapping.url.replace(/^\.\//, ''));
+      const diskPath = mapping.url.startsWith('/models/blender-pack/')
+        ? path.join(repoPublicDir, mapping.url.replace(/^\/+/, ''))
+        : path.resolve(__dirname, '../public', mapping.url.replace(/^\.\//, ''));
       const buf = fs.readFileSync(diskPath);
       expect(buf.length, `${id} size`).toBeGreaterThan(10 * 1024);
       expect(buf.length, `${id} size`).toBeLessThan(maxBytes);

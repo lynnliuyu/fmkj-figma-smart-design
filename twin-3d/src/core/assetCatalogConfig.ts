@@ -52,7 +52,7 @@ export const DEFAULT_STUDIO_VISUAL_CONFIG: StudioVisualConfig = {
     externalBlenderPackGlbSpec('fridge_double', false, true),
     glbSpec('range_hood', 'appliance_glass', true, false),
     glbSpec('tv_wall', 'appliance_glass', false, false, { doubleSided: true }),
-    glbSpec('toilet_standard', 'ceramic', true, false, { sourceForwardRotationDeg: -90 }),
+    externalBlenderPackGlbSpec('toilet_standard', true, false),
     glbSpec('shower_set', 'brushed_metal', true, false, { sourceForwardRotationDeg: -90 }),
   ]),
 };

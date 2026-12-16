@@ -57,7 +57,7 @@ const details: Record<string, [THREE.Vector3Tuple, THREE.Vector3Tuple]> = {
   curtain_motor: [[0, 0.72, -0.19], [0.9, 0.47, 2.97]],
   ev_charger_wallbox: [[0.08, 0.68, -0.12], [0.79, 0.42, 2.17]],
   range_hood: [[0, 0.86, 0], [0.92, 0.65, 2.22]],
-  washer_dryer: [[0, 0.54, 0.46], [0.72, 0.38, 2.15]],
+  washer_dryer: [[0, 0.86, 0.30], [1.18, 0.56, 2.75]],
   tv_wall: [[0, 0.55, -0.22], [0.69, 0.23, 2.05]],
   smart_lock_hardware: [[0.272, 0.88, 0.055], [0.22, 0.05, 0.65]],
   switch_quad: [[0, 0.78, -0.23], [0.13, 0.07, 0.55]],

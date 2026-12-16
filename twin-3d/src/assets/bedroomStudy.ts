@@ -89,7 +89,7 @@ export const BEDROOM_STUDY_ASSETS: AssetDefinition[] = [
       ],
     }), { clearance: { front: 650 } }),
   defineAsset('washer_dryer', '滚筒洗衣机/洗烘机', 'Front-Load Washer / Dryer', 'balcony',
-    [[600, 600, 850], [520, 480, 780], [750, 750, 1850]],
+    [[620, 640, 1720], [520, 480, 780], [750, 750, 1850]],
     ['洗衣机', '干衣机', '洗烘一体机', '阳台家电', 'washer', 'dryer', 'laundry'],
     '现代滚筒洗衣/洗烘机白模，含微脚垫方正机身、前凹圆形玻璃视窗、顶部洗涤剂抽屉与旋钮操控区',
     (ctx) => buildApplianceFallback(ctx, 'washer_dryer'), { clearance: { front: 700 } }),
