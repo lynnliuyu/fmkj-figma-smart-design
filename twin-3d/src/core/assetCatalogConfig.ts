@@ -48,7 +48,7 @@ export const DEFAULT_STUDIO_VISUAL_CONFIG: StudioVisualConfig = {
     externalBlenderPackGlbSpec('office_chair', true, true),
     externalBlenderPackGlbSpec('potted_plant', true, false),
     externalBlenderPackGlbSpec('indoor_planter', true, false, { doubleSided: true }),
-    glbSpec('art_pedestal', 'ceramic', true, false),
+    externalBlenderPackGlbSpec('art_pedestal', true, false),
     externalBlenderPackGlbSpec('fridge_double', false, true),
     externalBlenderPackGlbSpec('range_hood', true, false),
     externalBlenderPackGlbSpec('tv_wall', false, false),
