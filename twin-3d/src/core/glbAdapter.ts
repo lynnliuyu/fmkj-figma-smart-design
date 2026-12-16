@@ -868,7 +868,6 @@ const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.from
   ...(['wardrobe', 'wardrobe_l_corner'] as const).map((id) => glbSpec(id, undefined, false, true, { materialMode: 'preserve' })),
   glbSpec('outdoor_dining_table', 'warm_wood', false, true),
   ...(['dining_table_round', 'tea_table', 'dressing_table', 'outdoor_armchair', 'outdoor_table_round', 'patio_lounge_chair'] as const).map((id) => glbSpec(id, 'warm_wood', true, true)),
-  glbSpec('bar_stool', 'brushed_metal', true, true),
   glbSpec('courtyard_tree', 'foliage', true, false),
 ]);
 
@@ -914,6 +913,12 @@ export const BLENDER_PACK_EXTERNAL_GLB_OVERRIDES: Record<string, GlbAssetMapping
   externalBlenderPackGlbSpec('entry_cabinet', false, true),
   externalBlenderPackGlbSpec('kitchen_island', false, true),
   externalBlenderPackGlbSpec('bookshelf', false, true),
+  // Issue #718: 5 款高频配角软装 DeepSeek 展厅级精模 Batch 4（外置按需加载，preserve 完整 PBR+AO，+Z 正向，y=0 贴地）
+  externalBlenderPackGlbSpec('nightstand', true, true),
+  externalBlenderPackGlbSpec('bar_stool', true, true),
+  externalBlenderPackGlbSpec('side_table_round', true, true),
+  externalBlenderPackGlbSpec('desk_study', false, true),
+  externalBlenderPackGlbSpec('office_chair', true, true),
 ]);
 
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {
