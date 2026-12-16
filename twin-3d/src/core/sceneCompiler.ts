@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { createArchitecturalPolishController, type ArchitecturalPolishController } from './architecturalPolish';
-import { GLB_ASSET_OVERRIDES, isGlbUrlCached, loadNormalizedGlbAsset, type GlbAssetMapping, type GlbLoadingProgressSnapshot } from './glbAdapter';
+import {
+  GLB_ASSET_OVERRIDES, isGlbUrlCached, loadCachedRawGlbPrototype, loadNormalizedGlbAsset,
+  type GlbAssetMapping, type GlbLoadingProgressSnapshot,
+} from './glbAdapter';
+import {
+  createMepGlbInstancer, MEP_GLB_ASSET_OVERRIDES,
+  type MepGlbAssetMapping, type MepGlbInstancerController, type MepGlbInstancingStats, type PendingMepGlbInstance,
+} from './mepGlbInstancer';
 import { disposeObjectGeometries, mm, type EmbeddedStripZone } from './geometryUtils';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from './meshMerge';
 export { enforceIndoorFurnitureSafetyNet } from './furniturePlacementGuard';
@@ -168,6 +175,8 @@ export interface BuiltThreeFloorPlan {
   getSettledBatchGroup?: () => THREE.Group | null;
   invalidateSettledBatch?: () => void;
   getSettledBatchStats?: () => { active: boolean; toggleCount: number };
+  getMepInstancingStats?: () => MepGlbInstancingStats;
+  syncMepInstancing?: () => void;
   getLoadedGlbCount: () => number;
   glbReadyPromise: Promise<GlbLoadingProgressSnapshot>;
   disposeDynamicMaterials: () => void;
@@ -411,6 +420,7 @@ export interface BuildThreeFloorPlanOptions {
   skipEdges?: boolean;
   skipCutGroup?: boolean;
   glbOverrides?: Record<string, GlbAssetMapping>;
+  mepGlbOverrides?: Record<string, MepGlbAssetMapping>;
   onGlbProgress?: (snapshot: GlbLoadingProgressSnapshot) => void;
   onGlbAssetSwapped?: (info: { itemId: string; assetId: string; group: THREE.Group; glbGroup: THREE.Group; fromCache: boolean }) => void;
 }
@@ -439,7 +449,7 @@ interface SubBatchSlot {
 }
 
 function clearSubBatchSlot(root: THREE.Group, slot: SubBatchSlot): void {
-  for (const m of slot.sources) m.layers.set(0);
+  for (const m of slot.sources) { if (!m.userData?.mepInstancedPickProxy) m.layers.set(0); }
   if (slot.group) { root.remove(slot.group); slot.group = null; }
   for (const g of slot.geos) g.dispose();
   slot.geos = []; slot.sources = []; slot.dirty = true;
@@ -454,7 +464,7 @@ function syncSubBatchSlot(
   collect: () => THREE.Mesh[]
 ): void {
   if (!enabled) {
-    if (slot.group) { for (const m of slot.sources) m.layers.set(0); slot.group.visible = false; }
+    if (slot.group) { for (const m of slot.sources) { if (!m.userData?.mepInstancedPickProxy) m.layers.set(0); } slot.group.visible = false; }
     return;
   }
   if (!slot.dirty && slot.group) {
@@ -594,7 +604,9 @@ export function buildThreeFloorPlan(
   };
 
   const activeGlbOverrides = options?.glbOverrides ?? GLB_ASSET_OVERRIDES;
+  const activeMepGlbOverrides = options?.mepGlbOverrides ?? (options?.glbOverrides === undefined ? MEP_GLB_ASSET_OVERRIDES : {});
   const pendingGlbTasks: Array<{ resolved: ResolvedItem; holder: THREE.Group; proceduralModel: THREE.Group; mapping: GlbAssetMapping }> = [];
+  const pendingMepInstances: PendingMepGlbInstance[] = [];
 
   for (const resolved of compiled.resolvedItems) {
     const holder = new THREE.Group();
@@ -622,8 +634,13 @@ export function buildThreeFloorPlan(
       holder.add(hitMesh);
     }
 
-    const glbMapping = activeGlbOverrides[resolved.asset.id];
-    if (glbMapping) pendingGlbTasks.push({ resolved, holder, proceduralModel, mapping: glbMapping });
+    const mepMapping = activeMepGlbOverrides[resolved.asset.id];
+    if (mepMapping) {
+      pendingMepInstances.push({ resolved, holder, proceduralModel, mapping: mepMapping });
+    } else {
+      const glbMapping = activeGlbOverrides[resolved.asset.id];
+      if (glbMapping) pendingGlbTasks.push({ resolved, holder, proceduralModel, mapping: glbMapping });
+    }
 
     itemsRoot.add(holder);
     itemGroups.set(resolved.spec.id, { group: holder, resolved });
@@ -642,6 +659,15 @@ export function buildThreeFloorPlan(
   let acDesignMode: AcDesignMode = compiled.spec.meta.acDesignMode ?? 'central';
   let lastAppliedEdges: boolean | null = null;
   let hasAppliedCutaway = false;
+  let morphInteriorVisible = true;
+  let mepInstancer: MepGlbInstancerController | null = null;
+
+  const baseSetMorphState = architecturalPolish.setMorphState.bind(architecturalPolish);
+  architecturalPolish.setMorphState = (wallFactor: number, interiorFactor: number) => {
+    baseSetMorphState(wallFactor, interiorFactor);
+    morphInteriorVisible = interiorFactor > 0.01;
+    mepInstancer?.setMorphVisible(morphInteriorVisible);
+  };
 
   const applyVisibility = () => {
     architecture.group.visible = layerState.architecture;
@@ -657,8 +683,9 @@ export function buildThreeFloorPlan(
     }
     if (lastAppliedEdges !== layerState.edges) {
       lastAppliedEdges = layerState.edges;
-      root.traverse((obj) => { if (obj.userData?.isEdgeLine) obj.visible = layerState.edges; });
+      root.traverse((obj) => { if (obj.userData?.isEdgeLine && !obj.userData?.mepInstancedPickProxy) obj.visible = layerState.edges; });
     }
+    mepInstancer?.syncVisibility();
   };
 
   const disposeOwnedResources = (obj: THREE.Object3D) => {
@@ -724,7 +751,7 @@ export function buildThreeFloorPlan(
     });
 
   const disposeMainSettledBatch = () => {
-    for (const m of settledBatchedSources) m.layers.set(0);
+    for (const m of settledBatchedSources) { if (!m.userData?.mepInstancedPickProxy) m.layers.set(0); }
     if (settledBatchGroup) { root.remove(settledBatchGroup); settledBatchGroup = null; }
     for (const g of settledBatchGeos) g.dispose();
     settledBatchGeos = []; settledBatchedSources = [];
@@ -746,7 +773,7 @@ export function buildThreeFloorPlan(
     if (!enabled) {
       syncStationaryOpeningsBatch(false);
       syncStationaryVehiclesBatch(false);
-      for (const m of settledBatchedSources) m.layers.set(0);
+      for (const m of settledBatchedSources) { if (!m.userData?.mepInstancedPickProxy) m.layers.set(0); }
       if (settledBatchGroup) settledBatchGroup.visible = false;
       settledBatchActive = false;
       if (!silentRebuild) settledBatchToggleCount += 1;
@@ -800,7 +827,8 @@ export function buildThreeFloorPlan(
   }
 
   let sceneDisposed = false, swappedGlbCount = 0;
-  const totalGlbCount = pendingGlbTasks.length;
+  const mepUniqueUrlCount = new Set(pendingMepInstances.map((i) => i.mapping.url)).size;
+  const totalGlbCount = pendingGlbTasks.length + mepUniqueUrlCount;
   let glbReadyPromise: Promise<GlbLoadingProgressSnapshot>;
 
   if (totalGlbCount === 0) {
@@ -841,43 +869,86 @@ export function buildThreeFloorPlan(
       });
     };
 
-    glbReadyPromise = Promise.all(
-      pendingGlbTasks.map((task, idx) => {
-        const fromCache = isGlbUrlCached(task.mapping.url);
-        return loadNormalizedGlbAsset(
-          task.mapping, task.resolved.size, task.resolved.asset.pivotY, task.resolved.asset.pivotZ, materials,
-          {
-            assetId: task.resolved.asset.id, itemParams: task.resolved.spec.params,
-            onProgress: (loaded, total) => { perTaskBytes.set(idx, { loaded, total }); emitGlbProgress(false); },
-          }
-        )
-          .then((glbGroup) => {
+    if (pendingMepInstances.length > 0) {
+      mepInstancer = createMepGlbInstancer(
+        pendingMepInstances,
+        (url, onProgress) => loadCachedRawGlbPrototype(url, onProgress, { skipProtoMerge: true }),
+        {
+          initialMorphVisible: morphInteriorVisible,
+          isUrlCached: isGlbUrlCached,
+          onUrlProgress: (urlIdx, loaded, total) => {
+            perTaskBytes.set(pendingGlbTasks.length + urlIdx, { loaded, total });
+            emitGlbProgress(false);
+          },
+          onBatchMounted: ({ mountedCount, firstEntry }) => {
             completedCount += 1;
-            if (sceneDisposed) { disposeOwnedResources(glbGroup); return; }
-            if (task.mapping.materialMode === 'white_sculpture') {
-              applyCategoryMaterialTheme(glbGroup, task.resolved, materials, fixtureDiffusers, embeddedStrips, embeddedHardwareMats, sharedEmbeddedZoneMats, sharedPointStripMats);
-            }
+            if (sceneDisposed) return;
             const wasBatched = settledBatchActive;
             if (settledBatchGroup) { clearSubBatchSlot(root, openingsSlot); disposeMainSettledBatch(); }
-            disposeOwnedResources(task.proceduralModel);
-            disposeObjectGeometries(task.proceduralModel);
-            task.holder.remove(task.proceduralModel);
-            task.holder.add(glbGroup);
-            if (task.resolved.asset.id !== 'car_sedan') freezeBuiltStaticSubtree(glbGroup, false);
-            task.holder.userData.glbSwapped = true;
-            task.holder.userData.carPhysicalBounds = undefined;
-            task.holder.userData.lastAppliedVehicleOpacity = undefined;
-            if (task.resolved.asset.id === 'car_sedan') vehiclesSlot.dirty = true;
-            swappedGlbCount += 1;
+            swappedGlbCount += mountedCount;
             if (wasBatched && glbWaveSettled) { settledBatchActive = false; setSettledBatchEnabledInternal(true, true); }
             else if (wasBatched) scheduleDebouncedBatchRebuild();
-            options?.onGlbAssetSwapped?.({ itemId: task.resolved.spec.id, assetId: task.resolved.asset.id, group: task.holder, glbGroup, fromCache });
+            // 通知视口按需重绘（传隔离空 Group + fromCache: true，避免 morph 队列误改 mepInstancer.root.visible）
+            options?.onGlbAssetSwapped?.({
+              itemId: firstEntry.itemId,
+              assetId: firstEntry.assetId,
+              group: firstEntry.holder,
+              glbGroup: new THREE.Group(),
+              fromCache: true,
+            });
             emitGlbProgress(false);
-          })
-          .catch(() => { completedCount += 1; failedCount += 1; emitGlbProgress(false); });
-      })
-    ).then(() => {
+          },
+          onUrlFailed: () => {
+            completedCount += 1;
+            failedCount += 1;
+            emitGlbProgress(false);
+          },
+        }
+      );
+      root.add(mepInstancer.root);
+    }
+
+    const furniturePromises = pendingGlbTasks.map((task, idx) => {
+      const fromCache = isGlbUrlCached(task.mapping.url);
+      return loadNormalizedGlbAsset(
+        task.mapping, task.resolved.size, task.resolved.asset.pivotY, task.resolved.asset.pivotZ, materials,
+        {
+          assetId: task.resolved.asset.id, itemParams: task.resolved.spec.params,
+          onProgress: (loaded, total) => { perTaskBytes.set(idx, { loaded, total }); emitGlbProgress(false); },
+        }
+      )
+        .then((glbGroup) => {
+          completedCount += 1;
+          if (sceneDisposed) { disposeOwnedResources(glbGroup); return; }
+          if (task.mapping.materialMode === 'white_sculpture') {
+            applyCategoryMaterialTheme(glbGroup, task.resolved, materials, fixtureDiffusers, embeddedStrips, embeddedHardwareMats, sharedEmbeddedZoneMats, sharedPointStripMats);
+          }
+          const wasBatched = settledBatchActive;
+          if (settledBatchGroup) { clearSubBatchSlot(root, openingsSlot); disposeMainSettledBatch(); }
+          disposeOwnedResources(task.proceduralModel);
+          disposeObjectGeometries(task.proceduralModel);
+          task.holder.remove(task.proceduralModel);
+          task.holder.add(glbGroup);
+          if (task.resolved.asset.id !== 'car_sedan') freezeBuiltStaticSubtree(glbGroup, false);
+          task.holder.userData.glbSwapped = true;
+          task.holder.userData.carPhysicalBounds = undefined;
+          task.holder.userData.lastAppliedVehicleOpacity = undefined;
+          if (task.resolved.asset.id === 'car_sedan') vehiclesSlot.dirty = true;
+          swappedGlbCount += 1;
+          if (wasBatched && glbWaveSettled) { settledBatchActive = false; setSettledBatchEnabledInternal(true, true); }
+          else if (wasBatched) scheduleDebouncedBatchRebuild();
+          options?.onGlbAssetSwapped?.({ itemId: task.resolved.spec.id, assetId: task.resolved.asset.id, group: task.holder, glbGroup, fromCache });
+          emitGlbProgress(false);
+        })
+        .catch(() => { completedCount += 1; failedCount += 1; emitGlbProgress(false); });
+    });
+
+    glbReadyPromise = Promise.all([
+      ...furniturePromises,
+      mepInstancer ? mepInstancer.readyPromise : Promise.resolve(),
+    ]).then(() => {
       glbWaveSettled = true;
+      mepInstancer?.syncVisibility();
       if (!sceneDisposed && settledBatchActive && !settledBatchGroup) { settledBatchActive = false; setSettledBatchEnabledInternal(true, true); }
       return emitGlbProgress(true);
     });
@@ -1208,10 +1279,17 @@ export function buildThreeFloorPlan(
       if (wasActive) setSettledBatchEnabledInternal(true, true);
     },
     getSettledBatchStats: () => ({ active: settledBatchActive, toggleCount: settledBatchToggleCount }),
+    getMepInstancingStats: () => mepInstancer?.getStats() ?? {
+      pendingInstances: 0, mountedInstances: 0, uniqueUrlsRequested: 0,
+      uniqueUrlsLoaded: 0, failedUrls: 0, instancedMeshCount: 0, activeVisibleInstances: 0,
+    },
+    syncMepInstancing: () => mepInstancer?.syncVisibility(),
     getLoadedGlbCount: () => swappedGlbCount,
     glbReadyPromise,
     disposeDynamicMaterials() {
       sceneDisposed = true;
+      mepInstancer?.dispose();
+      mepInstancer = null;
       clearSettledBatch();
       disposePoolWaterRigs(architecture.poolWaterRigs);
       architecturalPolish.dispose();
