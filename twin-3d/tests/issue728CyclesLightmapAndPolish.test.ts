@@ -348,4 +348,91 @@ describe('Issue #728: Route A Cycles Lightmaps (reference_residence_110) + Route
     }
     expect(totalBytes, 'total lightmap pack <= 2.5 MiB').toBeLessThanOrEqual(2.5 * 1024 * 1024);
   });
+
+  it('restores all 6 shared uniform texture pointers back to 1x1 fallbacks before disposing on cross-plan switch, releases partial-failure textures, and resets requiresUv1', async () => {
+    const { uniforms, fallbacks, disposeFallbacks } = createCyclesLightmapSharedUniforms();
+    const createdTextures: THREE.DataTexture[] = [];
+    const disposeSpies: Array<ReturnType<typeof vi.spyOn>> = [];
+
+    const ctrl110 = createCyclesLightmapController(compiled110, uniforms, {
+      textureLoader: async (_url, cs) => {
+        const tex = makeMockTex(210, 190, 160, cs);
+        disposeSpies.push(vi.spyOn(tex, 'dispose'));
+        createdTextures.push(tex);
+        return tex;
+      },
+    });
+    await new Promise((r) => setTimeout(r, 10));
+
+    let ctrl180: ReturnType<typeof createCyclesLightmapController> | null = null;
+    let ctrlPartial: ReturnType<typeof createCyclesLightmapController> | null = null;
+    try {
+      expect(ctrl110.isLoaded()).toBe(true);
+      expect(createdTextures).toHaveLength(6);
+      expect(uniforms.uLmFloorDay.value).toBe(createdTextures[0]);
+      expect(uniforms.uLmFloorNight.value).toBe(createdTextures[1]);
+      expect(uniforms.uLmFloorAo.value).toBe(createdTextures[2]);
+      expect(uniforms.uLmWallsDay.value).toBe(createdTextures[3]);
+      expect(uniforms.uLmWallsNight.value).toBe(createdTextures[4]);
+      expect(uniforms.uLmWallsAo.value).toBe(createdTextures[5]);
+
+      // Dispose 110㎡ controller and switch to 180㎡ on the SAME shared uniforms
+      ctrl110.dispose();
+      expect(uniforms.uLmBlend.value).toBe(0);
+      expect(uniforms.uLmFloorDay.value).toBe(fallbacks.floorDay);
+      expect(uniforms.uLmFloorNight.value).toBe(fallbacks.floorNight);
+      expect(uniforms.uLmFloorAo.value).toBe(fallbacks.floorAo);
+      expect(uniforms.uLmWallsDay.value).toBe(fallbacks.wallsDay);
+      expect(uniforms.uLmWallsNight.value).toBe(fallbacks.wallsNight);
+      expect(uniforms.uLmWallsAo.value).toBe(fallbacks.wallsAo);
+      for (const spy of disposeSpies) expect(spy).toHaveBeenCalledTimes(1);
+
+      ctrl180 = createCyclesLightmapController(compiled180, uniforms);
+      expect(ctrl180.supported).toBe(false);
+      expect(uniforms.uLmFloorDay.value).toBe(fallbacks.floorDay);
+      expect(uniforms.uLmWallsAo.value).toBe(fallbacks.wallsAo);
+      expect(uniforms.uLmBlend.value).toBe(0);
+
+      // Partial load failure (4 fulfilled, 2 rejected): all 4 fulfilled textures must be disposed & uniforms remain on fallbacks
+      const partialSpies: Array<ReturnType<typeof vi.spyOn>> = [];
+      let callIdx = 0;
+      ctrlPartial = createCyclesLightmapController(compiled110, uniforms, {
+        textureLoader: async (_url, cs) => {
+          const idx = callIdx++;
+          if (idx === 2 || idx === 5) throw new Error(`simulated failure ${idx}`);
+          const tex = makeMockTex(180, 170, 150, cs);
+          partialSpies.push(vi.spyOn(tex, 'dispose'));
+          return tex;
+        },
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(ctrlPartial.isLoaded()).toBe(false);
+      expect(ctrlPartial.getStatus().failed).toBe(true);
+      expect(partialSpies).toHaveLength(4);
+      for (const spy of partialSpies) expect(spy).toHaveBeenCalledTimes(1);
+      expect(uniforms.uLmFloorDay.value).toBe(fallbacks.floorDay);
+      expect(uniforms.uLmWallsNight.value).toBe(fallbacks.wallsNight);
+      expect(uniforms.uLmBlend.value).toBe(0);
+
+      // wallBuilder resets shared material userData.requiresUv1 cleanly across plan switches
+      const sharedMats = createWhiteModelMaterials('night');
+      try {
+        const built110 = buildThreeFloorPlan(compiled110, sharedMats);
+        expect(sharedMats.get('wall').userData.requiresUv1).toBe(true);
+        expect(sharedMats.get('floor').userData.requiresUv1).toBe(true);
+        built110.disposeDynamicMaterials();
+
+        const built180 = buildThreeFloorPlan(compiled180, sharedMats);
+        expect(sharedMats.get('wall').userData.requiresUv1).toBe(false);
+        expect(sharedMats.get('floor').userData.requiresUv1).toBe(false);
+        built180.disposeDynamicMaterials();
+      } finally {
+        sharedMats.dispose();
+      }
+    } finally {
+      ctrl180?.dispose();
+      ctrlPartial?.dispose();
+      disposeFallbacks();
+    }
+  });
 });

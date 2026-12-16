@@ -185,10 +185,8 @@ export function buildArchitecture(
   const useCyclesLightmap = isCyclesLightmapPlan(plan.meta.id);
   const floorLightmapDomain = useCyclesLightmap ? computeFloorLightmapDomain(boundsMm) : null;
   const wallLightmapAtlas = useCyclesLightmap ? buildWallLightmapAtlas(plan.walls, wallGeos, wallTrims) : null;
-  if (useCyclesLightmap) {
-    for (const role of ['floor', 'floorWood', 'floorWet', 'wall'] as const) {
-      materials.get(role).userData.requiresUv1 = true;
-    }
+  for (const role of ['floor', 'floorWood', 'floorWet', 'wall'] as const) {
+    materials.get(role).userData.requiresUv1 = useCyclesLightmap;
   }
 
   const floorGroup = new THREE.Group();

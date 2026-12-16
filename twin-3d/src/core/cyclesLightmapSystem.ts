@@ -65,12 +65,55 @@ function createFallbackTexture(r: number, g: number, b: number, a = 255): THREE.
   return tex;
 }
 
+interface CyclesLightmapFallbackTextures {
+  floorDay: THREE.Texture;
+  floorNight: THREE.Texture;
+  floorAo: THREE.Texture;
+  wallsDay: THREE.Texture;
+  wallsNight: THREE.Texture;
+  wallsAo: THREE.Texture;
+}
+
+const sharedUniformFallbacks = new WeakMap<CyclesLightmapUniforms, CyclesLightmapFallbackTextures>();
+
+function applyFallbackTextures(
+  uniforms: CyclesLightmapUniforms,
+  fallbacks: CyclesLightmapFallbackTextures
+): void {
+  uniforms.uLmFloorDay.value = fallbacks.floorDay;
+  uniforms.uLmFloorNight.value = fallbacks.floorNight;
+  uniforms.uLmFloorAo.value = fallbacks.floorAo;
+  uniforms.uLmWallsDay.value = fallbacks.wallsDay;
+  uniforms.uLmWallsNight.value = fallbacks.wallsNight;
+  uniforms.uLmWallsAo.value = fallbacks.wallsAo;
+  uniforms.uLmBlend.value = 0;
+}
+
+export function resetCyclesLightmapUniformsToFallback(uniforms: CyclesLightmapUniforms): void {
+  const fallbacks = sharedUniformFallbacks.get(uniforms);
+  if (fallbacks) {
+    applyFallbackTextures(uniforms, fallbacks);
+  } else {
+    uniforms.uLmBlend.value = 0;
+  }
+}
+
 export function createCyclesLightmapSharedUniforms(): {
   uniforms: CyclesLightmapUniforms;
+  fallbacks: CyclesLightmapFallbackTextures;
+  resetToFallbacks: () => void;
   disposeFallbacks: () => void;
 } {
   const neutralWhite = createFallbackTexture(255, 255, 255, 255);
   const neutralMid = createFallbackTexture(128, 128, 128, 255);
+  const fallbacks: CyclesLightmapFallbackTextures = {
+    floorDay: neutralMid,
+    floorNight: neutralMid,
+    floorAo: neutralWhite,
+    wallsDay: neutralMid,
+    wallsNight: neutralMid,
+    wallsAo: neutralWhite,
+  };
   const roomMask = new THREE.DataTexture(
     new Uint8Array(ROOM_MASK_RES * ROOM_MASK_RES * 4),
     ROOM_MASK_RES,
@@ -95,12 +138,12 @@ export function createCyclesLightmapSharedUniforms(): {
   roomMask.needsUpdate = true;
 
   const uniforms: CyclesLightmapUniforms = {
-    uLmFloorDay: { value: neutralMid },
-    uLmFloorNight: { value: neutralMid },
-    uLmFloorAo: { value: neutralWhite },
-    uLmWallsDay: { value: neutralMid },
-    uLmWallsNight: { value: neutralMid },
-    uLmWallsAo: { value: neutralWhite },
+    uLmFloorDay: { value: fallbacks.floorDay },
+    uLmFloorNight: { value: fallbacks.floorNight },
+    uLmFloorAo: { value: fallbacks.floorAo },
+    uLmWallsDay: { value: fallbacks.wallsDay },
+    uLmWallsNight: { value: fallbacks.wallsNight },
+    uLmWallsAo: { value: fallbacks.wallsAo },
     uRoomLightMask: { value: roomMask },
     uFloorLmDomain: { value: new THREE.Vector3(-0.7, -0.7, 12.1) },
     uLmBlend: { value: 0 },
@@ -109,10 +152,16 @@ export function createCyclesLightmapSharedUniforms(): {
     uLmFloorStrength: { value: 0.98 },
     uLmWallStrength: { value: 0.88 },
   };
+  sharedUniformFallbacks.set(uniforms, fallbacks);
 
   return {
     uniforms,
+    fallbacks,
+    resetToFallbacks() {
+      applyFallbackTextures(uniforms, fallbacks);
+    },
     disposeFallbacks() {
+      applyFallbackTextures(uniforms, fallbacks);
       neutralWhite.dispose();
       neutralMid.dispose();
       roomMask.dispose();
@@ -344,8 +393,20 @@ export function createCyclesLightmapController(
   let initializedRoomMask = false;
   let lastMaskDirty = true;
 
-  // Reset shared uniforms cleanly on every plan load
-  uniforms.uLmBlend.value = 0;
+  const fallbacks: CyclesLightmapFallbackTextures = sharedUniformFallbacks.get(uniforms) ?? {
+    floorDay: uniforms.uLmFloorDay.value,
+    floorNight: uniforms.uLmFloorNight.value,
+    floorAo: uniforms.uLmFloorAo.value,
+    wallsDay: uniforms.uLmWallsDay.value,
+    wallsNight: uniforms.uLmWallsNight.value,
+    wallsAo: uniforms.uLmWallsAo.value,
+  };
+  const restoreFallbackUniforms = () => {
+    applyFallbackTextures(uniforms, fallbacks);
+  };
+
+  // Reset shared uniforms (including all 6 texture pointers) cleanly on every plan load
+  restoreFallbackUniforms();
   if (domain) {
     uniforms.uFloorLmDomain.value.set(domain.minX, domain.minZ, domain.span);
     roomGrid = buildRoomIndexGrid(compiled, domain);
@@ -376,74 +437,44 @@ export function createCyclesLightmapController(
     uniforms.uRoomLightMask.value.needsUpdate = true;
   };
 
-  if (supported && typeof Image !== 'undefined') {
+  const loadFn = options?.textureLoader ?? (typeof Image !== 'undefined' ? loadWebpTexture : null);
+  if (supported && loadFn) {
     const urls = getLightmapPackUrls(planId);
-    const loadFn = options?.textureLoader ?? loadWebpTexture;
     requestedUrls.push(
       urls.floorDay, urls.floorNight, urls.floorAo,
       urls.wallsDay, urls.wallsNight, urls.wallsAo
     );
-    Promise.all([
+    Promise.allSettled([
       loadFn(urls.floorDay, THREE.SRGBColorSpace),
       loadFn(urls.floorNight, THREE.SRGBColorSpace),
       loadFn(urls.floorAo, THREE.NoColorSpace),
       loadFn(urls.wallsDay, THREE.SRGBColorSpace),
       loadFn(urls.wallsNight, THREE.SRGBColorSpace),
       loadFn(urls.wallsAo, THREE.NoColorSpace),
-    ])
-      .then(([floorDay, floorNight, floorAo, wallsDay, wallsNight, wallsAo]) => {
-        if (disposed) {
-          for (const t of [floorDay, floorNight, floorAo, wallsDay, wallsNight, wallsAo]) t.dispose();
-          return;
+    ]).then((results) => {
+      const fulfilled = results
+        .filter((r): r is PromiseFulfilledResult<THREE.Texture> => r.status === 'fulfilled')
+        .map((r) => r.value);
+      if (disposed || fulfilled.length !== 6) {
+        // Release any fulfilled textures immediately to avoid partial-failure or post-dispose VRAM leaks
+        for (const t of fulfilled) t.dispose();
+        if (!disposed) {
+          failed = true;
+          restoreFallbackUniforms();
         }
-        ownedTextures.push(floorDay, floorNight, floorAo, wallsDay, wallsNight, wallsAo);
-        uniforms.uLmFloorDay.value = floorDay;
-        uniforms.uLmFloorNight.value = floorNight;
-        uniforms.uLmFloorAo.value = floorAo;
-        uniforms.uLmWallsDay.value = wallsDay;
-        uniforms.uLmWallsNight.value = wallsNight;
-        uniforms.uLmWallsAo.value = wallsAo;
-        loaded = true;
-        options?.onLoaded?.();
-      })
-      .catch(() => {
-        failed = true;
-        uniforms.uLmBlend.value = 0;
-      });
-  } else if (supported && options?.textureLoader) {
-    // Allow deterministic unit tests in Node to pass a custom textureLoader without DOM Image
-    const urls = getLightmapPackUrls(planId);
-    requestedUrls.push(
-      urls.floorDay, urls.floorNight, urls.floorAo,
-      urls.wallsDay, urls.wallsNight, urls.wallsAo
-    );
-    Promise.all([
-      options.textureLoader(urls.floorDay, THREE.SRGBColorSpace),
-      options.textureLoader(urls.floorNight, THREE.SRGBColorSpace),
-      options.textureLoader(urls.floorAo, THREE.NoColorSpace),
-      options.textureLoader(urls.wallsDay, THREE.SRGBColorSpace),
-      options.textureLoader(urls.wallsNight, THREE.SRGBColorSpace),
-      options.textureLoader(urls.wallsAo, THREE.NoColorSpace),
-    ])
-      .then(([floorDay, floorNight, floorAo, wallsDay, wallsNight, wallsAo]) => {
-        if (disposed) {
-          for (const t of [floorDay, floorNight, floorAo, wallsDay, wallsNight, wallsAo]) t.dispose();
-          return;
-        }
-        ownedTextures.push(floorDay, floorNight, floorAo, wallsDay, wallsNight, wallsAo);
-        uniforms.uLmFloorDay.value = floorDay;
-        uniforms.uLmFloorNight.value = floorNight;
-        uniforms.uLmFloorAo.value = floorAo;
-        uniforms.uLmWallsDay.value = wallsDay;
-        uniforms.uLmWallsNight.value = wallsNight;
-        uniforms.uLmWallsAo.value = wallsAo;
-        loaded = true;
-        options?.onLoaded?.();
-      })
-      .catch(() => {
-        failed = true;
-        uniforms.uLmBlend.value = 0;
-      });
+        return;
+      }
+      const [floorDay, floorNight, floorAo, wallsDay, wallsNight, wallsAo] = fulfilled;
+      ownedTextures.push(floorDay, floorNight, floorAo, wallsDay, wallsNight, wallsAo);
+      uniforms.uLmFloorDay.value = floorDay;
+      uniforms.uLmFloorNight.value = floorNight;
+      uniforms.uLmFloorAo.value = floorAo;
+      uniforms.uLmWallsDay.value = wallsDay;
+      uniforms.uLmWallsNight.value = wallsNight;
+      uniforms.uLmWallsAo.value = wallsAo;
+      loaded = true;
+      options?.onLoaded?.();
+    });
   }
 
   return {
@@ -510,7 +541,9 @@ export function createCyclesLightmapController(
     },
     dispose() {
       disposed = true;
-      uniforms.uLmBlend.value = 0;
+      // Restore all 6 shared uniform samplers to 1x1 fallback DataTextures BEFORE disposing loaded textures
+      // so Three.js WebGLUniforms never re-uploads disposed textures on cross-plan switch (prevents ~96 MiB GPU leak).
+      restoreFallbackUniforms();
       for (const tex of ownedTextures) tex.dispose();
       ownedTextures.length = 0;
     },
