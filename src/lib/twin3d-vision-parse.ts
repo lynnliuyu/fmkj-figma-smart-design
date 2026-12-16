@@ -15,6 +15,7 @@ import {
   resolveTwin3dWallType,
   type SupportedTwin3dFurnitureAssetId,
 } from '@/lib/twin3d-assets'
+import { enforceTwin3dDoorClearance } from '@/lib/twin3d-door-clearance'
 import { clampParsedFurnitureSize, fitAndClampVisionFurniture } from '@/lib/twin3d-furniture-fit'
 import { furnishEmptyTwin3dRooms, pointInTwin3dPolygon } from '@/lib/twin3d-furnishing-fallback'
 import { polygonBounds as pointsBounds } from '@/lib/twin3d-geometry'
@@ -955,11 +956,11 @@ export function parseAndAlignTwin3dVisionResult(
   const finalRooms = calibrated.rooms
   const finalBackdrop2d = calibrated.backdrop2d
 
-  const fittedVisionFurniture = fitAndClampVisionFurniture(
+  const fittedVisionFurniture = enforceTwin3dDoorClearance(
     finalRooms,
     finalWalls,
     finalOpenings,
-    calibrated.furniture,
+    fitAndClampVisionFurniture(finalRooms, finalWalls, finalOpenings, calibrated.furniture),
   )
   const furniture = furnishEmptyTwin3dRooms(
     finalRooms,

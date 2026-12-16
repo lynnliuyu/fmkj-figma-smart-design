@@ -44,6 +44,7 @@ import {
   TWIN3D_GLB_MEP_IDS,
   TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS,
 } from '@/lib/twin3d-assets'
+import { computeCenteredObbCorners, isObbClearInRoom } from '@/lib/twin3d-furniture-fit'
 import { furnishEmptyTwin3dRooms, selectBedroomBedAsset } from '@/lib/twin3d-furnishing-fallback'
 import { getTwin3dGenerateCost, TWIN_3D_GENERATE_DEFAULT_COST } from '@/lib/twin3d-credits'
 import {
@@ -1998,5 +1999,247 @@ describe('twin3d-credits & twin3d-vision', () => {
     expect(byId.get('f_desk')?.assetId).toBe('shared_long_desk')
     expect(byId.get('f_cab')?.assetId).toBe('glass_display_cabinet')
     expect(byId.get('f_planter')?.assetId).toBe('balcony_planter_strip')
+  })
+
+  it('Issue #698：提示词强化与 160㎡ 真实坐标回归——根治餐边柜 F_29 压主卧门 OP_10 与玄关柜 F_48 横挡入户门 OP_2', () => {
+    // 1) Prompt 明确写入门洞净空与玄关朝向硬约束
+    const prompt = buildTwin3dVisionPrompt({
+      sheet: makeInspectedSheet({
+        id: 'sh-698',
+        name: '160㎡大平层',
+        imageUrl: '/160-mrwang.png',
+        fileId: null,
+      }),
+      areas: [],
+      sourceWidth: 2400,
+      sourceHeight: 1600,
+    })
+    expect(prompt).toContain('门洞净空与玄关朝向硬约束')
+    expect(prompt).toContain('≥120mm')
+    expect(prompt).toContain('≥750mm')
+    expect(prompt).toContain('≥950mm')
+    expect(prompt).toContain('rotationDeg=270')
+    expect(prompt).toContain('entry_door')
+    expect(prompt).toContain('screen_partition')
+
+    // 2) 直接构造 mrwang-live-shell.json 真实坐标回归（W_3/W_4/W_19/W_24/W_29 + OP_2/OP_10/OP_12/OP_16 + F_29/F_48/F_49）
+    const mrWangWalls = wallRows(`
+      W_1 8400 100 10700 100 exterior 200
+      W_2 10600 100 10600 5900 exterior 200
+      W_3 10600 5800 13100 5800 exterior 200
+      W_4 13000 5800 13000 7100 exterior 200
+      W_5 13000 7000 14700 7000 exterior 200
+      W_6 14600 7000 14600 13500 exterior 200
+      W_7 10800 13350 14700 13350 exterior 300
+      W_9 3800 14300 11100 14300 exterior 200
+      W_11 0 12850 4000 12850 exterior 300
+      W_12 100 5800 100 13000 exterior 200
+      W_19 3900 3300 3900 12850 interior 200
+      W_24 3900 5150 5700 5150 partition 100
+      W_28 10800 8800 12950 8800 partition 100
+      W_29 12900 7000 12900 9000 partition 100
+    `)
+    const mrWangOpenings = openingRows(`
+      OP_2 W_3 entry_door 1250 1000
+      OP_10 W_19 interior_door 3900 900
+      OP_12 W_24 interior_door 900 800
+      OP_16 W_29 interior_door 1000 800
+    `)
+    const mrWangRooms = [
+      {
+        id: 'swkfivb26f42',
+        name: '餐厅',
+        type: 'dining',
+        polygon: [
+          [4000, 5200],
+          [5700, 5200],
+          [5700, 5600],
+          [10500, 5600],
+          [10500, 7500],
+          [4000, 7500],
+        ],
+      },
+      {
+        id: 'g9qfihokscy9',
+        name: '主卧',
+        type: 'master_bedroom',
+        polygon: [
+          [2500, 6600],
+          [3800, 6600],
+          [3800, 12700],
+          [200, 12700],
+          [200, 8250],
+          [2500, 8250],
+        ],
+      },
+      ...rectRoomRows(`
+        9xxp2hyo6mwr|玄关|entry|10700 5900 12900 7500
+        slzti59o1hyr|过厅|hallway|10800 7500 12900 8800
+        dz9jfl7cwkki|客卫|bathroom|12900 7100 14500 8950
+      `),
+    ]
+    const mrWangFurniture = worldFurnRows(`
+      F_29|sideboard|swkfivb26f42|餐边柜|4250 6250|90|1700 450
+      F_48|entry_cabinet|9xxp2hyo6mwr|玄关柜|12178 6650|0|1400 450
+      F_49|screen_partition|9xxp2hyo6mwr|艺术屏风|11800 7450|0|1400 100
+    `)
+
+    const ctx = {
+      imageUrl: '/160-mrwang.png',
+      sourceWidth: 2400,
+      sourceHeight: 1600,
+      areas: [],
+      scaleSource: 'manual' as const,
+    }
+    const parsed = parseAndAlignTwin3dVisionResult(
+      JSON.stringify({
+        outerBoundsNorm: { west: 0.08, east: 0.92, north: 0.08, south: 0.92 },
+        walls: mrWangWalls,
+        openings: mrWangOpenings,
+        rooms: mrWangRooms,
+        furniture: mrWangFurniture,
+      }),
+      ctx,
+    )
+
+    const obbRange = (f: NonNullable<typeof parsed.furniture>[number]) => {
+      if (f.placement.mode !== 'world') throw new Error(`Expected world placement for ${f.id}`)
+      const [cx, cy] = f.placement.position
+      const w = f.size?.width ?? 800
+      const d = f.size?.depth ?? 800
+      const rot = f.placement.rotationDeg ?? 0
+      const corners = computeCenteredObbCorners(cx, cy, w, d, rot)
+      const xs = corners.map((c) => c[0])
+      const ys = corners.map((c) => c[1])
+      return {
+        cx,
+        cy,
+        w,
+        d,
+        rot,
+        minX: Math.min(...xs),
+        maxX: Math.max(...xs),
+        minY: Math.min(...ys),
+        maxY: Math.max(...ys),
+      }
+    }
+
+    // 注意 W_11 起点 x=0, W_1 起点 y=100 → shiftX=0, shiftY=-100，按实际对齐后 OP_10/OP_2 坐标精确验证
+    const wallMap = new Map(parsed.walls.map((w) => [w.id, w]))
+    const op10 = parsed.openings.find((o) => o.id === 'OP_10')!
+    const w19 = wallMap.get('W_19')!
+    const op10StartY = w19.start[1] + op10.offsetAlongWall - (op10.width ?? 900) / 2
+
+    const op2 = parsed.openings.find((o) => o.id === 'OP_2')!
+    const w3 = wallMap.get('W_3')!
+    const op2MinX = w3.start[0] + op2.offsetAlongWall - (op2.width ?? 1000) / 2
+    const op2MaxX = w3.start[0] + op2.offsetAlongWall + (op2.width ?? 1000) / 2
+
+    // ① F_29 餐边柜：保持背靠餐厅西墙 W_19（rot=90），向北平移并安全收窄，与 OP_10 保留 >=120mm 门套净距
+    const f29 = parsed.furniture!.find((f) => f.id === 'F_29')!
+    const diningRoom = parsed.rooms!.find((r) => r.id === 'swkfivb26f42')!
+    const r29 = obbRange(f29)
+    expect(r29.rot).toBe(90)
+    expect(r29.minX).toBeGreaterThanOrEqual(w19.start[0] + (w19.thickness ?? 200) / 2)
+    expect(r29.maxX).toBeLessThanOrEqual(4600)
+    expect(r29.maxY).toBeLessThanOrEqual(op10StartY - 120)
+    expect(
+      isObbClearInRoom(r29.cx, r29.cy, r29.w, r29.d, r29.rot, diningRoom.polygon, parsed.walls),
+    ).toBe(true)
+
+    // ② F_48 玄关柜：自动旋转 90° 贴紧玄关东墙 W_4（rot=270），完全避开入户门 OP_2 正前方净空且不撞屏风 F_49
+    const f48 = parsed.furniture!.find((f) => f.id === 'F_48')!
+    const entryRoom = parsed.rooms!.find((r) => r.id === '9xxp2hyo6mwr')!
+    const r48 = obbRange(f48)
+    expect(r48.rot).toBe(270)
+    expect(r48.minX).toBeGreaterThanOrEqual(op2MaxX)
+    expect(r48.maxX).toBeGreaterThan(op2MaxX)
+    expect(op2MinX).toBeLessThan(op2MaxX)
+    expect(
+      isObbClearInRoom(r48.cx, r48.cy, r48.w, r48.d, r48.rot, entryRoom.polygon, parsed.walls),
+    ).toBe(true)
+
+    // ③ F_49 艺术屏风完好保留且不与 F_48 重叠
+    const f49 = parsed.furniture!.find((f) => f.id === 'F_49')!
+    expect(f49.assetId).toBe('screen_partition')
+    const r49 = obbRange(f49)
+    expect(r48.maxY).toBeLessThanOrEqual(r49.minY)
+
+    // ④ 幂等性与门洞数组顺序无关性
+    const reparsed = parseAndAlignTwin3dVisionResult(
+      JSON.stringify({
+        outerBoundsNorm: { west: 0.08, east: 0.92, north: 0.08, south: 0.92 },
+        walls: parsed.walls,
+        openings: [...parsed.openings].reverse(),
+        rooms: parsed.rooms,
+        furniture: parsed.furniture,
+      }),
+      ctx,
+    )
+    expect(reparsed.furniture!.find((f) => f.id === 'F_29')).toEqual(f29)
+    expect(reparsed.furniture!.find((f) => f.id === 'F_48')).toEqual(f48)
+    expect(reparsed.furniture!.find((f) => f.id === 'F_49')).toEqual(f49)
+
+    // 3) 泛化验证：东墙入户门 + 换鞋凳挡门自动贴北/南无门侧实墙；封闭走道屏风不被删除且保留 >=750mm 通行口
+    const eastEntryVision = JSON.stringify({
+      outerBoundsNorm: { west: 0.08, east: 0.92, north: 0.08, south: 0.92 },
+      walls: [
+        ...rectWalls(5000, 3000, { ids: ['W_N', 'W_E', 'W_S', 'W_W'], thickness: 200 }),
+        wallSpec('W_DIV', 2600, 0, 2600, 3000, 'interior', 120),
+      ],
+      openings: openingRows(`
+        D_EAST_ENTRY W_E entry_door 1500 1000
+        D_HALL W_DIV interior_door 1500 900
+      `),
+      rooms: rectRoomRows(`
+        r_foyer|东入户玄关|entry|2660 100 4900 2900
+        r_inner|客厅|living|100 100 2540 2900
+      `),
+      furniture: worldFurnRows(`
+        f_bench|shoe_bench|r_foyer|换鞋凳|4300 1500|270|1100 380
+        f_screen_tight|screen_partition|r_foyer|过道屏风|3300 1500|90|2600 120
+      `),
+    })
+    const eastParsed = parseAndAlignTwin3dVisionResult(eastEntryVision, ctx)
+    const bench = eastParsed.furniture!.find((f) => f.id === 'f_bench')!
+    const rBench = obbRange(bench)
+    // 东墙入户门在 y=[1000, 2000]，换鞋凳应旋转至贴北墙(rot=0)或南墙(rot=180)，完全让出 y=[1000, 2000] 门前净空
+    expect([0, 180]).toContain(rBench.rot)
+    expect(rBench.maxY <= 1000 || rBench.minY >= 2000).toBe(true)
+
+    const tightScreen = eastParsed.furniture!.find((f) => f.id === 'f_screen_tight')!
+    expect(tightScreen.assetId).toBe('screen_partition')
+    const rScreen = obbRange(tightScreen)
+    // 房间南北实墙 y=[100, 2900]（净宽 2800），屏风不被误删且至少一侧留出 >=750mm 通行口
+    const northGap = rScreen.minY - 100
+    const southGap = 2900 - rScreen.maxY
+    expect(Math.max(northGap, southGap)).toBeGreaterThanOrEqual(750)
+
+    // 4) 仅靠 W_4（无 W_29）且屏风误入入户门 950mm 净空区：F_48 仍贴东墙安全收窄，屏风被推离 950mm 之外且不删除
+    const narrowEntryVision = JSON.stringify({
+      outerBoundsNorm: { west: 0.08, east: 0.92, north: 0.08, south: 0.92 },
+      walls: wallRows(`
+        W_N 0 0 2400 0 exterior 200
+        W_E 2300 0 2300 1300 exterior 200
+        W_S 0 2400 2400 2400 exterior 200
+        W_W 0 0 0 2400 exterior 200
+      `),
+      openings: openingRows(`
+        OP_ENTRY W_N entry_door 1200 1000
+      `),
+      rooms: rectRoomRows(`
+        r_e|独立玄关|entry|100 100 2200 2300
+      `),
+      furniture: worldFurnRows(`
+        f_cab|entry_cabinet|r_e|玄关柜|1200 600|0|1400 400
+        f_scr|screen_partition|r_e|玄关屏风|1200 700|0|1200 120
+      `),
+    })
+    const narrowParsed = parseAndAlignTwin3dVisionResult(narrowEntryVision, ctx)
+    const nCab = obbRange(narrowParsed.furniture!.find((f) => f.id === 'f_cab')!)
+    expect([90, 270]).toContain(nCab.rot)
+    expect(nCab.maxX <= 700 || nCab.minX >= 1700).toBe(true)
+    const nScr = obbRange(narrowParsed.furniture!.find((f) => f.id === 'f_scr')!)
+    expect(nScr.minY).toBeGreaterThanOrEqual(1050)
   })
 })
