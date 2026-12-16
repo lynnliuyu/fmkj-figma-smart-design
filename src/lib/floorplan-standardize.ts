@@ -28,11 +28,14 @@ import type { User } from '@/payload-types'
 import {
   buildWallMask,
   downloadImage,
+  extractSanitizedErrno,
   getStyleTransferFallbackImageModel,
   getStyleTransferImageModel,
   normalizeFloorplanEditSource,
   STYLE_TRANSFER_BASE_URL,
   StyleTransferError,
+  type DirectHttpsGetFn,
+  type PublicDnsResolve4Fn,
 } from '@/plugins/ai-copilot/style-transfer'
 
 export {
@@ -211,12 +214,28 @@ type ImageEditAttempt = {
   includeMask: boolean
 }
 
-function createStandardizeBudget(totalMs: number) {
+type StandardizeStage = 'edit' | 'download'
+
+function warnStandardizeUpstreamFailure(meta: {
+  code: string
+  stage: StandardizeStage
+  status?: number
+  errno?: string
+}) {
+  console.warn('[floorplan-standardize] 上游生图失败', {
+    code: meta.code,
+    stage: meta.stage,
+    ...(typeof meta.status === 'number' ? { status: meta.status } : {}),
+    ...(meta.errno ? { errno: meta.errno } : {}),
+  })
+}
+
+function createStandardizeBudget(totalMs: number, getStage: () => StandardizeStage) {
   return createWallClockBudget({
     totalMs,
     timeoutLabel: 'Standardize budget exceeded',
     onTimeout: () => {
-      console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
+      warnStandardizeUpstreamFailure({ code: 'UPSTREAM_TIMEOUT', stage: getStage() })
       throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
     },
     isPassthroughError: (err) => err instanceof FloorplanStandardizeError,
@@ -254,6 +273,11 @@ export async function runStandardizeFloorplanImageEdit(opts: {
   fetchFn?: typeof fetch
   totalTimeoutMs?: number
   retryBackoffMs?: number
+  downloadImageDeps?: {
+    resolve4Fn?: PublicDnsResolve4Fn
+    httpsGetFn?: DirectHttpsGetFn
+    retryBackoffMs?: number
+  }
 }): Promise<{ buffer: Buffer; model: string; durationMs: number }> {
   const key = process.env.AI_APIKEY_FAN_KEY?.trim()
   if (!key) {
@@ -266,7 +290,8 @@ export async function runStandardizeFloorplanImageEdit(opts: {
 
   const totalTimeoutMs = opts.totalTimeoutMs ?? STANDARDIZE_TOTAL_TIMEOUT_MS
   const retryBackoffMs = Math.max(0, opts.retryBackoffMs ?? STANDARDIZE_RETRY_BACKOFF_MS)
-  const budget = createStandardizeBudget(totalTimeoutMs)
+  let stage: StandardizeStage = 'edit'
+  const budget = createStandardizeBudget(totalTimeoutMs, () => stage)
 
   try {
     const normalized = await normalizeFloorplanEditSource(opts.sourceBuffer)
@@ -322,8 +347,9 @@ export async function runStandardizeFloorplanImageEdit(opts: {
         )
       } catch (err) {
         if (err instanceof FloorplanStandardizeError) throw err
+        const errno = extractSanitizedErrno(err)
         if (budget.signal.aborted) {
-          console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
+          warnStandardizeUpstreamFailure({ code: 'UPSTREAM_TIMEOUT', stage: 'edit', errno })
           throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
         }
         const next =
@@ -331,13 +357,15 @@ export async function runStandardizeFloorplanImageEdit(opts: {
             ? nextImageEditAttempt(attempt, 504, fallbackModel, usedFallbackModel)
             : null
         if (!next) {
-          console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
+          warnStandardizeUpstreamFailure({ code: 'UPSTREAM_TIMEOUT', stage: 'edit', errno })
           throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
         }
         console.info('[floorplan-standardize] 上游网络/超时异常，退避后切换备用模型重试', {
           fromModel: attempt.model,
           toModel: next.attempt.model,
           round: round + 1,
+          stage: 'edit',
+          ...(errno ? { errno } : {}),
         })
         if (next.switchedToFallback) usedFallbackModel = true
         attempt = next.attempt
@@ -359,8 +387,9 @@ export async function runStandardizeFloorplanImageEdit(opts: {
           ? nextImageEditAttempt(attempt, currentRes.status, fallbackModel, usedFallbackModel)
           : null
       if (!next) {
-        console.warn('[floorplan-standardize] 上游生图失败', {
+        warnStandardizeUpstreamFailure({
           code: 'UPSTREAM_HTTP_ERROR',
+          stage: 'edit',
           status: currentRes.status,
         })
         throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_HTTP_ERROR')
@@ -373,7 +402,7 @@ export async function runStandardizeFloorplanImageEdit(opts: {
     }
 
     if (!res) {
-      console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_HTTP_ERROR' })
+      warnStandardizeUpstreamFailure({ code: 'UPSTREAM_HTTP_ERROR', stage: 'edit' })
       throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_HTTP_ERROR')
     }
 
@@ -382,7 +411,7 @@ export async function runStandardizeFloorplanImageEdit(opts: {
       parsed = await budget.runWithinBudget(() => res!.json())
     } catch (err) {
       if (err instanceof FloorplanStandardizeError) throw err
-      console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_PARSE_ERROR' })
+      warnStandardizeUpstreamFailure({ code: 'UPSTREAM_PARSE_ERROR', stage: 'edit' })
       throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_PARSE_ERROR')
     }
 
@@ -392,27 +421,45 @@ export async function runStandardizeFloorplanImageEdit(opts: {
       budget.assertRemaining()
       rawBuffer = Buffer.from(item.b64_json, 'base64')
     } else if (item?.url) {
+      stage = 'download'
       const imageUrl = item.url
       try {
         rawBuffer = await budget.runWithinBudget((signal) =>
-          downloadImage(imageUrl, { signal, fetchFn: fetchImpl }),
+          downloadImage(imageUrl, {
+            signal,
+            fetchFn: fetchImpl,
+            ...opts.downloadImageDeps,
+          }),
         )
       } catch (err) {
         if (err instanceof FloorplanStandardizeError) throw err
         if (err instanceof StyleTransferError && typeof err.status === 'number') {
-          console.warn('[floorplan-standardize] 上游生图失败', {
+          warnStandardizeUpstreamFailure({
             code: 'UPSTREAM_HTTP_ERROR',
+            stage: 'download',
             status: err.status,
           })
           throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_HTTP_ERROR')
         }
-        console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
-        throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
+        const errno = extractSanitizedErrno(err)
+        if (budget.signal.aborted) {
+          warnStandardizeUpstreamFailure({ code: 'UPSTREAM_TIMEOUT', stage: 'download', errno })
+          throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
+        }
+        warnStandardizeUpstreamFailure({
+          code: 'UPSTREAM_DOWNLOAD_FAILED',
+          stage: 'download',
+          errno,
+        })
+        throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_DOWNLOAD_FAILED')
       }
     }
 
     if (!rawBuffer?.length) {
-      console.warn('[floorplan-standardize] 上游生图失败', { code: 'EMPTY_IMAGE' })
+      warnStandardizeUpstreamFailure({
+        code: 'EMPTY_IMAGE',
+        stage: item?.url ? 'download' : 'edit',
+      })
       throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'EMPTY_IMAGE')
     }
 

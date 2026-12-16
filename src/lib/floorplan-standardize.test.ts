@@ -337,7 +337,7 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
       }
       expect(warn).toHaveBeenCalledExactlyOnceWith(
         '[floorplan-standardize] 上游生图失败',
-        status === undefined ? { code } : { code, status },
+        status === undefined ? { code, stage: 'edit' } : { code, status, stage: 'edit' },
       )
       expect(error).not.toHaveBeenCalled()
       env.expectRefunded(20)
@@ -671,5 +671,155 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
       expect(models).toEqual(['gpt-image-2.5-flare', 'gpt-image-2.6-flare'])
       expect(res.model).toBe('gpt-image-2.6-flare')
     }
+  })
+
+  it('Issue #724：下载阶段 ENOTFOUND 记录 stage=download 与脱敏 errno、归类 UPSTREAM_DOWNLOAD_FAILED、0 泄露并全额退 2 积分', async () => {
+    process.env.AI_APIKEY_FAN_KEY = 'sk-SECRET-UPSTREAM-KEY-724'
+    const png = await makePngBuffer(240, 160)
+    const user = env.setupProject('p-dl-enotfound', makeScene(), { userId: 'u-724', balance: 20 })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const dnsErr = new TypeError('fetch failed', {
+      cause: Object.assign(
+        new Error('getaddrinfo ENOTFOUND media.7659118.xyz sk-SECRET-UPSTREAM-KEY-724'),
+        { code: 'ENOTFOUND' },
+      ),
+    })
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          data: [
+            {
+              url: 'https://media.7659118.xyz/out/sk-CANARY-LEAK-KEY-998877.png?token=TOPSECRET-724',
+            },
+          ],
+        }),
+      )
+      .mockRejectedValueOnce(dnsErr)
+    const resolve4Fn = vi.fn(async () => {
+      throw Object.assign(new Error('queryA ENOTFOUND media.7659118.xyz'), { code: 'ENOTFOUND' })
+    })
+    const httpsGetFn = vi.fn(async () => ({ status: 200, buffer: png }))
+
+    const response = await runStd('p-dl-enotfound', user, {
+      ...stdDeps(png),
+      runImageEdit: (args) =>
+        runStandardizeFloorplanImageEdit({
+          ...args,
+          fetchFn,
+          downloadImageDeps: { resolve4Fn, httpsGetFn },
+        }),
+    })
+
+    expect(response).toEqual(expectedRefund502('UPSTREAM_DOWNLOAD_FAILED', 'standardize'))
+    expect(warn).toHaveBeenCalledExactlyOnceWith('[floorplan-standardize] 上游生图失败', {
+      code: 'UPSTREAM_DOWNLOAD_FAILED',
+      stage: 'download',
+      errno: 'ENOTFOUND',
+    })
+    expect(httpsGetFn).not.toHaveBeenCalled()
+    env.expectRefunded(20)
+
+    const serialized = JSON.stringify({ response, warnCalls: warn.mock.calls })
+    for (const secret of [
+      'media.7659118.xyz',
+      'sk-CANARY-LEAK-KEY-998877',
+      'sk-SECRET-UPSTREAM-KEY-724',
+      'TOPSECRET-724',
+      'apikey.fan',
+    ]) {
+      expect(serialized).not.toContain(secret)
+    }
+  })
+
+  it('Issue #724：规范复刻下载遇 ENOTFOUND 时自动走公共 DNS 兜底成功；公共 DNS 返回私网 IP 时 fail-closed 拦截并全额退 2 积分', async () => {
+    process.env.AI_APIKEY_FAN_KEY = 'test-image-key'
+    const png = await makePngBuffer(240, 160)
+    const dnsErr = new TypeError('fetch failed', {
+      cause: Object.assign(new Error('getaddrinfo ENOTFOUND media.7659118.xyz'), {
+        code: 'ENOTFOUND',
+      }),
+    })
+
+    // 1) 公共 DNS 返回公网 IPv4 → 兜底下载成功，正常扣 2 积分落库
+    const userOk = env.setupProject('p-dns-ok', makeScene(), { userId: 'u-dns-ok', balance: 10 })
+    const warnOk = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const okFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ data: [{ url: 'https://media.7659118.xyz/ok-plan.png' }] }),
+      )
+      .mockRejectedValueOnce(dnsErr)
+    const okHttps = vi.fn(async () => ({ status: 200, buffer: png }))
+
+    const okRes = await runStd('p-dns-ok', userOk, {
+      ...stdDeps(png),
+      runImageEdit: (args) =>
+        runStandardizeFloorplanImageEdit({
+          ...args,
+          fetchFn: okFetch,
+          downloadImageDeps: {
+            resolve4Fn: vi.fn(async () => ['104.20.23.154']),
+            httpsGetFn: okHttps,
+          },
+        }),
+    })
+    expect(okRes.status).toBe(200)
+    expect(okHttps).toHaveBeenCalledTimes(1)
+    expect(warnOk).not.toHaveBeenCalled()
+    expect(env.balance).toBe(8)
+
+    // 2) 公共 DNS 返回私网元数据 IP 169.254.169.254 → 严禁发 HTTPS，归类 UPSTREAM_DOWNLOAD_FAILED 且全额退 2 积分
+    env.reset()
+    const userSsrf = env.setupProject('p-dns-ssrf', makeScene(), {
+      userId: 'u-dns-ssrf',
+      balance: 10,
+    })
+    const ssrfFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ data: [{ url: 'https://media.7659118.xyz/evil.png' }] }),
+      )
+      .mockRejectedValueOnce(dnsErr)
+    const ssrfHttps = vi.fn(async () => ({ status: 200, buffer: png }))
+
+    const ssrfRes = await runStd('p-dns-ssrf', userSsrf, {
+      ...stdDeps(png),
+      runImageEdit: (args) =>
+        runStandardizeFloorplanImageEdit({
+          ...args,
+          fetchFn: ssrfFetch,
+          downloadImageDeps: {
+            resolve4Fn: vi.fn(async () => ['169.254.169.254']),
+            httpsGetFn: ssrfHttps,
+          },
+        }),
+    })
+    expect(ssrfRes).toEqual(expectedRefund502('UPSTREAM_DOWNLOAD_FAILED', 'standardize'))
+    expect(ssrfHttps).not.toHaveBeenCalled()
+    expect(warnOk).toHaveBeenCalledExactlyOnceWith('[floorplan-standardize] 上游生图失败', {
+      code: 'UPSTREAM_DOWNLOAD_FAILED',
+      stage: 'download',
+    })
+    expect(JSON.stringify({ ssrfRes, warnCalls: warnOk.mock.calls })).not.toContain(
+      '169.254.169.254',
+    )
+    env.expectRefunded(10)
+
+    // 3) 生图阶段网络超时（UND_ERR_CONNECT_TIMEOUT）带 stage=edit 与脱敏 errno
+    warnOk.mockClear()
+    const editTimeoutErr = new TypeError('fetch failed', {
+      cause: Object.assign(new Error('connect timeout'), { code: 'UND_ERR_CONNECT_TIMEOUT' }),
+    })
+    const editFetch = vi.fn<typeof fetch>().mockRejectedValue(editTimeoutErr)
+    await expect(runEdit(png, editFetch, { retryBackoffMs: 1 })).rejects.toMatchObject({
+      status: 502,
+      code: 'UPSTREAM_TIMEOUT',
+    })
+    expect(warnOk).toHaveBeenCalledExactlyOnceWith('[floorplan-standardize] 上游生图失败', {
+      code: 'UPSTREAM_TIMEOUT',
+      stage: 'edit',
+      errno: 'UND_ERR_CONNECT_TIMEOUT',
+    })
   })
 })
