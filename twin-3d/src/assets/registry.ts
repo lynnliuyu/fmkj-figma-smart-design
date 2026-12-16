@@ -1,5 +1,6 @@
 import { BEDROOM_STUDY_ASSETS } from './bedroomStudy';
 import { BLENDER_FURNITURE_ASSETS } from './blenderFurnitureAssets';
+import { BLENDER_PACK_CATALOG_ASSETS, BLENDER_PACK_SCENE_HARDWARE_ASSETS } from './blenderPackAssets';
 import { KITCHEN_BATH_ASSETS } from './kitchenBath';
 import { LIVING_DINING_ASSETS } from './livingDining';
 import { LUXURY_PENTHOUSE_ASSETS } from './luxuryPenthouseAssets';
@@ -15,6 +16,7 @@ export const ALL_ASSETS: AssetDefinition[] = [
   ...OUTDOOR_ARCH_ASSETS,
   ...LUXURY_PENTHOUSE_ASSETS,
   ...BLENDER_FURNITURE_ASSETS,
+  ...BLENDER_PACK_CATALOG_ASSETS,
   ...MEP_ASSETS,
 ];
 
@@ -22,7 +24,7 @@ export const ALL_ASSETS: AssetDefinition[] = [
 attachPoweredFxMetadata(ALL_ASSETS);
 
 const assetMap = new Map<string, AssetDefinition>();
-for (const asset of ALL_ASSETS) {
+for (const asset of [...ALL_ASSETS, ...BLENDER_PACK_SCENE_HARDWARE_ASSETS]) {
   assetMap.set(asset.id, asset);
 }
 

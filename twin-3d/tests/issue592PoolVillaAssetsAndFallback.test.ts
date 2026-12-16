@@ -84,7 +84,7 @@ describe('#592 9 villa/courtyard 3D assets, placementSolver fallback, and sanita
   ] as const;
 
   it('registers all 9 villa & courtyard assets cleanly in outdoor section with multilingual search keywords and framing', () => {
-    expect(ALL_ASSETS.length).toBe(125);
+    expect(ALL_ASSETS.length).toBe(135);
     for (const id of target9Ids) {
       const def = getAssetDefinition(id);
       expect(def, `missing asset ${id}`).toBeDefined();

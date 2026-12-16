@@ -168,12 +168,17 @@ describe('Issue #682: 3D High-End Visual Polish & Blender GLB Hardware Slot', ()
     expect(s1.id).toBe('aqara_panel_s1_plus');
     expect(h1.id).toBe('aqara_switch_h1_pro');
 
+    const repoPublicDir = path.resolve(PUBLIC_DIR, '../../public');
     for (const entry of BLENDER_HARDWARE_GLBS) {
-      expect(entry.glbUrl.startsWith('./models/hardware/')).toBe(true);
+      const isInBundle = entry.glbUrl.startsWith('./models/hardware/');
+      const isExternalPack = entry.glbUrl.startsWith('/models/blender-pack/');
+      expect(isInBundle || isExternalPack, `${entry.id} url=${entry.glbUrl}`).toBe(true);
       expect(entry.glbUrl.endsWith('.glb')).toBe(true);
       expect(entry.glbUrl).not.toMatch(/^https?:\/\//i);
 
-      const diskPath = path.join(PUBLIC_DIR, entry.glbUrl.replace(/^\.\//, ''));
+      const diskPath = isExternalPack
+        ? path.join(repoPublicDir, entry.glbUrl.replace(/^\/+/, ''))
+        : path.join(PUBLIC_DIR, entry.glbUrl.replace(/^\.\//, ''));
       expect(fs.existsSync(diskPath)).toBe(true);
       const buf = fs.readFileSync(diskPath);
       // Valid binary glTF 2.0 header ("glTF")

@@ -40,8 +40,9 @@ describe('Issue #685: 10-Pack Windows 4080 Blender GLBs (5 Hardware v2 + 5 Penth
       'smart_curtain_motor',
     ] as const;
 
-    expect(BLENDER_HARDWARE_GLBS).toHaveLength(5);
-    expect(BLENDER_HARDWARE_GLBS.map((h) => h.id)).toEqual(expectedIds);
+    // 原 5 款硬件 v2 + Issue #700 新增 9 款外置按需精模硬件 = 14 款
+    expect(BLENDER_HARDWARE_GLBS).toHaveLength(14);
+    expect(BLENDER_HARDWARE_GLBS.slice(0, 5).map((h) => h.id)).toEqual(expectedIds);
 
     for (const id of expectedIds) {
       const entry = findBlenderHardwareById(id);
@@ -96,7 +97,7 @@ describe('Issue #685: 10-Pack Windows 4080 Blender GLBs (5 Hardware v2 + 5 Penth
       },
     ];
 
-    expect(ALL_ASSETS).toHaveLength(125);
+    expect(ALL_ASSETS).toHaveLength(135);
     const materials = createWhiteModelMaterials('night');
     try {
       for (const spec of specs) {

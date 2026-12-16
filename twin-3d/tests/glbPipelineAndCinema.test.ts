@@ -75,18 +75,22 @@ describe('Issue #392: Meshopt/Draco GLB pipeline, luxury_dark materials, #387 FX
     expect(stats.localDracoPath).toBe('./draco/');
     expect(stats.localDracoPath).not.toMatch(/^https?:\/\//i);
 
-    // 校验 60/60 全屋精模 GLB 文件全部落地于 twin-3d/public/models/（原 55 件 + Issue #685 5 款大平层精模），总大小严控在 4.2 MB 内
+    // 校验 60 件内置精模（twin-3d/public/models/，严控 < 4.2 MB）+ 11 件外置按需精模（public/models/blender-pack/）= 71 件
     const overrideEntries = Object.entries(GLB_ASSET_OVERRIDES);
-    expect(overrideEntries.length).toBe(60);
+    expect(overrideEntries.length).toBe(71);
     expect(Object.keys(DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides).length).toBe(20);
-    let totalBytes = 0;
+    const repoPublicDir = path.resolve(__dirname, '../../public');
+    let bundledBytes = 0;
     for (const [assetId, mapping] of overrideEntries) {
-      expect(mapping.url, assetId).toMatch(/^\.\/models\/[a-z0-9_]+\.glb$/);
-      const diskPath = path.resolve(__dirname, '../public', mapping.url.replace(/^\.\//, ''));
+      const isExternalPack = mapping.url.startsWith('/models/blender-pack/');
+      expect(mapping.url, assetId).toMatch(/^(?:\.\/models\/|\/models\/blender-pack\/)[a-z0-9_]+\.glb$/);
+      const diskPath = isExternalPack
+        ? path.join(repoPublicDir, mapping.url.replace(/^\/+/, ''))
+        : path.resolve(__dirname, '../public', mapping.url.replace(/^\.\//, ''));
       expect(fs.existsSync(diskPath), `missing GLB file for ${assetId}: ${diskPath}`).toBe(true);
-      totalBytes += fs.statSync(diskPath).size;
+      if (!isExternalPack) bundledBytes += fs.statSync(diskPath).size;
     }
-    expect(totalBytes).toBeLessThan(4.2 * 1024 * 1024);
+    expect(bundledBytes).toBeLessThan(4.2 * 1024 * 1024);
 
     // Issue #411: 严格校验最后 3 件家电精模的 GLB 2.0 二进制头合法性、体积预算与零外链约束
     const finalThreeAppliances = [

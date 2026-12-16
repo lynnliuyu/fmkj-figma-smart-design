@@ -257,7 +257,7 @@ function BlenderHardwareGallery({ initialModelId }: { initialModelId: string | n
         </header>
         <section className="asset-lab-list">
           <section className="asset-lab-group">
-            <h2 className="asset-lab-group-title">智能中控 · 开关 · 窗帘电机 · {BLENDER_HARDWARE_GLBS.length}</h2>
+            <h2 className="asset-lab-group-title">中控 · 照明 · 门锁 · 暖通传感 · {BLENDER_HARDWARE_GLBS.length}</h2>
             <section className="asset-lab-group-items">
               {BLENDER_HARDWARE_GLBS.map((item) => {
                 const isSelected = item.id === selected.id;
@@ -285,7 +285,7 @@ function BlenderHardwareGallery({ initialModelId }: { initialModelId: string | n
           </section>
           <section className="hardware-ext-slot-note" aria-label="扩展槽说明">
             <strong>可扩展产线槽位</strong>
-            <p>放入 <code>models/hardware/*.glb</code> 并在 <code>BLENDER_HARDWARE_GLBS</code> 追加 1 项即可接入新精模，严格零外部 CDN。</p>
+            <p>支持 <code>./models/hardware/*.glb</code> 与外置按需目录 <code>/models/blender-pack/*.glb</code>，离线 Draco 解码，严格零外部 CDN。</p>
           </section>
         </section>
       </aside>

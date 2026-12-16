@@ -17,6 +17,7 @@ const WALL_BACKED_ASSET_IDS = new Set([
   'bathtub', 'desk_study', 'dressing_table', 'bookshelf', 'sideboard', 'tv_console', 'entry_cabinet',
   'shoe_bench', 'nightstand', 'washer_dryer', 'fridge_double', 'kitchen_base_cabinet',
   'kitchen_sink_cabinet', 'kitchen_stove_cabinet', 'kitchen_tall_cabinet',
+  'oven_tall_cabinet', 'laundry_sink_cabinet',
 ]);
 
 const SMALL_BEDROOM_AREA_MM2 = 10_000_000;
@@ -327,9 +328,10 @@ export function enforceIndoorFurnitureSafetyNet(
     }
 
     const origRotDeg = item.spec.placement.rotationDeg ?? 0, origCardinal = normalizeCardinal(origRotDeg);
-    const siblings = placedByRoom.get(room.id) ?? [];
+    const isCeilingMounted = item.asset.mountType === 'ceiling';
+    const siblings = isCeilingMounted ? [] : (placedByRoom.get(room.id) ?? []);
     const curExt = axisExtents(nextSize.width, nextSize.depth, origRotDeg);
-    const hasSiblingCollision = siblings.some((s) => rectOverlapArea(initialCx, initialCy, curExt.halfX, curExt.halfY, s) > 25_000);
+    const hasSiblingCollision = !isCeilingMounted && siblings.some((s) => rectOverlapArea(initialCx, initialCy, curExt.halfX, curExt.halfY, s) > 25_000);
     const alreadyValid = !hasSiblingCollision && isObbStrictlyInsideRoomAndWalls(initialCx, initialCy, nextSize.width, nextSize.depth, origRotDeg, room.polygon, plan.walls, standards);
 
     let finalCx = initialCx, finalCy = initialCy, finalRotDeg = origRotDeg, finalW = nextSize.width, finalD = nextSize.depth;
@@ -375,8 +377,10 @@ export function enforceIndoorFurnitureSafetyNet(
     const finalXMm = item.asset.pivotZ === 'back' ? finalCx - Math.sin(finalRotRad) * (finalD * 0.5) : finalCx;
     const finalYMm = item.asset.pivotZ === 'back' ? finalCy - Math.cos(finalRotRad) * (finalD * 0.5) : finalCy;
     const finalExt = axisExtents(finalW, finalD, finalRotDeg);
-    siblings.push({ id: item.spec.id, assetId: item.asset.id, cx: finalCx, cy: finalCy, halfX: finalExt.halfX, halfY: finalExt.halfY });
-    placedByRoom.set(room.id, siblings);
+    if (!isCeilingMounted) {
+      siblings.push({ id: item.spec.id, assetId: item.asset.id, cx: finalCx, cy: finalCy, halfX: finalExt.halfX, halfY: finalExt.halfY });
+      placedByRoom.set(room.id, siblings);
+    }
 
     if (adapted || Math.hypot(finalXMm - item.xMm, finalYMm - item.yMm) > 1 || Math.abs(finalRotRad - item.rotationRad) > 1e-4) {
       output[idx] = {

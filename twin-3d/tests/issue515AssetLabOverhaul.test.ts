@@ -22,9 +22,9 @@ describe('#515 whole-house collection', () => {
   it('partitions the live registry exactly once and searches Chinese names, aliases and identifiers', () => {
     expect(catalogGroups).toHaveLength(6);
     const all = matchingIds('', 'all');
-    expect(all).toHaveLength(125);
+    expect(all).toHaveLength(135);
     expect(new Set(all)).toEqual(new Set(ALL_ASSETS.map((asset) => asset.id)));
-    expect(all.filter((id) => GLB_ASSET_OVERRIDES[id])).toHaveLength(60);
+    expect(all.filter((id) => GLB_ASSET_OVERRIDES[id])).toHaveLength(70);
     expect(matchingIds('长虹玻璃屏风', 'living')).toContain('screen_partition');
     expect(matchingIds('深飘窗', 'bedroom')).toContain('bay_window_seat');
     expect(matchingIds('共享学习长桌', 'living')).toContain('shared_long_desk');

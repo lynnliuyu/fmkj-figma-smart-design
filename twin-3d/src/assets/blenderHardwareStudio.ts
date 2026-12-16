@@ -129,16 +129,19 @@ export function createBlenderHardwareStudio(host: HTMLElement) {
     controls.maxDistance = Math.max(maxSpan * 5.5, dist * 2.8);
     controls.update();
 
+    const lookingUp = preset.elevationDeg < 0;
     const floorY = activeBounds.min.y - maxSpan * 0.14;
+    shadowFloor.visible = !lookingUp;
+    studioRing.visible = !lookingUp;
     shadowFloor.position.set(center.x, floorY, center.z);
     shadowFloor.scale.setScalar(maxSpan * 6);
     studioRing.position.set(center.x, floorY + 0.0005, center.z);
     studioRing.scale.setScalar(maxSpan * 1.38);
 
     keyLight.target.position.copy(center);
-    keyLight.position.set(-1.35, 1.85, 2.25).multiplyScalar(maxSpan).add(center);
-    fillLight.position.set(2.15, 0.75, 1.55).multiplyScalar(maxSpan).add(center);
-    rimLight.position.set(0.45, 2.1, -2.35).multiplyScalar(maxSpan).add(center);
+    keyLight.position.set(-1.35, lookingUp ? -1.55 : 1.85, 2.25).multiplyScalar(maxSpan).add(center);
+    fillLight.position.set(2.15, lookingUp ? -0.85 : 0.75, 1.55).multiplyScalar(maxSpan).add(center);
+    rimLight.position.set(0.45, lookingUp ? -1.85 : 2.1, -2.35).multiplyScalar(maxSpan).add(center);
     Object.assign(keyLight.shadow.camera, {
       left: -maxSpan * 1.4, right: maxSpan * 1.4, top: maxSpan * 1.4, bottom: -maxSpan * 1.4, near: maxSpan * 0.2, far: maxSpan * 8,
     });
