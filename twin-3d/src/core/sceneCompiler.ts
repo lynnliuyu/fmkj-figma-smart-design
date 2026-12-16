@@ -8,6 +8,7 @@ import {
   createMepGlbInstancer, MEP_GLB_ASSET_OVERRIDES,
   type MepGlbAssetMapping, type MepGlbInstancerController, type MepGlbInstancingStats, type PendingMepGlbInstance,
 } from './mepGlbInstancer';
+import { syncBuiltCeilingItemsY } from './ceilingFlushSync';
 import { disposeObjectGeometries, mm, type EmbeddedStripZone } from './geometryUtils';
 import {
   applyFixtureDiffuserStates, rebindGlbWarmGlowDiffusers,
@@ -181,6 +182,7 @@ export interface BuiltThreeFloorPlan {
   getSettledBatchStats?: () => { active: boolean; toggleCount: number };
   getMepInstancingStats?: () => MepGlbInstancingStats;
   syncMepInstancing?: () => void;
+  setFirstPersonCeilingMode?: (active: boolean) => void;
   getLoadedGlbCount: () => number;
   glbReadyPromise: Promise<GlbLoadingProgressSnapshot>;
   disposeDynamicMaterials: () => void;
@@ -662,6 +664,7 @@ export function buildThreeFloorPlan(
   let lastAppliedEdges: boolean | null = null;
   let hasAppliedCutaway = false;
   let morphInteriorVisible = true;
+  let firstPersonCeilingActive = false;
   let mepInstancer: MepGlbInstancerController | null = null;
 
   const baseSetMorphState = architecturalPolish.setMorphState.bind(architecturalPolish);
@@ -936,6 +939,8 @@ export function buildThreeFloorPlan(
           disposeObjectGeometries(task.proceduralModel);
           task.holder.remove(task.proceduralModel);
           task.holder.add(glbGroup);
+          task.holder.updateMatrix();
+          task.holder.updateMatrixWorld(true);
           if (task.resolved.asset.id !== 'car_sedan') freezeBuiltStaticSubtree(glbGroup, false);
           task.holder.userData.glbSwapped = true;
           task.holder.userData.carPhysicalBounds = undefined;
@@ -1270,6 +1275,18 @@ export function buildThreeFloorPlan(
       uniqueUrlsLoaded: 0, failedUrls: 0, instancedMeshCount: 0, activeVisibleInstances: 0,
     },
     syncMepInstancing: () => mepInstancer?.syncVisibility(),
+    setFirstPersonCeilingMode(active) {
+      if (active === firstPersonCeilingActive) return;
+      firstPersonCeilingActive = active;
+      const { anyChanged, nonInstancedChanged } = syncBuiltCeilingItemsY(compiled, itemGroups, active);
+      if (nonInstancedChanged && settledBatchActive) {
+        clearSettledBatch();
+        setSettledBatchEnabledInternal(true, true);
+      } else if (nonInstancedChanged && settledBatchGroup) {
+        disposeMainSettledBatch();
+      }
+      if (anyChanged) mepInstancer?.syncVisibility();
+    },
     getLoadedGlbCount: () => swappedGlbCount,
     glbReadyPromise,
     disposeDynamicMaterials() {
