@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { makeBoxPart, makeCylinderPart, mm } from './geometryUtils';
 import { getDoorFinishes } from './materials';
 import { mergeGroupMeshesByMaterial } from './meshMerge';
+import { scheduleOpeningGlbUpgrade } from './openingGlbAssembler';
 import { buildSwimmingPoolAssembly, isGarageRoom, isSwimmingPoolRoom, type PoolWaterRig } from './poolWaterBuilder';
 import { getOpeningDimensions, getPolygonCentroid, getWallGeometry, type WallGeometryInfo } from './placementSolver';
 import type { FloorPlanSpec, OpeningSpec, ResidentialStandards, RoomSpec, WallDisplayMode, WallSpec, WhiteModelMaterials } from './types';
@@ -378,10 +379,12 @@ function buildSingleSeamlessWall(
     const openingsGroup = new THREE.Group();
     openingsGroup.name = `openings_${wall.id}`;
     openingsGroup.userData = { openingsGroup: true, wallId: wall.id };
+    const builtFixtures: Array<{ item: ClippedOpening; fixture: THREE.Group }> = [];
     for (const item of clipped) {
       const fixture = buildOpeningFixture(item.opening, item.dim, profile.visualThickMm, profile.zCenterMm, targetHeight, isCutMode, materials, geo, rooms, boundsMm);
       fixture.position.x = mm((item.s0 + item.s1) / 2);
       openingsGroup.add(fixture);
+      builtFixtures.push({ item, fixture });
     }
     if (openingsGroup.children.length > 0) g.add(openingsGroup);
 
@@ -392,6 +395,56 @@ function buildSingleSeamlessWall(
     };
     mergeGroupMeshesByMaterial(g, { keepPredicate: (m) => hasFlag(m, g, 'openingsGroup') });
     for (const fixture of openingsGroup.children) mergeGroupMeshesByMaterial(fixture, { keepPredicate: (m) => hasFlag(m, openingsGroup, 'openingPivot') });
+
+    if (!isCutMode) {
+      for (const { item, fixture } of builtFixtures) {
+        const op = item.opening;
+        if (op.type !== 'entry_door' && op.type !== 'interior_door' && op.type !== 'sliding_door') continue;
+        const pivot = (fixture.getObjectByName(`opening_pivot_${op.id}`) as THREE.Group | undefined) ?? null;
+        const assembly = op.type === 'entry_door'
+          ? (fixture.getObjectByName('entry_door_smart_lock_assembly') as THREE.Group | undefined) ?? fixture
+          : fixture;
+        const smartLockBody = op.type === 'entry_door' && pivot
+          ? (pivot.getObjectByName('smart_lock_body') as THREE.Group | undefined) ?? null
+          : null;
+        const fallbackFrameNodes: THREE.Object3D[] = [];
+        for (const child of fixture.children) {
+          if (child === pivot || child === assembly) continue;
+          fallbackFrameNodes.push(child);
+        }
+        if (assembly !== fixture) {
+          for (const child of assembly.children) {
+            if (child === pivot) continue;
+            fallbackFrameNodes.push(child);
+          }
+        }
+        const fallbackLeafNodes = pivot ? pivot.children.filter((c) => c !== smartLockBody) : [];
+        const dirFromHinge: 1 | -1 = (op.hingeAt ?? 'start') === 'start' ? 1 : -1;
+        const swingSign: 1 | -1 = (op.swingSide ?? 'right') === 'right' ? 1 : -1;
+        const isEntry = op.type === 'entry_door';
+        const selectMeta = op.type === 'sliding_door'
+          ? undefined
+          : { selectableType: 'smart_device', deviceKind: isEntry ? 'lock' : 'contact', entityId: isEntry ? `lock_${op.id}` : `contact_${op.id}` };
+        scheduleOpeningGlbUpgrade({
+          kind: op.type,
+          openingId: op.id,
+          fixture,
+          frameContainer: assembly,
+          pivot,
+          smartLockBody,
+          fallbackFrameNodes,
+          fallbackLeafNodes,
+          widthMm: item.dim.width,
+          heightMm: item.dim.height,
+          wallThicknessMm: profile.visualThickMm,
+          casingDepthMm: isEntry ? profile.visualThickMm + 12 : profile.visualThickMm + 14,
+          zCenterMm: profile.zCenterMm,
+          dirFromHinge,
+          swingSign,
+          selectMeta,
+        });
+      }
+    }
     return g;
   };
 
