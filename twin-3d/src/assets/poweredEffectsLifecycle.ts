@@ -222,6 +222,17 @@ function computeSolidObjectBounds(hostTarget: THREE.Object3D | ReadonlyArray<THR
   targetBox.makeEmpty();
   for (const hostObj of hosts) {
     hostObj.updateWorldMatrix(true, true);
+    const mepLocalBox =
+      hostObj.userData?.mepGlbInstanced === true &&
+      hostObj.userData?.mepGlbLocalBox instanceof THREE.Box3 &&
+      !hostObj.userData.mepGlbLocalBox.isEmpty()
+        ? (hostObj.userData.mepGlbLocalBox as THREE.Box3)
+        : null;
+    if (mepLocalBox) {
+      scratchBox.copy(mepLocalBox).applyMatrix4(hostObj.matrixWorld);
+      if (!scratchBox.isEmpty()) targetBox.union(scratchBox);
+      continue;
+    }
     hostObj.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh) || !obj.visible || obj.raycast !== THREE.Mesh.prototype.raycast) return;
       const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;

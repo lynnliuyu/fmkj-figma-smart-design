@@ -399,9 +399,16 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
         rig180?.traverse((o) => { if (o instanceof THREE.Mesh && o.renderOrder === 8 && o.position.y > 1.5) out.push(o.position.y); });
         return out;
       };
+      const hitYs = (): number[] => {
+        const out: number[] = [];
+        rig180?.traverse((o) => { if (o instanceof THREE.Mesh && o.layers.isEnabled(2) && o.position.y > 1.5) out.push(o.position.y); });
+        return out;
+      };
       expect(ledYs()[0]).toBeCloseTo(2.38 - SMART_CAMERA_LED_DROP_M, 3);
+      expect(hitYs()[0]).toBeCloseTo(2.38 - SMART_CAMERA_LENS_DROP_M, 3);
       fx180.setFirstPersonCeilingMode?.(true);
       expect(ledYs()[0]).toBeCloseTo(2.38 - SMART_CAMERA_LED_DROP_M, 3);
+      expect(hitYs()[0]).toBeCloseTo(2.38 - SMART_CAMERA_LENS_DROP_M, 3);
     } finally {
       fx180.dispose();
     }
@@ -476,6 +483,22 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
       const panPivot = fxRig.root.getObjectByName('fx_camera_fov_pan_pivot')!;
       expect(panPivot.position.y).toBeCloseTo(-SMART_CAMERA_LENS_DROP_M, 3);
       expect(panPivot.position.z).toBeCloseTo(lensAcc.max![2], 3);
+      // Center ray of cameraFan() slopes downward at ~22° (tan 22° ≈ 0.404)
+      const fovSheet = fxRig.root.getObjectByName('fx_camera_fov_sheet') as THREE.Mesh;
+      const fovPos = fovSheet.geometry.getAttribute('position');
+      let farCenterY = 0;
+      let farCenterZ = 0;
+      for (let i = 0; i < fovPos.count; i++) {
+        const x = fovPos.getX(i);
+        const y = fovPos.getY(i);
+        const z = fovPos.getZ(i);
+        if (Math.abs(x) < 0.02 && z > farCenterZ) {
+          farCenterZ = z;
+          farCenterY = y;
+        }
+      }
+      expect(farCenterZ).toBeGreaterThan(0.9);
+      expect(-farCenterY / farCenterZ).toBeCloseTo(Math.tan((22 * Math.PI) / 180), 2);
     } finally {
       fxRig.dispose();
     }

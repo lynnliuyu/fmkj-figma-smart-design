@@ -137,7 +137,7 @@ export function buildOpticalFx(id: string, parent: THREE.Group, b: ModelLocalBou
       [0, audio ? b.maxY + 0.0008 : down ? b.minY - 0.0008 : b.centerY - (router ? 0.333 : 0.25) * b.h, audio || down ? b.centerZ : face]);
     if (audio || down) led.rotation.x = -Math.PI / 2;
   } else if (id === 'smart_camera') {
-    // 对齐 v3 超薄半球摄像头 Optical_Lens_Glass 实测中心 (0, -0.0404m, +0.0258m)
+    // 对齐 v3 超薄半球摄像头 Optical_Lens_Glass：实测垂降 y=-0.0404m，扫描顶点锚定镜头前沿 maxZ=+0.0258m（防穿模，几何中心 z=+0.0206m）
     pan = new THREE.Group(); pan.name = 'fx_camera_fov_pan_pivot'; pan.position.set(0, b.maxY - b.h * 0.631, b.centerZ + b.d * 0.248);
     parent.add(pan);
     add('fx_camera_fov_sheet', cameraFan(), makeOpticalMaterial('camera_fov_scan', scan), [0, 0, 0], pan);

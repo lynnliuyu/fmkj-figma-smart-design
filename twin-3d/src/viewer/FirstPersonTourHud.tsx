@@ -57,7 +57,7 @@ export const FirstPersonTourHud: React.FC<FirstPersonTourHudProps> = ({ hud, isH
           <>
             <div className="fp-tour-caption">
               <span className="fp-tour-badge">{hud.actBadge}</span>
-              <span className="fp-tour-title">{hud.actTitle}</span>
+              <span className="fp-tour-title" title={hud.actTitle}>{hud.actTitle}</span>
               <span className="fp-tour-sep" aria-hidden="true">·</span>
               <span className="fp-tour-sub">{hud.actSubtitle}</span>
             </div>
@@ -74,8 +74,8 @@ export const FirstPersonTourHud: React.FC<FirstPersonTourHudProps> = ({ hud, isH
             <button type="button" className="fp-tour-btn" data-tour-action="exit" aria-label="退出漫游返回俯视" title="返回俯视 (Esc)" onClick={onExit}><Compass size={13} /><span>返回俯视</span></button>
           ) : isCompleted ? (
             <>
-              <button type="button" className="fp-tour-btn fp-tour-btn-primary" data-tour-action="replay" onClick={onReplay}><RotateCcw size={13} /><span>重播体验</span></button>
-              <button type="button" className="fp-tour-btn" data-tour-action="exit" onClick={onExit}><Compass size={13} /><span>返回俯视</span></button>
+              <button type="button" className="fp-tour-btn fp-tour-btn-primary" data-tour-action="replay" aria-label="重播体验" title="重播体验" onClick={onReplay}><RotateCcw size={13} /><span>重播体验</span></button>
+              <button type="button" className="fp-tour-btn" data-tour-action="exit" aria-label="返回俯视" title="返回俯视 (Esc)" onClick={onExit}><Compass size={13} /><span>返回俯视</span></button>
             </>
           ) : (
             <>
