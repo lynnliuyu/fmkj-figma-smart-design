@@ -43,6 +43,7 @@ function materialRequiresUv(mat: THREE.Material): boolean {
 
 function materialRequiresUv1(mat: THREE.Material): boolean {
   if (mat instanceof THREE.ShaderMaterial) return true;
+  if (mat.userData?.requiresUv1 === true) return true;
   const m = mat as unknown as Record<string, unknown>;
   if (m.aoMap || m.lightMap) return true;
   for (let i = 0; i < UV_MAP_KEYS.length; i++) {

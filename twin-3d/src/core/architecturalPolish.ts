@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { CyclesLightmapUniforms } from './cyclesLightmapSystem';
 import { clamp, mm } from './geometryUtils';
 import { getOpeningDimensions, getWallGeometry } from './placementSolver';
 import type { CompiledFloorPlan, OpeningSpec, StudioTheme, WallDisplayMode } from './types';
@@ -9,42 +10,148 @@ export interface WallFootAoUniforms {
   uWallFootAoStrength: { value: number };
 }
 
-export function applyWallFootMicroAoShader(wallMat: THREE.MeshPhysicalMaterial): WallFootAoUniforms {
+export function applyWallFootMicroAoShader(
+  wallMat: THREE.MeshPhysicalMaterial,
+  lmUniforms?: CyclesLightmapUniforms
+): WallFootAoUniforms {
   const uniforms: WallFootAoUniforms = {
     uWallFootAoHeight: { value: 0.22 },
     uWallFootAoStrength: { value: 0.34 },
   };
   wallMat.userData.wallFootAoUniforms = uniforms;
-  wallMat.customProgramCacheKey = () => 'architectural_wall_v2';
+  if (lmUniforms) {
+    wallMat.userData.cyclesWallLightmapBound = true;
+    wallMat.userData.cyclesLightmapUniforms = lmUniforms;
+  }
+  wallMat.customProgramCacheKey = () => (lmUniforms ? 'architectural_wall_v3_cycles_lm' : 'architectural_wall_v2');
   wallMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWallFootAoHeight = uniforms.uWallFootAoHeight;
     shader.uniforms.uWallFootAoStrength = uniforms.uWallFootAoStrength;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying float vWallFootWorldY;\nvarying float vWallCrown;')
-      .replace(
-        '#include <worldpos_vertex>',
-        `#include <worldpos_vertex>
+    if (lmUniforms) {
+      shader.uniforms.uLmWallsDay = lmUniforms.uLmWallsDay;
+      shader.uniforms.uLmWallsNight = lmUniforms.uLmWallsNight;
+      shader.uniforms.uLmWallsAo = lmUniforms.uLmWallsAo;
+      shader.uniforms.uRoomLightMask = lmUniforms.uRoomLightMask;
+      shader.uniforms.uFloorLmDomain = lmUniforms.uFloorLmDomain;
+      shader.uniforms.uLmBlend = lmUniforms.uLmBlend;
+      shader.uniforms.uLmNightMix = lmUniforms.uLmNightMix;
+      shader.uniforms.uLmIrradianceScale = lmUniforms.uLmIrradianceScale;
+      shader.uniforms.uLmWallStrength = lmUniforms.uLmWallStrength;
+    }
+    const vertCommon = lmUniforms
+      ? `
+#include <common>
+#ifndef USE_UV1
+attribute vec2 uv1;
+#endif
+varying float vWallFootWorldY;
+varying float vWallCrown;
+varying vec3 vWallWorldPos;
+varying vec3 vWallWorldNorm;
+varying vec2 vWallLmUv;`
+      : `
+#include <common>
+varying float vWallFootWorldY;
+varying float vWallCrown;`;
+    const vertWorldPos = lmUniforms
+      ? `
+#include <worldpos_vertex>
 vec4 wallFootWp = vec4( transformed, 1.0 );
 #ifdef USE_INSTANCING
   wallFootWp = instanceMatrix * wallFootWp;
 #endif
 wallFootWp = modelMatrix * wallFootWp;
 vWallFootWorldY = wallFootWp.y;
-vWallCrown = max(0.0, normal.y);`
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vWallFootWorldY;\nvarying float vWallCrown;\nuniform float uWallFootAoHeight;\nuniform float uWallFootAoStrength;')
-      .replace(
-        '#include <lights_fragment_end>',
-        `#include <lights_fragment_end>
+vWallCrown = max(0.0, normal.y);
+vWallWorldPos = wallFootWp.xyz;
+vWallWorldNorm = normalize( mat3( modelMatrix ) * objectNormal );
+vWallLmUv = uv1;`
+      : `
+#include <worldpos_vertex>
+vec4 wallFootWp = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+  wallFootWp = instanceMatrix * wallFootWp;
+#endif
+wallFootWp = modelMatrix * wallFootWp;
+vWallFootWorldY = wallFootWp.y;
+vWallCrown = max(0.0, normal.y);`;
+
+    const fragCommon = lmUniforms
+      ? `
+#include <common>
+varying float vWallFootWorldY;
+varying float vWallCrown;
+varying vec3 vWallWorldPos;
+varying vec3 vWallWorldNorm;
+varying vec2 vWallLmUv;
+uniform float uWallFootAoHeight;
+uniform float uWallFootAoStrength;
+uniform sampler2D uLmWallsDay;
+uniform sampler2D uLmWallsNight;
+uniform sampler2D uLmWallsAo;
+uniform sampler2D uRoomLightMask;
+uniform vec3 uFloorLmDomain;
+uniform float uLmBlend;
+uniform float uLmNightMix;
+uniform float uLmIrradianceScale;
+uniform float uLmWallStrength;`
+      : `
+#include <common>
+varying float vWallFootWorldY;
+varying float vWallCrown;
+uniform float uWallFootAoHeight;
+uniform float uWallFootAoStrength;`;
+
+    const fragLightsEnd = lmUniforms
+      ? `
+#include <lights_fragment_end>
+{
+  float aoT = smoothstep( 0.0, max( 0.02, uWallFootAoHeight ), max( 0.0, vWallFootWorldY ) );
+  float aoCurve = aoT * aoT * ( 3.0 - 2.0 * aoT );
+  float wallFootAo = mix( 1.0 - clamp( uWallFootAoStrength, 0.0, 0.6 ), 1.0, aoCurve );
+  if ( uLmBlend > 0.001 ) {
+    float validWallUv = step( 0.002, vWallLmUv.x ) * step( 0.002, vWallLmUv.y ) * ( 1.0 - smoothstep( 0.50, 0.85, abs( vWallWorldNorm.y ) ) );
+    float solidWallMask = smoothstep( 0.45, 0.95, opacity );
+    float wallLmW = uLmBlend * validWallUv * solidWallMask;
+    if ( wallLmW > 0.001 ) {
+      vec2 wUv = clamp( vWallLmUv, vec2( 0.001 ), vec2( 0.999 ) );
+      float wAo = texture2D( uLmWallsAo, wUv ).r;
+      float wAoRich = pow( clamp( wAo, 0.0, 1.0 ), 1.15 );
+      vec3 wDay = texture2D( uLmWallsDay, wUv ).rgb * uLmIrradianceScale * 0.88;
+      vec3 wNightRaw = texture2D( uLmWallsNight, wUv ).rgb * uLmIrradianceScale * 0.92;
+      vec2 probeXZ = vWallWorldPos.xz + vWallWorldNorm.xz * 0.16;
+      vec2 probeUv = clamp( ( probeXZ - uFloorLmDomain.xy ) / max( 0.1, uFloorLmDomain.z ), vec2( 0.002 ), vec2( 0.998 ) );
+      float roomPow = texture2D( uRoomLightMask, probeUv ).r;
+      vec3 wLunar = vec3( 0.022, 0.032, 0.054 ) * mix( 0.44, 1.0, wAoRich );
+      vec3 wNight = mix( wLunar, wNightRaw, roomPow );
+      vec3 wIrr = mix( wDay, wNight, uLmNightMix );
+      vec3 wIndirect = diffuseColor.rgb * wIrr * uLmWallStrength;
+      reflectedLight.indirectDiffuse = mix( reflectedLight.indirectDiffuse, wIndirect, wallLmW );
+      float wDirectScale = mix( mix( 0.34, 0.78, wAoRich ), mix( 0.16, 0.40, wAoRich ), uLmNightMix );
+      reflectedLight.directDiffuse *= mix( 1.0, wDirectScale, wallLmW );
+      reflectedLight.indirectSpecular *= mix( 1.0, mix( 0.42, 1.0, wAoRich ), wallLmW );
+      wallFootAo = mix( wallFootAo, 1.0, wallLmW * 0.72 );
+    }
+  }
+  reflectedLight.directDiffuse *= wallFootAo;
+  reflectedLight.indirectDiffuse *= wallFootAo;
+}`
+      : `
+#include <lights_fragment_end>
 {
   float aoT = smoothstep( 0.0, max( 0.02, uWallFootAoHeight ), max( 0.0, vWallFootWorldY ) );
   float aoCurve = aoT * aoT * ( 3.0 - 2.0 * aoT );
   float wallFootAo = mix( 1.0 - clamp( uWallFootAoStrength, 0.0, 0.6 ), 1.0, aoCurve );
   reflectedLight.directDiffuse *= wallFootAo;
   reflectedLight.indirectDiffuse *= wallFootAo;
-}`
-      )
+}`;
+
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', vertCommon)
+      .replace('#include <worldpos_vertex>', vertWorldPos);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', fragCommon)
+      .replace('#include <lights_fragment_end>', fragLightsEnd)
       .replace(
         '#include <opaque_fragment>',
         `float glass = 1.0 - smoothstep(0.4, 1.0, opacity);
@@ -245,6 +352,7 @@ export interface ArchitecturalPolishController {
   updateTheme: (theme: StudioTheme) => void;
   setWallMode: (mode: WallDisplayMode) => void;
   setMorphState: (wallScaleY: number, contactOpacityFactor: number) => void;
+  setCyclesLightmapBlend?: (blend: number) => void;
   syncVehicleShadow: (itemId: string, worldX: number, worldZ: number, rotationY: number, visible?: boolean) => void;
   getStats: () => ArchitecturalPolishStats;
   dispose: () => void;
@@ -320,11 +428,13 @@ export function createArchitecturalPolishController(
 
   let currentTheme: StudioTheme = initialTheme;
   let currentContactOpacityFactor = 1;
+  let currentLightmapBlend = 0;
 
   const applyThemeAndMorph = () => {
     const style = POLISH_THEME_STYLES[currentTheme];
     contactMat.uniforms.uShadowColor.value.setHex(style.shadowColor);
-    contactMat.uniforms.uGlobalOpacity.value = style.shadowOpacity * clamp(currentContactOpacityFactor, 0, 1);
+    const lmAtten = 1 - clamp(currentLightmapBlend, 0, 1) * 0.78;
+    contactMat.uniforms.uGlobalOpacity.value = style.shadowOpacity * clamp(currentContactOpacityFactor, 0, 1) * lmAtten;
     const contactsVisible = currentContactOpacityFactor > 0.01;
     contactShadowMesh.visible = contactsVisible;
     if (vehicleShadowMesh) vehicleShadowMesh.visible = contactsVisible;
@@ -341,6 +451,12 @@ export function createArchitecturalPolishController(
       const next = clamp(contactOpacityFactor, 0, 1);
       if (Math.abs(next - currentContactOpacityFactor) < 0.002) return;
       currentContactOpacityFactor = next;
+      applyThemeAndMorph();
+    },
+    setCyclesLightmapBlend(blend) {
+      const next = clamp(blend, 0, 1);
+      if (Math.abs(next - currentLightmapBlend) < 0.003) return;
+      currentLightmapBlend = next;
       applyThemeAndMorph();
     },
     syncVehicleShadow(itemId, worldX, worldZ, rotationY, visible = true) {

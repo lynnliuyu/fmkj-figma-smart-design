@@ -8,6 +8,10 @@ import {
   getWarmMicroCementWallTextures,
 } from '../smart/luxuryPbrMaterials';
 import { applyWallFootMicroAoShader } from './architecturalPolish';
+import {
+  attachFloorCyclesLightmapShader,
+  createCyclesLightmapSharedUniforms,
+} from './cyclesLightmapSystem';
 import type { StudioTheme, WhiteMaterialRole, WhiteModelMaterials } from './types';
 
 interface ThemePalette {
@@ -432,6 +436,11 @@ export function createWhiteModelMaterials(
     makeStd(color, roughness, metalness, { transparent: false, opacity: 1, depthWrite: true });
   const makeLine = (color: number, opacity: number) => new THREE.LineBasicMaterial({ color, transparent: true, opacity });
 
+  const {
+    uniforms: cyclesLightmapUniforms,
+    disposeFallbacks: disposeCyclesLightmapFallbacks,
+  } = createCyclesLightmapSharedUniforms();
+
   const wallMat = new THREE.MeshPhysicalMaterial({
     color: p.wallGlass, roughness: 0.2, metalness: 0.05,
     clearcoat: initialTheme === 'night' ? 0.22 : 0.72, clearcoatRoughness: 0.16,
@@ -439,7 +448,7 @@ export function createWhiteModelMaterials(
     transparent: true, opacity: initialTheme === 'night' ? 0.4 : 0.48, depthWrite: false,
     side: THREE.FrontSide, shadowSide: THREE.DoubleSide,
   });
-  const wallFootAoUniforms = applyWallFootMicroAoShader(wallMat);
+  const wallFootAoUniforms = applyWallFootMicroAoShader(wallMat, cyclesLightmapUniforms);
 
   const cabinetMat = makeCabinetMat(p.cabinet, 0.23);
   const cabinetKitchenMat = makeCabinetMat(p.cabinetKitchen, 0.24);
@@ -476,6 +485,9 @@ export function createWhiteModelMaterials(
   const floorMat = makeFloorMat(p.floor, 0.48, 0.02);
   const floorWoodMat = makeFloorMat(p.floorWood, 0.56, 0.01);
   const floorWetMat = makeFloorMat(p.floorWet, 0.66, 0.02);
+  attachFloorCyclesLightmapShader(floorMat, cyclesLightmapUniforms);
+  attachFloorCyclesLightmapShader(floorWoodMat, cyclesLightmapUniforms);
+  attachFloorCyclesLightmapShader(floorWetMat, cyclesLightmapUniforms);
   const floorGarageMat = makeFloorMat(p.floorGarage, 0.83, 0.04);
   const floorDeckMat = makeFloorMat(p.floorDeck, 0.64, 0.02);
   const floorPorchMat = makeFloorMat(p.floorPorch, 0.78, 0.03);
@@ -634,6 +646,7 @@ export function createWhiteModelMaterials(
   return {
     get: (role) => { ensureRoleTextures(role); return map[role]; },
     edgeLine, edgeLineSubtle, mepEdgeLine, clearanceLine, selectionMaterial,
+    cyclesLightmapUniforms,
     setTheme(theme) {
       currentTheme = theme;
       const next = PALETTES[theme];
@@ -653,6 +666,7 @@ export function createWhiteModelMaterials(
       applyTranslucentState();
     },
     dispose() {
+      disposeCyclesLightmapFallbacks();
       const finishes = doorFinishes.get(doorEntryMat);
       if (finishes) { Object.values(finishes).forEach((m) => m.dispose()); doorFinishes.delete(doorEntryMat); }
       new Set<THREE.Material>(Object.values(map)).forEach((m) => m.dispose());
