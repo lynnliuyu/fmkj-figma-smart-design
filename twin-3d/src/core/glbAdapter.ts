@@ -864,9 +864,6 @@ const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.from
   glbSpec('mirror_cabinet', 'ceramic', false, false, { materialMode: 'preserve' }),
   glbSpec('wall_boiler', 'ceramic', true, false),
   ...(['wardrobe', 'wardrobe_l_corner'] as const).map((id) => glbSpec(id, undefined, false, true, { materialMode: 'preserve' })),
-  glbSpec('outdoor_dining_table', 'warm_wood', false, true),
-  ...(['outdoor_armchair', 'outdoor_table_round', 'patio_lounge_chair'] as const).map((id) => glbSpec(id, 'warm_wood', true, true)),
-  glbSpec('courtyard_tree', 'foliage', true, false),
 ]);
 
 const BLENDER_5_FURNITURE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
@@ -935,6 +932,12 @@ export const BLENDER_PACK_EXTERNAL_GLB_OVERRIDES: Record<string, GlbAssetMapping
   externalBlenderPackGlbSpec('washer_dryer', false, true),
   externalBlenderPackGlbSpec('toilet_standard', true, false),
   externalBlenderPackGlbSpec('air_purifier', true, true),
+  // Issue #732: 5 大庭院与户外 DeepSeek 展厅级精模 Batch 8（外置按需加载，preserve 完整 PBR+AO，+Z 正向，y=0 贴地）
+  externalBlenderPackGlbSpec('outdoor_dining_table', false, true, { autoAlignLongAxis: true }),
+  externalBlenderPackGlbSpec('patio_lounge_chair', true, true),
+  externalBlenderPackGlbSpec('outdoor_table_round', true, true),
+  externalBlenderPackGlbSpec('outdoor_armchair', true, true),
+  externalBlenderPackGlbSpec('courtyard_tree', true, false, { doubleSided: true }),
 ]);
 
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {
