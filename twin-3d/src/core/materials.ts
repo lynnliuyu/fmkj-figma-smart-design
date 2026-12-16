@@ -493,6 +493,9 @@ export function createWhiteModelMaterials(
   const floorGarageMat = makeFloorMat(p.floorGarage, 0.83, 0.04);
   const floorDeckMat = makeFloorMat(p.floorDeck, 0.64, 0.02);
   const floorPorchMat = makeFloorMat(p.floorPorch, 0.78, 0.03);
+  attachFloorCyclesLightmapShader(floorGarageMat, cyclesLightmapUniforms);
+  attachFloorCyclesLightmapShader(floorDeckMat, cyclesLightmapUniforms);
+  attachFloorCyclesLightmapShader(floorPorchMat, cyclesLightmapUniforms);
   const lazyFloorConfigs: Partial<Record<WhiteMaterialRole, { idx: number; mat: THREE.MeshStandardMaterial; bumpScale: number; create: () => FloorPbrTextureSet | null }>> = {
     floor: { idx: 0, mat: floorMat, bumpScale: 0.008, create: () => cloneLuxuryPbrTextureSet(getWalnutWidePlankFloorTextures()) ?? getCachedFloorSet('largeSlab') },
     floorWood: { idx: 1, mat: floorWoodMat, bumpScale: 0.01, create: () => cloneLuxuryPbrTextureSet(getBedroomOakPlankFloorTextures()) ?? getCachedFloorSet('linearPlank') },

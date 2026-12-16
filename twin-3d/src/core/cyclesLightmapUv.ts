@@ -3,7 +3,7 @@ import { clamp, mm } from './geometryUtils';
 import type { WallGeometryInfo } from './placementSolver';
 import type { CompiledFloorPlan, WallSpec } from './types';
 
-export const CYCLES_LIGHTMAP_PLAN_IDS = new Set<string>(['reference_residence_110']);
+export const CYCLES_LIGHTMAP_PLAN_IDS = new Set<string>(['reference_residence_110', 'villa_garage_180']);
 export const LIGHTMAP_PUBLIC_PREFIX = '/models/lightmaps/' as const;
 /**
  * Cycles bake encodes linear diffuse irradiance / LIGHTMAP_IRRADIANCE_SCALE into sRGB WebP [0..1]
