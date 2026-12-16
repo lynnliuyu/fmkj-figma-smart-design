@@ -41,7 +41,7 @@ export const DEFAULT_STUDIO_VISUAL_CONFIG: StudioVisualConfig = {
     glbSpec('armchair', 'fabric_sofa', true, true),
     glbSpec('coffee_table_round_set', 'warm_wood', true, true),
     glbSpec('side_table_round', 'warm_wood', true, true),
-    glbSpec('dining_chair', 'fabric_sofa', true, true),
+    externalBlenderPackGlbSpec('dining_chair', true, true),
     glbSpec('bed_double', 'fabric_sofa', false, true),
     glbSpec('nightstand', 'warm_wood', true, true),
     glbSpec('desk_study', 'warm_wood', false, true),
