@@ -38,7 +38,7 @@ export const DEFAULT_STUDIO_VISUAL_CONFIG: StudioVisualConfig = {
   glbMaterialMode: 'luxury_dark',
   glbOverrides: Object.fromEntries([
     glbSpec('sofa_curved', 'fabric_sofa', false, true),
-    glbSpec('armchair', 'fabric_sofa', true, true),
+    externalBlenderPackGlbSpec('armchair', true, true),
     glbSpec('coffee_table_round_set', 'warm_wood', true, true),
     glbSpec('side_table_round', 'warm_wood', true, true),
     externalBlenderPackGlbSpec('dining_chair', true, true),

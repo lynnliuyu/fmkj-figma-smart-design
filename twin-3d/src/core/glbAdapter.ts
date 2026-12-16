@@ -860,13 +860,13 @@ const FINAL_APPLIANCE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fr
 const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
   glbSpec('car_sedan', undefined, true, true, { materialMode: 'preserve', doubleSided: false }),
   glbSpec('ev_charger_wallbox', 'brushed_metal', true, false),
-  ...(['bed_guest_minimal', 'bed_single'] as const).map((id) => glbSpec(id, 'fabric_sofa', false, true)),
+  glbSpec('bed_single', 'fabric_sofa', false, true),
   ...(['bed_bench', 'shoe_bench'] as const).map((id) => glbSpec(id, 'fabric_sofa', true, true)),
   ...(['bathtub', 'bathroom_vanity', 'double_vanity'] as const).map((id) => glbSpec(id, 'ceramic', false, true, { materialMode: 'preserve' })),
   glbSpec('mirror_cabinet', 'ceramic', false, false, { materialMode: 'preserve' }),
   glbSpec('wall_boiler', 'ceramic', true, false),
   ...(['wardrobe', 'wardrobe_l_corner'] as const).map((id) => glbSpec(id, undefined, false, true, { materialMode: 'preserve' })),
-  ...(['entry_cabinet', 'bookshelf', 'kitchen_island', 'outdoor_dining_table'] as const).map((id) => glbSpec(id, 'warm_wood', false, true)),
+  glbSpec('outdoor_dining_table', 'warm_wood', false, true),
   ...(['dining_table_round', 'tea_table', 'dressing_table', 'outdoor_armchair', 'outdoor_table_round', 'patio_lounge_chair'] as const).map((id) => glbSpec(id, 'warm_wood', true, true)),
   glbSpec('bar_stool', 'brushed_metal', true, true),
   glbSpec('courtyard_tree', 'foliage', true, false),
@@ -908,6 +908,12 @@ export const BLENDER_PACK_EXTERNAL_GLB_OVERRIDES: Record<string, GlbAssetMapping
   externalBlenderPackGlbSpec('floor_lamp', true, true),
   // Issue #713: 旗舰倒装吸顶摄像头 DeepSeek v2（顶盘 y=0.000 贴顶，2 DC，preserve 原生 PBR+AO+Optical_Lens_Glass Clearcoat）
   externalBlenderPackGlbSpec('smart_camera', true, false),
+  // Issue #714: 5 大核心家具 DeepSeek 展厅级精模 Batch 3（外置按需加载，preserve 完整 PBR+AO+Warm_Glow）
+  externalBlenderPackGlbSpec('armchair', true, true),
+  externalBlenderPackGlbSpec('bed_guest_minimal', false, true),
+  externalBlenderPackGlbSpec('entry_cabinet', false, true),
+  externalBlenderPackGlbSpec('kitchen_island', false, true),
+  externalBlenderPackGlbSpec('bookshelf', false, true),
 ]);
 
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {
