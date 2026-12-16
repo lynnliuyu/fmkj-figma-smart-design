@@ -97,6 +97,12 @@ const FOOTPRINT_TABLE: Partial<Record<SupportedTwin3dFurnitureAssetId, Footprint
   shared_long_desk: [2600, 720, 1800, 580, 3800, 1000],
   glass_display_cabinet: [1200, 420, 750, 320, 2400, 620, 1],
   balcony_planter_strip: [3200, 450, 1200, 320, 6000, 750, 1],
+  // Issue #700: 5 款按需外置高频房间实体精模平面尺度与区间护栏
+  water_bar_island: [1600, 900, 1100, 650, 2600, 1200],
+  laundry_sink_cabinet: [1000, 600, 700, 480, 1600, 720, 1],
+  oven_tall_cabinet: [650, 600, 580, 560, 900, 680, 1],
+  bathroom_heater_ceiling: [600, 300, 450, 260, 800, 400],
+  smart_drying_rack: [1300, 320, 1000, 260, 2200, 460],
 }
 
 /**

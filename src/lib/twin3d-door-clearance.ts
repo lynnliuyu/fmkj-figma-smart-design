@@ -48,6 +48,8 @@ const WALL_BACKED_STORAGE_ASSETS = new Set<string>([
   'kitchen_sink_cabinet',
   'kitchen_stove_cabinet',
   'kitchen_tall_cabinet',
+  'oven_tall_cabinet',
+  'laundry_sink_cabinet',
   'fridge_double',
   'washer_dryer',
   'bathroom_vanity',
@@ -63,6 +65,8 @@ const EXEMPT_ASSETS = new Set<string>([
   'ac_wall_indoor',
   'wall_boiler',
   'range_hood',
+  'bathroom_heater_ceiling',
+  'smart_drying_rack',
   'elevator_door',
   'car_sedan',
 ])

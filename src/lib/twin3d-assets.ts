@@ -122,6 +122,61 @@ export const TWIN3D_BLENDER_FURNITURE_SPECS: Readonly<
   },
 }
 
+/** Issue #700: 按需外置目录 `/models/blender-pack/*.glb` 中开放给 AI 3D 识图直接选用的 5 款高频房间实体。 */
+export const TWIN3D_EXTERNAL_BLENDER_PACK_ROOM_IDS = [
+  'water_bar_island',
+  'laundry_sink_cabinet',
+  'oven_tall_cabinet',
+  'bathroom_heater_ceiling',
+  'smart_drying_rack',
+] as const
+
+export type Twin3dExternalBlenderPackRoomId = (typeof TWIN3D_EXTERNAL_BLENDER_PACK_ROOM_IDS)[number]
+
+/** 5 款外置高频房间实体精模的真实物理尺寸（mm）与安装方式。 */
+export const TWIN3D_EXTERNAL_BLENDER_PACK_SPECS: Readonly<
+  Record<
+    Twin3dExternalBlenderPackRoomId,
+    {
+      nameZh: string
+      defaultCategory: 'dining' | 'balcony' | 'kitchen' | 'bathroom'
+      placementMode: 'freestanding' | 'wall_backed' | 'ceiling'
+      sizeMm: { width: number; depth: number; height: number }
+    }
+  >
+> = {
+  water_bar_island: {
+    nameZh: '爵士白岩板水吧岛台',
+    defaultCategory: 'dining',
+    placementMode: 'freestanding',
+    sizeMm: { width: 1600, depth: 900, height: 1109 },
+  },
+  laundry_sink_cabinet: {
+    nameZh: '家政间一体陶瓷洗衣盆台柜',
+    defaultCategory: 'balcony',
+    placementMode: 'wall_backed',
+    sizeMm: { width: 1000, depth: 600, height: 1198 },
+  },
+  oven_tall_cabinet: {
+    nameZh: '深灰高光嵌入式双联蒸烤箱高柜',
+    defaultCategory: 'kitchen',
+    placementMode: 'wall_backed',
+    sizeMm: { width: 650, depth: 600, height: 2300 },
+  },
+  bathroom_heater_ceiling: {
+    nameZh: '极简超薄蜂窝吊顶风暖浴霸',
+    defaultCategory: 'bathroom',
+    placementMode: 'ceiling',
+    sizeMm: { width: 600, depth: 300, height: 80 },
+  },
+  smart_drying_rack: {
+    nameZh: '全隐藏嵌入式极简电动智能晾衣机',
+    defaultCategory: 'balcony',
+    placementMode: 'ceiling',
+    sizeMm: { width: 1300, depth: 320, height: 120 },
+  },
+}
+
 /** 按卧室角色差异化分配的 4 款收集床型精模。 */
 export const TWIN3D_BED_ASSET_IDS = [
   'bed_master_king',
@@ -162,12 +217,14 @@ export const TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS = [
 ] as const
 
 /**
- * `public/twin-3d` 实际支持的非 MEP 纯白模家具与硬装/庭院资产 ID 白名单（52 件基础收集 GLB + 5 件 160㎡ 大平层高定精模 GLB + 25 件程序化建筑/橱柜/庭院/大平层构件 = 82 件）。
- * 普通强弱电设备点位由 `pointMap` 单源投影。白模可包含图纸可见的独立家电实体与庭院景观构件。
+ * `public/twin-3d` 与外置 `public/models/blender-pack` 实际支持的非 MEP 家具与高频房间实体白名单
+ * （52 件基础收集 GLB + 5 件 160㎡ 大平层高定精模 GLB + 5 件外置按需房间实体 GLB + 25 件程序化建筑/橱柜/庭院/大平层构件 = 87 件）。
+ * 普通强弱电设备点位由 `pointMap` 单源投影。白模可包含图纸可见的独立家电实体、卫浴吊顶浴霸、阳台晾衣机与庭院景观构件。
  */
 export const SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS = [
   ...TWIN3D_GLB_FURNISHING_IDS,
   ...TWIN3D_BLENDER_FURNITURE_GLB_IDS,
+  ...TWIN3D_EXTERNAL_BLENDER_PACK_ROOM_IDS,
   ...TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS,
 ] as const
 
@@ -282,7 +339,7 @@ export function resolveTwin3dOpeningType(raw: unknown): Twin3dOpeningSpec['type'
 }
 
 const MEP_EXCLUDE_RE =
-  /(?:switch|dimmer|panel|sensor|gateway|hub|speaker|camera|lock|ap_node|wifi|router|curtain_motor|bath_heater|downlight|spotlight|strip_light|linear_light|pendant_light|ev[_ -]?charger|ev_charger_wallbox|car[_ -]?charger|wallbox|cargador|开关|筒灯|射灯|吊灯|灯带|传感器|网关|浴霸|音箱|门锁|路由器|面板|充电桩)/i
+  /(?:switch|dimmer|panel|sensor|gateway|hub|speaker|camera|lock|ap_node|wifi|router|curtain_motor|downlight|spotlight|strip_light|linear_light|pendant_light|ev[_ -]?charger|ev_charger_wallbox|car[_ -]?charger|wallbox|cargador|开关|筒灯|射灯|吊灯|灯带|传感器|网关|音箱|门锁|路由器|面板|充电桩)/i
 
 const FURNITURE_ASSET_ID_ALIASES = expandAliasMap<SupportedTwin3dFurnitureAssetId>({
   // 床型别名（严禁静默丢床）
@@ -322,6 +379,17 @@ const FURNITURE_ASSET_ID_ALIASES = expandAliasMap<SupportedTwin3dFurnitureAssetI
     'display_cabinet showcase_cabinet glass_showcase glass_showcase_cabinet wine_display_cabinet wine_cabinet figurine_cabinet 手办展示柜 发光玻璃酒柜 发光玻璃酒柜高柜 黑玻展示高柜 铝框黑玻展示柜 玻璃展示高柜 玻璃酒柜 展示高柜',
   balcony_planter_strip:
     'balcony_planter balcony_flower_box linear_planter planter_strip planter_trough 阳台整排绿植花池 阳台绿植花池 阳台花池 阳台花槽 南向阳台花池 连续石材花池 绿植花槽',
+  // Issue #700: 5 款外置按需高频房间实体确定性别名
+  water_bar_island:
+    'water_bar beverage_island tea_bar_island tea_bar water_bar_counter 水吧岛台 水吧台 茶水岛台 西厨水吧 净饮水吧台 爵士白岩板水吧岛台',
+  laundry_sink_cabinet:
+    'laundry_sink laundry_basin utility_sink utility_sink_cabinet laundry_cabinet 洗衣盆柜 家政洗衣盆 陶瓷洗衣盆 洗衣台柜 阳台洗衣柜 搓衣盆柜 家政台盆',
+  oven_tall_cabinet:
+    'steam_oven_cabinet double_oven_cabinet oven_cabinet appliance_tall_cabinet 蒸烤箱高柜 烤箱高柜 嵌入式蒸烤箱 双联蒸烤箱 厨电高柜 厨房电器高柜',
+  bathroom_heater_ceiling:
+    'bathroom_heater bath_heater ceiling_heater yuba 风暖浴霸 吊顶浴霸 蜂窝浴霸 智能浴霸 卫生间浴霸 浴霸',
+  smart_drying_rack:
+    'electric_drying_rack ceiling_drying_rack drying_rack clothes_drying_rack 电动晾衣机 智能晾衣机 隐藏晾衣架 嵌入式晾衣机 电动晾衣架 阳台晾衣机 晾衣机 晾衣架',
   // 大平层高频建筑构件：私梯门 / 衣帽间玻璃首饰中岛 / 多功能房圆弧长桌（Issue #648）
   elevator_door:
     'elevator private_elevator private_lift lift_door elevator_portal elevator_entrance 电梯门 私梯入户 私梯门 入户电梯 入户电梯门 电梯厅门 双开电梯门',
@@ -385,6 +453,27 @@ const FURNITURE_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, SupportedTwin3dFu
   [
     /(?:balcony[_\s-]*planter[_\s-]*strip|balcony[_\s-]*(?:planter|flower[_\s-]*box)|linear[_\s-]*planter|planter[_\s-]*(?:strip|trough)|阳台(?:整排|连续|石材)?(?:绿植)?花[池槽]|南向阳台(?:连续)?(?:石材)?(?:绿植)?花[池槽]|连续石材(?:绿植)?花池|整排绿植花[池槽])/iu,
     'balcony_planter_strip',
+  ],
+  // Issue #700: 5 款外置按需高频房间实体优先匹配（早于通用岛台/台盆/高柜/洗衣机规则；注意“水吧岛台餐桌”仍归 island_dining_combo）
+  [
+    /(?:water[_\s-]*bar[_\s-]*island|beverage[_\s-]*island|tea[_\s-]*bar[_\s-]*island|water[_\s-]*bar(?:[_\s-]*counter)?|(?:爵士白岩板|西厨|净饮|茶水)?水吧(?:岛)?台(?!餐桌)|茶水岛台)/iu,
+    'water_bar_island',
+  ],
+  [
+    /(?:laundry[_\s-]*sink(?:[_\s-]*cabinet)?|utility[_\s-]*sink(?:[_\s-]*cabinet)?|laundry[_\s-]*basin|(?:家政间?)?(?:一体)?(?:陶瓷)?洗衣盆(?:台?柜)?|搓衣盆(?:柜)?|洗衣台柜|阳台洗衣柜|家政台盆)/iu,
+    'laundry_sink_cabinet',
+  ],
+  [
+    /(?:oven[_\s-]*tall[_\s-]*cabinet|steam[_\s-]*oven[_\s-]*cabinet|double[_\s-]*oven[_\s-]*cabinet|appliance[_\s-]*tall[_\s-]*cabinet|(?:嵌入式)?(?:双联)?蒸?烤箱高柜|嵌入式双联蒸烤箱|厨电高柜|厨房电器高柜)/iu,
+    'oven_tall_cabinet',
+  ],
+  [
+    /(?:bathroom[_\s-]*heater(?:[_\s-]*ceiling)?|bath[_\s-]*heater|ceiling[_\s-]*heater|(?:蜂窝|吊顶|智能|卫生间)?风暖浴霸|吊顶浴霸|智能浴霸|浴霸)/iu,
+    'bathroom_heater_ceiling',
+  ],
+  [
+    /(?:smart[_\s-]*drying[_\s-]*rack|electric[_\s-]*drying[_\s-]*rack|ceiling[_\s-]*drying[_\s-]*rack|clothes[_\s-]*drying[_\s-]*rack|(?:全隐藏|嵌入式|阳台)?(?:电动|智能)?晾衣[机架])/iu,
+    'smart_drying_rack',
   ],
   // 泳池、双车库门与庭院专项（Issue #591 / #592）
   [/(?:swimming[_\s-]*pool|\bpool\b|piscina|游泳池|泳池|戏水池)/iu, 'swimming_pool'],
@@ -536,7 +625,7 @@ const FURNITURE_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, SupportedTwin3dFu
 ]
 
 const FURNITURE_MEP_SAFE_NOUN_RE =
-  /(?:cabinet|console|vanity|table|chair|bed|sofa|pool|umbrella|column|planter|stone|elevator|lift|island|screen|partition|bay[_\s-]*window|showcase|display|desk|garden[_\s-]*light|landscape[_\s-]*light|pathway[_\s-]*light|bollard[_\s-]*light|lawn[_\s-]*light|courtyard[_\s-]*light|floor[_\s-]*lamp|柜|桌|床|沙发|泳池|伞|柱|花坛|花池|花槽|汀步|电梯|私梯|餐岛|中岛|岛台|首饰|屏风|隔断|飘窗|手办|酒柜|庭院灯|景观灯|草坪灯|落地灯)/i
+  /(?:cabinet|console|vanity|table|chair|bed|sofa|pool|umbrella|column|planter|stone|elevator|lift|island|screen|partition|bay[_\s-]*window|showcase|display|desk|drying[_\s-]*rack|bathroom[_\s-]*heater|garden[_\s-]*light|landscape[_\s-]*light|pathway[_\s-]*light|bollard[_\s-]*light|lawn[_\s-]*light|courtyard[_\s-]*light|floor[_\s-]*lamp|柜|桌|床|沙发|泳池|伞|柱|花坛|花池|花槽|汀步|电梯|私梯|餐岛|中岛|岛台|首饰|屏风|隔断|飘窗|手办|酒柜|水吧|洗衣盆|蒸烤箱|浴霸|晾衣机|晾衣架|庭院灯|景观灯|草坪灯|落地灯)/i
 
 export const SCREEN_PARTITION_LABEL_RE =
   /(?:screen[_\s-]*partition|fluted[_\s-]*glass[_\s-]*(?:screen|partition)|(?:entry|art|glass)[_\s-]*screen|长虹玻璃(?:艺术)?(?:屏风|隔断)|玄关(?:艺术)?(?:屏风|隔断)|透光(?:玻璃)?屏风|艺术屏风)/iu
@@ -565,6 +654,15 @@ export const ACTIVITY_TABLE_LABEL_RE =
 export const STUDY_DESK_LABEL_RE =
   /(?:study[_\s-]*desk|writing[_\s-]*table|\bdesk\b|书桌|写字台|电脑桌|办公桌)/iu
 
+export const WATER_BAR_ISLAND_LABEL_RE =
+  /(?:water[_\s-]*bar[_\s-]*island|beverage[_\s-]*island|tea[_\s-]*bar[_\s-]*island|(?:爵士白岩板|西厨|净饮|茶水)?水吧(?:岛)?台(?!餐桌)|茶水岛台)/iu
+
+export const LAUNDRY_SINK_CABINET_LABEL_RE =
+  /(?:laundry[_\s-]*sink(?:[_\s-]*cabinet)?|utility[_\s-]*sink(?:[_\s-]*cabinet)?|(?:家政间?)?(?:一体)?(?:陶瓷)?洗衣盆(?:台?柜)?|搓衣盆(?:柜)?|洗衣台柜|阳台洗衣柜|家政台盆)/iu
+
+export const OVEN_TALL_CABINET_LABEL_RE =
+  /(?:oven[_\s-]*tall[_\s-]*cabinet|steam[_\s-]*oven[_\s-]*cabinet|double[_\s-]*oven[_\s-]*cabinet|(?:嵌入式)?(?:双联)?蒸?烤箱高柜|嵌入式双联蒸烤箱|厨电高柜|厨房电器高柜)/iu
+
 const REFINEMENT_RULES: ReadonlyArray<
   readonly [readonly SupportedTwin3dFurnitureAssetId[], RegExp, SupportedTwin3dFurnitureAssetId]
 > = [
@@ -572,6 +670,17 @@ const REFINEMENT_RULES: ReadonlyArray<
     ['dining_table', 'dining_table_round', 'kitchen_island'],
     ISLAND_DINING_LABEL_RE,
     'island_dining_combo',
+  ],
+  [['kitchen_island', 'sideboard', 'dining_table'], WATER_BAR_ISLAND_LABEL_RE, 'water_bar_island'],
+  [
+    ['bathroom_vanity', 'kitchen_sink_cabinet', 'washer_dryer', 'pantry_shelving'],
+    LAUNDRY_SINK_CABINET_LABEL_RE,
+    'laundry_sink_cabinet',
+  ],
+  [
+    ['kitchen_tall_cabinet', 'kitchen_base_cabinet', 'fridge_double', 'sideboard'],
+    OVEN_TALL_CABINET_LABEL_RE,
+    'oven_tall_cabinet',
   ],
   [['kitchen_island', 'sideboard', 'entry_cabinet'], CLOSET_ISLAND_LABEL_RE, 'closet_island'],
   [['entry_cabinet', 'art_pedestal'], SCREEN_PARTITION_LABEL_RE, 'screen_partition'],

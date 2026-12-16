@@ -1159,8 +1159,8 @@ describe('twin3d-credits & twin3d-vision', () => {
       'dressing_table',
     ] as const
 
-    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(82)
-    expect(new Set(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).size).toBe(82)
+    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(87)
+    expect(new Set(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).size).toBe(87)
     for (const id of [...new16Ids, 'bed_master_king', 'bed_guest_minimal']) {
       expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toContain(id)
       expect(resolveTwin3dFurnitureAssetId({ assetId: id })).toBe(id)
