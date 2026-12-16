@@ -4,6 +4,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DEFAULT_STUDIO_VISUAL_CONFIG, EXTERNAL_BLENDER_PACK_URL_PREFIX, externalBlenderPackGlbSpec, glbSpec } from './assetCatalogConfig';
 export { EXTERNAL_BLENDER_PACK_URL_PREFIX };
+export { MEP_GLB_ASSET_OVERRIDES, type MepGlbAssetMapping } from './mepGlbInstancer';
 import { addEdgeLines, mm } from './geometryUtils';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from './meshMerge';
 import type { DimensionsMm, PivotY, PivotZ, WhiteMaterialRole, WhiteModelMaterials } from './types';
@@ -459,6 +460,32 @@ async function loadRawGlbScene(url: string, onProgress?: (loadedBytes: number, t
   });
 }
 
+export async function loadCachedRawGlbPrototype(
+  url: string,
+  onProgress?: (loadedBytes: number, totalBytes: number) => void,
+  options?: { skipProtoMerge?: boolean }
+): Promise<THREE.Group> {
+  let cached = glbCache.get(url);
+  if (!cached) {
+    cached = loadRawGlbScene(url, onProgress)
+      .then((sceneGroup) => {
+        if (!options?.skipProtoMerge && !SKIP_PROTO_MERGE_URLS.has(url)) {
+          mergeGroupMeshesByMaterial(sceneGroup, { disposeOriginals: true });
+        }
+        loadedGlbUrlSet.add(url);
+        failedGlbUrlSet.delete(url);
+        return sceneGroup;
+      })
+      .catch((err) => {
+        failedGlbUrlSet.add(url);
+        glbCache.delete(url);
+        throw err;
+      });
+    glbCache.set(url, cached);
+  }
+  return cached;
+}
+
 export async function loadNormalizedGlbAsset(
   mapping: GlbAssetMapping,
   targetSize: DimensionsMm,
@@ -467,22 +494,7 @@ export async function loadNormalizedGlbAsset(
   materials: WhiteModelMaterials,
   options?: GlbLoadOptions
 ): Promise<THREE.Group> {
-  let cached = glbCache.get(mapping.url);
-  if (!cached) {
-    cached = loadRawGlbScene(mapping.url, options?.onProgress)
-      .then((sceneGroup) => {
-        if (!SKIP_PROTO_MERGE_URLS.has(mapping.url)) mergeGroupMeshesByMaterial(sceneGroup, { disposeOriginals: true });
-        loadedGlbUrlSet.add(mapping.url);
-        failedGlbUrlSet.delete(mapping.url);
-        return sceneGroup;
-      })
-      .catch((err) => {
-        failedGlbUrlSet.add(mapping.url);
-        glbCache.delete(mapping.url);
-        throw err;
-      });
-    glbCache.set(mapping.url, cached);
-  }
+  const cached = loadCachedRawGlbPrototype(mapping.url, options?.onProgress);
 
   const clone = (await cached).clone(true);
   if (mapping.sourceForwardRotationDeg) {

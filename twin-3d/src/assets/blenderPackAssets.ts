@@ -139,8 +139,8 @@ export const BLENDER_PACK_CATALOG_ASSETS: AssetDefinition[] = [
 ];
 
 /**
- * 硬件精模展台已收录、同时需被 AI 3D 识图卫浴场景直接实例化的吊顶设备定义（通过 registry.ts `getAssetDefinition` 可查询，
- * 不重复计入「全屋模型总库 (135)」，确保硬件 14 款与总库 135 款精准对应 19 款新增精模）。
+ * 硬件精模展台已收录、同时需被真实项目 MEP / AI 3D 识图场景直接实例化的设备定义（通过 registry.ts `getAssetDefinition` 可查询，
+ * 不重复计入「全屋模型总库 (135)」，确保硬件 14 款与总库 135 款精准对应）。
  */
 export const BLENDER_PACK_SCENE_HARDWARE_ASSETS: AssetDefinition[] = [
   defineAsset('bathroom_heater_ceiling', '极简超薄蜂窝吊顶风暖浴霸', 'Ultra-Slim Honeycomb Ceiling Bathroom Heater', 'bathroom',
@@ -148,4 +148,16 @@ export const BLENDER_PACK_SCENE_HARDWARE_ASSETS: AssetDefinition[] = [
     ['风暖浴霸', '吊顶浴霸', '蜂窝浴霸', '智能浴霸', '卫生间浴霸', '浴室取暖器', 'bathroom heater ceiling', 'bathroom heater', 'ceiling heater'],
     '4000K 蜂窝大板柔光面 + 线性风暖摆叶 + 黑晶玻璃微光温度数显（外置按需 Draco GLB）。',
     (ctx) => buildCeilingFixtureFallback(ctx, true), { mountType: 'ceiling', pivotY: 'top', pivotZ: 'center' }),
+
+  defineAsset('smart_rail_socket', '1 米极简枪灰阳极铝电力轨道插座', '1m Gunmetal Anodized Aluminum Power Rail Socket', 'mep',
+    [[1000, 22, 86], [500, 18, 76], [1600, 32, 100]],
+    ['轨道插座', '电力轨道', '厨房轨道插座', '智能轨道插座', 'smart rail socket', 'rail socket', 'power track'],
+    '拉丝枪灰阳极铝轨道 + 3 只旋转五孔/USB-C 适配器与冰蓝安全环（外置按需 Draco GLB）。',
+    (ctx) => buildWallPanelFallback(ctx, 'metal'), { mountType: 'wall', pivotY: 'center', pivotZ: 'back', defaultElevationMm: 1150, ignoreFloorCollision: true }),
+
+  defineAsset('ceiling_bgm_speaker', '无边框磁吸全屋背景音乐吸顶喇叭', 'Frameless Magnetic Ceiling BGM Speaker', 'mep',
+    [[200, 200, 80], [150, 150, 60], [260, 260, 110]],
+    ['吸顶喇叭', '背景音乐喇叭', '吸顶音响', '全屋BGM', 'ceiling bgm speaker', 'ceiling speaker', 'bgm speaker'],
+    '超微孔金属磁吸面网 + 窄倒角白环 + 隐藏式声学背筒（外置按需 Draco GLB）。',
+    (ctx) => buildCeilingFixtureFallback(ctx, false), { mountType: 'ceiling', pivotY: 'top', pivotZ: 'center', ignoreFloorCollision: true }),
 ];
