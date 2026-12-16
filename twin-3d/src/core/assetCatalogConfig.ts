@@ -37,9 +37,9 @@ export const externalBlenderPackGlbSpec = (
 export const DEFAULT_STUDIO_VISUAL_CONFIG: StudioVisualConfig = {
   glbMaterialMode: 'luxury_dark',
   glbOverrides: Object.fromEntries([
-    glbSpec('sofa_curved', 'fabric_sofa', false, true),
+    externalBlenderPackGlbSpec('sofa_curved', false, true),
     externalBlenderPackGlbSpec('armchair', true, true),
-    glbSpec('coffee_table_round_set', 'warm_wood', true, true),
+    externalBlenderPackGlbSpec('coffee_table_round_set', true, true),
     externalBlenderPackGlbSpec('side_table_round', true, true),
     externalBlenderPackGlbSpec('dining_chair', true, true),
     externalBlenderPackGlbSpec('bed_double', false, true),
@@ -47,7 +47,7 @@ export const DEFAULT_STUDIO_VISUAL_CONFIG: StudioVisualConfig = {
     externalBlenderPackGlbSpec('desk_study', false, true),
     externalBlenderPackGlbSpec('office_chair', true, true),
     externalBlenderPackGlbSpec('potted_plant', true, false),
-    glbSpec('indoor_planter', 'foliage', true, false),
+    externalBlenderPackGlbSpec('indoor_planter', true, false, { doubleSided: true }),
     glbSpec('art_pedestal', 'ceramic', true, false),
     externalBlenderPackGlbSpec('fridge_double', false, true),
     glbSpec('range_hood', 'appliance_glass', true, false),
