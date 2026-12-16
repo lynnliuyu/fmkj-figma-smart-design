@@ -102,6 +102,17 @@ export function isTrustedTwinMessageEvent(
   return true
 }
 
+/** 探测浏览器是否支持 WebGL2 上下文（供首页与分享页 3D 舞台共用），探测后主动释放上下文避免配额泄漏。 */
+export function supportsWebGL(): boolean {
+  try {
+    const context = document.createElement('canvas').getContext('webgl2')
+    context?.getExtension('WEBGL_lose_context')?.loseContext()
+    return Boolean(context)
+  } catch {
+    return false
+  }
+}
+
 export type Twin3dProjectSource = {
   id: string | number
   name: string

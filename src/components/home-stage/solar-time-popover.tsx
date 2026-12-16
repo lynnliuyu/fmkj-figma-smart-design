@@ -34,8 +34,6 @@ export const STANDARD_SCENE_OPTIONS = STANDARD_TWIN3D_SCENES.map((scene) => ({
   icon: SCENE_ICONS[scene.iconKey],
 }))
 
-export type StandardSceneOption = (typeof STANDARD_SCENE_OPTIONS)[number]
-
 export const SOLAR_MARKS = [
   { value: 6, label: '06:00' },
   { value: 12, label: '12:00' },

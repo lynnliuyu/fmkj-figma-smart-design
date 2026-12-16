@@ -19,11 +19,12 @@ const mocks = vi.hoisted(() => ({
   getPayloadClient: vi.fn(),
   cookieStore: new Map<string, string>(),
   cookieSetCalls: [] as Array<{ name: string; value: string; options: Record<string, unknown> }>,
+  requestHeaders: new Headers({ host: 'fmkj.top', 'x-forwarded-proto': 'https' }),
 }))
 
 vi.mock('@/lib/payload', () => ({ getPayloadClient: mocks.getPayloadClient }))
 vi.mock('next/headers', () => ({
-  headers: async () => new Headers({ host: 'fmkj.top', 'x-forwarded-proto': 'https' }),
+  headers: async () => mocks.requestHeaders,
   cookies: async () => ({
     get: (name: string) => {
       const value = mocks.cookieStore.get(name)
@@ -110,6 +111,7 @@ beforeEach(() => {
   mocks.getPayloadClient.mockReset()
   mocks.cookieStore.clear()
   mocks.cookieSetCalls = []
+  mocks.requestHeaders = new Headers({ host: 'fmkj.top', 'x-forwarded-proto': 'https' })
 })
 
 describe('Share & Auth 性质测试：脱敏零泄露、鉴权阻断、HMAC 无碰撞与 URL/路径穿越拦截 (#649)', () => {
@@ -269,6 +271,24 @@ describe('Share & Auth 性质测试：脱敏零泄露、鉴权阻断、HMAC 无�
     mocks.cookieSetCalls = []
     await setShareUnlockedCookie('   ', 'somehash')
     expect(mocks.cookieSetCalls).toHaveLength(0)
+
+    // Host 严格匹配本机 localhost/127.0.0.1：localhost.evil.com 不得将 HTTPS Cookie 降级为 secure: false
+    const prevPublicUrl = process.env.PUBLIC_URL
+    try {
+      process.env.PUBLIC_URL = 'https://fmkj.top'
+      mocks.requestHeaders = new Headers({ host: 'localhost.evil.com' })
+      mocks.cookieSetCalls = []
+      await setShareUnlockedCookie('validShareToken12345678', 'hash-1')
+      expect(mocks.cookieSetCalls.at(-1)?.options.secure).toBe(true)
+
+      mocks.requestHeaders = new Headers({ host: 'localhost:3000' })
+      mocks.cookieSetCalls = []
+      await setShareUnlockedCookie('validShareToken12345678', 'hash-1')
+      expect(mocks.cookieSetCalls.at(-1)?.options.secure).toBe(false)
+    } finally {
+      if (prevPublicUrl === undefined) delete process.env.PUBLIC_URL
+      else process.env.PUBLIC_URL = prevPublicUrl
+    }
   })
 
   it('性质 4（≥250 组）：extractMediaFilenameFromUrl / extractDemoPlanFilename / toShareBackdropUrl 100% 阻断路径穿越、URL 编码穿越、CRLF 控制字符与危险协议注入', () => {
@@ -296,6 +316,11 @@ describe('Share & Auth 性质测试：脱敏零泄露、鉴权阻断、HMAC 无�
       '/api/media/file/..',
       '/api/media/file/.',
       '/api/media/file/%2e%2e/secret.png',
+      '/api/media/file/%252e%252e%252fsecret.png',
+      '/api/media/file/%25252e%25252e%25252fsecret.png',
+      '/api/media/file/%252525252e%252525252e.png',
+      '/api/media/file/foo%2500bar.png',
+      '/api/media/file/foo%250d%250abar.png',
       '/api/media/file/..%2f..%2fetc%2fpasswd',
       '/api/media/file/foo%5cbar.png',
       '/api/media/file/foo%00bar.png',
@@ -306,6 +331,7 @@ describe('Share & Auth 性质测试：脱敏零泄露、鉴权阻断、HMAC 无�
       '/demo-plans/.',
       '/demo-plans/../secret.png',
       '/demo-plans/%2e%2e%2fsecret.png',
+      '/demo-plans/%252e%252e%252fsecret.png',
       '/demo-plans/%2e%2e/secret.png',
       '/demo-plans/a%00.png',
       '/demo-plans/a%0d%0ab.png',

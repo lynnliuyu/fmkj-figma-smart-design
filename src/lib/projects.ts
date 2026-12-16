@@ -22,7 +22,6 @@ export const PROJECT_NAV_SECTIONS = [
   { key: 'quotes', label: '报价', segment: 'quotes' },
   { key: 'info', label: '项目信息', segment: null },
 ] as const
-export type ProjectNavSectionKey = (typeof PROJECT_NAV_SECTIONS)[number]['key']
 
 export const sectionHref = (projectId: string, key: ProjectSectionKey) => {
   const section = PROJECT_SECTIONS.find((s) => s.key === key)!
@@ -34,7 +33,6 @@ export const PROJECT_STATUSES = [
   { value: 'active', label: '进行中' },
   { value: 'archived', label: '已归档' },
 ] as const
-export type ProjectStatus = (typeof PROJECT_STATUSES)[number]['value']
 
 export const PROJECT_PLATFORMS = [
   '米家',

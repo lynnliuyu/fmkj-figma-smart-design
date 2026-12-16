@@ -32,16 +32,11 @@ import {
 } from '@/lib/desktop-release-shared'
 
 import { TIMES, formatSolarHour, resolveSolarPeriod, type SolarTimePreset } from './solar-time'
-import {
-  SolarTimePopover,
-  STANDARD_SCENE_OPTIONS,
-  type StandardSceneOption,
-} from './solar-time-popover'
+import { SolarTimePopover, STANDARD_SCENE_OPTIONS } from './solar-time-popover'
 import { HOME_DEMOS, type HomeDemoId } from './villa-stage-data'
 
 export { TIMES }
 export const SCENES = STANDARD_SCENE_OPTIONS
-export type SceneOption = StandardSceneOption
 
 export const WEATHER = [
   { id: 'clear', label: '晴', detail: '澄澈天光 · 物理日影清晰投射', icon: Sun },

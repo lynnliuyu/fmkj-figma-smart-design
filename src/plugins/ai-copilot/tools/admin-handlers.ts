@@ -488,6 +488,3 @@ export const adminToolHandlers: Record<string, AiToolHandler> = {
     }
   },
 }
-
-// 让 ToolContext 的类型参与编译检查（handler 签名由 Record 统一约束）。
-export type AdminToolContext = ToolContext

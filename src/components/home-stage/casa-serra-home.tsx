@@ -13,11 +13,12 @@ import {
   type Twin3dIframeHandle,
 } from '@/components/twin-3d/Twin3dIframeViewport'
 import type { DesktopReleaseManifest } from '@/lib/desktop-release-shared'
-import type {
-  Twin3dOutboundDeviceToggled,
-  Twin3dOutboundFirstPersonTourState,
-  Twin3dOutboundLoadingProgress,
-  Twin3dOutboundPointSelected,
+import {
+  supportsWebGL,
+  type Twin3dOutboundDeviceToggled,
+  type Twin3dOutboundFirstPersonTourState,
+  type Twin3dOutboundLoadingProgress,
+  type Twin3dOutboundPointSelected,
 } from '@/lib/twin3d-payload'
 
 import {
@@ -95,16 +96,6 @@ export interface CasaSerraHomeProps {
   initialDemo?: HomeDemoId
   desktopAllowed: boolean
   desktopReleases: DesktopReleaseManifest
-}
-
-function supportsWebGL() {
-  try {
-    const context = document.createElement('canvas').getContext('webgl2')
-    context?.getExtension('WEBGL_lose_context')?.loseContext()
-    return Boolean(context)
-  } catch {
-    return false
-  }
 }
 
 function demoLabelFor(demo: HomeDemoId): string {

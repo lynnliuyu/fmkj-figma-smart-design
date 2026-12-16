@@ -1,5 +1,3 @@
-import type { Payload } from 'payload'
-
 import { keyIdOf, needsReencrypt, open, seal } from '@/lib/ai-channels-crypto'
 import { readChannels } from '@/lib/ai-channels'
 
@@ -184,7 +182,3 @@ export async function reencryptAllChannels(
 
   return summary
 }
-
-export type { PayloadLike as RotatePayloadLike }
-/** 仅为类型完整性：生产调用传真实 `Payload`，测试传假实现。 */
-export type AnyPayload = Payload

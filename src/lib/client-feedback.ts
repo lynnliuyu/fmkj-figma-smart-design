@@ -14,7 +14,6 @@ export const CLIENT_FEEDBACK_STATUSES = [
   { value: 'new', label: '待处理' },
   { value: 'handled', label: '已处理' },
 ] as const
-export type ClientFeedbackStatus = (typeof CLIENT_FEEDBACK_STATUSES)[number]['value']
 
 /** 签名 PNG（data URL）最大长度：约 150KB */
 export const MAX_SIGNATURE_CHARS = 200_000

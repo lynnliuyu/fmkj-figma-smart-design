@@ -28,6 +28,7 @@ import {
   EEVEE_TWIN3D_PROTOCOL_VERSION,
   isTrustedTwinMessageEvent,
   resolveTwin3dExpectedOrigin,
+  supportsWebGL,
   type EeveeProjectTwinPayload,
   type ShareTwin3dFloorSummary,
   type Twin3dInboundMessage,
@@ -61,16 +62,6 @@ type ShareSmartPanelInboundMessage =
       kind: 'eevee:toggle_smart_panel'
       collapsed?: boolean
     }
-
-function supportsWebGL(): boolean {
-  try {
-    const context = document.createElement('canvas').getContext('webgl2')
-    context?.getExtension('WEBGL_lose_context')?.loseContext()
-    return Boolean(context)
-  } catch {
-    return false
-  }
-}
 
 export interface ShareImmersiveStageProps {
   shareToken: string

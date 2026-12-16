@@ -119,7 +119,7 @@ export async function mockWithPostgresTransaction<T>(
   }
 }
 
-export function createMockTxDb(fixedTxId?: string) {
+function createMockTxDb(fixedTxId?: string) {
   let seq = 0
   return {
     name: 'postgres',

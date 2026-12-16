@@ -690,6 +690,22 @@ function buildUpgradedDemoScene(): { elements: SceneEl[]; files: Record<string, 
 }
 
 /**
+ * 结构化校验未知 `pointMap` 载荷，屏蔽损坏的 `elements`/`files` 字段，供报价分区与分享白名单等纯读路径共用。
+ */
+export function toSafePointMap(raw: unknown): Partial<StoredScene> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const rec = raw as { elements?: unknown; files?: unknown }
+  if (rec.elements !== undefined && !Array.isArray(rec.elements)) return null
+  if (
+    rec.files !== undefined &&
+    (rec.files === null || typeof rec.files !== 'object' || Array.isArray(rec.files))
+  ) {
+    return null
+  }
+  return raw as Partial<StoredScene>
+}
+
+/**
  * 打开点位图时整理场景：
  * - 点位统一换成当前版本的标记图标（修复旧版本保存时丢失的符号图片）；
  * - 旧版本上传的户型图补上图纸信息；

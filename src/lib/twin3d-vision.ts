@@ -140,8 +140,6 @@ export const TWIN3D_VISION_TIMEOUT_MS = 320_000
 export const TWIN3D_VISION_PRIMARY_TIMEOUT_MS = 170_000
 /** 切换备用候选模型所需的最小剩余总预算（20s），不足时不再发起注定超时的回退调用。 */
 export const TWIN3D_VISION_MIN_FALLBACK_BUDGET_MS = 20_000
-/** @deprecated 保留导出兼容历史引用；现改由主候选 170s 硬切 + 最小剩余预算 20s 控制回退。 */
-export const TWIN3D_VISION_RETRY_CUTOFF_MS = Math.floor(TWIN3D_VISION_TIMEOUT_MS / 2)
 
 export type Twin3dVisionAttemptRecord = {
   modelId: string

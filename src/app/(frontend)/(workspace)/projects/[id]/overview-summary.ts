@@ -1,7 +1,11 @@
 import type { PlanArea, PlanPoint } from '@/components/plan-figure'
 import { resolveFinalQuote, type FinalQuoteSource } from '@/lib/deliverables'
 import { readSheetBackdropMeta } from '@/lib/floorplan-backdrop'
-import { isMcpFloorMediaOwnedByProject, MCP_FLOOR_PREFIX } from '@/lib/mcp-floor-media'
+import {
+  extractSingleSafeFilename,
+  isMcpFloorMediaOwnedByProject,
+  MCP_FLOOR_PREFIX,
+} from '@/lib/mcp-floor-media'
 import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import {
   normalizeScene,
@@ -102,31 +106,6 @@ function extractSafeDemoPlanPath(rawUrl: string): string | null {
     safeSegments.push(seg)
   }
   return `${DEMO_PLANS_PREFIX}${safeSegments.join('/')}`
-}
-
-function extractSafeMediaFilename(rawUrl: string): string | null {
-  const pathname = rawUrl.split(/[?#]/, 1)[0] ?? ''
-  if (!pathname.startsWith(MEDIA_FILE_PREFIX)) return null
-  const encoded = pathname.slice(MEDIA_FILE_PREFIX.length)
-  if (!encoded) return null
-  let decoded: string
-  try {
-    decoded = decodeURIComponent(encoded)
-  } catch {
-    return null
-  }
-  if (
-    !decoded ||
-    decoded.includes('/') ||
-    decoded.includes('\\') ||
-    decoded.includes('\0') ||
-    decoded === '.' ||
-    decoded === '..' ||
-    decoded.includes('..')
-  ) {
-    return null
-  }
-  return decoded
 }
 
 function isShareExpiredAt(expiresAt: string | null): boolean {
@@ -287,7 +266,7 @@ export function sanitizeOverviewSheetUrl(
       return extractSafeDemoPlanPath(safePath)
     }
     if (safePath.startsWith(MEDIA_FILE_PREFIX)) {
-      const filename = extractSafeMediaFilename(safePath)
+      const filename = extractSingleSafeFilename(safePath, MEDIA_FILE_PREFIX)
       if (!filename) return null
       if (
         filename.toLowerCase().startsWith(MCP_FLOOR_PREFIX) &&
@@ -622,19 +601,4 @@ export function buildProjectVisualOverview(input: {
     },
     share,
   }
-}
-
-/** 供测试或极简渲染场景缺省调用的空总览构造器。 */
-export function buildEmptyVisualOverview(
-  projectId: string,
-  projectName: string,
-  twin3dEnabled = false,
-): ProjectVisualOverview {
-  return buildProjectVisualOverview({
-    projectId,
-    projectName,
-    twin3dEnabled,
-    quotes: [],
-    share: buildShareOverviewState(null),
-  })
 }

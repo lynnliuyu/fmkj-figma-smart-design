@@ -201,7 +201,7 @@ export async function buildWallMask(source: Buffer): Promise<Buffer> {
 export const PUBLIC_DNS_SERVERS = ['223.5.5.5', '223.6.6.6'] as const
 
 const DOWNLOAD_SOCKET_RETRY_BACKOFF_MS = 300
-const MAX_DOWNLOAD_IMAGE_BYTES = 50 * 1024 * 1024
+export const MAX_DOWNLOAD_IMAGE_BYTES = 50 * 1024 * 1024
 
 const DNS_FALLBACK_ERRNO_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN'])
 const SOCKET_RETRY_ERRNO_CODES = new Set(['ECONNRESET', 'UND_ERR_SOCKET'])
@@ -210,6 +210,10 @@ const SOCKET_RETRY_ERRNO_CODES = new Set(['ECONNRESET', 'UND_ERR_SOCKET'])
 export const ALLOWED_SYSTEM_ERRNO_CODES = new Set<string>([
   'ENOTFOUND',
   'EAI_AGAIN',
+  'ENODATA',
+  'ESERVFAIL',
+  'ETIMEOUT',
+  'EREFUSED',
   'ECONNRESET',
   'ECONNREFUSED',
   'ECONNABORTED',
@@ -367,13 +371,15 @@ export async function directHttpsGet(opts: {
         path: `${url.pathname}${url.search}`,
         method: 'GET',
         servername: url.hostname,
+        rejectUnauthorized: true,
         headers: { Host: url.host },
         signal,
       },
       (res) => {
         const status = res.statusCode ?? 0
         if (status < 200 || status >= 300) {
-          res.resume()
+          res.destroy()
+          req.destroy()
           finish(() => resolve({ status, buffer: Buffer.alloc(0) }))
           return
         }
@@ -473,11 +479,50 @@ export async function downloadImage(
       void res.body?.cancel().catch(() => undefined)
       throw new StyleTransferError(`下载生成图失败：HTTP ${res.status}`, res.status)
     }
+    const contentLengthHeader = res.headers?.get('content-length')
+    const contentLength = contentLengthHeader ? Number(contentLengthHeader) : Number.NaN
+    if (Number.isFinite(contentLength) && contentLength > MAX_DOWNLOAD_IMAGE_BYTES) {
+      void res.body?.cancel().catch(() => undefined)
+      throw new StyleTransferError('下载生成图体积超限')
+    }
     if (signal.aborted) {
       void res.body?.cancel().catch(() => undefined)
       throw signal.reason ?? new DOMException('Aborted', 'AbortError')
     }
-    return Buffer.from(await res.arrayBuffer())
+    if (!res.body) {
+      const buf = Buffer.from(await res.arrayBuffer())
+      if (buf.length > MAX_DOWNLOAD_IMAGE_BYTES) {
+        throw new StyleTransferError('下载生成图体积超限')
+      }
+      return buf
+    }
+    const reader = res.body.getReader()
+    const chunks: Buffer[] = []
+    let totalBytes = 0
+    try {
+      for (;;) {
+        if (signal.aborted) {
+          await reader.cancel().catch(() => undefined)
+          throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+        }
+        const { done, value } = await reader.read()
+        if (done) break
+        if (value && value.byteLength > 0) {
+          totalBytes += value.byteLength
+          if (totalBytes > MAX_DOWNLOAD_IMAGE_BYTES) {
+            await reader.cancel().catch(() => undefined)
+            throw new StyleTransferError('下载生成图体积超限')
+          }
+          chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength))
+        }
+      }
+    } finally {
+      reader.releaseLock()
+    }
+    if (signal.aborted) {
+      throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+    }
+    return Buffer.concat(chunks, totalBytes)
   }
 
   try {
@@ -593,10 +638,14 @@ export async function generateStyledFloorPlan(opts: {
       signal: AbortSignal.timeout(totalBudgetMs),
     })
   } catch (error) {
-    throw new StyleTransferError(`风格化请求失败：${(error as Error).message}`)
+    console.warn('[style-transfer] edits fetch failed', { errno: extractSanitizedErrno(error) })
+    throw new StyleTransferError('风格化服务暂时不可用，请稍后重试')
   }
   const raw = await res.text()
-  if (!res.ok) throw new StyleTransferError(`风格化接口返回 ${res.status}：${raw.slice(0, 300)}`)
+  if (!res.ok) {
+    console.warn('[style-transfer] edits upstream non-2xx', { status: res.status })
+    throw new StyleTransferError(`风格化服务返回异常（HTTP ${res.status}），请稍后重试`, res.status)
+  }
   let parsed: { data?: Array<{ b64_json?: string; url?: string }> }
   try {
     parsed = JSON.parse(raw) as { data?: Array<{ b64_json?: string; url?: string }> }
@@ -610,7 +659,15 @@ export async function generateStyledFloorPlan(opts: {
   } else if (item?.url) {
     const remainingMs = totalBudgetMs - (Date.now() - startedAt)
     if (remainingMs <= 0) throw new StyleTransferError('风格化请求超时')
-    buffer = await downloadImage(item.url, { timeoutMs: remainingMs })
+    try {
+      buffer = await downloadImage(item.url, { timeoutMs: remainingMs })
+    } catch (error) {
+      if (error instanceof StyleTransferError) throw error
+      console.warn('[style-transfer] image download failed', {
+        errno: extractSanitizedErrno(error),
+      })
+      throw new StyleTransferError('下载生成图失败，请稍后重试')
+    }
   }
   if (!buffer?.length) throw new StyleTransferError('风格化接口没有返回图片')
 

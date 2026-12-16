@@ -52,6 +52,15 @@ describe('parseHarnessIdentities / lookupIdentityByKey', () => {
     expect(lookupIdentityByKey('secret', env)).toBeNull()
     expect(lookupIdentityByKey('secretAAAA', env)).toBeNull()
   })
+
+  it('高字节不同的非 ASCII 字符不会被低 8 位截断误判相等', () => {
+    const unicodeEnv = { [HARNESS_MCP_KEYS_ENV]: 'key\u0141=user_unicode' }
+    expect(lookupIdentityByKey('keyA', unicodeEnv)).toBeNull()
+    expect(lookupIdentityByKey('key\u0141', unicodeEnv)).toEqual({
+      key: 'key\u0141',
+      userId: 'user_unicode',
+    })
+  })
 })
 
 describe('白名单权限约束', () => {

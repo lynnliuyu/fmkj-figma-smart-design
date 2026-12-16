@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { isTyping } from '@/board/canvas/light-strip-interaction'
 import { unionBox } from '@/board/core/geometry'
 import type { useBoardHistory } from '@/board/core/history'
 import { polylineBounds, stripPathOf } from '@/board/core/light-strip-path'
@@ -315,17 +316,6 @@ const NUDGE: Record<string, [number, number]> = {
   arrowright: [1, 0],
   arrowup: [0, -1],
   arrowdown: [0, 1],
-}
-
-function isTyping() {
-  const el = document.activeElement as HTMLElement | null
-  return (
-    !!el &&
-    (el.tagName === 'INPUT' ||
-      el.tagName === 'TEXTAREA' ||
-      el.tagName === 'SELECT' ||
-      el.isContentEditable)
-  )
 }
 
 /** 统一键盘快捷键与剪贴板粘贴：单次挂监听 + ref 读取最新状态，避免每次选中/拖拽重建监听器 */
