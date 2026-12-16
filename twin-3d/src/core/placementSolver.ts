@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { enforceDoorClearanceAndEntryFlow } from './doorClearanceSolver';
 import { enforceIndoorFurnitureSafetyNet } from './furniturePlacementGuard';
 import { lookupStandardValue } from './standards';
 import type {
@@ -342,7 +343,8 @@ export function solvePlacements(
   }
 
   const rawResolved = items.map((s) => resolvedMap.get(s.id)).filter((r): r is ResolvedItem => Boolean(r));
-  return { resolved: enforceIndoorFurnitureSafetyNet(plan, rawResolved, standards), missingAssetItems };
+  const guarded = enforceIndoorFurnitureSafetyNet(plan, rawResolved, standards);
+  return { resolved: enforceDoorClearanceAndEntryFlow(plan, guarded, standards), missingAssetItems };
 }
 
 const REL_LABELS: Record<string, string> = {
