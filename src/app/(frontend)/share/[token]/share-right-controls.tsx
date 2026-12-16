@@ -1,230 +1,185 @@
 'use client'
 
-import { ChevronDown, SlidersHorizontal } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { ChevronDown, Smartphone } from 'lucide-react'
+import { useEffect, useId, useRef } from 'react'
 
 import {
   formatSolarHour,
   resolveSolarPeriod,
   type SolarTimePreset,
 } from '@/components/home-stage/solar-time'
-import {
-  SolarTimePopover,
-  STANDARD_SCENE_OPTIONS,
-  type StandardSceneOption,
-} from '@/components/home-stage/solar-time-popover'
+import { SolarTimePopover } from '@/components/home-stage/solar-time-popover'
 
-export const SHARE_SCENES = STANDARD_SCENE_OPTIONS
-export type ShareSceneOption = StandardSceneOption
-
-export interface ShareRightControlsProps {
-  disabled: boolean
-  hidden: boolean
+export interface ShareSolarTimePickerProps {
   solarHour: number
-  scene: ShareSceneOption
-  smartOpen: boolean
-  onToggleSmartPanel: () => void
-  onCloseSmartPanel: () => void
-  onPresetTime: (preset: SolarTimePreset) => void
+  disabled: boolean
+  open: boolean
+  onOpenChange: (next: boolean) => void
+  onPresetSelect: (preset: SolarTimePreset) => void
   onSolarChange: (hour: number) => void
   onSolarChangeEnd: (hour: number) => void
-  onSceneSelect: (scene: ShareSceneOption) => void
 }
 
 /**
- * 右侧边缘无框控制列（仅 3D 态显示，与新版官网首页 #595 100% 视觉与交互统一）：
- * - 上段右对齐无框「智控 <」与「时间 <」（点击向左弹出互斥浮层）；
- * - 下段以极细分隔 + 淡眉标「场景」直接常驻纵排展示 5 套标准全屋场景，取消折叠浮层；
- * - 支持 Esc 关闭、点外部或 iframe 关闭，右侧报价抽屉打开时整列平滑隐退并置 `inert`。
+ * 顶栏居中无框「时间」日照轨迹选择器（与官网首页 `SolarTimePicker` 100% 视觉与交互统一）：
+ * - 位于顶部居中控制条，与「天气」「3D | 2D」和谐同排；
+ * - 向下展开 24h 连续日照滑条 + 4 时段快捷项，支持点外部/3D iframe/Esc 关闭，与全屋智控/抽屉互斥。
  */
-export function ShareRightControls({
-  disabled,
-  hidden,
+export function ShareSolarTimePicker({
   solarHour,
-  scene,
-  smartOpen,
-  onToggleSmartPanel,
-  onCloseSmartPanel,
-  onPresetTime,
+  disabled,
+  open,
+  onOpenChange,
+  onPresetSelect,
   onSolarChange,
   onSolarChangeEnd,
-  onSceneSelect,
-}: ShareRightControlsProps) {
-  const [timeOpen, setTimeOpen] = useState(false)
-  const railRef = useRef<HTMLFieldSetElement>(null)
-  const smartTriggerRef = useRef<HTMLButtonElement>(null)
-  const timeTriggerRef = useRef<HTMLButtonElement>(null)
-  const timeListRef = useRef<HTMLUListElement>(null)
-  const timeListId = useId()
+}: ShareSolarTimePickerProps) {
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const listId = useId()
 
   const period = resolveSolarPeriod(solarHour)
   const timeText = formatSolarHour(solarHour)
   const PeriodIcon = period.icon
 
-  // 抽屉打开导致右侧列隐退时，同步关闭展开的浮层
   useEffect(() => {
-    if (hidden) setTimeOpen(false)
-  }, [hidden])
-
-  // 智控面板打开时互斥收起时间浮层
-  useEffect(() => {
-    if (smartOpen) setTimeOpen(false)
-  }, [smartOpen])
-
-  // 点击外部或 iframe、以及全局 Esc 关闭时间浮层或智控面板
-  useEffect(() => {
-    if (hidden || (!timeOpen && !smartOpen)) return
+    if (!open) return
     const handleOutside = (event: Event) => {
-      if (!timeOpen) return
       const path = event.composedPath()
-      if (railRef.current && !path.includes(railRef.current)) {
-        setTimeOpen(false)
+      if (!path.includes(triggerRef.current!) && !path.includes(panelRef.current!)) {
+        onOpenChange(false)
       }
     }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
-        const target = timeOpen ? timeTriggerRef.current : smartTriggerRef.current
-        setTimeOpen(false)
-        if (smartOpen) onCloseSmartPanel()
-        target?.focus()
+        onOpenChange(false)
+        triggerRef.current?.focus()
       }
     }
-    const frame = railRef.current?.closest('main')?.querySelector('iframe')?.contentDocument
-    if (timeOpen) {
-      document.addEventListener('pointerdown', handleOutside, true)
-      document.addEventListener('focusin', handleOutside, true)
-      frame?.addEventListener('pointerdown', handleOutside, true)
-    }
+    const frame = triggerRef.current?.closest('main')?.querySelector('iframe')?.contentDocument
+    document.addEventListener('pointerdown', handleOutside, true)
+    document.addEventListener('focusin', handleOutside, true)
     document.addEventListener('keydown', handleKeyDown)
+    frame?.addEventListener('pointerdown', handleOutside, true)
     return () => {
       document.removeEventListener('pointerdown', handleOutside, true)
       document.removeEventListener('focusin', handleOutside, true)
       document.removeEventListener('keydown', handleKeyDown)
       frame?.removeEventListener('pointerdown', handleOutside, true)
     }
-  }, [hidden, timeOpen, smartOpen, onCloseSmartPanel])
+  }, [open, onOpenChange])
 
   useEffect(() => {
-    if (timeOpen) {
-      timeListRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus()
+    if (open) {
+      listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus()
     }
-  }, [timeOpen])
+  }, [open])
 
-  const closeTimeAndFocus = () => {
-    setTimeOpen(false)
-    timeTriggerRef.current?.focus()
+  const closeAndFocus = () => {
+    onOpenChange(false)
+    triggerRef.current?.focus()
   }
 
   return (
+    <section className="share-time-picker" data-picker="time">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="share-time-btn"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={() => onOpenChange(!open)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+            event.preventDefault()
+            onOpenChange(true)
+          }
+        }}
+      >
+        <small>时间</small>
+        <PeriodIcon aria-hidden className="size-3.5" strokeWidth={1.5} />
+        <strong className="tabular-nums">
+          {timeText}
+          <em>{period.label}</em>
+        </strong>
+        <ChevronDown aria-hidden className="size-3" strokeWidth={1.5} />
+      </button>
+
+      {open && (
+        <SolarTimePopover
+          solarHour={solarHour}
+          listId={listId}
+          listRef={listRef}
+          panelRef={panelRef}
+          panelClassName="share-rail-popover share-solar-popover"
+          spectrumClassName="share-solar-spectrum"
+          listClassName="share-popover-list share-solar-presets"
+          listAriaLabel="时间时段"
+          onPresetSelect={onPresetSelect}
+          onSolarChange={onSolarChange}
+          onSolarChangeEnd={onSolarChangeEnd}
+          onClose={closeAndFocus}
+          onPanelKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              closeAndFocus()
+            }
+          }}
+        />
+      )}
+    </section>
+  )
+}
+
+export interface ShareRightControlsProps {
+  disabled: boolean
+  hidden: boolean
+  smartOpen: boolean
+  onToggleSmartPanel: () => void
+}
+
+/**
+ * 右侧极简无框「全屋 智控」入口（仅 3D 态显示，与官网首页官方显示 100% 对齐）：
+ * - 已彻底移除右侧外部「时间」与「场景」列表（时间位于顶栏居中，场景内置于钛金属 iPhone 三生态内）；
+ * - 展开钛金属 iPhone（`smartOpen === true`）或打开右侧报价抽屉时整列平滑隐退并置 `inert`，确保零遮挡、零叠字。
+ */
+export function ShareRightControls({
+  disabled,
+  hidden,
+  smartOpen,
+  onToggleSmartPanel,
+}: ShareRightControlsProps) {
+  return (
     <fieldset
-      ref={railRef}
       disabled={disabled}
       inert={hidden}
-      aria-label="智控、时间与场景"
+      aria-label="全屋智控"
       aria-hidden={hidden || undefined}
       data-slot="share-right-controls"
       data-hidden={hidden ? 'true' : 'false'}
       className="share-right-rail"
     >
       <section className="share-rail-actions">
-        {/* 智控（全屋智控面板开关，与官网首页右侧纵列 100% 对齐） */}
         <section className="share-rail-item" data-picker="smart-panel">
           <button
-            ref={smartTriggerRef}
             type="button"
             className="share-rail-trigger"
             data-action="toggle-smart-panel"
+            aria-expanded={smartOpen}
             aria-pressed={smartOpen}
             aria-label={smartOpen ? '收起全屋智控' : '展开全屋智控'}
-            onClick={() => {
-              setTimeOpen(false)
-              onToggleSmartPanel()
-            }}
+            onClick={onToggleSmartPanel}
           >
             <small>全屋</small>
-            <SlidersHorizontal aria-hidden className="size-3.5" strokeWidth={1.5} />
+            <Smartphone aria-hidden className="size-3.5" strokeWidth={1.6} data-icon="smartphone" />
             <strong>智控</strong>
             <ChevronDown aria-hidden className="size-3" strokeWidth={1.5} />
           </button>
         </section>
-
-        {/* 时间（24h 连续日照轨迹 + 4 时段快捷项） */}
-        <section className="share-rail-item" data-picker="time">
-          <button
-            ref={timeTriggerRef}
-            type="button"
-            className="share-rail-trigger"
-            aria-haspopup="listbox"
-            aria-expanded={timeOpen}
-            aria-controls={timeOpen ? timeListId : undefined}
-            onClick={() => {
-              onCloseSmartPanel()
-              setTimeOpen((prev) => !prev)
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-                event.preventDefault()
-                onCloseSmartPanel()
-                setTimeOpen(true)
-              }
-            }}
-          >
-            <small>时间</small>
-            <PeriodIcon aria-hidden className="size-3.5" strokeWidth={1.5} />
-            <strong className="tabular-nums">
-              {timeText}
-              <em>{period.label}</em>
-            </strong>
-            <ChevronDown aria-hidden className="size-3" strokeWidth={1.5} />
-          </button>
-
-          {timeOpen && (
-            <SolarTimePopover
-              solarHour={solarHour}
-              listId={timeListId}
-              listRef={timeListRef}
-              panelClassName="share-rail-popover share-rail-solar-popover"
-              spectrumClassName="share-solar-spectrum"
-              listClassName="share-popover-list share-solar-presets"
-              listAriaLabel="时间时段"
-              onPresetSelect={onPresetTime}
-              onSolarChange={onSolarChange}
-              onSolarChangeEnd={onSolarChangeEnd}
-              onClose={closeTimeAndFocus}
-            />
-          )}
-        </section>
-      </section>
-
-      {/* 场景（#595 常驻展开 5 套标准全屋场景，取消折叠浮层） */}
-      <section className="share-rail-item share-scenes" data-picker="scene" data-slot="scene-rail">
-        <i aria-hidden className="share-scenes-rule" />
-        <small className="share-scenes-heading" aria-hidden="true">
-          场景
-        </small>
-        <nav aria-label="全屋场景" className="share-scene-list" data-slot="scene-list">
-          {SHARE_SCENES.map((option) => {
-            const active = option.id === scene.id
-            return (
-              <button
-                key={option.id}
-                type="button"
-                className="share-scene-btn"
-                data-value={option.id}
-                data-scene-id={option.sceneId}
-                aria-pressed={active}
-                title={option.summary}
-                onClick={() => {
-                  setTimeOpen(false)
-                  onSceneSelect(option)
-                }}
-              >
-                <strong>{option.label}</strong>
-              </button>
-            )
-          })}
-        </nav>
       </section>
     </fieldset>
   )

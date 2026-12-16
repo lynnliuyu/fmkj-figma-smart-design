@@ -23,6 +23,7 @@ import { PlanDemo } from '@/components/landing/plan-demo'
 import { TickScrollArea } from '@/components/tick-scrollbar'
 import type { CompanyInfo } from '@/lib/cached-data'
 import type { LandingShowcase } from '@/lib/landing-showcase'
+import { STANDARD_TWIN3D_SCENES } from '@/lib/twin3d-standard-scenes'
 import {
   EEVEE_TWIN3D_PROTOCOL_VERSION,
   isTrustedTwinMessageEvent,
@@ -42,10 +43,11 @@ import {
   SHARE_WEATHER_CYCLE,
   type ShareWeatherOption,
 } from './share-quote-rooms'
-import { SHARE_SCENES, ShareRightControls, type ShareSceneOption } from './share-right-controls'
+import { ShareRightControls, ShareSolarTimePicker } from './share-right-controls'
 
 const PROTOCOL = EEVEE_TWIN3D_PROTOCOL_VERSION
 const SOLAR_THROTTLE_MS = 48
+const DEFAULT_SCENE_ID = STANDARD_TWIN3D_SCENES[0].sceneId
 const EMPTY_FLOORS: ShareTwin3dFloorSummary[] = []
 
 type ShareSmartPanelInboundMessage =
@@ -84,10 +86,10 @@ export interface ShareImmersiveStageProps {
 }
 
 /**
- * 业主免登录分享页全屏 `100svh` 沉浸式统一舞台（与新版无框极简官网 100% 统一）：
+ * 业主免登录分享页全屏 `100svh` 沉浸式统一舞台（与新版无框极简官网首页官方显示 100% 对齐）：
  * - 有 3D 空间的项目默认全屏无框展示交互式 3D（追加 `hud=frameless`）；
  * - 无 3D 空间的项目全屏清爽展示交互式 2D 点位图（复用 `PlanDemo`）；
- * - 顶部一线全无框栏 + 3D 态右侧边缘无框控制列（时间/场景）+ 右侧极简两栏抽屉（报价/方案）。
+ * - 顶部一线全无框栏居中展示时间 / 天气 / 3D|2D；右上仅留极简「全屋 智控」（展开钛金属 iPhone 时自动隐藏防叠字）+ 右侧极简两栏抽屉（报价/方案）。
  */
 export function ShareImmersiveStage({
   shareToken,
@@ -115,7 +117,7 @@ export function ShareImmersiveStage({
 
   const [solarHour, setSolarHour] = useState<number>(DEFAULT_SOLAR_PRESET.solarHour)
   const [weather, setWeather] = useState<ShareWeatherOption>(SHARE_WEATHER_CYCLE[0])
-  const [scene, setScene] = useState<ShareSceneOption>(SHARE_SCENES[0])
+  const [timeOpen, setTimeOpen] = useState(false)
   const [smartOpen, setSmartOpen] = useState(false)
 
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -136,6 +138,7 @@ export function ShareImmersiveStage({
   const isDarkChrome = is3dView ? isDarkSolarTheme(activeTheme) : false
   const canShowDecision = canSubmit && compare.length > 0
   const WeatherIcon = weather.icon
+  const nextWeatherOption = nextShareWeather(weather)
 
   // 同步外部楼层摘要变化
   useEffect(() => {
@@ -258,8 +261,8 @@ export function ShareImmersiveStage({
     [expectedOrigin],
   )
 
-  const latestRef = useRef({ payload, payloadDigest, solarHour, weather, scene })
-  latestRef.current = { payload, payloadDigest, solarHour, weather, scene }
+  const latestRef = useRef({ payload, payloadDigest, solarHour, weather })
+  latestRef.current = { payload, payloadDigest, solarHour, weather }
   smartOpenRef.current = smartOpen
 
   const sendInitOnce = useCallback(
@@ -313,11 +316,12 @@ export function ShareImmersiveStage({
     [postToTwin],
   )
 
-  // iframe 地址变更（含楼层切换）时重置就绪标记与智控面板状态
+  // iframe 地址变更（含楼层切换）时重置就绪标记、时间浮层与智控面板状态
   useEffect(() => {
     readyRef.current = false
     smartOpenRef.current = false
     setReady3d(false)
+    setTimeOpen(false)
     setSmartOpen(false)
     sentInitKeyRef.current = null
   }, [iframeSrc])
@@ -342,7 +346,6 @@ export function ShareImmersiveStage({
             payloadDigest: curDigest,
             solarHour: curHour,
             weather: curWeather,
-            scene: curScene,
           } = latestRef.current
           const expectedPlanId = curPayload ? `eevee_${curPayload.projectId}` : null
           const awaitingProject = msg.planId === '__eevee_client_standby__'
@@ -362,12 +365,13 @@ export function ShareImmersiveStage({
           postToTwin({
             protocol: PROTOCOL,
             kind: 'eevee:set_scene',
-            sceneId: curScene.sceneId,
+            sceneId: DEFAULT_SCENE_ID,
           })
           return
         }
         case 'twin:open_quote_item': {
           smartOpenRef.current = false
+          setTimeOpen(false)
           setSmartOpen(false)
           setDrawerTab('quote')
           setDrawerOpen(true)
@@ -376,6 +380,7 @@ export function ShareImmersiveStage({
         case 'eevee:smart_panel_state': {
           const openState = (msg as { open?: unknown }).open
           if (typeof openState === 'boolean') {
+            if (openState) setTimeOpen(false)
             smartOpenRef.current = openState
             setSmartOpen(openState)
           }
@@ -427,17 +432,6 @@ export function ShareImmersiveStage({
     dispatchSolarTheme(clamped, weather.id, true)
   }
 
-  function handleSceneSelect(next: ShareSceneOption) {
-    setScene(next)
-    if (readyRef.current) {
-      postToTwin({
-        protocol: PROTOCOL,
-        kind: 'eevee:set_scene',
-        sceneId: next.sceneId,
-      })
-    }
-  }
-
   const closeSmartPanel = useCallback(() => {
     const wasOpen = smartOpenRef.current
     smartOpenRef.current = false
@@ -458,8 +452,30 @@ export function ShareImmersiveStage({
     }
   }, [postToTwin])
 
+  // 展开钛金属 iPhone 后右侧入口隐退，支持按 Esc 收起（与官网首页一致）
+  useEffect(() => {
+    if (!smartOpen || drawerOpen) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closeSmartPanel()
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [smartOpen, drawerOpen, closeSmartPanel])
+
+  const handleTimeOpenChange = useCallback(
+    (next: boolean) => {
+      if (next) closeSmartPanel()
+      setTimeOpen(next)
+    },
+    [closeSmartPanel],
+  )
+
   function handleToggleSmartPanel() {
     const nextOpen = !smartOpenRef.current
+    if (nextOpen) setTimeOpen(false)
     smartOpenRef.current = nextOpen
     setSmartOpen(nextOpen)
     if (readyRef.current) {
@@ -477,17 +493,20 @@ export function ShareImmersiveStage({
   }
 
   function handleSwitchTo2d() {
+    setTimeOpen(false)
     closeSmartPanel()
     setViewMode('2d')
   }
 
   function openQuoteDrawer() {
+    setTimeOpen(false)
     closeSmartPanel()
     setDrawerTab('quote')
     setDrawerOpen(true)
   }
 
   function openDecisionDrawer() {
+    setTimeOpen(false)
     closeSmartPanel()
     setDrawerTab('proposal')
     setDrawerOpen(true)
@@ -504,7 +523,7 @@ export function ShareImmersiveStage({
         data-time-of-day={period.id}
         data-solar-hour={formatSolarHour(solarHour)}
         data-weather={weather.id}
-        data-standard-scene={scene.sceneId}
+        data-time-open={timeOpen ? 'true' : 'false'}
         data-smart-panel-open={smartOpen ? 'true' : 'false'}
       >
         {/* 主舞台内容区：有 3D 默认全屏无框 3D 空间，否则或切到 2D 时全屏清爽展示交互式 2D 点位图 */}
@@ -634,28 +653,40 @@ export function ShareImmersiveStage({
             )}
           </section>
 
-          {/* 中段：3D 态天气一键循环切换 + 同时有 2D/3D 时显示无框 2D/3D 切换 */}
+          {/* 中段：3D 态时间（24h 日照轨迹 + 4 时段）+ 天气一键循环 + 2D/3D 视图切换（与官网首页 100% 对齐） */}
           {(is3dView || (hasTwin3d && has2d)) && (
             <fieldset
               className="share-topbar-controls"
-              aria-label="天气与视图切换"
+              aria-label="时间、天气与视图切换"
               data-slot="share-topbar-controls"
               data-has-floors={is3dView && floorList.length > 1 ? 'true' : 'false'}
             >
               {is3dView && !webglUnsupported && !fetchError && (
-                <button
-                  type="button"
-                  className="share-weather-btn"
-                  data-action="cycle-weather"
-                  data-weather={weather.id}
-                  disabled={!ready3d}
-                  aria-label={`切换天气，当前：${weather.label}`}
-                  title={`${weather.label} · 点击循环切换`}
-                  onClick={handleCycleWeather}
-                >
-                  <WeatherIcon aria-hidden className="size-3.5" strokeWidth={1.5} />
-                  <strong>{weather.label}</strong>
-                </button>
+                <>
+                  <ShareSolarTimePicker
+                    solarHour={solarHour}
+                    disabled={!ready3d}
+                    open={timeOpen}
+                    onOpenChange={handleTimeOpenChange}
+                    onPresetSelect={handlePresetTime}
+                    onSolarChange={handleSolarSliderChange}
+                    onSolarChangeEnd={handleSolarSliderEnd}
+                  />
+                  <button
+                    type="button"
+                    className="share-weather-btn"
+                    data-action="cycle-weather"
+                    data-weather={weather.id}
+                    disabled={!ready3d}
+                    aria-label={`天气：${weather.label}，点击切换为${nextWeatherOption.label}`}
+                    title="点击切换天气"
+                    onClick={handleCycleWeather}
+                  >
+                    <small aria-hidden>天气</small>
+                    <WeatherIcon aria-hidden className="size-3.5" strokeWidth={1.5} />
+                    <strong aria-hidden>{weather.label}</strong>
+                  </button>
+                </>
               )}
 
               {hasTwin3d && has2d && (
@@ -716,20 +747,13 @@ export function ShareImmersiveStage({
           </section>
         </header>
 
-        {/* 右侧边缘无框控制列（仅 3D 态显示，与官网首页 #589 智控·时间·场景 三合一纵列对齐） */}
+        {/* 右上极简无框「全屋 智控」入口（仅 3D 态显示；展开钛金属 iPhone 或打开抽屉时自动隐退防叠字） */}
         {is3dView && !webglUnsupported && !fetchError && (
           <ShareRightControls
             disabled={!ready3d}
-            hidden={drawerOpen}
-            solarHour={solarHour}
-            scene={scene}
+            hidden={drawerOpen || smartOpen}
             smartOpen={smartOpen}
             onToggleSmartPanel={handleToggleSmartPanel}
-            onCloseSmartPanel={closeSmartPanel}
-            onPresetTime={handlePresetTime}
-            onSolarChange={handleSolarSliderChange}
-            onSolarChangeEnd={handleSolarSliderEnd}
-            onSceneSelect={handleSceneSelect}
           />
         )}
 
