@@ -12,7 +12,8 @@ import { createResidentialCurtainSubsystem } from './curtainDrape3D';
 import type { PreparedWallBoxes } from './cameraFovBuffer';
 import {
   createBaseboardWashTexture, createCoveBloomTexture, createDownlightBeamTexture,
-  createLinearWashTexture, createMoonlightTexture, createRadialGlowTexture, createSmartFxAtlasTexture,
+  createLinearWashTexture, createMoonlightTexture, createRadialGlowTexture,
+  createSmartFxAtlasTexture, createSpotPoolTexture, createWallScallopTexture,
 } from './fxTextures';
 import { buildBlockingWallSegments, buildRoomPolygonIndex, clipWallSpanToRoomContour, resolveWallSideRoomClips } from './roomContourClamp';
 import { FIRST_PERSON_NOMAIN_LIGHT_Y_OFFSET_M } from './firstPersonCeiling3D';
@@ -102,14 +103,18 @@ export function createSmartEffectsController(
   let preparedWallBoxes: PreparedWallBoxes | null = null;
   const getPreparedWallBoxes = (): PreparedWallBoxes => (preparedWallBoxes ??= prepareWallBoxes(compiled.spec.walls, compiled.standards));
 
-  // 共享程序化贴图 + 2×3 柔光图集
+  // 共享程序化贴图 + 2×4 柔光图集（含 Issue #733 高次柔光地斑与 IES 抛物线洗墙小山丘）
   const radialGlowTex = trackTex(createRadialGlowTexture());
   const baseboardWashTex = heroMode ? null : trackTex(createBaseboardWashTexture());
   const moonlightTex = trackTex(createMoonlightTexture());
   const linearWashTex = trackTex(createLinearWashTexture());
   const coveBloomTex = trackTex(createCoveBloomTexture());
   const downlightBeamTex = trackTex(createDownlightBeamTexture());
-  const smartFxAtlasTex = trackTex(createSmartFxAtlasTexture([radialGlowTex, baseboardWashTex, moonlightTex, linearWashTex, coveBloomTex, downlightBeamTex]));
+  const spotPoolTex = trackTex(createSpotPoolTexture());
+  const wallScallopTex = trackTex(createWallScallopTexture());
+  const smartFxAtlasTex = trackTex(createSmartFxAtlasTexture([
+    radialGlowTex, baseboardWashTex, moonlightTex, linearWashTex, coveBloomTex, wallScallopTex, spotPoolTex,
+  ]));
 
   // 4. 全屋踢脚线暖琥珀色 LED 灯带
   const baseboardGroup = makeSmartGroup('fx_baseboard_leds', 'light_strip', 'baseboard_strip');
@@ -510,8 +515,9 @@ export function createSmartEffectsController(
   const archLightingFx = createArchLightingFxSubsystem({
     compiled, heroMode, builders, wallGeoMap, roomMap, roomPolygonIndex, blockingWallSegments,
     boundsCenter, centralAcBlockedByWall, radialGlowTex, linearWashTex, coveBloomTex, downlightBeamTex,
+    spotPoolTex, wallScallopTex,
   });
-  root.add(archLightingFx.archStripsGroup, archLightingFx.accentLightsGroup, archLightingFx.noMainLightingGroup);
+  root.add(archLightingFx.archStripsGroup, archLightingFx.accentLightsGroup, archLightingFx.noMainLightingGroup, archLightingFx.wallScallopsGroup);
 
   const floorHeatingFx = createFloorHeatingFxSubsystem({ compiled, roomMap, invisibleHitMat, manifoldBodyMat: acSplitBodyMat, findBestWallMount: findBestAcWallMount });
   root.add(floorHeatingFx.root);
@@ -569,7 +575,7 @@ export function createSmartEffectsController(
   const baseboardTrack = createScalarEaseTrack(0, LIGHT_TRANSITION_DURATION_SEC);
   const visualOnlyGroups: THREE.Object3D[] = [
     baseboardGroup, curtainsGroup, acGroup, securityFx.securityGroup, modelSpecialsFx.deviceSpecialsGroup,
-    solarBeamsGroup, archLightingFx.archStripsGroup, archLightingFx.noMainLightingGroup, floorHeatingFx.root,
+    solarBeamsGroup, archLightingFx.archStripsGroup, archLightingFx.noMainLightingGroup, archLightingFx.wallScallopsGroup, floorHeatingFx.root,
     wifiCoverageFx.hardwareLedGroup, wifiCoverageFx.hardwareHaloGroup, wifiCoverageFx.coverageGroup,
     wifiCoverageFx.batchedRenderGroup, smartUnifiedBatcher.root,
   ];
@@ -663,10 +669,15 @@ export function createSmartEffectsController(
       if (!prev || (!prev.on && ac.on)) roomAcStateMap.set(ac.roomId, ac);
     }
 
-    archLightingFx.update({ state, dtSec, theme, cutWallIds, cutHeightMm, lerpSmooth, isFirstFrame, isNoMainMode, isCentralAc, roomAcStateMap, roomLightStats });
+    const cyclesLmBlend = clamp(morphOpts?.cyclesLightmapBlend ?? 0, 0, 1);
+    archLightingFx.update({
+      state, dtSec, theme, cutWallIds, cutHeightMm, lerpSmooth, isFirstFrame, isNoMainMode,
+      isCentralAc, roomAcStateMap, roomLightStats, cyclesLightmapBlend: cyclesLmBlend,
+    });
 
-    const lightThemeFactor = isNight ? 2.85 : isSunset ? 1.15 : isMist ? 0.36 : 0.18;
-    const poolThemeFactor = (isNight ? 0.38 : isSunset ? 0.2 : isMist ? 0.08 : 0.04) * (isNoMainMode ? 0.62 : 1);
+    const lightThemeFactor = (isNight ? 2.48 : isSunset ? 1.08 : isMist ? 0.34 : 0.18) * (1 - cyclesLmBlend * 0.28);
+    // Issue #733: Restrain flat room-center floor disks on unbaked plans (zero fried-egg burnout), and suppress completely once Cycles Lightmap takes over
+    const poolThemeFactor = (isNight ? 0.15 : isSunset ? 0.095 : isMist ? 0.035 : 0.018) * (isNoMainMode ? 0.42 : 0.85) * Math.max(0, 1 - cyclesLmBlend * 1.05);
     const haloThemeFactor = isNoMainMode ? 0 : isNight ? 0.72 : isSunset ? 0.38 : 0.18;
     let anyPoolVisible = false, floorPoolDirty = false, anyHaloVisible = false, haloColorDirty = false;
 

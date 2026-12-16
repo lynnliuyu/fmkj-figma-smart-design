@@ -149,8 +149,8 @@ export function createCyclesLightmapSharedUniforms(): {
     uLmBlend: { value: 0 },
     uLmNightMix: { value: 1 },
     uLmIrradianceScale: { value: LIGHTMAP_IRRADIANCE_SCALE },
-    uLmFloorStrength: { value: 0.98 },
-    uLmWallStrength: { value: 0.88 },
+    uLmFloorStrength: { value: 1.12 },
+    uLmWallStrength: { value: 1.04 },
   };
   sharedUniformFallbacks.set(uniforms, fallbacks);
 
@@ -234,19 +234,20 @@ if ( uLmBlend > 0.001 ) {
   if ( cycW > 0.001 ) {
     vec2 cycUv = clamp( ( vCycWorldPos.xz - uFloorLmDomain.xy ) / max( 0.1, uFloorLmDomain.z ), vec2( 0.002 ), vec2( 0.998 ) );
     float cycAo = texture2D( uLmFloorAo, cycUv ).r;
-    float cycAoRich = pow( clamp( cycAo, 0.0, 1.0 ), 1.18 );
-    vec3 cycDay = texture2D( uLmFloorDay, cycUv ).rgb * uLmIrradianceScale * 0.90;
-    vec3 cycNightRaw = texture2D( uLmFloorNight, cycUv ).rgb * uLmIrradianceScale * 0.94;
+    float cycAoRich = pow( clamp( cycAo, 0.0, 1.0 ), 1.36 );
+    vec3 cycDay = texture2D( uLmFloorDay, cycUv ).rgb * uLmIrradianceScale * 0.94;
+    vec3 cycNightLin = texture2D( uLmFloorNight, cycUv ).rgb * uLmIrradianceScale * 1.62;
+    vec3 cycNightRaw = cycNightLin / ( vec3( 1.0 ) + cycNightLin * 0.14 );
     vec4 cycRm = texture2D( uRoomLightMask, cycUv );
-    vec3 cycLunar = vec3( 0.020, 0.030, 0.052 ) * mix( 0.42, 1.0, cycAoRich );
+    vec3 cycLunar = vec3( 0.015, 0.023, 0.042 ) * mix( 0.34, 1.0, cycAoRich );
     float cycNightPow = cycRm.r;
     vec3 cycNight = mix( cycLunar, cycNightRaw, cycNightPow );
     vec3 cycIrr = mix( cycDay, cycNight, uLmNightMix );
     vec3 cycIndirect = diffuseColor.rgb * cycIrr * uLmFloorStrength;
     reflectedLight.indirectDiffuse = mix( reflectedLight.indirectDiffuse, cycIndirect, cycW );
-    float cycDirectScale = mix( mix( 0.30, 0.78, cycAoRich ), mix( 0.16, 0.42, cycAoRich ), uLmNightMix );
+    float cycDirectScale = mix( mix( 0.16, 0.54, cycAoRich ), mix( 0.04, 0.12, cycAoRich ), uLmNightMix );
     reflectedLight.directDiffuse *= mix( 1.0, cycDirectScale, cycW );
-    reflectedLight.indirectSpecular *= mix( 1.0, mix( 0.36, 1.0, cycAoRich ), cycW );
+    reflectedLight.indirectSpecular *= mix( 1.0, mix( 0.28, 0.92, cycAoRich ), cycW );
   }
 }`
       );

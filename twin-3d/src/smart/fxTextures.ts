@@ -97,10 +97,98 @@ export const createCoveBloomTexture = () =>
 export const createDownlightBeamTexture = () =>
   makeDualGradTex(16, 128, [[0, 0.45], [0.12, 0.32], [0.3, 0.19], [0.58, 0.074], [0.86, 0.016], [1, 0]]);
 
-/** 将最多 6 张程序化 CanvasTexture 打包为 512×512 (2×3) 图集并在源纹理写入 userData.fxAtlasUv */
+/**
+ * Architectural high-order cosine/Gaussian floor focal pool (Issue #733):
+ * eliminates blown-out "fried egg" white cores while preserving warm 2850K rug/wood grain.
+ */
+export const createSpotPoolTexture = () =>
+  makeCanvasTex(128, 128, (ctx, w, h) => {
+    const img = ctx.createImageData(w, h);
+    const d = img.data;
+    for (let y = 0; y < h; y++) {
+      const ny = ((y + 0.5) / h) * 2 - 1;
+      for (let x = 0; x < w; x++) {
+        const nx = ((x + 0.5) / w) * 2 - 1;
+        const r = Math.hypot(nx, ny);
+        const o = (y * w + x) * 4;
+        if (r >= 1) {
+          d[o] = d[o + 1] = d[o + 2] = d[o + 3] = 0;
+          continue;
+        }
+        const cosTerm = Math.cos(r * Math.PI * 0.5);
+        const falloff = Math.pow(cosTerm, 3.2) * Math.exp(-1.9 * r * r);
+        const alpha = Math.min(0.62, falloff * 0.62);
+        // Subtle warm amber roll-off toward outer penumbra (never flat clinical white)
+        const rCol = 255;
+        const gCol = Math.round(244 - r * 30);
+        const bCol = Math.round(220 - r * 58);
+        d[o] = rCol;
+        d[o + 1] = gCol;
+        d[o + 2] = bCol;
+        d[o + 3] = Math.round(alpha * 255);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }, { clampEdge: true });
+
+/**
+ * Physical hyperbolic-cone IES 32°/36° architectural wall-wash scallop ("洗墙小山丘", Issue #733):
+ * models a recessed deep-cup downlight ~36cm off a vertical wall, forming a crisp-yet-silky parabolic
+ * luminous arch peaking ~26-38cm below the ceiling with inverse-square Lambertian vertical decay.
+ */
+export const createWallScallopTexture = () =>
+  makeCanvasTex(128, 256, (ctx, w, h) => {
+    const img = ctx.createImageData(w, h);
+    const d = img.data;
+    const wallDistM = 0.36;
+    const halfWidthM = 0.64;
+    const dropHeightM = 2.15;
+    const halfConeRad = (34 * Math.PI) / 180;
+    const tanCone = Math.tan(halfConeRad);
+    const tiltRad = (5.5 * Math.PI) / 180;
+    const cosTilt = Math.cos(tiltRad);
+    const sinTilt = Math.sin(tiltRad);
+    for (let py = 0; py < h; py++) {
+      const v = (py + 0.5) / h; // 0 = ceiling top, 1 = floor bottom
+      const yM = 0.04 + v * dropHeightM;
+      for (let px = 0; px < w; px++) {
+        const u = ((px + 0.5) / w) * 2 - 1; // -1..+1 horizontally
+        const xM = u * halfWidthM;
+        const r = Math.sqrt(xM * xM + yM * yM + wallDistM * wallDistM);
+        // Angle from slightly wall-tilted spotlight axis
+        const cosBeam = (yM * cosTilt + wallDistM * sinTilt) / r;
+        const beamAngle = Math.acos(Math.max(-1, Math.min(1, cosBeam)));
+        // Exact hyperbolic upper arch cutoff where circular cone intersects vertical wall
+        const yArchM = Math.sqrt(xM * xM + wallDistM * wallDistM) / (tanCone * 1.42);
+        const archMask = smoothstep(yArchM - 0.11, yArchM + 0.20, yM);
+        // Smooth IES angular lobe (crisp warm gallery crest + silky vertical penumbra)
+        const angleNorm = beamAngle / halfConeRad;
+        const iesLobe = angleNorm >= 1.32 ? 0 : Math.pow(Math.max(0, 1 - Math.pow(angleNorm / 1.32, 2.0)), 2.35);
+        const cosIncidence = wallDistM / r;
+        const invSq = 0.50 / (r * r + 0.14);
+        // Soft edge fades at texture borders (zero hard rect edges)
+        const topFade = smoothstep(0.0, 0.06, v);
+        const botFade = 1 - smoothstep(0.66, 1.0, v);
+        const sideFade = 1 - smoothstep(0.60, 1.0, Math.abs(u));
+        const raw = archMask * (0.28 + 0.72 * iesLobe) * cosIncidence * invSq * topFade * botFade * sideFade * 3.8;
+        const val = Math.max(0, Math.min(1, raw));
+        // Soft highlight compression so peak stays velvety golden instead of clipping white
+        const alpha = Math.pow(val / (val + 0.48), 1.05) * 0.98;
+        const o = (py * w + px) * 4;
+        d[o] = 255;
+        d[o + 1] = Math.round(240 - v * 28);
+        d[o + 2] = Math.round(208 - v * 52);
+        d[o + 3] = Math.round(alpha * 255);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }, { clampEdge: true });
+
+/** 将最多 8 张程序化 CanvasTexture 打包为 512×512 (2×4) 图集并在源纹理写入 userData.fxAtlasUv */
 export function createSmartFxAtlasTexture(textures: ReadonlyArray<THREE.CanvasTexture | null>): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
-  const cols = 2, rows = 3, w = 512, h = 512, cellW = 256, cellH = 168, pad = 2;
+  const cols = 2, rows = textures.length > 6 ? 4 : 3, w = 512, h = 512;
+  const cellW = 256, cellH = rows === 4 ? 124 : 168, pad = 2;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;

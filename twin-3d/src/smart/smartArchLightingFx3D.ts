@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clamp, mm } from '../core/geometryUtils';
-import { createArchStripLightingBatcher, createNoMainLightingBatcher } from '../core/archLightingBatch';
+import { createArchStripLightingBatcher, createNoMainLightingBatcher, type WallScallopEntryLike } from '../core/archLightingBatch';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from '../core/meshMerge';
 import { facingToRotationY, type WallGeometryInfo } from '../core/placementSolver';
 import { isSwimmingPoolRoom } from '../core/poolWaterBuilder';
@@ -39,6 +39,7 @@ interface NoMainRoomRig {
   lensMat: THREE.MeshStandardMaterial; slotMat: THREE.MeshStandardMaterial;
   beamMat: THREE.MeshBasicMaterial | null; spotPoolMat: THREE.MeshBasicMaterial | null;
   beamMeshes: THREE.Mesh[]; poolMeshes: THREE.Mesh[];
+  scallopEntries: WallScallopEntryLike[];
   levelTrack: ScalarEaseTrack; currentLevel: number; currentColor: THREE.Color;
 }
 
@@ -56,12 +57,15 @@ export interface ArchLightingFxSubsystemDeps {
   linearWashTex: THREE.Texture | null;
   coveBloomTex: THREE.Texture | null;
   downlightBeamTex: THREE.Texture | null;
+  spotPoolTex?: THREE.Texture | null;
+  wallScallopTex?: THREE.Texture | null;
 }
 
 export interface ArchLightingFxSubsystem {
   archStripsGroup: THREE.Group;
   accentLightsGroup: THREE.Group;
   noMainLightingGroup: THREE.Group;
+  wallScallopsGroup: THREE.Group;
   setFirstPersonMode: (active: boolean) => void;
   mergeStaticMeshes: () => void;
   getRoomStripBounce: (roomId: string) => RoomStripBounce | undefined;
@@ -70,6 +74,7 @@ export interface ArchLightingFxSubsystem {
     cutHeightMm: number; lerpSmooth: number; isFirstFrame: boolean; isNoMainMode: boolean;
     isCentralAc: boolean; roomAcStateMap: Map<string, SmartHomeState['acs'][number]>;
     roomLightStats: Map<string, { count: number; sumB: number; sumK: number }>;
+    cyclesLightmapBlend?: number;
   }) => void;
   pushInteractivePickables: (out: THREE.Object3D[]) => void;
   getDeviceObject: (kind: SmartInteractiveKind, entityId: string, segmentName?: string) => THREE.Object3D | null;
@@ -79,12 +84,15 @@ export interface ArchLightingFxSubsystem {
 const BED_ASSET_IDS = new Set(['bed_double', 'bed_single', 'bed_master_king', 'bed_guest_minimal']);
 const COVE_PRIMARY_TYPES = new Set<RoomType>(['living', 'living_dining', 'dining', 'master_bedroom']);
 const COVE_NOMAIN_TYPES = new Set<RoomType>(['bedroom', 'study', 'entry']);
+const SCALLOP_ROOM_TYPES = new Set<RoomType>(['living', 'living_dining', 'dining', 'master_bedroom', 'bedroom', 'study', 'entry', 'hallway']);
 
 export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps): ArchLightingFxSubsystem {
   const {
     compiled, heroMode, builders, wallGeoMap, roomMap, roomPolygonIndex, blockingWallSegments,
     boundsCenter, centralAcBlockedByWall, radialGlowTex, linearWashTex, coveBloomTex, downlightBeamTex,
+    spotPoolTex, wallScallopTex,
   } = deps;
+  void downlightBeamTex;
   const { trackGeo, trackMat, fxBasicMat, fxStdMat, invisibleHitMat, makeSmartGroup, fxMesh, computeWallFreeSpans, replaceWithMergedMeshes } = builders;
 
   const archStripsGroup = new THREE.Group();
@@ -396,12 +404,18 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
     }
   }
 
-  // 13. 无主灯照明系统层 (fx_no_main_lighting)
+  // 13. 无主灯照明系统层 (fx_no_main_lighting) + 建筑洗墙小山丘层 (fx_wall_scallops)
   const noMainLightingGroup = new THREE.Group();
   noMainLightingGroup.name = 'fx_no_main_lighting';
   noMainLightingGroup.visible = false;
 
+  const wallScallopsGroup = new THREE.Group();
+  wallScallopsGroup.name = 'fx_wall_scallops';
+  wallScallopsGroup.visible = false;
+
   const noMainLightRigs = new Map<string, NoMainRoomRig>();
+  const effectivePoolTex = spotPoolTex ?? radialGlowTex;
+  const scallopSrcMat = wallScallopTex ? fxBasicMat(0xffd79e, 0, { map: wallScallopTex, blending: THREE.AdditiveBlending, side: THREE.FrontSide, poly: -3 }) : null;
   const trackRailMat = fxStdMat(0x3b4048, 0.48, 0.32, { transparent: true, opacity: 0.3, depthWrite: false });
   const downlightTrimMat = fxStdMat(0xb8bcc4, 0.56, 0.1, { transparent: true, opacity: 0.28, depthWrite: false });
   const downlightBaffleMat = fxStdMat(0x2c3038, 0.62, 0.2, { transparent: true, opacity: 0.26, depthWrite: false });
@@ -426,24 +440,20 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
 
     const lensMat = fxStdMat(0xf7f2e8, 0.32, 0.04, { emissive: new THREE.Color(0xffdfa8), emissiveIntensity: 0, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide });
     const slotMat = fxStdMat(0xe6e0d4, 0.42, 0.05, { emissive: new THREE.Color(0xffdfa8), emissiveIntensity: 0, transparent: true, opacity: 0.12, depthWrite: false });
-    const beamMat = downlightBeamTex ? fxBasicMat(0xffdfa8, 0, { map: downlightBeamTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }) : null;
-    const spotPoolMat = radialGlowTex ? fxBasicMat(0xffdfa8, 0, { map: radialGlowTex, blending: THREE.AdditiveBlending, poly: -4 }) : null;
-    const beamMeshes: THREE.Mesh[] = [], poolMeshes: THREE.Mesh[] = [];
+    // Issue #733: Eliminate foggy mid-air laser cone meshes (beamMat = null, beamMeshes = []) — real anti-glare recessed cups emit no foggy stage cones in clean indoor air.
+    const beamMat: THREE.MeshBasicMaterial | null = null;
+    const spotPoolMat = effectivePoolTex ? fxBasicMat(0xffd79e, 0, { map: effectivePoolTex, blending: THREE.AdditiveBlending, poly: -4 }) : null;
+    const beamMeshes: THREE.Mesh[] = [], poolMeshes: THREE.Mesh[] = [], scallopEntries: WallScallopEntryLike[] = [];
 
-    const addBeamAndPool = (
-      beamParent: THREE.Object3D, beamKind: 'downlight' | 'spotlight',
-      spec: typeof DOWNLIGHT_BEAM_SPEC | typeof SPOTLIGHT_BEAM_SPEC,
-      beamPos: [number, number, number], poolPos: [number, number, number],
-      topR: number, bottomR: number, dropH: number, poolRadiusM: number
+    const addFloorFocalPool = (
+      beamKind: 'downlight' | 'spotlight',
+      poolPos: [number, number, number],
+      poolRadiusM: number
     ) => {
-      if (beamMat) {
-        beamMeshes.push(fxMesh(beamParent, new THREE.CylinderGeometry(topR, bottomR, dropH, 12, 1, true), beamMat, 3, beamPos, {
-          rotX: spec.tiltRad, skipRaycast: true, visible: false,
-          userData: { beamKind, tiltRad: spec.tiltRad, halfAngleRad: spec.halfAngleRad, penumbra: spec.penumbra, beamRadiusM: bottomR },
-        }));
-      }
       if (spotPoolMat) {
-        poolMeshes.push(fxMesh(roomGrp, new THREE.PlaneGeometry(poolRadiusM * 2, poolRadiusM * 2), spotPoolMat, 4, poolPos, {
+        // Tighter, restrained focal diameter avoids adjacent pools stacking into fried-egg white blotches
+        const visualRadiusM = poolRadiusM * 0.84;
+        poolMeshes.push(fxMesh(roomGrp, new THREE.PlaneGeometry(visualRadiusM * 2, visualRadiusM * 2), spotPoolMat, 4, poolPos, {
           rotX: -Math.PI / 2, skipRaycast: true, visible: false, userData: { poolKind: beamKind, poolRadiusM },
         }));
       }
@@ -464,7 +474,7 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
       fxMesh(unit, downlightLensGeo, lensMat, 0, [0, -0.006, 0], { untrackGeo: true });
       fxMesh(unit, downlightHitGeo, invisibleHitMat, 0, undefined, { untrackGeo: true });
       roomGrp.add(unit);
-      addBeamAndPool(roomGrp, 'downlight', DOWNLIGHT_BEAM_SPEC, [x, ceilY - 0.006 - dropH * 0.5, z], [x, floorY, z], topR, beamRadiusM, dropH, poolRadiusM);
+      addFloorFocalPool('downlight', [x, floorY, z], poolRadiusM);
     };
 
     const addMagneticTrack = (cxMm: number, cyMm: number, lengthMm: number, axis: 'x' | 'z', spotCount: number, poolElevM = floorY) => {
@@ -495,7 +505,7 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
         tilt.userData = { beamKind: 'spotlight', tiltRad: SPOTLIGHT_BEAM_SPEC.tiltRad, halfAngleRad: SPOTLIGHT_BEAM_SPEC.halfAngleRad, penumbra: SPOTLIGHT_BEAM_SPEC.penumbra, beamRadiusM: bottomR, poolRadiusM: poolR };
         fxMesh(tilt, trackHeadBodyGeo, trackRailMat, 0, undefined, { untrackGeo: true });
         fxMesh(tilt, downlightLensGeo, lensMat, 0, [0, -0.0195, 0], { untrackGeo: true });
-        addBeamAndPool(tilt, 'spotlight', SPOTLIGHT_BEAM_SPEC, [0, -0.0195 - dropH * 0.5, 0], [mm(clampedCx) + (axis === 'x' ? localX : 0), poolElevM, mm(clampedCy) + (axis === 'z' ? localX : 0)], topR, bottomR, dropH, poolR);
+        addFloorFocalPool('spotlight', [mm(clampedCx) + (axis === 'x' ? localX : 0), poolElevM, mm(clampedCy) + (axis === 'z' ? localX : 0)], poolR);
         holder.add(tilt);
         trackGrp.add(holder);
       }
@@ -541,9 +551,82 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
     }
 
     noMainLightRigs.set(rm.id, {
-      roomId: rm.id, group: roomGrp, lensMat, slotMat, beamMat, spotPoolMat, beamMeshes, poolMeshes,
+      roomId: rm.id, group: roomGrp, lensMat, slotMat, beamMat, spotPoolMat, beamMeshes, poolMeshes, scallopEntries,
       levelTrack: createScalarEaseTrack(0, LIGHT_TRANSITION_DURATION_SEC), currentLevel: 0, currentColor: new THREE.Color(0xffdba8),
     });
+  }
+
+  // 13.5 建筑级无主灯洗墙小山丘（IES 32°/36° 抛物线圆拱洗墙光斑，自动避开门窗、电视屏幕与通顶高柜，切墙实时隐藏）
+  if (scallopSrcMat) {
+    const blockedByWall = new Map<string, Array<{ roomId?: string; s0: number; s1: number }>>();
+    for (const item of compiled.resolvedItems) {
+      if (item.spec.placement.mode !== 'wall_attach') continue;
+      const isTallOrScreen = item.asset.id === 'tv_wall' || item.size.height >= 1650;
+      if (!isTallOrScreen) continue;
+      const wallId = item.spec.placement.wallId;
+      const geo = wallGeoMap.get(wallId);
+      if (!geo) continue;
+      const wall = compiled.spec.walls.find((w) => w.id === wallId);
+      if (!wall) continue;
+      const projS = (item.worldCenterMm.x - wall.start[0]) * geo.tx + (item.worldCenterMm.z - wall.start[1]) * geo.ty;
+      const halfW = item.size.width * 0.5 + 110;
+      const arr = blockedByWall.get(wall.id) ?? blockedByWall.set(wall.id, []).get(wall.id)!;
+      arr.push({ roomId: item.spec.roomId, s0: projS - halfW, s1: projS + halfW });
+    }
+    for (const wall of compiled.spec.walls) {
+      if (wall.type === 'half') continue;
+      const geo = wallGeoMap.get(wall.id);
+      if (!geo || geo.length < 1000) continue;
+      const freeSpans = computeWallFreeSpans(wall.id, geo.length, 180, 140, (_o, dim) => dim.sillHeight + dim.height > 1850);
+      for (const [s0, s1] of freeSpans) {
+        if (s1 - s0 < 760) continue;
+        const clips = resolveWallSideRoomClips(
+          geo, s0, s1, geo.thickness / 2 + 28, roomPolygonIndex, boundsCenter,
+          (room) => SCALLOP_ROOM_TYPES.has(room.type),
+          { endClearanceMm: 140, minLengthMm: 680, deepProbeExtraMm: 85, blockingWalls: blockingWallSegments, excludeWallId: wall.id, wallCrossingPadMm: 28 }
+        );
+        for (const clip of clips) {
+          const rig = noMainLightRigs.get(clip.room.id);
+          if (!rig) continue;
+          const ceilMm = Math.min(getRoomCeilingHeightMm(clip.room, compiled), wall.height ?? Math.min(geo.height, 2680));
+          const floorMm = clip.room.floorElevationMm ?? 0;
+          const dropM = clamp(mm(ceilMm - floorMm) - 0.24, 1.5, 2.2);
+          const centerYM = mm(ceilMm) - 0.08 - dropM * 0.5;
+          const { visualThickMm, zCenterMm } = computeVisualProfile(geo);
+          const side = clip.normal[0] * geo.normalRight[0] + clip.normal[1] * geo.normalRight[1];
+          const surfaceOffsetMm = visualThickMm / 2 + zCenterMm * side + 14;
+          const wallBlocks = (blockedByWall.get(wall.id) ?? []).filter((b) => !b.roomId || b.roomId === clip.room.id).sort((a, b) => a.s0 - b.s0);
+
+          for (const [rs0, rs1] of clip.spans) {
+            const clearSpans: Array<[number, number]> = [];
+            let cur = rs0;
+            for (const blk of wallBlocks) {
+              if (blk.s1 <= cur || blk.s0 >= rs1) continue;
+              if (blk.s0 - cur >= 680) clearSpans.push([cur, blk.s0]);
+              cur = Math.max(cur, blk.s1);
+            }
+            if (rs1 - cur >= 680) clearSpans.push([cur, rs1]);
+
+            for (const [a, b] of clearSpans) {
+              const spanMm = b - a;
+              const count = clamp(Math.round(spanMm / 950), 1, 5);
+              const stepMm = spanMm / count;
+              const widthM = clamp(mm(stepMm) * 1.24, 0.78, 1.18);
+              const rotY = facingToRotationY(clip.normal[0], clip.normal[1]);
+              for (let idx = 0; idx < count; idx++) {
+                const sm = a + (idx + 0.5) * stepMm;
+                const wx = mm(wall.start[0] + geo.tx * sm + clip.normal[0] * surfaceOffsetMm);
+                const wz = mm(wall.start[1] + geo.ty * sm + clip.normal[1] * surfaceOffsetMm);
+                const mesh = fxMesh(wallScallopsGroup, new THREE.PlaneGeometry(widthM, dropM), scallopSrcMat, 2, [wx, centerYM, wz], {
+                  rotY, skipRaycast: true, visible: false, userData: { scallopWallId: wall.id, roomId: clip.room.id },
+                });
+                rig.scallopEntries.push({ wallId: wall.id, mesh });
+              }
+            }
+          }
+        }
+      }
+    }
   }
 
   const collectArchStaticMeshes = (segs: ArchLightStripSegment[]): THREE.Mesh[] => {
@@ -560,10 +643,12 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
   };
   const noMainBatcher = createNoMainLightingBatcher({
     parentGroup: noMainLightingGroup,
+    scallopParentGroup: wallScallopsGroup,
     lensMat: trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 1, depthWrite: false, side: THREE.DoubleSide })),
     slotMat: trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 1, depthWrite: false })),
-    beamMat: mkVertexAdditive(downlightBeamTex, { side: THREE.DoubleSide }),
-    poolMat: mkVertexAdditive(radialGlowTex, { poly: -4 }),
+    beamMat: null,
+    poolMat: mkVertexAdditive(effectivePoolTex, { poly: -4 }),
+    scallopMat: mkVertexAdditive(wallScallopTex ?? null, { side: THREE.FrontSide, poly: -3 }),
   });
   const archStripBatcher = createArchStripLightingBatcher({
     parentGroup: archStripsGroup,
@@ -616,7 +701,9 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
     noMainBatcher.build(noMainLightRigs.values());
     freezeStaticSubtree(archStripsGroup);
     freezeStaticSubtree(noMainLightingGroup);
+    freezeStaticSubtree(wallScallopsGroup);
     noMainLightingGroup.matrixAutoUpdate = true;
+    wallScallopsGroup.matrixAutoUpdate = true;
   };
 
   const resetRoomStripBounce = () => {
@@ -624,10 +711,11 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
   };
 
   const update: ArchLightingFxSubsystem['update'] = ({
-    state, dtSec, theme, cutWallIds, cutHeightMm, lerpSmooth, isFirstFrame, isNoMainMode, isCentralAc, roomAcStateMap, roomLightStats,
+    state, dtSec, theme, cutWallIds, cutHeightMm, lerpSmooth, isFirstFrame, isNoMainMode, isCentralAc, roomAcStateMap, roomLightStats, cyclesLightmapBlend = 0,
   }) => {
     const isNight = theme === 'night', isMist = theme === 'mist', isSunset = theme === 'sunset';
     const isLightBg = theme === 'sunny' || isMist;
+    const lmBlend = clamp(cyclesLightmapBlend, 0, 1);
 
     if (lastArchLightBg !== isLightBg) {
       lastArchLightBg = isLightBg;
@@ -638,11 +726,11 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
 
     stripStateById.clear();
     for (const s of state.lightStrips) stripStateById.set(s.id, s);
-    const stripEmissiveGain = isNight ? 2.74 : isSunset ? 1.98 : isMist ? 0.78 : 0.42;
-    const stripBloomGain = isNight ? 0.46 : isSunset ? 0.36 : isMist ? 0.14 : 0.08;
-    const stripWashGain = isNight ? 0.6 : isSunset ? 0.44 : isMist ? 0.16 : 0.09;
-    const stripLightGain = isNight ? 1.48 : isSunset ? 0.68 : isMist ? 0.18 : 0.08;
-    const tvHaloThemeGain = isNight ? 0.44 : isSunset ? 0.28 : isMist ? 0.1 : 0.06;
+    const stripEmissiveGain = isNight ? 2.35 : isSunset ? 1.82 : isMist ? 0.72 : 0.4;
+    const stripBloomGain = (isNight ? 0.28 : isSunset ? 0.24 : isMist ? 0.11 : 0.06) * (1 - lmBlend * 0.58);
+    const stripWashGain = (isNight ? 0.30 : isSunset ? 0.24 : isMist ? 0.12 : 0.07) * (1 - lmBlend * 0.72);
+    const stripLightGain = (isNight ? 1.24 : isSunset ? 0.62 : isMist ? 0.16 : 0.08) * (1 - lmBlend * 0.30);
+    const tvHaloThemeGain = (isNight ? 0.36 : isSunset ? 0.24 : isMist ? 0.09 : 0.05) * (1 - lmBlend * 0.38);
 
     resetRoomStripBounce();
 
@@ -716,20 +804,26 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
       isNoMainMode, emissiveGain: stripEmissiveGain, bloomGain: stripBloomGain, washGain: stripWashGain,
     });
 
-    const showNoMainVisuals = isNoMainMode && !firstPersonMode;
-    noMainLightingGroup.visible = showNoMainVisuals;
-    if (showNoMainVisuals) {
-      if (lastNoMainNight !== isNight) {
+    const showNoMainCeilingVisuals = isNoMainMode && !firstPersonMode;
+    noMainLightingGroup.visible = showNoMainCeilingVisuals;
+    wallScallopsGroup.visible = isNoMainMode;
+    if (isNoMainMode) {
+      if (showNoMainCeilingVisuals && lastNoMainNight !== isNight) {
         lastNoMainNight = isNight;
         trackRailMat.color.setHex(isNight ? 0x3b4048 : 0x8b9099); trackRailMat.opacity = isNight ? 0.28 : 0.34;
         downlightTrimMat.color.setHex(isNight ? 0x9aa0a8 : 0xc6cacf); downlightTrimMat.opacity = isNight ? 0.26 : 0.34;
         downlightBaffleMat.opacity = isNight ? 0.24 : 0.3;
       }
-      const lensGain = isNight ? (firstPersonMode ? 1.95 : 1.72) : isSunset ? 0.96 : isMist ? 0.38 : 0.22;
-      const slotGain = isNight ? (firstPersonMode ? 0.42 : 0.64) : isSunset ? 0.38 : isMist ? 0.15 : 0.09;
-      const rawBeam = isNight ? 0.072 : isSunset ? 0.052 : isMist ? 0.022 : 0.008;
-      const beamGain = firstPersonMode ? rawBeam * 0.12 : rawBeam;
-      const poolGain = isNight ? (firstPersonMode ? 0.24 : 0.45) : isSunset ? 0.28 : isMist ? 0.055 : 0.02;
+      const lensGain = isNight ? 1.72 : isSunset ? 0.96 : isMist ? 0.38 : 0.22;
+      const slotGain = isNight ? 0.56 : isSunset ? 0.34 : isMist ? 0.14 : 0.08;
+      // Zero foggy mid-air beam cones (Issue #733)
+      const beamGain = 0;
+      // Restrained non-burnout floor pools on unbaked plans; fades completely out when Cycles Lightmap drives the floor & rugs!
+      const rawPool = isNight ? 0.20 : isSunset ? 0.12 : isMist ? 0.03 : 0.012;
+      const poolGain = showNoMainCeilingVisuals ? rawPool * Math.max(0, 1 - lmBlend * 1.05) : 0;
+      // Architectural IES parabolic wall-wash scallops: full strength on unbaked plans (180㎡/160㎡/customer), yields cleanly to Cycles baked scallops on baked plans
+      const rawScallop = isNight ? 0.56 : isSunset ? 0.34 : isMist ? 0.09 : 0.035;
+      const scallopGain = rawScallop * Math.max(0, 1 - lmBlend * 0.94);
 
       for (const rig of noMainLightRigs.values()) {
         const stats = roomLightStats.get(rig.roomId);
@@ -740,22 +834,27 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
         if (isFirstFrame) rig.currentColor.copy(tmpColorA);
         else rig.currentColor.lerp(tmpColorA, lerpSmooth);
 
-        rig.lensMat.emissive.copy(rig.currentColor);
-        rig.lensMat.emissiveIntensity = rig.currentLevel * lensGain;
-        rig.lensMat.color.setHex(rig.currentLevel > 0.03 ? 0xfff8ea : 0x62666e);
-        rig.lensMat.opacity = 0.24 + rig.currentLevel * 0.44;
-        rig.slotMat.emissive.copy(rig.currentColor);
-        rig.slotMat.emissiveIntensity = rig.currentLevel * slotGain;
-        rig.slotMat.opacity = 0.08 + rig.currentLevel * 0.22;
+        if (showNoMainCeilingVisuals) {
+          rig.lensMat.emissive.copy(rig.currentColor);
+          rig.lensMat.emissiveIntensity = rig.currentLevel * lensGain;
+          rig.lensMat.color.setHex(rig.currentLevel > 0.03 ? 0xfff8ea : 0x62666e);
+          rig.lensMat.opacity = 0.24 + rig.currentLevel * 0.44;
+          rig.slotMat.emissive.copy(rig.currentColor);
+          rig.slotMat.emissiveIntensity = rig.currentLevel * slotGain;
+          rig.slotMat.opacity = 0.08 + rig.currentLevel * 0.22;
 
-        const beamOp = rig.currentLevel * beamGain;
-        if (rig.beamMat) { rig.beamMat.color.copy(rig.currentColor); rig.beamMat.opacity = beamOp; }
-        for (const bm of rig.beamMeshes) bm.visible = beamOp > 0.004;
-        const poolOp = rig.currentLevel * poolGain;
-        if (rig.spotPoolMat) { rig.spotPoolMat.color.copy(rig.currentColor); rig.spotPoolMat.opacity = poolOp; }
-        for (const pm of rig.poolMeshes) pm.visible = poolOp > 0.004;
+          for (const bm of rig.beamMeshes) bm.visible = false;
+          const poolOp = rig.currentLevel * poolGain;
+          if (rig.spotPoolMat) { rig.spotPoolMat.color.copy(rig.currentColor); rig.spotPoolMat.opacity = poolOp; }
+          for (const pm of rig.poolMeshes) pm.visible = poolOp > 0.004;
+        }
       }
-      noMainBatcher.sync(noMainLightRigs.values(), { lens: lensGain, slot: slotGain, beam: beamGain, pool: poolGain });
+      noMainBatcher.sync(
+        noMainLightRigs.values(),
+        { lens: lensGain, slot: slotGain, beam: beamGain, pool: poolGain, scallop: scallopGain },
+        cutWallIds,
+        showNoMainCeilingVisuals
+      );
     }
   };
 
@@ -777,11 +876,11 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
     clearDynamicStaticBatch(archStripsFullStaticBatch, archStripsGroup);
     archStripBatcher.dispose(); noMainBatcher.dispose();
     archStripRigs.clear(); noMainLightRigs.clear(); stripStateById.clear();
-    archStripsGroup.clear(); accentLightsGroup.clear(); noMainLightingGroup.clear();
+    archStripsGroup.clear(); accentLightsGroup.clear(); noMainLightingGroup.clear(); wallScallopsGroup.clear();
   };
 
   return {
-    archStripsGroup, accentLightsGroup, noMainLightingGroup,
+    archStripsGroup, accentLightsGroup, noMainLightingGroup, wallScallopsGroup,
     setFirstPersonMode: (active: boolean) => { firstPersonMode = active; },
     mergeStaticMeshes,
     getRoomStripBounce: (roomId: string) => roomStripBounce.get(roomId),

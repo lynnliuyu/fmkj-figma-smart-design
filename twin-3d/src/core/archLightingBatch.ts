@@ -6,6 +6,11 @@ import {
   type VertexColorDynamicBatch,
 } from './meshMerge';
 
+export interface WallScallopEntryLike {
+  wallId: string;
+  mesh: THREE.Mesh;
+}
+
 export interface NoMainBatchRigLike {
   roomId: string;
   group: THREE.Group;
@@ -13,6 +18,7 @@ export interface NoMainBatchRigLike {
   slotMat: THREE.MeshStandardMaterial;
   beamMeshes: THREE.Mesh[];
   poolMeshes: THREE.Mesh[];
+  scallopEntries?: WallScallopEntryLike[];
   currentLevel: number;
   currentColor: THREE.Color;
 }
@@ -30,7 +36,12 @@ export interface ArchStripBatchRigLike {
 
 export interface NoMainLightingBatcher {
   build: (rigs: Iterable<NoMainBatchRigLike>) => void;
-  sync: (rigs: Iterable<NoMainBatchRigLike>, gains: { lens: number; slot: number; beam: number; pool: number }) => void;
+  sync: (
+    rigs: Iterable<NoMainBatchRigLike>,
+    gains: { lens: number; slot: number; beam: number; pool: number; scallop?: number },
+    cutWallIds?: ReadonlySet<string>,
+    syncCeilingVisuals?: boolean
+  ) => void;
   dispose: () => void;
 }
 
@@ -75,20 +86,29 @@ function syncAdditiveVisibility(batch: VertexColorDynamicBatch | null, visible: 
 
 export function createNoMainLightingBatcher(deps: {
   parentGroup: THREE.Group;
+  scallopParentGroup?: THREE.Group;
   lensMat: THREE.MeshBasicMaterial;
   slotMat: THREE.MeshBasicMaterial;
   beamMat: THREE.MeshBasicMaterial | null;
   poolMat: THREE.MeshBasicMaterial | null;
+  scallopMat?: THREE.MeshBasicMaterial | null;
 }): NoMainLightingBatcher {
-  const { parentGroup, lensMat, slotMat, beamMat, poolMat } = deps;
+  const { parentGroup, scallopParentGroup, lensMat, slotMat, beamMat, poolMat, scallopMat } = deps;
   let lensBatch: VertexColorDynamicBatch | null = null;
   let slotBatch: VertexColorDynamicBatch | null = null;
   let beamBatch: VertexColorDynamicBatch | null = null;
   let poolBatch: VertexColorDynamicBatch | null = null;
+  let scallopBatch: VertexColorDynamicBatch | null = null;
+  let scallopWallKeys: Array<{ key: string; roomId: string; wallId: string }> = [];
 
   const dispose = () => {
     disposeBatches(parentGroup, [lensBatch, slotBatch, beamBatch, poolBatch]);
-    lensBatch = slotBatch = beamBatch = poolBatch = null;
+    if (scallopBatch) {
+      (scallopParentGroup ?? parentGroup).remove(scallopBatch.mesh);
+      scallopBatch.dispose();
+    }
+    lensBatch = slotBatch = beamBatch = poolBatch = scallopBatch = null;
+    scallopWallKeys = [];
   };
 
   const build = (rigs: Iterable<NoMainBatchRigLike>) => {
@@ -97,6 +117,8 @@ export function createNoMainLightingBatcher(deps: {
     const slotEntries: VertexColorBatchEntry[] = [];
     const beamEntries: VertexColorBatchEntry[] = [];
     const poolEntries: VertexColorBatchEntry[] = [];
+    const scallopEntries: VertexColorBatchEntry[] = [];
+    const wallKeyList: Array<{ key: string; roomId: string; wallId: string }> = [];
     for (const rig of rigs) {
       const roomLenses: THREE.Mesh[] = [];
       const roomSlots: THREE.Mesh[] = [];
@@ -109,17 +131,47 @@ export function createNoMainLightingBatcher(deps: {
       if (roomSlots.length > 0) slotEntries.push({ key: rig.roomId, meshes: roomSlots });
       if (rig.beamMeshes.length > 0) beamEntries.push({ key: rig.roomId, meshes: rig.beamMeshes });
       if (rig.poolMeshes.length > 0) poolEntries.push({ key: rig.roomId, meshes: rig.poolMeshes });
+      if (rig.scallopEntries && rig.scallopEntries.length > 0) {
+        const byWall = new Map<string, THREE.Mesh[]>();
+        for (const sc of rig.scallopEntries) {
+          (byWall.get(sc.wallId) ?? byWall.set(sc.wallId, []).get(sc.wallId)!).push(sc.mesh);
+        }
+        for (const [wallId, meshes] of byWall) {
+          const key = `${rig.roomId}|${wallId}`;
+          scallopEntries.push({ key, meshes });
+          wallKeyList.push({ key, roomId: rig.roomId, wallId });
+        }
+      }
     }
     lensBatch = mountDynamicBatch(parentGroup, lensEntries, lensMat, { name: 'no_main_batch_lenses', renderOrder: 0, colorStride: 4, includeUv: false });
     slotBatch = mountDynamicBatch(parentGroup, slotEntries, slotMat, { name: 'no_main_batch_slots', renderOrder: 0, colorStride: 4, includeUv: false });
     beamBatch = mountDynamicBatch(parentGroup, beamEntries, beamMat, { name: 'no_main_batch_beams', renderOrder: 3, colorStride: 3, includeUv: true, hidden: true });
     poolBatch = mountDynamicBatch(parentGroup, poolEntries, poolMat, { name: 'no_main_batch_pools', renderOrder: 4, colorStride: 3, includeUv: true, hidden: true });
+    if (scallopMat && scallopEntries.length > 0) {
+      // Allow single-slice scallop batch too so small 1-room projects still batch cleanly into 1 DC
+      const batch = buildVertexColorDynamicBatch(scallopEntries, scallopParentGroup ?? parentGroup, scallopMat, {
+        name: 'no_main_batch_scallops',
+        renderOrder: 2,
+        colorStride: 3,
+        includeUv: true,
+      });
+      if (batch) {
+        batch.mesh.visible = false;
+        (scallopParentGroup ?? parentGroup).add(batch.mesh);
+        scallopBatch = batch;
+        scallopWallKeys = wallKeyList;
+      }
+    }
   };
 
-  const sync: NoMainLightingBatcher['sync'] = (rigs, gains) => {
+  const sync: NoMainLightingBatcher['sync'] = (rigs, gains, cutWallIds, syncCeilingVisuals = true) => {
     let anyBeamVis = false;
     let anyPoolVis = false;
+    let anyScallopVis = false;
+    const rigByRoom = scallopBatch ? new Map<string, NoMainBatchRigLike>() : null;
     for (const rig of rigs) {
+      if (rigByRoom) rigByRoom.set(rig.roomId, rig);
+      if (!syncCeilingVisuals) continue;
       const lit = rig.currentLevel > 0.03;
       const c = rig.currentColor;
       if (lensBatch) {
@@ -141,10 +193,28 @@ export function createNoMainLightingBatcher(deps: {
         poolBatch.setSliceColor(rig.roomId, c.r * s, c.g * s, c.b * s);
       }
     }
-    lensBatch?.commitColors();
-    slotBatch?.commitColors();
-    syncAdditiveVisibility(beamBatch, anyBeamVis);
-    syncAdditiveVisibility(poolBatch, anyPoolVis);
+    if (scallopBatch && rigByRoom) {
+      const scGain = gains.scallop ?? 0;
+      for (const entry of scallopWallKeys) {
+        const rig = rigByRoom.get(entry.roomId);
+        const hiddenByCut = Boolean(cutWallIds && cutWallIds.has(entry.wallId));
+        const op = rig && !hiddenByCut ? rig.currentLevel * scGain : 0;
+        if (op > 0.004 && rig) {
+          anyScallopVis = true;
+          const c = rig.currentColor;
+          scallopBatch.setSliceColor(entry.key, c.r * op, c.g * op, c.b * op);
+        } else {
+          scallopBatch.setSliceColor(entry.key, 0, 0, 0);
+        }
+      }
+    }
+    if (syncCeilingVisuals) {
+      lensBatch?.commitColors();
+      slotBatch?.commitColors();
+      syncAdditiveVisibility(beamBatch, anyBeamVis);
+      syncAdditiveVisibility(poolBatch, anyPoolVis);
+    }
+    syncAdditiveVisibility(scallopBatch, anyScallopVis);
   };
 
   return { build, sync, dispose };

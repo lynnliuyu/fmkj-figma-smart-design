@@ -116,20 +116,21 @@ uniform float uWallFootAoStrength;`;
     if ( wallLmW > 0.001 ) {
       vec2 wUv = clamp( vWallLmUv, vec2( 0.001 ), vec2( 0.999 ) );
       float wAo = texture2D( uLmWallsAo, wUv ).r;
-      float wAoRich = pow( clamp( wAo, 0.0, 1.0 ), 1.15 );
-      vec3 wDay = texture2D( uLmWallsDay, wUv ).rgb * uLmIrradianceScale * 0.88;
-      vec3 wNightRaw = texture2D( uLmWallsNight, wUv ).rgb * uLmIrradianceScale * 0.92;
+      float wAoRich = pow( clamp( wAo, 0.0, 1.0 ), 1.26 );
+      vec3 wDay = texture2D( uLmWallsDay, wUv ).rgb * uLmIrradianceScale * 0.92;
+      vec3 wNightLin = texture2D( uLmWallsNight, wUv ).rgb * uLmIrradianceScale * 1.48;
+      vec3 wNightRaw = wNightLin / ( vec3( 1.0 ) + wNightLin * 0.16 );
       vec2 probeXZ = vWallWorldPos.xz + vWallWorldNorm.xz * 0.16;
       vec2 probeUv = clamp( ( probeXZ - uFloorLmDomain.xy ) / max( 0.1, uFloorLmDomain.z ), vec2( 0.002 ), vec2( 0.998 ) );
       float roomPow = texture2D( uRoomLightMask, probeUv ).r;
-      vec3 wLunar = vec3( 0.022, 0.032, 0.054 ) * mix( 0.44, 1.0, wAoRich );
+      vec3 wLunar = vec3( 0.016, 0.024, 0.042 ) * mix( 0.34, 1.0, wAoRich );
       vec3 wNight = mix( wLunar, wNightRaw, roomPow );
       vec3 wIrr = mix( wDay, wNight, uLmNightMix );
       vec3 wIndirect = diffuseColor.rgb * wIrr * uLmWallStrength;
       reflectedLight.indirectDiffuse = mix( reflectedLight.indirectDiffuse, wIndirect, wallLmW );
-      float wDirectScale = mix( mix( 0.34, 0.78, wAoRich ), mix( 0.16, 0.40, wAoRich ), uLmNightMix );
+      float wDirectScale = mix( mix( 0.20, 0.56, wAoRich ), mix( 0.05, 0.14, wAoRich ), uLmNightMix );
       reflectedLight.directDiffuse *= mix( 1.0, wDirectScale, wallLmW );
-      reflectedLight.indirectSpecular *= mix( 1.0, mix( 0.42, 1.0, wAoRich ), wallLmW );
+      reflectedLight.indirectSpecular *= mix( 1.0, mix( 0.32, 0.92, wAoRich ), wallLmW );
       wallFootAo = mix( wallFootAo, 1.0, wallLmW * 0.72 );
     }
   }
