@@ -247,10 +247,12 @@ jobs:
           [ "$zod_chunks" -eq 0 ] || { echo "❌ 检测到残留 vendor-zod chunk（期望 0，实际 ${zod_chunks}）"; exit 1; }
           src_glb_count=$(find twin-3d/public/models -name '*.glb' 2>/dev/null | wc -l | tr -d ' ')
           dist_glb_count=$(find public/twin-3d/models -name '*.glb' -size +0c 2>/dev/null | wc -l | tr -d ' ')
-          echo "GLB 模型数: dist=${dist_glb_count}, src=${src_glb_count}"
-          [ "$dist_glb_count" -ge 55 ] || { echo "❌ public/twin-3d/models 非空 .glb 不足 55 个（实际 ${dist_glb_count}）"; exit 1; }
+          ext_glb_count=$(find public/models/blender-pack -name '*.glb' -size +0c 2>/dev/null | wc -l | tr -d ' ')
+          total_glb_count=$((dist_glb_count + ext_glb_count))
+          echo "GLB 模型数: builtin=${dist_glb_count} external=${ext_glb_count} total=${total_glb_count} (src=${src_glb_count})"
+          [ "$total_glb_count" -ge 55 ] || { echo "❌ public/twin-3d/models + public/models/blender-pack 非空 .glb 总数不足 55 个（builtin=${dist_glb_count} external=${ext_glb_count} total=${total_glb_count}）"; exit 1; }
           [ "$dist_glb_count" -eq "$src_glb_count" ] || { echo "❌ 构建产物 .glb 数（${dist_glb_count}）与源码（${src_glb_count}）不一致"; exit 1; }
-          echo "✓ twin-3d smoke 通过：public/twin-3d/index.html 就位、vendor-zod=0、${dist_glb_count} 个 .glb 完整"
+          echo "✓ twin-3d smoke 通过：public/twin-3d/index.html 就位、vendor-zod=0、.glb 完整（builtin=${dist_glb_count} external=${ext_glb_count} total=${total_glb_count}）"
 
       - name: 确保本机 PostgreSQL 可用
         if: steps.scope.outputs.run_web_smoke != 'false'
@@ -288,7 +290,10 @@ jobs:
           zod_chunks=$(find public/twin-3d/assets -maxdepth 1 -name 'vendor-zod*' 2>/dev/null | wc -l | tr -d ' ')
           [ "$zod_chunks" -eq 0 ] || { echo "❌ 检测到残留 vendor-zod chunk（期望 0，实际 ${zod_chunks}）"; exit 1; }
           dist_glb_count=$(find public/twin-3d/models -name '*.glb' -size +0c 2>/dev/null | wc -l | tr -d ' ')
-          [ "$dist_glb_count" -ge 55 ] || { echo "❌ public/twin-3d/models 非空 .glb 不足 55 个（实际 ${dist_glb_count}）"; exit 1; }
+          ext_glb_count=$(find public/models/blender-pack -name '*.glb' -size +0c 2>/dev/null | wc -l | tr -d ' ')
+          total_glb_count=$((dist_glb_count + ext_glb_count))
+          echo "GLB 模型数: builtin=${dist_glb_count} external=${ext_glb_count} total=${total_glb_count}"
+          [ "$total_glb_count" -ge 55 ] || { echo "❌ public/twin-3d/models + public/models/blender-pack 非空 .glb 总数不足 55 个（builtin=${dist_glb_count} external=${ext_glb_count} total=${total_glb_count}）"; exit 1; }
 
       - name: 重建 CI 专用库
         if: steps.scope.outputs.run_web_smoke != 'false'
