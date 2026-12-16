@@ -33,11 +33,6 @@ export function whitelistTools(): HarnessMcpTool[] {
     }))
 }
 
-/** 某工具名是否在白名单内（供协议层在 call 前做一次粗校验；真权力仍由 runTool 守卫）。 */
-export function isExposedTool(name: string): boolean {
-  return whitelistTools().some((t) => t.name === name)
-}
-
 /**
  * 执行一次工具调用。返回结构化文本结果。写操作由 runHarnessTool 负责审计。
  */

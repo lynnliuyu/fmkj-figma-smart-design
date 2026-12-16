@@ -156,26 +156,6 @@ export function stateLabel(entity: EntityRow): string {
   return entity.state
 }
 
-/** 空调卡显示当前温度与设定温度；HA 的 `temperature` 是设定值，不是实测值。 */
-export function deviceStatus(entity: EntityRow, attributes: Record<string, unknown>): string {
-  if (entity.domain === 'light' && entity.state === 'on') {
-    const pct = brightnessPercent(attributes)
-    return pct !== null ? `开 · 亮度 ${pct}%` : '开'
-  }
-  if (entity.domain === 'cover') {
-    const position = numberAttr(attributes, 'current_position')
-    return position !== null ? `${stateLabel(entity)} · 位置 ${position}%` : stateLabel(entity)
-  }
-  if (entity.domain !== 'climate') return stateLabel(entity)
-  const currentTemperature = numberAttr(attributes, 'current_temperature')
-  const targetTemperature = numberAttr(attributes, 'temperature')
-  const parts: string[] = []
-  if (currentTemperature !== null) parts.push(`当前温度 ${currentTemperature}°C`)
-  if (targetTemperature !== null) parts.push(`设定温度 ${targetTemperature}°C`)
-  parts.push(stateLabel(entity))
-  return parts.join(' · ')
-}
-
 export function isOnEntity(entity: EntityRow): boolean {
   if (entity.state === 'on' || entity.state === 'open' || entity.state === 'opening') return true
   if (entity.domain === 'climate') {
@@ -210,11 +190,6 @@ export function readingMeta(
     return { unit, kind: 'humidity' }
   }
   return null
-}
-
-/** 兼容既有导出签名：返回读数单位或 null。 */
-export function readingUnit(entityId: string, attributes: Record<string, unknown>): string | null {
-  return readingMeta(entityId, attributes)?.unit ?? null
 }
 
 /** 从真实温湿度传感器计算实时均值；无有效数值时展示 `—`。 */

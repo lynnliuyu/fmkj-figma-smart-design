@@ -7,6 +7,7 @@ import { STYLE_TEMPLATES } from '@/lib/style-templates'
 import {
   STYLE_TRANSFER_COST,
   StyleTransferError,
+  extractSanitizedErrno,
   generateStyledFloorPlan,
   styleTransferConfigured,
 } from '@/plugins/ai-copilot/style-transfer'
@@ -57,11 +58,13 @@ export async function POST(request: Request) {
     )
     return NextResponse.json({ ok: true, ...image, cost: STYLE_TRANSFER_COST, balance })
   } catch (error) {
-    const status = isBusinessRejection(error)
-      ? error.status
-      : error instanceof StyleTransferError
-        ? 400
-        : 500
-    return fail(error instanceof Error ? error.message : '风格化失败', status)
+    if (isBusinessRejection(error)) {
+      return fail(error.message, error.status)
+    }
+    if (error instanceof StyleTransferError) {
+      return fail(error.message, 400)
+    }
+    console.warn('[ai/images/style] unexpected error', { errno: extractSanitizedErrno(error) })
+    return fail('风格化失败，请稍后重试', 500)
   }
 }

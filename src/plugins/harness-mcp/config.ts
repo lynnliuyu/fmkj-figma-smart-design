@@ -12,6 +12,7 @@
  * - `HARNESS_MCP_KEYS`：逗号分隔的 `key=userId` 映射。每个 key 对应用户（受限账号）。
  *   示例：`sEcretKeyA=user_1ab2,sEcretKeyB=user_3cd4`。
  */
+import { constantTimeEqual } from '@/lib/project-access'
 import type { AiPermission } from '@/plugins/ai-types'
 
 /** 端点开关：默认关闭。 */
@@ -50,17 +51,10 @@ export function lookupIdentityByKey(
 ): HarnessIdentity | null {
   if (!key) return null
   for (const id of parseHarnessIdentities(env[HARNESS_MCP_KEYS_ENV])) {
-    // 用长度恒定的字符串比较，避免时序侧信道泄露 key 前缀。
-    if (id.key.length === key.length && constantTimeEqual(id.key, key)) return id
+    // 复用基于 node:crypto.timingSafeEqual 的恒定时间比较，覆盖全 UTF-8 字节并避免时序侧信道。
+    if (constantTimeEqual(id.key, key)) return id
   }
   return null
-}
-
-function constantTimeEqual(a: string, b: string): boolean {
-  let diff = a.length ^ b.length
-  const len = Math.max(a.length, b.length)
-  for (let i = 0; i < len; i++) diff |= (a.charCodeAt(i) ^ b.charCodeAt(i)) & 0xff
-  return diff === 0
 }
 
 /**
@@ -116,7 +110,7 @@ export const WHITELIST_TOOLS: ReadonlySet<string> = new Set([
  * 任一不满足即不放行。
  */
 export function isWhitelistedTool(name: string, toolPerms: readonly AiPermission[]): boolean {
-  return WHITELIST_TOOLS.has(name) && toolPerms.every((p) => WHITELIST_PERMISSIONS.has(p))
+  return WHITELIST_TOOLS.has(name) && isWhitelisted(toolPerms)
 }
 
 /** 见 isWhitelistedTool。 */

@@ -1,10 +1,12 @@
 import {
+  collapseUrlSlashes,
+  extractSingleSafeFilename,
   isMcpFloorMediaOwnedByProject,
   MCP_FLOOR_PREFIX,
   mcpFloorFilenameProject,
 } from '@/lib/mcp-floor-media'
 import { getPayloadClient } from '@/lib/payload'
-import { normalizeScene, sceneSheets, type StoredScene } from '@/lib/point-scene'
+import { normalizeScene, sceneSheets, toSafePointMap } from '@/lib/point-scene'
 import {
   parseShareConfig,
   shareLinkMatches,
@@ -21,10 +23,8 @@ const BLANK_SHEET_PATH = '/blank-sheet.svg'
 /** 显式拦截 ASCII 控制字符（含 NUL / CR / LF），防止路径与响应头注入 */
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i
-const RAW_TRAVERSAL_RE = /(?:^|[\\/])\.\.(?:[\\/]|$)|%2e%2e|%2f|%5c/i
+const RAW_TRAVERSAL_RE = /(?:^|[\\/])\.\.(?:[\\/]|$)|%2e%2e|%2f|%5c|%25(?:2e|2f|5c)/i
 const HTTP_SCHEME_RE = /^https?:\/\//i
-/** 合并路径内重复斜杠（对齐反向代理 merge_slashes），防止 `https://host//api/media/file/...` 绕过前缀校验。 */
-const collapseSlashes = (pathname: string) => pathname.replace(/\/{2,}/g, '/')
 
 export type ShareIndexedProject = Pick<Project, 'id'> & {
   shareConfig?: unknown
@@ -163,85 +163,14 @@ export async function resolveShareProjectAccess<
   }
 }
 
-/** 从站内媒体 URL 中安全提取单一文件名（拒绝路径穿越、多段路径、协议相对双斜杠与控制字符）。 */
+/** 从站内媒体 URL 中安全提取单一文件名（拒绝路径穿越、嵌套编码穿越、多段路径、协议相对双斜杠与控制字符）。 */
 export function extractMediaFilenameFromUrl(rawUrl: string | null | undefined): string | null {
-  if (typeof rawUrl !== 'string') return null
-  const trimmed = rawUrl.trim()
-  if (!trimmed) return null
-  let pathname = trimmed
-  if (HTTP_SCHEME_RE.test(trimmed)) {
-    try {
-      pathname = collapseSlashes(new URL(trimmed).pathname)
-    } catch {
-      return null
-    }
-  } else {
-    if (pathname.startsWith('//')) return null
-    const q = pathname.indexOf('?')
-    if (q >= 0) pathname = pathname.slice(0, q)
-    const h = pathname.indexOf('#')
-    if (h >= 0) pathname = pathname.slice(0, h)
-    pathname = collapseSlashes(pathname)
-  }
-  if (!pathname.toLowerCase().startsWith(MEDIA_FILE_PREFIX)) return null
-  const encoded = pathname.slice(MEDIA_FILE_PREFIX.length)
-  if (!encoded) return null
-  let decoded: string
-  try {
-    decoded = decodeURIComponent(encoded)
-  } catch {
-    return null
-  }
-  if (
-    !decoded ||
-    decoded.includes('/') ||
-    decoded.includes('\\') ||
-    CONTROL_CHAR_RE.test(decoded) ||
-    decoded === '.' ||
-    decoded === '..' ||
-    decoded.includes('..')
-  ) {
-    return null
-  }
-  return decoded
+  return extractSingleSafeFilename(rawUrl, MEDIA_FILE_PREFIX)
 }
 
-/** 从 `/demo-plans/<file>` 安全提取单一文件名（解码后严格拦截路径穿越、多段路径与控制字符）。 */
+/** 从 `/demo-plans/<file>` 安全提取单一文件名（多轮解码严格拦截路径穿越、多段路径与控制字符）。 */
 export function extractDemoPlanFilename(rawUrl: string | null | undefined): string | null {
-  if (typeof rawUrl !== 'string') return null
-  const raw = rawUrl.trim()
-  if (!raw || raw.startsWith('//')) return null
-  let trimmed = raw
-  if (HTTP_SCHEME_RE.test(raw)) {
-    try {
-      trimmed = collapseSlashes(new URL(raw).pathname)
-    } catch {
-      return null
-    }
-  } else {
-    trimmed = collapseSlashes(raw.split(/[?#]/, 1)[0] ?? '')
-  }
-  if (!trimmed.toLowerCase().startsWith(DEMO_PLAN_PREFIX)) return null
-  const encoded = trimmed.slice(DEMO_PLAN_PREFIX.length)
-  if (!encoded) return null
-  let name: string
-  try {
-    name = decodeURIComponent(encoded)
-  } catch {
-    return null
-  }
-  if (
-    !name ||
-    name.includes('/') ||
-    name.includes('\\') ||
-    CONTROL_CHAR_RE.test(name) ||
-    name === '.' ||
-    name === '..' ||
-    name.includes('..')
-  ) {
-    return null
-  }
-  return name
+  return extractSingleSafeFilename(rawUrl, DEMO_PLAN_PREFIX)
 }
 
 /**
@@ -280,7 +209,7 @@ export function toShareBackdropUrl(
       ? trimmedUrl.slice(0, suffixIdx)
       : trimmedUrl
   const rawSuffix = !parsedHttp && suffixIdx >= 0 ? trimmedUrl.slice(suffixIdx) : ''
-  const normalizedPathname = collapseSlashes(rawPath)
+  const normalizedPathname = collapseUrlSlashes(rawPath)
   const normalizedPathnameLower = normalizedPathname.toLowerCase()
   const normalizedReturnUrl = parsedHttp
     ? `${parsedHttp.origin}${normalizedPathname}${parsedHttp.search}${parsedHttp.hash}`
@@ -371,20 +300,7 @@ export function collectProjectBackdropAllowlist(project: {
     }
   }
 
-  const rawPointMap = project.pointMap
-  const safePointMap: Partial<StoredScene> | null =
-    rawPointMap &&
-    typeof rawPointMap === 'object' &&
-    !Array.isArray(rawPointMap) &&
-    ((rawPointMap as { elements?: unknown }).elements === undefined ||
-      Array.isArray((rawPointMap as { elements?: unknown }).elements)) &&
-    ((rawPointMap as { files?: unknown }).files === undefined ||
-      ((rawPointMap as { files?: unknown }).files !== null &&
-        typeof (rawPointMap as { files?: unknown }).files === 'object' &&
-        !Array.isArray((rawPointMap as { files?: unknown }).files)))
-      ? (rawPointMap as Partial<StoredScene>)
-      : null
-  const scene = normalizeScene(safePointMap)
+  const scene = normalizeScene(toSafePointMap(project.pointMap))
   const sheets = sceneSheets(scene.elements, scene.files)
   for (const s of sheets) {
     if (!s.url) continue

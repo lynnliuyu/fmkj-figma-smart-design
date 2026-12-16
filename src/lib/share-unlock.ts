@@ -27,15 +27,15 @@ export function signShareUnlock(token: string, passwordHash: string | null | und
     .digest('hex')
 }
 
+const LOCAL_HOST_RE = /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/i
+
 async function shouldUseSecureUnlockCookie(): Promise<boolean> {
   const h = await headers().catch(() => null)
-  const host = h?.get('x-forwarded-host') || h?.get('host') || ''
+  const host = (h?.get('x-forwarded-host') || h?.get('host') || '').split(',')[0]?.trim() ?? ''
   const proto = h?.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase()
   const origin = h?.get('origin') || h?.get('referer') || ''
   const isLocalHttp =
-    (host.startsWith('localhost') || host.startsWith('127.0.0.1')) &&
-    proto !== 'https' &&
-    !origin.startsWith('https://')
+    LOCAL_HOST_RE.test(host) && proto !== 'https' && !origin.startsWith('https://')
   if (proto) return proto === 'https'
   if (origin) return origin.startsWith('https://')
   if (isLocalHttp) return false

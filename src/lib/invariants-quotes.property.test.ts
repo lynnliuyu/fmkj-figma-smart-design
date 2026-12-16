@@ -399,5 +399,37 @@ describe('Quotes 性质测试：金额守恒、防 NaN/负值倒扣、待定价 
     expect(toxicFloors).toHaveLength(1)
     expect(toxicFloors[0]!.subtotal).toBe(500)
     expect(Number.isFinite(toxicFloors[0]!.subtotal)).toBe(true)
+
+    // 边界（#652 R2）：图纸有非空点位（downlight），但报价单设备类型与图纸点位零交集时严格返回 []
+    const disjointFloors = buildQuoteFloorGroups(
+      simpleScene,
+      {},
+      [],
+      [
+        {
+          key: 'disjoint-1',
+          product: null,
+          deviceType: 'curtain-track',
+          image: null,
+          name: '电动窗帘轨道',
+          sku: 'CT-1',
+          unit: '米',
+          price: 180,
+          quantity: 3,
+        },
+        {
+          key: 'disjoint-2',
+          product: null,
+          deviceType: 'gateway',
+          image: null,
+          name: '中控网关',
+          sku: 'GW-1',
+          unit: '台',
+          price: 599,
+          quantity: 1,
+        },
+      ],
+    )
+    expect(disjointFloors).toEqual([])
   })
 })

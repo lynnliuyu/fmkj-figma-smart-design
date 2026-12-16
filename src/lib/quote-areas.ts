@@ -8,7 +8,7 @@ import type { PlanArea, PlanPoint } from '@/components/plan-figure'
 import { areaTypeLabel } from './area-types'
 import { DEVICE_TYPE_ORDER, deviceTypeOf } from './device-types'
 import { parseDefaults, resolvePoint, type ResolvableProduct } from './point-map-items'
-import { analyzeScene, planAreaOf, type StoredScene } from './point-scene'
+import { analyzeScene, planAreaOf, toSafePointMap, type StoredScene } from './point-scene'
 import { requiresManualQuotePrice } from './quotes'
 
 export type QuoteLineRef = {
@@ -79,19 +79,8 @@ export function buildQuoteFloorGroups(
   catalog: (ResolvableProduct & { tags?: string[] | null })[],
   quoteItems: QuoteLineRef[],
 ): QuoteFloorGroup[] {
-  const safePointMap =
-    pointMap &&
-    typeof pointMap === 'object' &&
-    !Array.isArray(pointMap) &&
-    (pointMap.elements === undefined || Array.isArray(pointMap.elements)) &&
-    (pointMap.files === undefined ||
-      (pointMap.files !== null &&
-        typeof pointMap.files === 'object' &&
-        !Array.isArray(pointMap.files)))
-      ? pointMap
-      : null
-  const { sheets, areas, points } = analyzeScene(safePointMap)
-  if (!points.length && !quoteItems.length) return []
+  const { sheets, areas, points } = analyzeScene(toSafePointMap(pointMap))
+  if (!points.length || !quoteItems.length) return []
   const byId = new Map(catalog.map((p) => [p.id, p]))
   const defaults = parseDefaults(defaultProducts)
 
@@ -106,26 +95,24 @@ export function buildQuoteFloorGroups(
   )
   const byProduct = new Map<string, QuoteLineRef[]>()
   const byType = new Map<string, QuoteLineRef[]>()
+  const pushBucket = (map: Map<string, QuoteLineRef[]>, key: string, item: QuoteLineRef) => {
+    const list = map.get(key)
+    if (list) list.push(item)
+    else map.set(key, [item])
+  }
   for (const item of activeItems) {
     // 手工报价商品作为增项展示，不替代图纸上的同类点位。
     if (item.product && requiresManualQuotePrice(byId.get(item.product))) continue
-    if (item.product) byProduct.set(item.product, [...(byProduct.get(item.product) ?? []), item])
-    if (item.deviceType) byType.set(item.deviceType, [...(byType.get(item.deviceType) ?? []), item])
+    if (item.product) pushBucket(byProduct, item.product, item)
+    if (item.deviceType) pushBucket(byType, item.deviceType, item)
   }
 
-  const pickItem = (productId: string | null, deviceType: string): QuoteLineRef | undefined => {
-    const prodCandidates = productId ? (byProduct.get(productId) ?? []) : []
-    const typeCandidates = byType.get(deviceType) ?? []
-    const compatCandidates = deviceType === 'ceiling-ap' ? (byType.get('ap-node') ?? []) : []
-    const seen = new Set<QuoteLineRef>()
-    const all: QuoteLineRef[] = []
-    for (const item of [...prodCandidates, ...typeCandidates, ...compatCandidates]) {
-      if (seen.has(item)) continue
-      seen.add(item)
-      all.push(item)
-    }
-    return all.find((x) => (remainingQty.get(x) ?? 0) > 0)
-  }
+  const firstAvailable = (list?: readonly QuoteLineRef[]) =>
+    list?.find((x) => (remainingQty.get(x) ?? 0) > 0)
+  const pickItem = (productId: string | null, deviceType: string): QuoteLineRef | undefined =>
+    (productId ? firstAvailable(byProduct.get(productId)) : undefined) ??
+    firstAvailable(byType.get(deviceType)) ??
+    (deviceType === 'ceiling-ap' ? firstAvailable(byType.get('ap-node')) : undefined)
 
   const areaById = new Map(areas.map((a) => [a.id, a]))
   const sheetList = sheets.length

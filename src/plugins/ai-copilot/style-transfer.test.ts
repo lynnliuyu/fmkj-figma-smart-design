@@ -1,16 +1,21 @@
+import { randomBytes } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { Resolver } from 'node:dns/promises'
 import https from 'node:https'
 
+import sharp from 'sharp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/payload', () => ({ getPayloadClient: vi.fn() }))
 
+import { STYLE_TEMPLATES } from '@/lib/style-templates'
 import {
   assertPublicIpv4Records,
   directHttpsGet,
   downloadImage,
   extractSanitizedErrno,
+  generateStyledFloorPlan,
+  MAX_DOWNLOAD_IMAGE_BYTES,
   PUBLIC_DNS_SERVERS,
   resolvePublicIpv4ViaDns,
   type DirectHttpsGetFn,
@@ -26,12 +31,16 @@ function makeErrnoFetchError(code: string, detail = 'getaddrinfo failed media.76
 describe('style-transfer downloadImage 公共 DNS 兜底、SSRF 防护与脱敏 errno', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllEnvs()
   })
 
   it('仅提取白名单标准系统 errno，拦截一切非白名单/敏感字符串', () => {
     expect(PUBLIC_DNS_SERVERS).toEqual(['223.5.5.5', '223.6.6.6'])
     expect(extractSanitizedErrno(makeErrnoFetchError('ENOTFOUND'))).toBe('ENOTFOUND')
     expect(extractSanitizedErrno(makeErrnoFetchError('eai_again'))).toBe('EAI_AGAIN')
+    for (const cAres of ['ENODATA', 'ESERVFAIL', 'ETIMEOUT', 'EREFUSED'] as const) {
+      expect(extractSanitizedErrno(makeErrnoFetchError(cAres))).toBe(cAres)
+    }
     expect(
       extractSanitizedErrno(
         new Error('wrap', {
@@ -214,30 +223,59 @@ describe('style-transfer downloadImage 公共 DNS 兜底、SSRF 防护与脱敏 
     expect(cancelSpy).toHaveBeenCalledTimes(1)
   })
 
-  it('directHttpsGet 严格传递直连 IPv4、Host 头、TLS servername 与 signal，并拒绝 302 与半途断流', async () => {
-    let capturedOpts: Record<string, unknown> | undefined
-    const reqSpy = vi.spyOn(https, 'request').mockImplementation(((
+  function mockHttpsOnce(
+    reqSpy: ReturnType<typeof vi.spyOn>,
+    setup: (args: {
+      options: Record<string, unknown>
+      res: EventEmitter & {
+        statusCode: number
+        complete: boolean
+        destroy: ReturnType<typeof vi.fn>
+      }
+      reqDestroy: ReturnType<typeof vi.fn>
+      resDestroy: ReturnType<typeof vi.fn>
+      emitResponse: () => void
+    }) => void,
+    resInit: { statusCode: number; complete?: boolean; headers?: Record<string, string> },
+  ) {
+    const resDestroy = vi.fn()
+    const reqDestroy = vi.fn()
+    reqSpy.mockImplementationOnce(((
       options: Record<string, unknown>,
       cb?: (res: unknown) => void,
     ) => {
-      capturedOpts = options
       const req = Object.assign(new EventEmitter(), {
         end: () => {
           const res = Object.assign(new EventEmitter(), {
-            statusCode: 200,
-            complete: true,
+            statusCode: resInit.statusCode,
+            headers: resInit.headers ?? {},
+            complete: resInit.complete ?? true,
             resume: vi.fn(),
-            destroy: vi.fn(),
+            destroy: resDestroy,
           })
-          cb?.(res)
-          res.emit('data', Buffer.from('abc'))
-          res.emit('data', Buffer.from('def'))
-          res.emit('end')
+          setup({ options, res, reqDestroy, resDestroy, emitResponse: () => cb?.(res) })
         },
-        destroy: vi.fn(),
+        destroy: reqDestroy,
       })
       return req as never
     }) as never)
+    return { resDestroy, reqDestroy }
+  }
+
+  it('directHttpsGet 严格传递直连 IPv4、Host 头、TLS servername/rejectUnauthorized 与 signal，并拒绝 302 与半途断流', async () => {
+    let capturedOpts: Record<string, unknown> | undefined
+    const reqSpy = vi.spyOn(https, 'request')
+    mockHttpsOnce(
+      reqSpy,
+      ({ options, res, emitResponse }) => {
+        capturedOpts = options
+        emitResponse()
+        res.emit('data', Buffer.from('abc'))
+        res.emit('data', Buffer.from('def'))
+        res.emit('end')
+      },
+      { statusCode: 200 },
+    )
 
     const ac = new AbortController()
     const url = new URL('https://media.7659118.xyz/img/out.png?x=1')
@@ -250,59 +288,149 @@ describe('style-transfer downloadImage 公共 DNS 兜底、SSRF 防护与脱敏 
       path: '/img/out.png?x=1',
       method: 'GET',
       servername: 'media.7659118.xyz',
+      rejectUnauthorized: true,
       headers: { Host: 'media.7659118.xyz' },
       signal: ac.signal,
     })
 
-    // 302 不跟随重定向，直接返回 status: 302 与空缓冲
-    const resumeSpy = vi.fn()
-    reqSpy.mockImplementationOnce(((
-      _options: Record<string, unknown>,
-      cb?: (res: unknown) => void,
-    ) => {
-      const req = Object.assign(new EventEmitter(), {
-        end: () => {
-          const res = Object.assign(new EventEmitter(), {
-            statusCode: 302,
-            headers: { location: 'https://169.254.169.254/' },
-            complete: true,
-            resume: resumeSpy,
-            destroy: vi.fn(),
-          })
-          cb?.(res)
-        },
-        destroy: vi.fn(),
-      })
-      return req as never
-    }) as never)
+    // 302 不跟随重定向，立即 destroy 响应与请求句柄，直接返回 status: 302 与空缓冲
+    const redirSpies = mockHttpsOnce(reqSpy, ({ emitResponse }) => emitResponse(), {
+      statusCode: 302,
+      headers: { location: 'https://169.254.169.254/' },
+    })
     const redir = await directHttpsGet({ ip: '104.20.23.154', url, signal: ac.signal })
     expect(redir).toEqual({ status: 302, buffer: Buffer.alloc(0) })
-    expect(resumeSpy).toHaveBeenCalledTimes(1)
+    expect(redirSpies.resDestroy).toHaveBeenCalledTimes(1)
+    expect(redirSpies.reqDestroy).toHaveBeenCalledTimes(1)
 
     // 响应半途断开（close 且 !complete）拒绝并带 ECONNRESET
-    reqSpy.mockImplementationOnce(((
-      _options: Record<string, unknown>,
-      cb?: (res: unknown) => void,
-    ) => {
-      const req = Object.assign(new EventEmitter(), {
-        end: () => {
-          const res = Object.assign(new EventEmitter(), {
-            statusCode: 200,
-            complete: false,
-            resume: vi.fn(),
-            destroy: vi.fn(),
-          })
-          cb?.(res)
-          res.emit('data', Buffer.from('partial'))
-          res.emit('close')
-        },
-        destroy: vi.fn(),
-      })
-      return req as never
-    }) as never)
+    mockHttpsOnce(
+      reqSpy,
+      ({ res, emitResponse }) => {
+        emitResponse()
+        res.emit('data', Buffer.from('partial'))
+        res.emit('close')
+      },
+      { statusCode: 200, complete: false },
+    )
     await expect(
       directHttpsGet({ ip: '104.20.23.154', url, signal: ac.signal }),
     ).rejects.toMatchObject({ code: 'ECONNRESET' })
     expect(assertPublicIpv4Records(['104.20.23.154'])).toEqual(['104.20.23.154'])
+  })
+
+  it('fetchOnce 与 directHttpsGet 均强制 50MB 体积上限，并在流式下载半途 abort 时销毁连接', async () => {
+    // 1. fetchOnce 凭 Content-Length 立即拦截 >50MB 并取消流
+    const cancelHeaderSpy = vi.fn()
+    const oversizedByHeader = new Response(new ReadableStream({ cancel: cancelHeaderSpy }), {
+      status: 200,
+      headers: { 'content-length': String(MAX_DOWNLOAD_IMAGE_BYTES + 1) },
+    })
+    await expect(
+      downloadImage('https://media.7659118.xyz/huge.png', {
+        fetchFn: vi.fn<typeof fetch>().mockResolvedValue(oversizedByHeader),
+      }),
+    ).rejects.toMatchObject({ name: 'StyleTransferError', message: '下载生成图体积超限' })
+    expect(cancelHeaderSpy).toHaveBeenCalledTimes(1)
+
+    // 2. fetchOnce 无 Content-Length 时按流式 chunk 累计截断 >50MB，立即取消未消费的后续流
+    const chunk10Mb = new Uint8Array(10 * 1024 * 1024)
+    let pulled = 0
+    const cancelStreamSpy = vi.fn()
+    const oversizedByStream = new Response(
+      new ReadableStream({
+        pull(controller) {
+          if (pulled++ < 20) controller.enqueue(chunk10Mb)
+          else controller.close()
+        },
+        cancel: cancelStreamSpy,
+      }),
+      { status: 200 },
+    )
+    await expect(
+      downloadImage('https://media.7659118.xyz/stream-huge.png', {
+        fetchFn: vi.fn<typeof fetch>().mockResolvedValue(oversizedByStream),
+      }),
+    ).rejects.toMatchObject({ name: 'StyleTransferError', message: '下载生成图体积超限' })
+    expect(cancelStreamSpy).toHaveBeenCalledTimes(1)
+    expect(pulled).toBeLessThan(20)
+
+    // 3. directHttpsGet 流式超过 50MB 时立即 destroy res/req 并报错
+    const url = new URL('https://media.7659118.xyz/over.png')
+    const reqSpy = vi.spyOn(https, 'request')
+    const overSpies = mockHttpsOnce(
+      reqSpy,
+      ({ res, emitResponse }) => {
+        emitResponse()
+        const bufChunk = Buffer.from(chunk10Mb.buffer, chunk10Mb.byteOffset, chunk10Mb.byteLength)
+        for (let i = 0; i < 6; i++) res.emit('data', bufChunk)
+      },
+      { statusCode: 200, complete: false },
+    )
+    await expect(
+      directHttpsGet({ ip: '104.20.23.154', url, signal: new AbortController().signal }),
+    ).rejects.toMatchObject({ name: 'StyleTransferError', message: '下载生成图体积超限' })
+    expect(overSpies.resDestroy).toHaveBeenCalledTimes(1)
+    expect(overSpies.reqDestroy).toHaveBeenCalledTimes(1)
+
+    // 4. directHttpsGet 流式下载半途触发 AbortSignal 立即中止并销毁请求
+    const ac = new AbortController()
+    const abortSpies = mockHttpsOnce(
+      reqSpy,
+      ({ res, emitResponse }) => {
+        emitResponse()
+        res.emit('data', Buffer.from('chunk-1'))
+        ac.abort(new DOMException('Budget exceeded', 'TimeoutError'))
+      },
+      { statusCode: 200, complete: false },
+    )
+    await expect(
+      directHttpsGet({ ip: '104.20.23.154', url, signal: ac.signal }),
+    ).rejects.toMatchObject({ name: 'TimeoutError' })
+    expect(abortSpies.reqDestroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('generateStyledFloorPlan 对上游网络异常与非 2xx 响应体严格脱敏，绝不泄露 URL/IP/密钥', async () => {
+    vi.stubEnv('AI_APIKEY_FAN_KEY', 'sk-CANARY-SECRET-KEY')
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const rawPixels = randomBytes(64 * 64 * 3)
+    const png = await sharp(rawPixels, { raw: { width: 64, height: 64, channels: 3 } })
+      .png()
+      .toBuffer()
+    const sourceImage = `data:image/png;base64,${png.toString('base64')}`
+
+    const styleId = STYLE_TEMPLATES[0]!.id
+
+    // 上游网络抛错含敏感 URL/密钥
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(
+        makeErrnoFetchError('ENOTFOUND', 'connect https://10.0.0.9/v1 sk-CANARY-SECRET-KEY'),
+      )
+    const netErr = await generateStyledFloorPlan({
+      sourceImage,
+      styleId,
+      userId: 'u-1',
+    }).catch((e) => e)
+    expect(netErr).toBeInstanceOf(StyleTransferError)
+    expect(String((netErr as Error).message)).toBe('风格化服务暂时不可用，请稍后重试')
+
+    // 上游非 2xx 响应体含敏感字段
+    fetchSpy.mockResolvedValueOnce(
+      new Response('upstream secret sk-CANARY-SECRET-KEY 10.0.0.9 internal', { status: 502 }),
+    )
+    const httpErr = await generateStyledFloorPlan({
+      sourceImage,
+      styleId,
+      userId: 'u-1',
+    }).catch((e) => e)
+    expect(httpErr).toBeInstanceOf(StyleTransferError)
+    expect((httpErr as StyleTransferError).status).toBe(502)
+    expect(String((httpErr as Error).message)).not.toContain('sk-CANARY')
+    expect(String((httpErr as Error).message)).not.toContain('10.0.0.9')
+    const logged = JSON.stringify(warnSpy.mock.calls)
+    expect(logged).not.toContain('sk-CANARY')
+    expect(logged).not.toContain('10.0.0.9')
+    expect(logged).toContain('ENOTFOUND')
   })
 })

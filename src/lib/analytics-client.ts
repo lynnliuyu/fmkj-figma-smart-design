@@ -13,7 +13,6 @@ import {
   type AnalyticsEventMeta,
   type AnalyticsInputEventType,
   type DownloadTarget,
-  type FunnelStep,
 } from '@/lib/analytics-schema'
 
 const VISITOR_STORAGE_KEY = 'fmkj_vid_v1'
@@ -168,10 +167,6 @@ export function trackDesktopDownload(input: {
   })
 }
 
-export function formatClientErrorSummary(raw: unknown): string {
-  return extractClientErrorDetail(raw).errorSummary
-}
-
 /**
  * 会话内按错误指纹防风暴限频：
  * - 同一指纹 60 秒内最多上报 3 次；
@@ -273,27 +268,6 @@ export function trackClientError(input: {
   } catch {
     return { sent: false }
   }
-}
-
-export function trackFunnelStep(input: {
-  step: FunnelStep
-  path?: string
-  durationMs?: number
-  source?: string
-  aiAction?: AiActionKey
-  reasonCode?: string
-}): void {
-  trackAnalyticsEvent({
-    eventType: 'funnel_step',
-    path: input.path,
-    meta: {
-      step: input.step,
-      ...(typeof input.durationMs === 'number' ? { durationMs: input.durationMs } : {}),
-      ...(input.source ? { source: input.source } : {}),
-      ...(input.aiAction ? { aiAction: input.aiAction } : {}),
-      ...(input.reasonCode ? { reasonCode: input.reasonCode } : {}),
-    },
-  })
 }
 
 export function trackWechatQrOpen(source = 'ui'): void {

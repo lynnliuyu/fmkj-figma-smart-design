@@ -45,6 +45,3 @@ export function SiteHeader() {
     </span>
   )
 }
-
-/** 兼容旧引用：项目顶栏使用同一个外观菜单 */
-export { AppearanceMenu as ThemeMenu } from '@/components/appearance-menu'

@@ -140,7 +140,7 @@ describe('Issue #619 项目总览页极简三块布局（overview-summary & Proj
       `https://fmkj.top${otherMcp}`,
       `/demo-plans/%2e%2e${otherMcp}`,
       `https://fmkj.top/demo-plans/%2e%2e${otherMcp}`,
-      ...'https://evil.example.com/leak.png|https://evil.example.com/api/media/file/leak.png|javascript:alert(1)|data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=|/demo-plans/.%2e/secret.png|/demo-plans/%252e%252e/secret.png|/demo-plans/foo%5cbar.png|/demo-plans/foo%00.png|/demo-plans/%E0%A4%A.png'.split(
+      ...'https://evil.example.com/leak.png|https://evil.example.com/api/media/file/leak.png|javascript:alert(1)|data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=|/api/media/file/%252e%252e%252fsecret.png|/api/media/file/foo%0d%0abar.png|/demo-plans/.%2e/secret.png|/demo-plans/%252e%252e/secret.png|/demo-plans/foo%5cbar.png|/demo-plans/foo%00.png|/demo-plans/%E0%A4%A.png'.split(
         '|',
       ),
     ])
