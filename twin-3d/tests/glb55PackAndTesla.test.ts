@@ -71,12 +71,15 @@ describe('Issue #439: 55 GLB catalog expansion, 4 bed variants, and articulated 
     expect(fs.existsSync(path.join(modelsDir, 'CREDITS.md'))).toBe(true);
 
     const diskGlbs = fs.readdirSync(modelsDir).filter((f) => f.endsWith('.glb')).sort();
-    // 原 55 件全屋精模 + Issue #685 新增 5 款 160㎡ 大平层 Blender 精模家具 = 60 件
+    // 内置目录保持 60 件（严守 public/twin-3d <= 8.0 MiB）；外置按需目录 public/models/blender-pack/ 新增 11 件场景精模 => 总计 71 件
     expect(diskGlbs.length).toBe(60);
-    expect(Object.keys(GLB_ASSET_OVERRIDES).length).toBe(60);
+    expect(Object.keys(GLB_ASSET_OVERRIDES).length).toBe(71);
 
+    const repoPublicDir = path.resolve(__dirname, '../../public');
     for (const [assetId, mapping] of Object.entries(GLB_ASSET_OVERRIDES)) {
-      const diskPath = path.resolve(__dirname, '../public', mapping.url.replace(/^\.\//, ''));
+      const diskPath = mapping.url.startsWith('/models/blender-pack/')
+        ? path.join(repoPublicDir, mapping.url.replace(/^\/+/, ''))
+        : path.resolve(__dirname, '../public', mapping.url.replace(/^\.\//, ''));
       const buf = fs.readFileSync(diskPath);
       expect(buf.toString('utf8', 0, 4), `${assetId} glTF magic`).toBe('glTF');
       expect(buf.readUInt32LE(4), `${assetId} glTF v2`).toBe(2);

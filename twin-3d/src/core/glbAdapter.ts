@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DEFAULT_STUDIO_VISUAL_CONFIG, glbSpec } from './assetCatalogConfig';
+import { DEFAULT_STUDIO_VISUAL_CONFIG, EXTERNAL_BLENDER_PACK_URL_PREFIX, externalBlenderPackGlbSpec, glbSpec } from './assetCatalogConfig';
+export { EXTERNAL_BLENDER_PACK_URL_PREFIX };
 import { addEdgeLines, mm } from './geometryUtils';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from './meshMerge';
 import type { DimensionsMm, PivotY, PivotZ, WhiteMaterialRole, WhiteModelMaterials } from './types';
@@ -65,6 +66,8 @@ const NO_CAST_SHADOW_GLB_IDS = new Set<string>([
   'mirror_cabinet', 'toilet_standard', 'shower_set', 'range_hood', 'ac_wall_indoor', 'pendant_light',
   'smart_camera', 'ev_charger_wallbox', 'wall_boiler', 'outdoor_armchair', 'patio_lounge_chair',
   'outdoor_table_round', 'balcony_planter_strip',
+  'smart_drying_rack', 'bathroom_heater_ceiling', 'panoramic_sliding_window',
+  'walnut_slat_wall_panel', 'stone_tv_feature_wall', 'minimal_baseboard_footlight', 'recessed_curtain_pelmet',
 ]);
 
 const SKIP_PROTO_MERGE_URLS = new Set<string>([
@@ -742,8 +745,25 @@ const BLENDER_5_FURNITURE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Objec
   glbSpec('balcony_planter_strip', undefined, false, true, { materialMode: 'preserve' }),
 ]);
 
+/** Issue #700: 外置按需加载目录 `/models/blender-pack/*.glb`（存放于 Next.js `public/models/blender-pack/`，严守 `public/twin-3d <= 8.0 MiB`） */
+export const BLENDER_PACK_EXTERNAL_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
+  externalBlenderPackGlbSpec('water_bar_island', false, true),
+  externalBlenderPackGlbSpec('laundry_sink_cabinet', false, true),
+  externalBlenderPackGlbSpec('oven_tall_cabinet', false, true),
+  externalBlenderPackGlbSpec('smart_drying_rack', false, false, { doubleSided: true }),
+  externalBlenderPackGlbSpec('interior_flush_door', false, true),
+  externalBlenderPackGlbSpec('panoramic_sliding_window', false, false, { doubleSided: true }),
+  externalBlenderPackGlbSpec('walnut_slat_wall_panel', false, false),
+  externalBlenderPackGlbSpec('stone_tv_feature_wall', false, false),
+  externalBlenderPackGlbSpec('minimal_baseboard_footlight', false, false),
+  externalBlenderPackGlbSpec('recessed_curtain_pelmet', false, false, { doubleSided: true }),
+  // 同时服务 AI 3D 识图卫浴吊顶场景（硬件精模展台已收录）
+  externalBlenderPackGlbSpec('bathroom_heater_ceiling', false, false),
+]);
+
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {
   ...Object.assign(DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides, FINAL_APPLIANCE_GLB_OVERRIDES),
   ...DRACO_35_PACK_GLB_OVERRIDES,
   ...BLENDER_5_FURNITURE_GLB_OVERRIDES,
+  ...BLENDER_PACK_EXTERNAL_GLB_OVERRIDES,
 };

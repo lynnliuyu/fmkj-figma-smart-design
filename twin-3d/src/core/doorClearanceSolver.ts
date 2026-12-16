@@ -17,7 +17,8 @@ const WALL_BACKED_CABINET_IDS = new Set([
   'sideboard', 'entry_cabinet', 'wardrobe', 'bookshelf', 'glass_display_cabinet',
   'tv_console', 'shoe_bench', 'bathroom_vanity', 'double_vanity', 'pantry_shelving',
   'dressing_table', 'desk_study', 'kitchen_base_cabinet', 'kitchen_sink_cabinet',
-  'kitchen_stove_cabinet', 'kitchen_tall_cabinet', 'fridge_double', 'washer_dryer',
+  'kitchen_stove_cabinet', 'kitchen_tall_cabinet', 'oven_tall_cabinet', 'laundry_sink_cabinet',
+  'fridge_double', 'washer_dryer',
 ]);
 
 export const DOOR_CASING_MARGIN_MM = 120;

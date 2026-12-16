@@ -19,7 +19,8 @@ const sectionByCategory: Record<AssetCategory, CatalogSection> = {
 export function catalogSection(asset: AssetDefinition): CatalogSection {
   if (asset.id === 'ev_charger_wallbox' || asset.id === 'entry_steps') return 'outdoor';
   if (asset.id === 'pantry_shelving') return 'kitchen';
-  if (asset.id === 'washer_dryer') return 'bathroom';
+  if (asset.id === 'washer_dryer' || asset.id === 'laundry_sink_cabinet') return 'bathroom';
+  if (asset.id === 'walnut_slat_wall_panel' || asset.id === 'stone_tv_feature_wall') return 'living';
   return sectionByCategory[asset.category];
 }
 

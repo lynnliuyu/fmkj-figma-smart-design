@@ -95,7 +95,7 @@ export function createCatalogStudio(host: HTMLElement) {
     ground.position.set(center.x, bounds.min.y - scale * 0.001, center.z);
     ground.scale.setScalar(scale * 8);
     key.target.position.copy(center);
-    key.position.set(-1.1, 3.3, 1.7).multiplyScalar(scale).add(center);
+    key.position.set(-1.1, selected.mountType === 'ceiling' ? -2.4 : 3.3, 1.7).multiplyScalar(scale).add(center);
     Object.assign(key.shadow.camera, { left: -scale, right: scale, top: scale, bottom: -scale, near: scale, far: scale * 6 });
     key.shadow.normalBias = scale * 0.001;
     key.shadow.camera.updateProjectionMatrix();

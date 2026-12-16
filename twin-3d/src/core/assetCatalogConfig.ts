@@ -5,6 +5,8 @@ export interface StudioVisualConfig {
   glbOverrides: Record<string, GlbAssetMapping>;
 }
 
+export const EXTERNAL_BLENDER_PACK_URL_PREFIX = '/models/blender-pack/' as const;
+
 export const glbSpec = (
   id: string,
   materialSlot: GlbMaterialSlot | undefined,
@@ -14,6 +16,22 @@ export const glbSpec = (
 ): [string, GlbAssetMapping] => [
   id,
   { url: `./models/${id}.glb`, ...(materialSlot ? { materialSlot } : {}), preserveAspect, castShadow, ...extra },
+];
+
+export const externalBlenderPackGlbSpec = (
+  id: string,
+  preserveAspect: boolean,
+  castShadow: boolean,
+  extra?: Partial<GlbAssetMapping>,
+): [string, GlbAssetMapping] => [
+  id,
+  {
+    url: `${EXTERNAL_BLENDER_PACK_URL_PREFIX}${id}.glb`,
+    preserveAspect,
+    castShadow,
+    materialMode: 'preserve',
+    ...extra,
+  },
 ];
 
 export const DEFAULT_STUDIO_VISUAL_CONFIG: StudioVisualConfig = {
