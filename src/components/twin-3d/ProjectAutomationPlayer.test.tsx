@@ -348,3 +348,42 @@ it('preserves explicit readonly=1 / perm=view compatibility on share host', asyn
     delete env.IS_REACT_ACT_ENVIRONMENT
   }
 })
+
+it('suppresses ProjectAutomationPlayer footer and passes hud=frameless when hud="frameless" is set (#748)', async () => {
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  const { navigation } = (
+    window as unknown as {
+      happyDOM: { settings: { navigation: { disableChildFrameNavigation: boolean } } }
+    }
+  ).happyDOM.settings
+  navigation.disableChildFrameNavigation = true
+  env.IS_REACT_ACT_ENVIRONMENT = true
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  try {
+    await act(async () =>
+      root.render(
+        <Twin3dIframeHost
+          mode="design"
+          hud="frameless"
+          initialTheme="night"
+          intro={false}
+          payload={GARAGE_PROJECT_PAYLOAD}
+        />,
+      ),
+    )
+    const iframe = container.querySelector('iframe')!
+    expect(iframe.src).toContain('embed=design')
+    expect(iframe.src).toContain('hud=frameless')
+    expect(iframe.src).toContain('theme=night')
+    expect(iframe.src).toContain('intro=0')
+    expect(container.querySelector('[data-slot="project-automation-player"]')).toBeNull()
+    expect(container.querySelector('[data-slot="project-standard-scenes-bar"]')).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+    navigation.disableChildFrameNavigation = false
+    delete env.IS_REACT_ACT_ENVIRONMENT
+  }
+})

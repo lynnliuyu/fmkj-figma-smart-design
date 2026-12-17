@@ -47,13 +47,13 @@ export function buildShareTwin3dIframeSrc(opts: {
     hostOrigin: opts.hostOrigin,
     title: opts.shareTitle,
     theme: opts.theme ?? 'night',
+    hud: 'frameless',
     intro: false,
     sharePermission: opts.readonly ? 'view' : 'sandbox',
     readonly: Boolean(opts.readonly),
     configuredUrl: opts.configuredUrl,
   })
   const parsed = new URL(baseUrl, opts.hostOrigin || 'http://localhost')
-  parsed.searchParams.set('hud', 'frameless')
   parsed.searchParams.set('token', opts.shareToken)
   if (opts.sheetId?.trim()) {
     parsed.searchParams.set('sheetId', opts.sheetId.trim())

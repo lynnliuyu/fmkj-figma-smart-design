@@ -19,10 +19,11 @@ export const Twin3dIframeHost = forwardRef<
   Omit<Twin3dIframeViewportProps, 'payloadDigest' | 'hasFooter' | 'renderFooter'> & {
     automation?: boolean
   }
->(function Twin3dIframeHost({ automation, mode, payload, ...rest }, ref) {
+>(function Twin3dIframeHost({ automation, hud, mode, payload, ...rest }, ref) {
   const payloadDigest = useMemo(() => (payload ? JSON.stringify(payload) : null), [payload])
-  const enableStandardBar = mode !== 'hero' && Boolean(payload)
-  const enableAutomation = (automation ?? mode !== 'hero') && Boolean(payload)
+  const isFrameless = hud === 'frameless'
+  const enableStandardBar = !isFrameless && mode !== 'hero' && Boolean(payload)
+  const enableAutomation = !isFrameless && (automation ?? mode !== 'hero') && Boolean(payload)
   const hasGarage = useMemo(() => detectProjectHasGarage(payload), [payload])
   const scripts = useMemo(
     () => (enableAutomation && payload ? generateProjectAutomationScripts(payload) : []),
@@ -33,6 +34,7 @@ export const Twin3dIframeHost = forwardRef<
     <Twin3dIframeViewport
       ref={ref}
       mode={mode}
+      hud={hud}
       payload={payload}
       payloadDigest={payloadDigest}
       hasFooter={enableStandardBar}

@@ -8,16 +8,38 @@ vi.mock('next/link', () => ({
     </a>
   ),
 }))
-vi.mock('@/components/twin-3d/Twin3dIframeViewport', () => ({
-  Twin3dIframeViewport: ({ mode, payload }: any) => (
-    <div
-      data-slot="twin3d-iframe-host"
-      data-mode={mode}
-      data-project-id={payload?.projectId ?? ''}
-      data-sheet-id={payload?.sheet?.id ?? ''}
-    />
-  ),
-}))
+vi.mock('@/components/twin-3d/Twin3dIframeViewport', async () => {
+  const React = await import('react')
+  return {
+    Twin3dIframeViewport: React.forwardRef(function MockTwin3dIframeViewport(
+      { mode, hud, initialTheme, payload, onReady }: any,
+      ref,
+    ) {
+      const onReadyRef = React.useRef(onReady)
+      onReadyRef.current = onReady
+      React.useImperativeHandle(ref, () => ({
+        setTheme: vi.fn(),
+        setSmartPanelOpen: vi.fn(),
+        setViewMode: vi.fn(),
+        controlFirstPersonTour: vi.fn(),
+        isReady: () => true,
+      }))
+      React.useEffect(() => {
+        onReadyRef.current?.()
+      }, [])
+      return (
+        <div
+          data-slot="twin3d-iframe-host"
+          data-mode={mode}
+          data-hud={hud ?? 'default'}
+          data-initial-theme={initialTheme ?? ''}
+          data-project-id={payload?.projectId ?? ''}
+          data-sheet-id={payload?.sheet?.id ?? ''}
+        />
+      )
+    }),
+  }
+})
 vi.mock('../project-form', () => ({
   ProjectForm: ({ initial, onCancel }: any) => (
     <form data-testid="mock-project-form">
@@ -287,9 +309,18 @@ describe('Issue #619 项目总览页极简三块布局（overview-summary & Proj
     expect(dom.slot('overview-stage-3d')).toBeTruthy()
     fx.expectAttrs(dom.slot('twin3d-iframe-host'), {
       'data-mode': 'design',
+      'data-hud': 'frameless',
+      'data-initial-theme': 'night',
       'data-project-id': PID,
       'data-sheet-id': s0.id,
     })
+    expect(dom.slot('overview-stage-3d')?.getAttribute('data-density')).toBe('card')
+    expect(
+      dom.slot('overview-stage-3d')?.querySelector('[data-action="cycle-weather"]'),
+    ).toBeTruthy()
+    expect(
+      dom.slot('overview-stage-3d')?.querySelector('[data-action="smart-control-toggle"]'),
+    ).toBeTruthy()
     expect(dom.slot('overview-enter-3d-link')?.textContent).toContain('全屏进入 3D 空间')
 
     const floorRadios = dom.qa('[data-slot="overview-floor-switcher"] [role="radio"]')

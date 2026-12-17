@@ -30,28 +30,60 @@ vi.mock('next/image', () => ({
 vi.mock('@astryxdesign/core/Toast', () => ({ useToast: () => toastMock }))
 
 const highlightPointsMock = vi.fn()
+const setViewModeMock = vi.fn()
+const setThemeMock = vi.fn()
+const setSmartPanelOpenMock = vi.fn()
+const controlFirstPersonTourMock = vi.fn()
+const requestSnapshotMock = vi.fn()
 let lastOnPointSelected: ((msg: { pointId?: string | null }) => void) | undefined
+let lastOnSmartPanelStateChange: ((open: boolean) => void) | undefined
+let lastOnFirstPersonTourStateChange:
+  | ((msg: { active: boolean; roomName?: string | null }) => void)
+  | undefined
+let lastOnViewModeChanged: ((viewMode: '2d' | '3d') => void) | undefined
+let lastHostProps: Record<string, unknown> | undefined
 
 vi.mock('@/components/twin-3d/Twin3dIframeHost', () => ({
   Twin3dIframeHost: React.forwardRef(function MockTwin3dIframeHost(
     props: {
       payload: { projectName?: string } | null
+      hud?: string
+      initialTheme?: string
       onReady?: () => void
       onPointSelected?: (msg: { pointId?: string | null }) => void
+      onSmartPanelStateChange?: (open: boolean) => void
+      onFirstPersonTourStateChange?: (msg: { active: boolean; roomName?: string | null }) => void
+      onViewModeChanged?: (viewMode: '2d' | '3d') => void
     },
     ref,
   ) {
+    lastHostProps = props as Record<string, unknown>
     lastOnPointSelected = props.onPointSelected
+    lastOnSmartPanelStateChange = props.onSmartPanelStateChange
+    lastOnFirstPersonTourStateChange = props.onFirstPersonTourStateChange
+    lastOnViewModeChanged = props.onViewModeChanged
+    const onReadyRef = React.useRef(props.onReady)
+    onReadyRef.current = props.onReady
     React.useImperativeHandle(ref, () => ({
       highlightPoints: highlightPointsMock,
-      setViewMode: vi.fn(),
+      setViewMode: setViewModeMock,
+      setTheme: setThemeMock,
+      setSmartPanelOpen: setSmartPanelOpenMock,
+      controlFirstPersonTour: controlFirstPersonTourMock,
       setWifiCoverage: vi.fn(),
-      requestSnapshot: vi.fn(),
+      requestSnapshot: requestSnapshotMock,
       isReady: () => true,
     }))
-    React.useEffect(() => props.onReady?.(), [props])
+    React.useEffect(() => {
+      onReadyRef.current?.()
+    }, [])
     return (
-      <div data-slot="twin3d-iframe-host" data-ready="true">
+      <div
+        data-slot="twin3d-iframe-host"
+        data-hud={props.hud ?? 'default'}
+        data-initial-theme={props.initialTheme ?? ''}
+        data-ready="true"
+      >
         {props.payload?.projectName ?? '3D Viewport'}
       </div>
     )
@@ -118,6 +150,12 @@ beforeEach(() => {
   toastMock.mockReset()
   refreshMock.mockReset()
   highlightPointsMock.mockReset()
+  setViewModeMock.mockReset()
+  setThemeMock.mockReset()
+  setSmartPanelOpenMock.mockReset()
+  controlFirstPersonTourMock.mockReset()
+  requestSnapshotMock.mockReset()
+  lastHostProps = undefined
 })
 
 afterEach(() => {
@@ -173,8 +211,11 @@ describe('Twin3dWorkspace 交互与 30 积分规则', () => {
     expect(dom.slot('twin3d-back-point-map')?.getAttribute('href')).toBe(
       '/projects/proj-1/point-map',
     )
-    expect(dom.slotText('twin3d-regenerate-button')).toContain('重新生成 3D')
+    expect(dom.slot('twin3d-iframe-host')?.getAttribute('data-hud')).toBe('frameless')
+    expect(dom.slot('twin3d-tools-menu')).toBeNull()
 
+    dom.clickSlot('twin3d-tools-menu-trigger')
+    expect(dom.slotText('twin3d-regenerate-button')).toContain('重新生成 3D')
     dom.clickSlot('twin3d-points-drawer-toggle')
     expect(dom.slot('twin3d-points-drawer')).not.toBeNull()
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -245,10 +286,12 @@ describe('Twin3dWorkspace 交互与 30 积分规则', () => {
 
     expect(dom.q('[data-immersive="true"]')).not.toBeNull()
     expect(dom.slot('twin3d-points-drawer')).toBeNull()
-    expect(dom.slotText('twin3d-points-drawer-toggle')).toContain('点位(1)')
+    dom.clickSlot('twin3d-tools-menu-trigger')
+    expect(dom.slotText('twin3d-points-drawer-toggle')).toContain('点位清单(1)')
 
     dom.clickSlot('twin3d-points-drawer-toggle')
     const drawer = dom.slot('twin3d-points-drawer')!
+    expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('true')
     expect(drawer.getAttribute('data-theme-surface')).toBe('obsidian-glass')
     expect(drawer.className).toContain('bg-neutral-950/82')
     expect(drawer.className).not.toContain('bg-card/95')
@@ -334,6 +377,7 @@ describe('Twin3dWorkspace 交互与 30 积分规则', () => {
     )
 
     expect(dom.slot('twin3d-fullscreen-shell')).not.toBeNull()
+    dom.clickSlot('twin3d-tools-menu-trigger')
     dom.clickSlot('twin3d-regenerate-button')
     expect(fetchMock).not.toHaveBeenCalled()
     expectDialogSlots(['twin3d-confirm-standardize'], ['twin3d-confirm-generate'])
@@ -453,6 +497,7 @@ describe('Twin3dWorkspace 交互与 30 积分规则', () => {
       { ...STD_PREVIEW, sheetId: 'sh-qty', areaNames: ['次卧'] },
     )
 
+    dom.clickSlot('twin3d-tools-menu-trigger')
     dom.clickSlot('twin3d-points-drawer-toggle')
     const rowBtn = dom.q<HTMLButtonElement>('[data-point-id="pt-downlight"]')!
     expectText(rowBtn.textContent, ['次卧 · SM-DL01 · 方案共 33 件'], ['×33'])
@@ -561,5 +606,88 @@ describe('Twin3dWorkspace 交互与 30 积分规则', () => {
       ['twin3d-modal-skip-standardize-fallback'],
       ['twin3d-modal-footer-skip-standardize'],
     )
+  })
+
+  it('Issue #748：工作台全屏 3D 统一为官网同款极简无框 UI（日照/天气/3D-2D/漫游隐让/全屋智控双向隐让/更多菜单全功能保真）', async () => {
+    renderWorkspace(
+      {
+        projectId: 'proj-748',
+        projectName: '极简无框测试项目',
+        initialPayload: {
+          ...SAMPLE_SHELL,
+          projectId: 'proj-748',
+          points: [twinPoint('pt-1', 'K1', 'switch-2', 'Aqara H1 开关', 'Aqara', 199)],
+        },
+      },
+      STD_PREVIEW,
+    )
+
+    // 1. iframe 必须走 hud=frameless + initialTheme=night，彻底告别旧 HudOverlay 和底部自动化栏
+    expect(lastHostProps?.hud).toBe('frameless')
+    expect(lastHostProps?.initialTheme).toBe('night')
+    expect(dom.slot('twin3d-frameless-topbar')).not.toBeNull()
+    expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('false')
+
+    // 2. 顶部居中：日照时间浮层 + 天气循环 + 3D/2D 切换
+    const timeBtn = dom.q<HTMLButtonElement>('[data-picker="time"] button')!
+    expect(timeBtn.textContent).toContain('时间')
+    dom.click(timeBtn)
+    expect(dom.q('[data-slot="solar-time-popover"]')).not.toBeNull()
+    const middayOpt = [...dom.container.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (el) => el.textContent?.includes('日间'),
+    )!
+    dom.click(middayOpt)
+    expect(setThemeMock).toHaveBeenCalledWith(
+      'sunny',
+      expect.objectContaining({ solarHour: 11.2, weather: 'clear', translucentMode: true }),
+    )
+    expect(dom.q('.t3d-stage')?.getAttribute('data-dark-stage')).toBe('false')
+
+    const weatherBtn = dom.q<HTMLButtonElement>('[data-action="cycle-weather"]')!
+    dom.click(weatherBtn)
+    expect(weatherBtn.getAttribute('data-weather')).toBe('cloudy')
+    expect(setThemeMock).toHaveBeenCalledWith(
+      'sunny',
+      expect.objectContaining({ weather: 'cloudy', translucentMode: true }),
+    )
+
+    // 3. 右侧「全屋 智控」展开后右侧入口自动隐让；双向同步收起后恢复显示
+    const smartBtn = dom.q<HTMLButtonElement>('[data-action="smart-control-toggle"]')!
+    dom.click(smartBtn)
+    expect(setSmartPanelOpenMock).toHaveBeenCalledWith(true)
+    expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('true')
+    act(() => lastOnSmartPanelStateChange?.(false))
+    expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('false')
+
+    // 4. 2D 视图自动隐藏「全屋 智控」入口，切回 3D 恢复
+    dom.click(dom.q<HTMLButtonElement>('[data-view-mode-btn="2d"]'))
+    expect(setViewModeMock).toHaveBeenCalledWith('2d', true)
+    expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('true')
+    act(() => lastOnViewModeChanged?.('3d'))
+    expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('false')
+
+    // 5. 第一人称漫游自动隐让顶栏与右侧入口，退出漫游后恢复
+    dom.click(dom.q<HTMLButtonElement>('[data-action="first-person-tour-toggle"]'))
+    expect(controlFirstPersonTourMock).toHaveBeenCalledWith('start')
+    expect(dom.q('.t3d-stage')?.getAttribute('data-first-person-tour')).toBe('true')
+    expect(dom.slot('twin3d-frameless-topbar')?.getAttribute('aria-hidden')).toBe('true')
+    expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('true')
+    act(() => lastOnFirstPersonTourStateChange?.({ active: false }))
+    expect(dom.q('.t3d-stage')?.getAttribute('data-first-person-tour')).toBe('false')
+    expect(dom.slot('twin3d-frameless-topbar')?.getAttribute('aria-hidden')).toBeNull()
+    expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('false')
+
+    // 6. 右上角「更多」收纳全部 4 项工作台专属能力（点位清单 / 保存封面快照 / 重新生成 3D / 去分享）
+    dom.clickSlot('twin3d-tools-menu-trigger')
+    expectSlots(dom.container, [
+      'twin3d-tools-menu',
+      'twin3d-points-drawer-toggle',
+      'twin3d-capture-snapshot',
+      'twin3d-regenerate-button',
+      'twin3d-share-link',
+    ])
+    expect(dom.slot('twin3d-share-link')?.getAttribute('href')).toBe('/projects/proj-748/share')
+    await dom.clickAsync(dom.slot('twin3d-capture-snapshot'), 2)
+    expect(requestSnapshotMock).toHaveBeenCalledTimes(1)
   })
 })

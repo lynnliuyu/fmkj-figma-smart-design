@@ -2,6 +2,8 @@ export const EEVEE_TWIN3D_PROTOCOL_VERSION = '1.0' as const
 
 export type Twin3dEmbedMode = 'standalone' | 'design' | 'share' | 'live' | 'hero'
 
+export type Twin3dHudMode = 'default' | 'frameless'
+
 export type Twin3dHeroStage =
   | 'plan_2d'
   | 'normalize'

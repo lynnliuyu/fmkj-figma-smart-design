@@ -13,9 +13,9 @@ export type FloorSwitcherItem = {
 }
 
 /**
- * 3D 空间楼层切换器（Issue #529 · D4）：
+ * 3D 空间楼层切换器（Issue #529 · D4 / #748 无框统一）：
  * - 单层项目（`floors.length <= 1`）返回 `null`，保持零冗余；
- * - 多图纸别墅/复式项目在工作台顶栏（floating）或分享页/空态（inline）展示清爽楼层胶囊。
+ * - 多图纸别墅/复式项目支持工作台无框下划线（frameless）、传统悬浮胶囊（floating）或空态内联（inline）。
  */
 export function Twin3dFloorSwitcher({
   floors,
@@ -30,13 +30,54 @@ export function Twin3dFloorSwitcher({
   floors: readonly FloorSwitcherItem[]
   activeSheetId: string | null
   onSelect: (sheetId: string) => void
-  variant?: 'floating' | 'inline'
+  variant?: 'floating' | 'inline' | 'frameless'
   showStatus?: boolean
   loading?: boolean
   disabled?: boolean
   className?: string
 }) {
   if (floors.length <= 1) return null
+
+  if (variant === 'frameless') {
+    return (
+      <nav
+        aria-label="3D 楼层切换"
+        data-slot="twin3d-floor-switcher"
+        data-variant="frameless"
+        className={cn('t3d-floors', className)}
+      >
+        {floors.map((floor) => {
+          const active = floor.sheetId === activeSheetId
+          const ready = floor.hasShell !== false
+          const statusTitle = showStatus
+            ? `${floor.name}（${ready ? '已生成 3D' : '待生成 3D'}）`
+            : floor.name
+          const compactLabel = floor.floorTag || floor.name
+          return (
+            <button
+              key={floor.sheetId}
+              type="button"
+              title={statusTitle}
+              aria-pressed={active}
+              disabled={disabled || loading}
+              data-slot="twin3d-floor-pill"
+              data-floor-sheet-id={floor.sheetId}
+              data-floor-ready={ready ? 'true' : 'false'}
+              onClick={() => onSelect(floor.sheetId)}
+              className="t3d-tab-btn"
+            >
+              {active && loading ? (
+                <Loader2 aria-hidden className="size-3 animate-spin" />
+              ) : showStatus && !ready ? (
+                <span aria-hidden="true" className="t3d-floor-pending-dot" />
+              ) : null}
+              <span>{compactLabel}</span>
+            </button>
+          )
+        })}
+      </nav>
+    )
+  }
 
   const isFloating = variant === 'floating'
 

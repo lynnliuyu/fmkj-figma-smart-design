@@ -1,0 +1,614 @@
+/* 客户端 3D 空间 / 项目概览 3D / 极速 3D 统一无框画廊控台样式（与官网首页 .gallery-* 及分享页 .share-* 100% 同源） */
+
+.t3d-stage {
+  --t3d-edge: clamp(1rem, 2.5vw, 2.25rem);
+  --t3d-halo: color-mix(in srgb, var(--color-background-body) 82%, transparent);
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  overflow: clip;
+  color: var(--color-text-primary);
+  background: var(--color-background-body);
+  font-family: var(--font-family-body);
+  font-size: var(--text-body-size);
+  -webkit-font-smoothing: antialiased;
+}
+
+.t3d-stage[data-density='fullscreen'] {
+  height: 100%;
+}
+
+.t3d-stage[data-density='card'] {
+  --t3d-edge: 1.125rem;
+}
+
+.t3d-stage button:enabled {
+  cursor: pointer;
+}
+
+.t3d-stage :is(button, a):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* ── 顶部一线全无框栏 & 右侧全屋智控入口（ZERO 边框 / ZERO 胶囊底板 / ZERO 实心按钮） ── */
+.t3d-topbar,
+.t3d-right-rail {
+  font-size: 0.8125rem;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  text-shadow:
+    0 0 1px var(--t3d-halo),
+    0 1px 2px var(--t3d-halo),
+    0 0 16px var(--t3d-halo);
+}
+
+.t3d-topbar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 22;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas: 'start controls end';
+  align-items: center;
+  column-gap: clamp(0.875rem, 2vw, 1.75rem);
+  padding: max(env(safe-area-inset-top), 1.125rem) var(--t3d-edge) 2rem;
+  pointer-events: none;
+  background: linear-gradient(
+    color-mix(in srgb, var(--color-background-body) 36%, transparent),
+    transparent
+  );
+  transition:
+    opacity 200ms ease,
+    translate 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+
+.t3d-stage[data-density='card'] .t3d-topbar {
+  padding: 0.875rem var(--t3d-edge) 1.5rem;
+  column-gap: 0.875rem;
+}
+
+.t3d-stage:is([data-time-open='true'], [data-tools-open='true']) .t3d-topbar {
+  z-index: 45;
+}
+
+/* 进入第一人称漫游时自动收起宿主顶栏与右侧触发器，零遮挡第一人称小地图与底部 HUD */
+.t3d-stage[data-first-person-tour='true'] .t3d-topbar {
+  opacity: 0;
+  translate: 0 -0.75rem;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 180ms ease,
+    translate 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 220ms;
+}
+
+:is(.t3d-topbar, .t3d-right-rail) svg {
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 4px var(--t3d-halo));
+}
+
+.t3d-topbar :is(button, a, nav, fieldset) {
+  pointer-events: auto;
+}
+
+:is(.t3d-topbar, .t3d-right-rail) :is(button, a) {
+  appearance: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.t3d-topbar-start {
+  grid-area: start;
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: clamp(0.75rem, 1.5vw, 1.25rem);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.t3d-topbar-controls {
+  grid-area: controls;
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  gap: clamp(0.75rem, 1.35vw, 1.25rem);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.t3d-topbar-controls:disabled {
+  opacity: 0.55;
+}
+
+.t3d-topbar-end {
+  grid-area: end;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: clamp(0.75rem, 1.4vw, 1.25rem);
+  pointer-events: auto;
+}
+
+/* 左上角返回 + 多楼层无框下划线切换 */
+.t3d-back-link,
+.t3d-tab-btn,
+.t3d-select-btn,
+.t3d-weather-btn,
+.t3d-tour-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding-block: 0.4375rem;
+  transition:
+    color 160ms ease,
+    opacity 160ms ease;
+}
+
+.t3d-back-link {
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: var(--color-text-primary);
+  opacity: 0.9;
+}
+
+.t3d-back-link:hover {
+  color: var(--color-text-accent);
+  opacity: 1;
+}
+
+.t3d-floors {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: clamp(0.625rem, 1.2vw, 1rem);
+  padding-inline-start: clamp(0.75rem, 1.4vw, 1.125rem);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.t3d-floors::before,
+.t3d-view-switch::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 0.75rem;
+  translate: 0 -50%;
+  background: currentColor;
+  opacity: 0.22;
+}
+
+.t3d-floor-pending-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: var(--radius-full);
+  background: var(--color-border-yellow, #f59e0b);
+  flex-shrink: 0;
+}
+
+.t3d-view-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-inline-start: clamp(0.75rem, 1.35vw, 1.125rem);
+}
+
+.t3d-tab-btn {
+  letter-spacing: 0.04em;
+  color: var(--color-text-secondary);
+  opacity: 0.78;
+}
+
+.t3d-tab-btn:hover {
+  color: var(--color-text-primary);
+  opacity: 1;
+}
+
+.t3d-tab-btn[aria-pressed='true'] {
+  color: var(--color-text-primary);
+  font-weight: 600;
+  opacity: 1;
+}
+
+.t3d-tab-btn::after,
+.t3d-select-btn::after,
+.t3d-rail-trigger::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0.125rem;
+  height: 1.5px;
+  border-radius: var(--radius-full);
+  background: currentColor;
+  opacity: 0;
+  transform: scaleX(0.4);
+  transition:
+    opacity 180ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.t3d-rail-trigger::after {
+  bottom: 0.0625rem;
+}
+
+.t3d-tab-btn[aria-pressed='true']::after,
+.t3d-select-btn[aria-expanded='true']::after,
+.t3d-rail-trigger:is([aria-expanded='true'], [aria-pressed='true'])::after {
+  opacity: 1;
+  transform: none;
+}
+
+.t3d-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.t3d-select-btn,
+.t3d-weather-btn,
+.t3d-tour-btn {
+  color: var(--color-text-primary);
+}
+
+:is(.t3d-select-btn, .t3d-weather-btn, .t3d-rail-trigger) small {
+  font-size: 0.6875rem;
+  letter-spacing: 0.12em;
+  color: var(--color-text-secondary);
+  opacity: 0.82;
+  margin-inline-end: 0.125rem;
+}
+
+.t3d-select-btn > svg:first-of-type,
+.t3d-weather-btn > svg,
+.t3d-tour-btn > svg,
+.t3d-rail-trigger > svg:first-of-type {
+  color: var(--color-icon-accent);
+}
+
+:is(.t3d-select-btn, .t3d-weather-btn, .t3d-tour-btn, .t3d-rail-trigger) strong {
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.t3d-select-btn em {
+  font-style: normal;
+  margin-inline-start: 0.375rem;
+  color: var(--color-text-secondary);
+}
+
+.t3d-select-btn > svg:last-of-type {
+  opacity: 0.55;
+  transition:
+    rotate 180ms ease,
+    opacity 160ms ease;
+}
+
+.t3d-select-btn[aria-expanded='true'] > svg:last-of-type {
+  rotate: 180deg;
+  opacity: 0.92;
+}
+
+.t3d-select-btn:is(:hover, [aria-expanded='true']) strong,
+.t3d-weather-btn:hover strong,
+.t3d-tour-btn:is(:hover, [aria-pressed='true']),
+.t3d-rail-trigger:is(:hover, [aria-expanded='true'], [aria-pressed='true']) strong {
+  color: var(--color-text-accent);
+}
+
+.t3d-weather-btn > svg {
+  transition: rotate 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.t3d-weather-btn:active > svg {
+  rotate: -18deg;
+}
+
+.t3d-tour-pulse {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  animation: t3d-pulse 1.4s ease-in-out infinite;
+}
+
+/* ── 右侧极简无框「全屋 智控」入口（与官网首页 .gallery-rail 100% 同位同款） ── */
+.t3d-right-rail {
+  position: absolute;
+  top: clamp(4.25rem, 7.5vh, 5.25rem);
+  right: var(--t3d-edge);
+  z-index: 20;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.375rem;
+  transition:
+    opacity 200ms ease,
+    translate 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+
+.t3d-stage[data-density='card'] .t3d-right-rail {
+  top: 3.125rem;
+}
+
+.t3d-right-rail[data-hidden='true'],
+.t3d-stage:is(
+    [data-smart-panel-open='true'],
+    [data-view-mode='2d'],
+    [data-first-person-tour='true'],
+    [data-drawer-open='true']
+  )
+  .t3d-right-rail {
+  opacity: 0;
+  translate: 1.5rem 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 200ms ease,
+    translate 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 260ms;
+}
+
+.t3d-right-rail:disabled {
+  opacity: 0.52;
+}
+
+.t3d-rail-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.375rem;
+  padding-block: 0.25rem;
+  color: var(--color-text-primary);
+  transition: color 160ms ease;
+}
+
+/* 展开指示朝左（指向钛金属 iPhone 滑出方向） */
+.t3d-rail-trigger > svg:last-of-type {
+  rotate: 90deg;
+  opacity: 0.55;
+  transition:
+    rotate 180ms ease,
+    opacity 160ms ease;
+}
+
+.t3d-rail-trigger:is([aria-expanded='true'], [aria-pressed='true']) > svg:last-of-type {
+  rotate: -90deg;
+  opacity: 0.95;
+}
+
+/* ── 日照时间浮层 & 工作台「更多」下拉菜单（磨砂玻璃、昼夜自适应、零阴影干扰） ── */
+.t3d-popover {
+  position: absolute;
+  top: calc(100% + 0.625rem);
+  z-index: 50;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid color-mix(in srgb, var(--color-border) 68%, transparent);
+  border-radius: var(--radius-container);
+  color: var(--color-text-primary);
+  white-space: normal;
+  text-shadow: none;
+  pointer-events: auto;
+  background: color-mix(in srgb, var(--color-background-popover) 92%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  backdrop-filter: blur(20px) saturate(145%);
+  box-shadow: var(--shadow-high);
+  animation: t3d-popover-down 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.t3d-popover svg {
+  filter: none;
+}
+
+.t3d-solar-popover {
+  left: 50%;
+  translate: -50% 0;
+  width: min(20.5rem, calc(100vw - 2rem));
+  padding: 0.75rem 0.875rem;
+  max-height: min(64dvh, 27rem);
+}
+
+.t3d-stage[data-density='card'] .t3d-solar-popover {
+  width: min(19rem, calc(100% - 1.5rem));
+  min-width: 17.5rem;
+  max-height: 19.5rem;
+}
+
+.t3d-solar-spectrum {
+  display: block;
+  height: 0.25rem;
+  width: 100%;
+  border-radius: var(--radius-full);
+  opacity: 0.85;
+  background: linear-gradient(
+    90deg,
+    var(--color-border-orange) 0%,
+    var(--color-border-blue) 32%,
+    var(--color-border-yellow) 66%,
+    var(--color-accent) 100%
+  );
+}
+
+.t3d-popover-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.t3d-solar-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+}
+
+.t3d-popover-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  min-height: 2.375rem;
+  font-size: var(--text-body-size);
+  font-weight: 500;
+  white-space: nowrap;
+  border-radius: var(--radius-element);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.t3d-popover-list li > svg:first-child {
+  color: var(--color-icon-secondary);
+  flex-shrink: 0;
+}
+
+.t3d-popover-list [aria-selected='true'] {
+  color: var(--color-text-accent);
+}
+
+.t3d-popover-list [aria-selected='true'] svg {
+  color: var(--color-icon-accent);
+}
+
+.t3d-popover-list li:is(:hover, :focus-visible) {
+  background: var(--color-overlay-hover);
+}
+
+.t3d-popover-list li:active {
+  background: var(--color-overlay-pressed);
+}
+
+.t3d-tools-popover {
+  right: 0;
+  width: 13.5rem;
+  padding: 0.375rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.t3d-tools-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  width: 100%;
+  min-height: 2.375rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-element);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  text-align: left;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.t3d-tools-item-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.t3d-tools-item svg {
+  color: var(--color-icon-secondary);
+  flex-shrink: 0;
+}
+
+.t3d-tools-item:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--color-overlay-hover);
+}
+
+.t3d-tools-item:not(:disabled):hover svg {
+  color: var(--color-icon-accent);
+}
+
+.t3d-tools-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.t3d-tools-item[data-active='true'] {
+  color: var(--color-text-accent);
+}
+
+.t3d-tools-item[data-active='true'] svg {
+  color: var(--color-icon-accent);
+}
+
+.t3d-tools-meta {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.t3d-tools-divider {
+  height: 1px;
+  margin: 0.25rem 0.5rem;
+  background: color-mix(in srgb, var(--color-border) 60%, transparent);
+}
+
+/* 响应式：中窄屏避免中段与两侧拥挤 */
+@media (max-width: 64rem) {
+  .t3d-stage[data-density='fullscreen'] .t3d-topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'start end'
+      'controls controls';
+    row-gap: 0.25rem;
+  }
+
+  .t3d-stage[data-density='fullscreen'] .t3d-right-rail {
+    top: 6.25rem;
+  }
+}
+
+@media (max-width: 48rem) {
+  .t3d-select-btn em,
+  :is(.t3d-select-btn, .t3d-weather-btn) small {
+    display: none;
+  }
+}
+
+@keyframes t3d-popover-down {
+  from {
+    opacity: 0;
+    transform: translateY(-0.375rem);
+  }
+}
+
+@keyframes t3d-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+}
