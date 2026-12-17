@@ -138,6 +138,12 @@ export const eeveeInboundMessageSchema = createSchema<EeveeInboundMessage>(
       action: vEnum(['start', 'pause', 'resume', 'stop', 'restart', 'jump', 'seek']),
       actIndex: vOpt(vNum({ min: 0, max: 5 })), timeSec: vOpt(vNum({ min: 0, max: 60 })),
     }),
+    'eevee:record_reel': msg('eevee:record_reel', {
+      requestId: str1,
+      durationSec: vOpt(vNum({ min: 3, max: 20 })),
+      fps: vOpt(vNum({ min: 15, max: 60 })),
+    }),
+    'eevee:cancel_reel': msg('eevee:cancel_reel', { requestId: strOpt }),
     'eevee:command_ack': msg('eevee:command_ack', { requestId: str1, ok: vBool, error: strOpt }),
   }),
 );
@@ -173,6 +179,8 @@ export type EeveeInboundMessage = InboundBase & (
   | { kind: 'eevee:set_hero_progress'; progress: number }
   | { kind: 'eevee:set_hero_stage'; stage: HeroShowcaseStage; animateMorph?: boolean; durationSec?: number }
   | { kind: 'eevee:first_person_tour'; action: 'start' | 'pause' | 'resume' | 'stop' | 'restart' | 'jump' | 'seek'; actIndex?: number; timeSec?: number }
+  | { kind: 'eevee:record_reel'; requestId: string; durationSec?: number; fps?: number }
+  | { kind: 'eevee:cancel_reel'; requestId?: string }
   | { kind: 'eevee:command_ack'; requestId: string; ok: boolean; error?: string }
 );
 
@@ -201,6 +209,9 @@ export type EeveeOutboundMessage = { protocol: typeof EEVEE_PROTOCOL_VERSION } &
   | { kind: 'twin:hero_wheel'; deltaY: number }
   | { kind: 'twin:loading_progress'; percent: number; stage: string; loadedCount: number; totalCount: number; loadedBytes: number; totalBytes: number; done: boolean }
   | { kind: 'twin:first_person_tour_state'; active: boolean; status: 'idle' | 'playing' | 'paused' | 'completed'; actIndex: number; actTitle: string; actSubtitle: string; elapsedSec: number; durationSec: number }
+  | { kind: 'eevee:reel_progress'; requestId: string; elapsedSec: number; durationSec: number; progress: number; stage: 'orbit' | 'focus' | 'pullback'; sceneCue?: string }
+  | { kind: 'eevee:reel_ready'; requestId: string; mimeType: string; extension: 'mp4' | 'webm'; durationSec: number; width: number; height: number; sizeBytes: number; buffer: ArrayBuffer }
+  | { kind: 'eevee:reel_error'; requestId: string; code: 'unsupported' | 'cancelled' | 'busy' | 'not_ready' | 'failed'; error: string }
 );
 
 export function parseEeveeInboundMessage(raw: unknown): { ok: true; message: EeveeInboundMessage } | { ok: false; error: string } {

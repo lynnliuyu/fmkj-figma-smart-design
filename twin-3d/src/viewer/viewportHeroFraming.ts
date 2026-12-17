@@ -128,7 +128,7 @@ export function computeHeroIsoPose(compiled: CompiledFloorPlan, rawViewportAspec
   return pose;
 }
 
-const SNAPSHOT_BG_STOPS: Record<StudioTheme, [string, string, string]> = {
+export const SNAPSHOT_BG_STOPS: Record<StudioTheme, [string, string, string]> = {
   night: ['#1b1a1e', '#0e0e11', '#050507'], mist: ['#8fa3bc', '#6f849f', '#536882'],
   sunny: ['#b4bec8', '#8e9ba8', '#6a7886'], sunset: ['#c9804b', '#7c4c34', '#1f1b26'],
 };

@@ -91,8 +91,11 @@ export class PostMessageTransport implements EeveeTransportAdapter {
     listenWin.addEventListener('message', handler);
   }
 
-  send(message: EeveeOutboundMessage): void {
-    (this.customTargetWindow ?? (typeof window !== 'undefined' ? window.parent : undefined))?.postMessage(message, this.targetOrigin);
+  send(message: EeveeOutboundMessage, transfer?: Transferable[]): void {
+    const target = this.customTargetWindow ?? (typeof window !== 'undefined' ? window.parent : undefined);
+    if (!target) return;
+    if (transfer && transfer.length > 0) target.postMessage(message, this.targetOrigin, transfer);
+    else target.postMessage(message, this.targetOrigin);
   }
 
   disconnect(): void {

@@ -483,6 +483,7 @@ export interface Twin3dFramelessStageProps {
   showFirstPersonTour?: boolean
   toolsMenuOpen?: boolean
   hideRightRail?: boolean
+  hideChromeForRecording?: boolean
   children: ReactNode
 }
 
@@ -503,6 +504,7 @@ export function Twin3dFramelessStage({
   showFirstPersonTour = false,
   toolsMenuOpen = false,
   hideRightRail = false,
+  hideChromeForRecording = false,
   children,
 }: Twin3dFramelessStageProps) {
   const {
@@ -527,8 +529,13 @@ export function Twin3dFramelessStage({
   const period = resolveSolarPeriod(solarHour)
   const WeatherIcon = weather.icon
   const nextWeatherOpt = nextWeather(weather)
+  const topbarHidden = firstPersonTourActive || hideChromeForRecording
   const rightRailHidden =
-    hideRightRail || smartPanelOpen || viewMode === '2d' || firstPersonTourActive
+    hideRightRail ||
+    hideChromeForRecording ||
+    smartPanelOpen ||
+    viewMode === '2d' ||
+    firstPersonTourActive
 
   return (
     <Theme theme={themes[defaultThemeSlug]} mode={isDarkChrome ? 'dark' : 'light'}>
@@ -544,6 +551,7 @@ export function Twin3dFramelessStage({
         data-tools-open={toolsMenuOpen ? 'true' : 'false'}
         data-smart-panel-open={smartPanelOpen ? 'true' : 'false'}
         data-first-person-tour={firstPersonTourActive ? 'true' : 'false'}
+        data-reel-recording={hideChromeForRecording ? 'true' : 'false'}
         data-drawer-open={hideRightRail ? 'true' : 'false'}
         className={cn('t3d-stage', isDarkChrome && 'dark', className)}
       >
@@ -552,8 +560,8 @@ export function Twin3dFramelessStage({
         <header
           className="t3d-topbar"
           data-slot="twin3d-frameless-topbar"
-          inert={firstPersonTourActive}
-          aria-hidden={firstPersonTourActive || undefined}
+          inert={topbarHidden}
+          aria-hidden={topbarHidden || undefined}
         >
           <div className="t3d-topbar-start">{startSlot}</div>
 

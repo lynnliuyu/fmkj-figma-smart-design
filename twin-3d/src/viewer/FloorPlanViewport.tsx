@@ -33,6 +33,7 @@ import { createWeatherSystem, type WeatherSystemController } from '../smart/weat
 import { createCarHomeFxController, type CarHomeFxController } from '../smart/vehicleFxShaders';
 import { computeDeviceFocusPose, type DeviceFocusPose, type FocusTargetMm } from './deviceFocusCamera';
 import { applyOrbitControlsDirectorLock, type NormalizedDirectorCameraPose, type SavedOrbitControlsInteractionState } from './reelDirector';
+import type { ViewportReelBridge } from './reelRecorder';
 import {
   CLIENT_MORPH_WARMUP_MAX_MS, MORPH_SHADOW_THROTTLE_MS, computeTailGlbRevealBudget,
   resolveTailGlbSwapAction, shouldAllowScenePrecompile, shouldWarmupBeforeClientMorph,
@@ -110,6 +111,7 @@ export interface FloorPlanViewportProps {
   morphTrigger?: number; morphDurationSec?: number; autoPlayMorph?: boolean;
   onRegisterExportPng?: (exporter: (() => void) | null) => void;
   onRegisterCaptureSnapshot?: (capturer: ((maxWidth?: number) => SnapshotCaptureResult | null) | null) => void;
+  onRegisterReelBridge?: (bridge: ViewportReelBridge | null) => void;
   embedHero?: boolean; embedMode?: 'standalone' | 'design' | 'share' | 'live' | 'hero';
   heroProgress?: number | null; heroProgressRef?: React.MutableRefObject<number | null>;
   onRegisterHeroWake?: (wakeFn: (() => void) | null) => void;
@@ -133,7 +135,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   selectedSmartDevice = null, itemColorOverrides, focusPointMm, onSelectItem,
   onSelectSmartDevice, onSelectRoom, viewDimension = '3d', onViewDimensionChange,
   morphTrigger = 0, morphDurationSec, autoPlayMorph = true, onRegisterExportPng,
-  onRegisterCaptureSnapshot, embedHero = false, embedMode = 'standalone', heroProgress = null, heroProgressRef,
+  onRegisterCaptureSnapshot, onRegisterReelBridge, embedHero = false, embedMode = 'standalone', heroProgress = null, heroProgressRef,
   onRegisterHeroWake, onRegisterDirectorCamera, onHeroWheel,
   standby = false, warmupBeforeMorph = false, onIntroCurtainChange, onMorphActiveChange,
   onGarageDoorPhysicalOpenChange, onVehicleDoorwayStatusesChange,
@@ -1690,6 +1692,44 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     onRegisterExportPng?.(exportPng); onRegisterCaptureSnapshot?.(captureSnapshot);
     return () => { onRegisterExportPng?.(null); onRegisterCaptureSnapshot?.(null); };
   }, [onRegisterExportPng, onRegisterCaptureSnapshot]);
+
+  useEffect(() => {
+    if (!onRegisterReelBridge) return;
+    const posScratch = new THREE.Vector3(), targetScratch = new THREE.Vector3();
+    const bridge: ViewportReelBridge = {
+      getCanvas: () => rendererRef.current?.domElement ?? null,
+      getViewportSize: () => ({ width: containerRef.current?.clientWidth || window.innerWidth, height: containerRef.current?.clientHeight || window.innerHeight }),
+      getCameraPose: () => {
+        const cam = cameraRef.current, ctrl = controlsRef.current;
+        if (!cam || !ctrl) return null;
+        return { position: [cam.position.x, cam.position.y, cam.position.z], target: [ctrl.target.x, ctrl.target.y, ctrl.target.z], fov: cam.fov };
+      },
+      setCameraPose: (pose) => {
+        const cam = cameraRef.current, ctrl = controlsRef.current;
+        if (!cam || !ctrl) return;
+        camAnimRef.current.active = false; camAnimIsDirectorRef.current = false;
+        snapCameraPose(cam, ctrl, posScratch.set(...pose.position), targetScratch.set(...pose.target), pose.fov, true);
+      },
+      setRecordingLock: (locked) => {
+        setDirectorCameraLock(locked);
+        if (locked) { breathingPermYieldedRef.current = true; breathingActiveRef.current = false; camAnimRef.current.active = false; camAnimIsDirectorRef.current = false; }
+        markNeedsRender(locked ? 600 : 800);
+      },
+      ensure3dReady: () => {
+        if (ensureDeferredReadyRef.current) { ensureStudioEnvReady(); ensureDeferredReadyRef.current(); }
+        if (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d') blueprintMorphRef.current?.skip(builtRef.current, '3d');
+      },
+      renderFrameNow: (forceShadows = false) => {
+        const r = rendererRef.current, s = sceneRef.current, c = cameraRef.current;
+        if (!r || !s || !c) return;
+        markNeedsRender(400);
+        if (forceShadows) { r.shadowMap.needsUpdate = true; shadowsDirtyRef.current = false; }
+        r.render(s, c);
+      },
+    };
+    onRegisterReelBridge(bridge);
+    return () => onRegisterReelBridge(null);
+  }, [onRegisterReelBridge, ensureStudioEnvReady, markNeedsRender, setDirectorCameraLock]);
 
   const handleOverlayClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const roomId = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-room-id]')?.dataset.roomId;

@@ -11,6 +11,7 @@ import {
   MoreHorizontal,
   RefreshCw,
   Share2,
+  Video,
 } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
@@ -26,6 +27,8 @@ export interface Twin3dWorkspaceToolsMenuProps {
   iframeReady: boolean
   capturing: boolean
   onCaptureSnapshot: () => void
+  recordingReel: boolean
+  onRecordReel: () => void
   generating: boolean
   canRegenerate: boolean
   onRegenerate: () => void
@@ -46,6 +49,8 @@ export function Twin3dWorkspaceToolsMenu({
   iframeReady,
   capturing,
   onCaptureSnapshot,
+  recordingReel,
+  onRecordReel,
   generating,
   canRegenerate,
   onRegenerate,
@@ -130,7 +135,7 @@ export function Twin3dWorkspaceToolsMenu({
             type="button"
             role="menuitem"
             data-slot="twin3d-capture-snapshot"
-            disabled={readOnly || !iframeReady || capturing}
+            disabled={readOnly || !iframeReady || capturing || recordingReel}
             onClick={() => {
               onOpenChange(false)
               onCaptureSnapshot()
@@ -146,6 +151,28 @@ export function Twin3dWorkspaceToolsMenu({
               <span>{capturing ? '正在保存快照…' : '保存封面快照'}</span>
             </span>
             <span className="t3d-tools-meta">2K</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            data-slot="twin3d-record-reel"
+            disabled={!iframeReady || recordingReel || capturing}
+            onClick={() => {
+              onOpenChange(false)
+              onRecordReel()
+            }}
+            className="t3d-tools-item"
+          >
+            <span className="t3d-tools-item-main">
+              {recordingReel ? (
+                <Loader2 aria-hidden className="size-3.5 animate-spin" />
+              ) : (
+                <Video aria-hidden className="size-3.5" strokeWidth={1.6} />
+              )}
+              <span>{recordingReel ? '正在录制漫游视频…' : '录制 10 秒漫游视频'}</span>
+            </span>
+            <span className="t3d-tools-meta">10s · MP4</span>
           </button>
 
           {!readOnly ? (
