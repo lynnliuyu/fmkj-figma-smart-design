@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createPoweredAssetFxRig } from '../src/assets/poweredEffects';
 import { getAssetDefinition } from '../src/assets/registry';
-import { isCeilingFlushItem, resolveCeilingMountElevationMm } from '../src/core/ceilingFlushSync';
+import { isCeilingFlushItem, RENDERED_FULL_WALL_MAX_HEIGHT_MM, resolveCeilingMountElevationMm } from '../src/core/ceilingFlushSync';
 import {
   BLENDER_PACK_EXTERNAL_GLB_OVERRIDES,
   EXTERNAL_BLENDER_PACK_URL_PREFIX,
@@ -150,13 +150,28 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
     expect(isCeilingFlushItem(livingCam)).toBe(true);
     expect(isCeilingFlushItem(entryFp2)).toBe(true);
 
-    // Wall-mounted garage camera on 180㎡ stays wall-attached at 2380mm and is NOT ceiling-snapped
+    // Wall-mounted garage camera on 180㎡ (#746): mounts 0mm wall-top flush at rendered 2680mm wall top in overview & 2665mm FP ceiling
     const compiled180 = compileFloorPlan(VILLA_GARAGE_180_PLAN, COMPILE_CTX);
     const garageCam = compiled180.resolvedItems.find((i) => i.spec.id === 'garage_cam_1')!;
     expect(garageCam.spec.placement.mode).toBe('wall_attach');
-    expect(garageCam.elevationMm).toBe(2380);
-    expect(isCeilingFlushItem(garageCam)).toBe(false);
-    expect(resolveCeilingMountElevationMm(compiled180, garageCam, true)).toBe(2380);
+    expect(garageCam.elevationMm).toBe(RENDERED_FULL_WALL_MAX_HEIGHT_MM);
+    expect(isCeilingFlushItem(garageCam)).toBe(true);
+    expect(resolveCeilingMountElevationMm(compiled180, garageCam, false)).toBe(RENDERED_FULL_WALL_MAX_HEIGHT_MM);
+    expect(resolveCeilingMountElevationMm(compiled180, garageCam, true)).toBe(FIRST_PERSON_CEILING_UNDERSIDE_MM);
+
+    // Explicit lower sub-ceiling wall_attach override (e.g., elevation: 2200) is still preserved without forced ceiling snap
+    const loweredWallPlan: FloorPlanSpec = {
+      ...VILLA_GARAGE_180_PLAN,
+      items: VILLA_GARAGE_180_PLAN.items.map((it) =>
+        it.id === 'garage_cam_1' && it.placement.mode === 'wall_attach'
+          ? { ...it, placement: { ...it.placement, elevation: 2200 } }
+          : it
+      ),
+    };
+    const loweredGarageCam = compileFloorPlan(loweredWallPlan, COMPILE_CTX).resolvedItems.find((i) => i.spec.id === 'garage_cam_1')!;
+    expect(loweredGarageCam.elevationMm).toBe(2200);
+    expect(isCeilingFlushItem(loweredGarageCam)).toBe(false);
+    expect(resolveCeilingMountElevationMm(compiled180, loweredGarageCam, true)).toBe(2200);
   });
 
   it('embeds recessed downlight/spotlight/speaker/heater cans into ceiling cavity while keeping track & FP2 0mm flush', () => {
@@ -385,7 +400,7 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
       fx.dispose();
     }
 
-    // Also verify 180㎡ wall-mounted garage camera FX stays at 2.38 - 0.0266 (LED) / 2.38 - 0.0404 (FOV apex) regardless of FP mode!
+    // Also verify 180㎡ wall-top garage camera FX aligns to 2.68m rendered wall top in overview and snaps flush to 2.665m FP ceiling!
     const compiled180 = compileFloorPlan(VILLA_GARAGE_180_PLAN, COMPILE_CTX);
     const state180 = deriveSmartHomeState(compiled180);
     const fx180 = createSmartEffectsController(compiled180, { heroMode: false });
@@ -404,11 +419,15 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
         rig180?.traverse((o) => { if (o instanceof THREE.Mesh && o.layers.isEnabled(2) && o.position.y > 1.5) out.push(o.position.y); });
         return out;
       };
-      expect(ledYs()[0]).toBeCloseTo(2.38 - SMART_CAMERA_LED_DROP_M, 3);
-      expect(hitYs()[0]).toBeCloseTo(2.38 - SMART_CAMERA_LENS_DROP_M, 3);
+      const wallTopM = RENDERED_FULL_WALL_MAX_HEIGHT_MM / 1000;
+      expect(ledYs()[0]).toBeCloseTo(wallTopM - SMART_CAMERA_LED_DROP_M, 3);
+      expect(hitYs()[0]).toBeCloseTo(wallTopM - SMART_CAMERA_LENS_DROP_M, 3);
       fx180.setFirstPersonCeilingMode?.(true);
-      expect(ledYs()[0]).toBeCloseTo(2.38 - SMART_CAMERA_LED_DROP_M, 3);
-      expect(hitYs()[0]).toBeCloseTo(2.38 - SMART_CAMERA_LENS_DROP_M, 3);
+      expect(ledYs()[0]).toBeCloseTo(FIRST_PERSON_CEILING_UNDERSIDE_MM / 1000 - SMART_CAMERA_LED_DROP_M, 3);
+      expect(hitYs()[0]).toBeCloseTo(FIRST_PERSON_CEILING_UNDERSIDE_MM / 1000 - SMART_CAMERA_LENS_DROP_M, 3);
+      fx180.setFirstPersonCeilingMode?.(false);
+      expect(ledYs()[0]).toBeCloseTo(wallTopM - SMART_CAMERA_LED_DROP_M, 3);
+      expect(hitYs()[0]).toBeCloseTo(wallTopM - SMART_CAMERA_LENS_DROP_M, 3);
     } finally {
       fx180.dispose();
     }

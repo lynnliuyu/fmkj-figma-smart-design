@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { enforceDoorClearanceAndEntryFlow } from './doorClearanceSolver';
 import { enforceIndoorFurnitureSafetyNet } from './furniturePlacementGuard';
+import { RENDERED_FULL_WALL_MAX_HEIGHT_MM } from './geometryUtils';
 import { lookupStandardValue } from './standards';
 import type {
   AssetDefinition, DimensionsMm, FloorPlanSpec, ItemSpec, OpeningSpec,
@@ -413,6 +414,10 @@ function solveSingleItem(
         start: '墙起点偏移', end: '墙终点偏移', center: '墙中点偏移',
         opening_latch: `门洞 ${p.openingId ?? ''} 锁侧`, opening_hinge: `门洞 ${p.openingId ?? ''} 合页侧`, opening_center: `门窗 ${p.openingId ?? ''} 居中`,
       };
+      if (asset.mountType === 'ceiling' && explicitElevation === undefined) {
+        const renderedWallTopMm = wallGeo.wall.height ?? (wallGeo.wall.type === 'half' ? wallGeo.height : Math.min(wallGeo.height, RENDERED_FULL_WALL_MAX_HEIGHT_MM));
+        explicitElevation = Math.min(getRoomCeilingHeight(room, standards), renderedWallTopMm);
+      }
       placementSummary = `贴墙 ${p.wallId} (${side === 'right' ? '右侧/室内' : '左侧'}) · ${anchorText[anchor]} ${Math.round(p.offsetAlongWall ?? 0)} mm`;
     }
   } else if (p.mode === 'corner_attach') {

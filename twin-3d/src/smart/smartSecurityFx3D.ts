@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildHazardOptics, createRoomCameraFanMaterial } from '../assets/poweredEffectsOptics';
-import { resolveCeilingMountElevationMm } from '../core/ceilingFlushSync';
+import { resolveCeilingMountElevationMm, resolveRoomWallTopElevationMm } from '../core/ceilingFlushSync';
 import { mm } from '../core/geometryUtils';
+import { GLB_ASSET_OVERRIDES, loadCachedRawGlbPrototype } from '../core/glbAdapter';
 import { buildNonDestructiveMergedBatch } from '../core/meshMerge';
 import { facingToRotationY, getOpeningDimensions, type WallGeometryInfo } from '../core/placementSolver';
 import type { CompiledFloorPlan, OpeningSpec, RoomSpec, Vec2Mm, WallSpec } from '../core/types';
@@ -20,7 +21,8 @@ import type {
 } from './smartHomeTypes';
 
 interface SecurityCameraRig extends CameraOptics {
-  id: string; itemId?: string; group: THREE.Group; panGroup: THREE.Group;
+  id: string; itemId?: string; roomId: string; posMm: [number, number];
+  group: THREE.Group; panGroup: THREE.Group; podMount?: THREE.Group;
   hitMesh: THREE.Mesh; ledMesh: THREE.Mesh;
   fovBuffers: CameraFovDynamicBuffers; wallDistanceLut: Float32Array;
   lutX: number; lutY: number; lutRange: number; fovDeg: number; rangeMm: number;
@@ -88,19 +90,26 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   const standards = compiled.standards;
   const resolvedByItemId = new Map(compiled.resolvedItems.map((r) => [r.spec.id, r]));
   let firstPersonCeilingActive = false;
+  let disposed = false;
 
-  const resolveCameraPodYM = (itemId: string | undefined, fpActive: boolean): number => {
-    if (!itemId) return 2.05;
-    const item = resolvedByItemId.get(itemId);
-    if (!item) return 2.25;
-    const elevMm = resolveCeilingMountElevationMm(compiled, item, fpActive);
-    // pivotY='top' 的 v3 超薄吸顶半球摄像头顶盘位于 elevMm，22° 俯角 Optical_Lens_Glass 光学镜头中心在 y = -40.4mm 处（吸顶与墙装通用）
-    return mm(elevMm) - (item.asset.pivotY === 'top' ? SMART_CAMERA_LENS_DROP_M : 0);
+  const resolveCameraCeilingTopYM = (itemId: string | undefined, roomId: string, posMm: readonly [number, number], fpActive: boolean): number => {
+    if (itemId) {
+      const item = resolvedByItemId.get(itemId);
+      if (item) return mm(resolveCeilingMountElevationMm(compiled, item, fpActive));
+    }
+    return mm(resolveRoomWallTopElevationMm(compiled, roomId, posMm[0], posMm[1], fpActive));
+  };
+
+  const resolveCameraPodYM = (itemId: string | undefined, roomId: string, posMm: readonly [number, number], fpActive: boolean): number => {
+    const item = itemId ? resolvedByItemId.get(itemId) : undefined;
+    const topYM = resolveCameraCeilingTopYM(itemId, roomId, posMm, fpActive);
+    // pivotY='top' 的 v3 超薄吸顶半球摄像头（以及无 itemId 兜底同款超薄顶装外壳）顶盘严丝合缝贴合 topYM，22° 俯角镜头中心在 y = -40.4mm
+    return item && item.asset.pivotY !== 'top' ? topYM : topYM - SMART_CAMERA_LENS_DROP_M;
   };
 
   const resolveCameraLedYM = (itemId: string | undefined, podY: number): number => {
     const matched = itemId ? resolvedByItemId.get(itemId) : undefined;
-    return matched?.asset.pivotY === 'top' ? podY + (SMART_CAMERA_LENS_DROP_M - SMART_CAMERA_LED_DROP_M) : podY;
+    return matched && matched.asset.pivotY !== 'top' ? podY : podY + (SMART_CAMERA_LENS_DROP_M - SMART_CAMERA_LED_DROP_M);
   };
 
   const securityGroup = new THREE.Group();
@@ -122,13 +131,16 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     }
     return g;
   };
-  const camPodCollarGeo = trackGeo(new THREE.CylinderGeometry(0.062, 0.076, 0.062, 12));
-  const camPodLensGeo = trackGeo(new THREE.CylinderGeometry(0.036, 0.046, 0.095, 10));
-  camPodLensGeo.rotateX(Math.PI / 2);
-  const camPodAccentRingGeo = trackGeo(new THREE.TorusGeometry(0.039, 0.0065, 5, 14));
+  // Issue #746: 彻底废弃旧款白色三圆柱占位；无 itemId 兜底摄像头使用同尺寸 Ø104×64mm 深空钛灰+香槟铜圈超薄吸顶半球（顶盘 y=0）并异步替换为真 v3 GLB
+  const camPodFlangeGeo = trackGeo(new THREE.CylinderGeometry(0.052, 0.052, 0.011, 18));
+  const camPodDomeGeo = trackGeo(new THREE.CylinderGeometry(0.049, 0.041, 0.052, 18));
+  const camPodAccentRingGeo = trackGeo(new THREE.TorusGeometry(0.0505, 0.0018, 6, 20));
+  camPodAccentRingGeo.rotateX(Math.PI / 2);
+  const camPodLensGeo = trackGeo(new THREE.SphereGeometry(0.0135, 12, 10));
   const camPodLedGeo = trackGeo(new THREE.SphereGeometry(0.0032, 10, 8));
-  const camPodBodyMat = fxStdMat(0xf1eee9, 0.24, 0.08);
-  const camPodLensMat = fxStdMat(0x1b1d22, 0.14, 0.42);
+  const camPodBodyMat = fxStdMat(0x2a2e36, 0.34, 0.76);
+  const camPodLensMat = fxStdMat(0x0c1b3a, 0.06, 0.72);
+  const camPodChampagneMat = fxStdMat(0xc9a87c, 0.24, 0.88);
   const camPodAccentMat = fxStdMat(0xb8bec6, 0.22, 0.84);
   const camHitGeo = trackGeo(new THREE.BoxGeometry(0.38, 0.38, 0.38));
 
@@ -220,8 +232,11 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   const ensureCameraRig = (cam: SecurityCameraState, initialPower: number): SecurityCameraRig => {
     const existing = cameraRigs.get(cam.id);
     const sectorY = mm(roomMap.get(cam.roomId)?.floorElevationMm ?? 0) + 0.012;
-    const podY = resolveCameraPodYM(cam.itemId, firstPersonCeilingActive);
+    const ceilingTopYM = resolveCameraCeilingTopYM(cam.itemId, cam.roomId, cam.positionMm, firstPersonCeilingActive);
+    const podY = resolveCameraPodYM(cam.itemId, cam.roomId, cam.positionMm, firstPersonCeilingActive);
     if (existing) {
+      existing.roomId = cam.roomId;
+      existing.posMm = [cam.positionMm[0], cam.positionMm[1]];
       const rangeGrew = cam.rangeMm > existing.rangeMm;
       const podYMoved = Math.abs(existing.podY - podY) > 1e-4;
       syncCameraWallLut(existing, cam);
@@ -229,6 +244,11 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
         existing.fovDeg = cam.fovDeg; existing.rangeMm = cam.rangeMm; existing.sectorY = sectorY; existing.podY = podY;
         existing.sectorMesh.position.y = sectorY;
         if (podYMoved) {
+          if (existing.podMount) {
+            existing.podMount.position.y = ceilingTopYM;
+            existing.podMount.updateMatrix();
+            existing.podMount.updateMatrixWorld(true);
+          }
           existing.hitMesh.position.y = podY; existing.hitMesh.updateMatrix(); existing.hitMesh.updateMatrixWorld(true);
           existing.ledMesh.position.y = resolveCameraLedYM(cam.itemId, podY); existing.ledMesh.updateMatrix(); existing.ledMesh.updateMatrixWorld(true);
         }
@@ -254,28 +274,65 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     panGroup.rotation.y = facingRad;
     g.add(panGroup);
 
-    // 静态外壳固定于 podMount 以便顶层 1-DC 合批；FOV 扇区单独周期扫掠
+    // 静态外壳固定于 podMount（局部 y ∈ [-0.064, 0]，顶盘严丝合缝贴合 ceilingTopYM）；FOV 扇区单独周期扫掠
+    let podMount: THREE.Group | undefined;
     if (!cam.itemId) {
-      const podMount = new THREE.Group();
+      podMount = new THREE.Group();
+      podMount.name = `sec_cam_pod_${cam.id}`;
+      // Issue #746 r2: 标记 dynamicTransform，避免 createSmartFxUnifiedBatcher 在俯视首帧把不透明机身死焊进 settled_static_batch 导致进第一人称时机身悬空与镜头分裂
+      podMount.userData.dynamicTransform = true;
+      podMount.position.set(0, ceilingTopYM, 0);
       podMount.rotation.y = facingRad;
       const podParts = [
-        fxMesh(podMount, camPodCollarGeo, camPodBodyMat, 0, [0, podY + 0.03, 0], { untrackGeo: true }),
-        fxMesh(podMount, camPodLensGeo, camPodLensMat, 0, [0, podY, 0.024], { untrackGeo: true }),
-        fxMesh(podMount, camPodAccentRingGeo, camPodAccentMat, 0, [0, podY, 0.062], { untrackGeo: true }),
+        fxMesh(podMount, camPodFlangeGeo, camPodBodyMat, 0, [0, -0.0055, 0], { untrackGeo: true }),
+        fxMesh(podMount, camPodAccentRingGeo, camPodChampagneMat, 0, [0, -0.0115, 0], { untrackGeo: true }),
+        fxMesh(podMount, camPodDomeGeo, camPodBodyMat, 0, [0, -0.0375, 0], { untrackGeo: true }),
+        fxMesh(podMount, camPodLensGeo, camPodLensMat, 0, [0, -SMART_CAMERA_LENS_DROP_M, 0.022], { untrackGeo: true }),
       ];
       const mergedPod = buildNonDestructiveMergedBatch(podParts, podMount, { enableOpaquePbrUberBatch: true });
       for (const geo of mergedPod.createdGeometries) trackGeo(geo);
       for (const src of mergedPod.batchedSources) podMount.remove(src);
       podMount.add(mergedPod.group);
       g.add(podMount);
+
+      // 浏览器环境下异步将无 itemId 兜底摄像头替换为真 v3 smart_camera.glb（Ø104×64mm，顶盘 y=0），零白圆柱残留
+      const camMapping = GLB_ASSET_OVERRIDES.smart_camera;
+      if (camMapping && typeof Image !== 'undefined') {
+        const mountRef = podMount;
+        void loadCachedRawGlbPrototype(camMapping.url).then((proto) => {
+          if (disposed || !mountRef.parent) return;
+          const clone = proto.clone(true);
+          clone.updateMatrixWorld(true);
+          const rawBox = new THREE.Box3().setFromObject(clone);
+          if (!rawBox.isEmpty()) {
+            const center = rawBox.getCenter(new THREE.Vector3());
+            clone.position.set(-center.x, -rawBox.max.y, -center.z);
+          }
+          clone.traverse((node) => {
+            if (node instanceof THREE.Mesh) {
+              node.castShadow = false;
+              node.receiveShadow = false;
+              node.raycast = noRaycast;
+            }
+          });
+          mountRef.clear();
+          mountRef.add(clone);
+          freezeStaticSubtree(mountRef);
+          mountRef.updateMatrix();
+          mountRef.updateMatrixWorld(true);
+        }).catch(() => {
+          // 离线或无网络时保留已对齐的枪灰香槟铜超薄 v3 半球几何
+        });
+      }
     }
     const hitMesh = fxMesh(panGroup, camHitGeo, invisibleHitMat, 0, [0, podY, 0.01], { untrackGeo: true, layer: 2 });
     const podMat = fxBasicMat(0xe2e5ea, 0.72, { side: THREE.DoubleSide });
     const ledMount = new THREE.Group();
+    ledMount.name = `sec_cam_led_${cam.id}`;
+    // 随 setFirstPersonCeilingMode 动态升降，禁止被顶层 untexNormBucket 静态冻结在旧标高
+    ledMount.userData.dynamicTransform = true;
     ledMount.rotation.y = facingRad;
-    const matchedItem = cam.itemId ? resolvedByItemId.get(cam.itemId) : undefined;
-    const ledZ = matchedItem ? SMART_CAMERA_LED_Z_M : 0.072;
-    const ledMesh = fxMesh(ledMount, camPodLedGeo, podMat, 8, [0, resolveCameraLedYM(cam.itemId, podY), ledZ], { untrackGeo: true });
+    const ledMesh = fxMesh(ledMount, camPodLedGeo, podMat, 8, [0, resolveCameraLedYM(cam.itemId, podY), SMART_CAMERA_LED_Z_M], { untrackGeo: true });
     g.add(ledMount);
 
     const wallDistanceLut = buildCameraWallDistanceLut({
@@ -295,7 +352,8 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
 
     securityGroup.add(g);
     const rig: SecurityCameraRig = {
-      id: cam.id, itemId: cam.itemId, group: g, panGroup, hitMesh, ledMesh, podMat, sectorMesh, sectorMat, arc, arcMat,
+      id: cam.id, itemId: cam.itemId, roomId: cam.roomId, posMm: [cam.positionMm[0], cam.positionMm[1]],
+      group: g, panGroup, podMount, hitMesh, ledMesh, podMat, sectorMesh, sectorMat, arc, arcMat,
       fovBuffers, wallDistanceLut, lutX: cam.positionMm[0], lutY: cam.positionMm[1], lutRange: cam.rangeMm,
       fovDeg: cam.fovDeg, rangeMm: cam.rangeMm, sectorY, podY, lastUpdatedYawRad: facingRad, currentPower: initialPower,
     };
@@ -696,6 +754,7 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   };
 
   const dispose = () => {
+    disposed = true;
     clearDynamicStaticBatch(securityStaticBatch, securityGroup);
     camFovBatchGeo?.dispose();
     camFovBatchGeo = null; camFovBatchMesh = null; camFovBatchPos = null; camFovBatchUv = null; camFovBatchCap = 0;
@@ -709,9 +768,15 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     if (active === firstPersonCeilingActive) return;
     firstPersonCeilingActive = active;
     for (const rig of cameraRigs.values()) {
-      const nextPodY = resolveCameraPodYM(rig.itemId, active);
+      const nextTopYM = resolveCameraCeilingTopYM(rig.itemId, rig.roomId, rig.posMm, active);
+      const nextPodY = resolveCameraPodYM(rig.itemId, rig.roomId, rig.posMm, active);
       if (Math.abs(rig.podY - nextPodY) <= 1e-4) continue;
       rig.podY = nextPodY;
+      if (rig.podMount) {
+        rig.podMount.position.y = nextTopYM;
+        rig.podMount.updateMatrix();
+        rig.podMount.updateMatrixWorld(true);
+      }
       rig.hitMesh.position.y = nextPodY;
       rig.hitMesh.updateMatrix();
       rig.hitMesh.updateMatrixWorld(true);

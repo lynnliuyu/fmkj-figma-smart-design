@@ -156,5 +156,8 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     item('mep_bed2_wifi_panel', 'wifi_ap_panel', '次卧 86 面板全屋 Wi-Fi AP', 'bedroom_2', onWall('W_BED2_S', 'bedroom_2', 'start', 2980, { side: 'left', elevation: 1150 }), undefined, { eeveeCoverageRadiusMm: 3800 }),
     item('mep_entry_wifi_panel', 'wifi_ap_panel', '玄关走廊 86 面板 Wi-Fi AP', 'entrance_art', onWall('W_S_ENTRY', 'entrance_art', 'start', 1480, { side: 'right', elevation: 1150 }), undefined, { eeveeCoverageRadiusMm: 3400 }),
     item('mep_multi_wifi_panel', 'wifi_ap_panel', '多功能房 86 面板全屋 Wi-Fi AP', 'multifunction_room', onWall('W_TV_DIV', 'multifunction_room', 'center', 100, { side: 'right', elevation: 1150 }), undefined, { eeveeCoverageRadiusMm: 3500 }),
+    // Issue #746: 实体吸顶/贴墙顶 v3 超薄半球摄像头（俯视 0mm 齐平 2680mm 渲染墙顶，第一人称自动 0mm 贴 2665mm 边吊）
+    item('cam_entry_D_ENTRY', 'smart_camera', '玄关看护云台', 'entrance_art', onWall('W_S_ENTRY', 'entrance_art', 'opening_center', 0, { openingId: 'D_ENTRY', extraRotationDeg: -22 }), undefined, { eeveeCoverageAngleDeg: 68, eeveeCoverageRadiusMm: 2700 }),
+    item('cam_living', 'smart_camera', '客厅全景摄像头', 'living_room', onWall('W_MASTER_S', 'living_room', 'end', 480, { extraRotationDeg: -42 }), undefined, { eeveeCoverageAngleDeg: 74, eeveeCoverageRadiusMm: 3200 }),
   ],
 };

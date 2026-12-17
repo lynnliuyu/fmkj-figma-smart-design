@@ -92,7 +92,7 @@ export const VILLA_GARAGE_180_PLAN: FloorPlanSpec = {
     item('car_bay_2', 'car_sedan', '2号位特斯拉 Model 3 · 深钛灰', 'villa_garage', atWorld(5150, 15950, 180), [2050, 4720, 1440], { bodyColor: '#4c5059', chargePortSide: 'right' }),
     item('ev_charger_1', 'ev_charger_wallbox', '1号车位 11kW 智能充电桩', 'villa_garage', onWall('W_EXT_W', 'villa_garage', 'start', 2550), undefined, { ratedKw: 11 }),
     item('ev_charger_2', 'ev_charger_wallbox', '2号车位 7kW 智能充电桩', 'villa_garage', onWall('W_GARAGE_E', 'villa_garage', 'end', 1450), undefined, { ratedKw: 7 }),
-    item('garage_cam_1', 'smart_camera', '车库广角安防云台', 'villa_garage', onWall('W_GARAGE_N', 'villa_garage', 'center', 0, { elevation: 2380 })),
+    item('garage_cam_1', 'smart_camera', '车库广角安防云台', 'villa_garage', onWall('W_GARAGE_N', 'villa_garage', 'center', 0)),
     item('terrace_dining_table', 'outdoor_dining_table', '户外 6 人防腐木餐桌', 'villa_terrace', atWorld(10850, 2650, 0), [2100, 980, 750]),
     item('terrace_chair_n1', 'dining_chair', '露台餐椅', 'villa_terrace', atWorld(10250, 2000, 0)),
     item('terrace_chair_n2', 'dining_chair', '露台餐椅', 'villa_terrace', atWorld(10850, 2000, 0)),
@@ -144,5 +144,8 @@ export const VILLA_GARAGE_180_PLAN: FloorPlanSpec = {
     item('bedn_bed', 'bed_guest_minimal', '北次卧极简低台双人床', 'villa_bed_north', onWall('W_EXT_TERRACE_W', 'villa_bed_north', 'start', 1950), [1700, 2050, 820]),
     item('closet_wardrobe', 'wardrobe', '步入式衣帽间通顶衣柜', 'villa_closet', onWall('W_EXT_TERRACE_W', 'villa_closet', 'end', 0, { wallGap: 0 }), [1800, 550, 2400]),
     item('hall_wifi_ap', 'wifi_ceiling_ap', '门厅吸顶 Wi-Fi 7 AP', 'villa_hall', atWorld(8350, 8200, 0, 2642)),
+    // Issue #746: 实体贴墙顶/吊顶 v3 超薄半球摄像头（俯视 0mm 齐平 2680mm 渲染墙顶，第一人称自动 0mm 贴 2665mm 边吊）
+    item('cam_entry_D_ENTRY', 'smart_camera', '玄关看护云台', 'villa_entry', onWall('W_EXT_S_ENTRY', 'villa_entry', 'opening_center', 0, { openingId: 'D_ENTRY' }), undefined, { eeveeCoverageAngleDeg: 68, eeveeCoverageRadiusMm: 2700 }),
+    item('cam_living', 'smart_camera', '客厅全景摄像头', 'villa_living_dining', onWall('W_EXT_N_LIVING', 'villa_living_dining', 'end', 380, { extraRotationDeg: -36 }), undefined, { eeveeCoverageAngleDeg: 74, eeveeCoverageRadiusMm: 3400 }),
   ],
 };
