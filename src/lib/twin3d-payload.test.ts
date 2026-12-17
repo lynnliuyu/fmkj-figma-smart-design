@@ -305,9 +305,22 @@ describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏�
     expect(designSrc).toBe(
       '/twin-3d/index.html?embed=design&origin=https%3A%2F%2Feevee.example.com',
     )
+    expect(designSrc).not.toContain('hud=frameless')
     expect(resolveTwin3dExpectedOrigin(designSrc, 'https://eevee.example.com')).toBe(
       'https://eevee.example.com',
     )
+
+    const framelessDesignSrc = buildTwin3dIframeSrc({
+      mode: 'design',
+      hud: 'frameless',
+      theme: 'night',
+      intro: false,
+      hostOrigin: 'https://eevee.example.com',
+    })
+    expect(framelessDesignSrc).toContain('embed=design')
+    expect(framelessDesignSrc).toContain('hud=frameless')
+    expect(framelessDesignSrc).toContain('theme=night')
+    expect(framelessDesignSrc).toContain('intro=0')
 
     const shareSrc = buildTwin3dIframeSrc({
       mode: 'share',

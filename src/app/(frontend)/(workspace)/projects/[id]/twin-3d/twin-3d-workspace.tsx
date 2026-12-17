@@ -1,19 +1,16 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   AlertTriangle,
   ArrowLeft,
   Box,
-  Camera,
   CheckCircle2,
   Coins,
   Eye,
-  List,
   Loader2,
-  RefreshCw,
   ShieldCheck,
   Sparkles,
   X,
@@ -25,10 +22,15 @@ import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Layout, LayoutContent } from '@astryxdesign/core/Layout'
 import { useToast } from '@astryxdesign/core/Toast'
 import { Twin3dFloorSwitcher } from '@/components/twin-3d/Twin3dFloorSwitcher'
+import {
+  Twin3dFramelessStage,
+  useTwin3dFramelessState,
+} from '@/components/twin-3d/Twin3dFramelessChrome'
 import { Twin3dIframeHost, type Twin3dIframeHandle } from '@/components/twin-3d/Twin3dIframeHost'
 import { WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { Twin3dEmptyState } from './twin-3d-empty-state'
 import { Twin3dPointsDrawer } from './twin-3d-points-drawer'
+import { Twin3dWorkspaceToolsMenu } from './twin-3d-tools-menu'
 import { AiTaskProgressCard } from '@/components/ai-task-progress'
 import { ModalErrorAlert } from '../point-map/auth-expired-alert'
 import { useWorkspaceChrome } from '@/components/workspace-chrome'
@@ -38,7 +40,6 @@ import {
   FLOORPLAN_STANDARDIZE_REQUIRED_FOR_3D_ERROR,
 } from '@/lib/floorplan-backdrop'
 import type { EeveeProjectTwinPayload, Twin3dFloorSummary } from '@/lib/twin3d-payload'
-import { cn } from '@/lib/utils'
 
 export type FloorplanPreviewSummary = {
   hasSheet: boolean
@@ -125,8 +126,8 @@ export function Twin3dWorkspace({
   const [payload, setPayload] = useState<EeveeProjectTwinPayload | null>(initialPayload)
   const [preview, setPreview] = useState<FloorplanPreviewSummary>(sheetPreview)
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null)
-  const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d')
   const [pointsDrawerOpen, setPointsDrawerOpen] = useState(false)
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false)
   const [credits, setCredits] = useState<number>(initialCredits)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [confirmMode, setConfirmMode] = useState<'create' | 'regenerate'>('create')
@@ -139,8 +140,17 @@ export function Twin3dWorkspace({
   const [standardizeError, setStandardizeError] = useState<string | null>(null)
   const [standardizeAuthExpired, setStandardizeAuthExpired] = useState(false)
   const [capturing, setCapturing] = useState(false)
-  const [iframeReady, setIframeReady] = useState(false)
   const [lastSnapshot, setLastSnapshot] = useState<SavedSnapshotInfo | null>(null)
+
+  const closeWorkspaceOverlays = useCallback(() => {
+    setToolsMenuOpen(false)
+    setPointsDrawerOpen(false)
+  }, [])
+
+  const frameless = useTwin3dFramelessState(hostRef, {
+    onBeforeOpenOverlay: closeWorkspaceOverlays,
+    escDisabled: confirmOpen || standardizeOpen || toolsMenuOpen || pointsDrawerOpen,
+  })
 
   useEffect(() => {
     setFloorList(floors)
@@ -149,17 +159,29 @@ export function Twin3dWorkspace({
   const handleSelectFloor = async (nextSheetId: string) => {
     if (nextSheetId === activeSheetId || generating || standardizing || switchingFloor) return
     const floor = floorList.find((f) => f.sheetId === nextSheetId)
-    setSelectedPointId(null)
-    setLastSnapshot(null)
-    setActiveSheetId(nextSheetId)
-    if (floor) setPreview(previewFromFloor(floor))
+    setToolsMenuOpen(false)
+    setPointsDrawerOpen(false)
+    frameless.closeTransientOverlays()
+
+    const commitFloorSwitch = (
+      nextFloor: Twin3dFloorSummary | undefined,
+      nextPayload: EeveeProjectTwinPayload | null,
+    ) => {
+      setSelectedPointId(null)
+      setLastSnapshot(null)
+      frameless.resetForReload()
+      setActiveSheetId(nextSheetId)
+      if (nextFloor) setPreview(previewFromFloor(nextFloor))
+      setPayload(nextPayload)
+    }
+
     if (floor && !floor.hasShell) {
-      setPayload(null)
+      commitFloorSwitch(floor, null)
       return
     }
     const cached = payloadCacheRef.current.get(nextSheetId)
     if (cached) {
-      setPayload(cached)
+      commitFloorSwitch(floor, cached)
       return
     }
     setSwitchingFloor(true)
@@ -179,11 +201,15 @@ export function Twin3dWorkspace({
         return
       }
       if (Array.isArray(json.floors)) setFloorList(json.floors)
+      const resolvedFloor =
+        (Array.isArray(json.floors) ? json.floors : floorList).find(
+          (f) => f.sheetId === nextSheetId,
+        ) ?? floor
       if (json.project) {
         payloadCacheRef.current.set(nextSheetId, json.project)
-        setPayload(json.project)
+        commitFloorSwitch(resolvedFloor, json.project)
       } else {
-        setPayload(null)
+        commitFloorSwitch(resolvedFloor, null)
       }
     } catch {
       showToast({ body: '网络异常，切换楼层 3D 失败', type: 'error' })
@@ -450,7 +476,7 @@ export function Twin3dWorkspace({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           dataUrl: snap.dataUrl,
-          label: `${projectName}${floorSuffix} · 3D 空间渲染图 (${viewMode.toUpperCase()})`,
+          label: `${projectName}${floorSuffix} · 3D 空间渲染图 (${frameless.viewMode.toUpperCase()})`,
         }),
       })
       const json = (await res.json().catch(() => null)) as {
@@ -791,9 +817,6 @@ export function Twin3dWorkspace({
     )
   }
 
-  const pillBaseClass =
-    'inline-flex h-8 items-center gap-1.5 rounded-full border border-white/18 bg-neutral-900/65 px-3 text-xs font-medium text-white/95 shadow-lg backdrop-blur-xl transition-colors hover:bg-neutral-900/80 disabled:pointer-events-none disabled:opacity-50'
-
   return (
     <div
       data-slot="twin3d-fullscreen-shell"
@@ -802,141 +825,136 @@ export function Twin3dWorkspace({
       {generateConfirmModal}
       {standardizeConfirmModal}
 
-      <Twin3dIframeHost
-        ref={hostRef}
-        mode="design"
-        automation
-        payload={payload}
-        initialViewMode="3d"
-        className="h-full w-full rounded-none border-0"
-        iframeClassName="block h-full w-full border-0 lg:h-full"
-        onReady={() => setIframeReady(true)}
-        onPointSelected={(msg) => {
-          const nextId = msg.pointId ?? null
-          setSelectedPointId(nextId)
-          if (nextId) setPointsDrawerOpen(true)
-        }}
-        onOpenQuoteItem={(msg) => {
-          const targetQuoteId = msg.quoteId ?? payload.quoteContext?.quoteId
-          router.push(
-            targetQuoteId
-              ? `/projects/${projectId}/quotes/${targetQuoteId}`
-              : `/projects/${projectId}/quotes`,
-          )
-        }}
-        onViewModeChanged={(vm) => setViewMode(vm)}
-      />
-
-      {/* 极简悬浮半透明顶部操作胶囊：左上返回点位图 + 多楼层切换器，右上点位/快照/重生成 */}
-      <div className="twin3d-fullscreen-top pointer-events-none fixed inset-x-0 top-0 z-50 flex items-center justify-between gap-3 px-4 pt-3.5">
-        <div className="pointer-events-auto flex min-w-0 items-center gap-2">
-          <Link
-            href={`/projects/${projectId}/point-map`}
-            data-slot="twin3d-back-point-map"
-            className={pillBaseClass}
-          >
-            <ArrowLeft className="size-3.5" />
-            <span>返回点位图</span>
-          </Link>
-          <Twin3dFloorSwitcher
-            floors={floorList}
-            activeSheetId={activeSheetId}
-            variant="floating"
-            showStatus
-            loading={switchingFloor}
-            disabled={generating || standardizing}
-            onSelect={(sid) => void handleSelectFloor(sid)}
+      <Twin3dFramelessStage
+        controller={frameless}
+        density="fullscreen"
+        showViewSwitch
+        showFirstPersonTour
+        toolsMenuOpen={toolsMenuOpen}
+        hideRightRail={pointsDrawerOpen}
+        startSlot={
+          <>
+            <Link
+              href={`/projects/${projectId}/point-map`}
+              data-slot="twin3d-back-point-map"
+              className="t3d-back-link"
+            >
+              <ArrowLeft aria-hidden className="size-3.5" strokeWidth={1.6} />
+              <span>返回点位图</span>
+            </Link>
+            <Twin3dFloorSwitcher
+              floors={floorList}
+              activeSheetId={activeSheetId}
+              variant="frameless"
+              showStatus
+              loading={switchingFloor}
+              disabled={generating || standardizing}
+              onSelect={(sid) => void handleSelectFloor(sid)}
+            />
+          </>
+        }
+        endSlot={
+          <Twin3dWorkspaceToolsMenu
+            projectId={projectId}
+            pointCount={points.length}
+            open={toolsMenuOpen}
+            onOpenChange={(next) => {
+              if (next) frameless.closeTransientOverlays()
+              setToolsMenuOpen(next)
+            }}
+            pointsDrawerOpen={pointsDrawerOpen}
+            onTogglePointsDrawer={() => {
+              const next = !pointsDrawerOpen
+              if (next) frameless.closeTransientOverlays()
+              setPointsDrawerOpen(next)
+            }}
+            readOnly={readOnly}
+            iframeReady={frameless.ready}
+            capturing={capturing}
+            onCaptureSnapshot={() => void handleCaptureSnapshot()}
+            generating={generating}
+            canRegenerate={preview.hasSheet}
+            onRegenerate={() => openGenerateConfirm('regenerate')}
           />
-        </div>
+        }
+      >
+        <Twin3dIframeHost
+          ref={hostRef}
+          mode="design"
+          hud="frameless"
+          payload={payload}
+          initialViewMode="3d"
+          initialTheme="night"
+          intro={false}
+          className="h-full w-full rounded-none border-0 bg-transparent"
+          iframeClassName="block h-full w-full border-0 lg:h-full"
+          onReady={frameless.handleReady}
+          onPointSelected={(msg) => {
+            const nextId = msg.pointId ?? null
+            setSelectedPointId(nextId)
+            if (nextId) {
+              setToolsMenuOpen(false)
+              frameless.closeTransientOverlays()
+              setPointsDrawerOpen(true)
+            }
+          }}
+          onOpenQuoteItem={(msg) => {
+            const targetQuoteId = msg.quoteId ?? payload.quoteContext?.quoteId
+            router.push(
+              targetQuoteId
+                ? `/projects/${projectId}/quotes/${targetQuoteId}`
+                : `/projects/${projectId}/quotes`,
+            )
+          }}
+          onViewModeChanged={frameless.handleViewModeChanged}
+          onSmartPanelStateChange={frameless.handleSmartPanelStateChange}
+          onFirstPersonTourStateChange={frameless.handleFirstPersonTourStateChange}
+        />
 
-        <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
-          <button
-            type="button"
-            data-slot="twin3d-points-drawer-toggle"
-            aria-expanded={pointsDrawerOpen}
-            onClick={() => setPointsDrawerOpen((open) => !open)}
-            className={cn(
-              pillBaseClass,
-              pointsDrawerOpen && 'border-white/40 bg-white/20 text-white',
-            )}
+        {lastSnapshot ? (
+          <div
+            data-slot="twin3d-snapshot-banner"
+            className="fixed right-5 bottom-5 z-40 flex items-center gap-2.5 rounded-full border border-white/20 bg-neutral-900/80 px-3.5 py-1.5 text-xs text-white shadow-xl backdrop-blur-xl"
           >
-            <List className="size-3.5" />
-            <span className="tabular-nums">点位({points.length})</span>
-          </button>
-
-          <button
-            type="button"
-            data-slot="twin3d-capture-snapshot"
-            disabled={readOnly || !iframeReady || capturing}
-            onClick={() => void handleCaptureSnapshot()}
-            className={pillBaseClass}
-          >
-            {capturing ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <Camera className="size-3.5" />
-            )}
-            <span>{capturing ? '保存中…' : '存 2K 图'}</span>
-          </button>
-
-          {!readOnly ? (
+            <CheckCircle2 className="size-3.5 shrink-0 text-emerald-400" />
+            <span className="tabular-nums">
+              已存媒体库（{lastSnapshot.width ?? '—'}×{lastSnapshot.height ?? '—'}）
+            </span>
+            <a
+              href={lastSnapshot.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-sky-300 underline underline-offset-4"
+            >
+              <Eye className="size-3" />
+              查看原图
+            </a>
             <button
               type="button"
-              data-slot="twin3d-regenerate-button"
-              disabled={generating || !preview.hasSheet}
-              onClick={() => openGenerateConfirm('regenerate')}
-              className={pillBaseClass}
+              aria-label="关闭快照提示"
+              onClick={() => setLastSnapshot(null)}
+              className="inline-flex size-5 items-center justify-center rounded-full text-white/70 hover:bg-white/10 hover:text-white"
             >
-              <RefreshCw className={cn('size-3.5', generating && 'animate-spin')} />
-              <span>重新生成 3D</span>
+              <X className="size-3" />
             </button>
-          ) : null}
-        </div>
-      </div>
+          </div>
+        ) : null}
 
-      {lastSnapshot ? (
-        <div
-          data-slot="twin3d-snapshot-banner"
-          className="fixed top-14 right-4 z-50 flex items-center gap-2.5 rounded-full border border-white/20 bg-neutral-900/75 px-3.5 py-1.5 text-xs text-white shadow-xl backdrop-blur-xl"
-        >
-          <CheckCircle2 className="size-3.5 shrink-0 text-emerald-400" />
-          <span className="tabular-nums">
-            已存媒体库（{lastSnapshot.width ?? '—'}×{lastSnapshot.height ?? '—'}）
-          </span>
-          <a
-            href={lastSnapshot.url}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 font-medium text-sky-300 underline underline-offset-4"
-          >
-            <Eye className="size-3" />
-            查看原图
-          </a>
-          <button
-            type="button"
-            aria-label="关闭快照提示"
-            onClick={() => setLastSnapshot(null)}
-            className="inline-flex size-5 items-center justify-center rounded-full text-white/70 hover:bg-white/10 hover:text-white"
-          >
-            <X className="size-3" />
-          </button>
-        </div>
-      ) : null}
-
-      {pointsDrawerOpen ? (
-        <Twin3dPointsDrawer
-          projectId={projectId}
-          floorName={floorList.length > 1 ? (payload.sheet?.name ?? preview.sheetName) : null}
-          isFinalized={Boolean(payload.quoteContext?.isFinalized)}
-          defaultQuoteId={payload.quoteContext?.quoteId}
-          points={points}
-          areaNameById={areaNameById}
-          selectedPointId={selectedPointId}
-          selectedPoint={selectedPoint}
-          onSelectPoint={handleSelectPoint}
-          onClose={() => setPointsDrawerOpen(false)}
-        />
-      ) : null}
+        {pointsDrawerOpen ? (
+          <Twin3dPointsDrawer
+            projectId={projectId}
+            floorName={floorList.length > 1 ? (payload.sheet?.name ?? preview.sheetName) : null}
+            isFinalized={Boolean(payload.quoteContext?.isFinalized)}
+            defaultQuoteId={payload.quoteContext?.quoteId}
+            points={points}
+            areaNameById={areaNameById}
+            selectedPointId={selectedPointId}
+            selectedPoint={selectedPoint}
+            onSelectPoint={handleSelectPoint}
+            onClose={() => setPointsDrawerOpen(false)}
+          />
+        ) : null}
+      </Twin3dFramelessStage>
     </div>
   )
 }

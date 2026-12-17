@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowUpRight, Box, MapPinned, Sparkles, Upload } from 'lucide-react'
 
@@ -8,7 +8,14 @@ import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { PlanFigure } from '@/components/plan-figure'
-import { Twin3dIframeViewport } from '@/components/twin-3d/Twin3dIframeViewport'
+import {
+  Twin3dFramelessStage,
+  useTwin3dFramelessState,
+} from '@/components/twin-3d/Twin3dFramelessChrome'
+import {
+  Twin3dIframeViewport,
+  type Twin3dIframeHandle,
+} from '@/components/twin-3d/Twin3dIframeViewport'
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
 
@@ -37,6 +44,8 @@ export function OverviewVisualBoard({
   const [selectedFloorId, setSelectedFloorId] = useState<string>(
     summary.twin3d.defaultSheetId ?? summary.floors[0]?.id ?? '',
   )
+  const twinViewportRef = useRef<Twin3dIframeHandle>(null)
+  const frameless = useTwin3dFramelessState(twinViewportRef)
 
   const activeFloor =
     summary.floors.find((f) => f.id === selectedFloorId) ?? summary.floors[0] ?? null
@@ -49,6 +58,11 @@ export function OverviewVisualBoard({
   const hasAnyTwin3d =
     summary.twin3d.readyFloors > 0 || Object.keys(twinPayloadsBySheetId).length > 0
   const effectiveMode: OverviewStageMode = summary.twin3d.enabled ? mode : '2d'
+
+  const { resetForReload } = frameless
+  useEffect(() => {
+    resetForReload()
+  }, [activeFloor?.id, effectiveMode, resetForReload])
 
   const edit2dHref = activeFloor
     ? `/projects/${projectId}/point-map?sheet=${encodeURIComponent(activeFloor.id)}`
@@ -198,18 +212,30 @@ export function OverviewVisualBoard({
             </div>
           )
         ) : activeTwinPayload ? (
-          <div data-slot="overview-stage-3d" className="relative bg-subtle/40">
+          <Twin3dFramelessStage
+            controller={frameless}
+            density="card"
+            dataSlot="overview-stage-3d"
+            className="h-115 w-full lg:h-135"
+          >
             <Twin3dIframeViewport
+              ref={twinViewportRef}
               key={activeFloor?.id || 'default-3d'}
               mode="design"
+              hud="frameless"
               payload={activeTwinPayload}
               shareTitle={projectName}
               initialViewMode="3d"
+              initialTheme="night"
               intro={false}
-              className="h-115 w-full rounded-none border-0 bg-transparent lg:h-135"
+              className="h-full w-full rounded-none border-0 bg-transparent"
               iframeClassName="block h-full w-full border-0 lg:h-full"
+              onReady={frameless.handleReady}
+              onViewModeChanged={frameless.handleViewModeChanged}
+              onSmartPanelStateChange={frameless.handleSmartPanelStateChange}
+              onFirstPersonTourStateChange={frameless.handleFirstPersonTourStateChange}
             />
-          </div>
+          </Twin3dFramelessStage>
         ) : (
           <div
             data-slot="overview-3d-empty"

@@ -37,9 +37,45 @@ vi.mock('next/image', () => ({
 }))
 
 vi.mock('@/components/twin-3d/Twin3dIframeHost', () => ({
-  Twin3dIframeHost: ({ shareTitle }: { shareTitle?: string }) => (
-    <div data-slot="mock-twin3d-iframe">{shareTitle || '3D 实景'}</div>
-  ),
+  Twin3dIframeHost: React.forwardRef(function MockExpressTwin3dIframeHost(
+    {
+      shareTitle,
+      hud,
+      initialTheme,
+      intro,
+      onReady,
+    }: {
+      shareTitle?: string
+      hud?: string
+      initialTheme?: string
+      intro?: boolean
+      onReady?: () => void
+    },
+    ref,
+  ) {
+    const onReadyRef = React.useRef(onReady)
+    onReadyRef.current = onReady
+    React.useImperativeHandle(ref, () => ({
+      setTheme: vi.fn(),
+      setSmartPanelOpen: vi.fn(),
+      setViewMode: vi.fn(),
+      controlFirstPersonTour: vi.fn(),
+      isReady: () => true,
+    }))
+    React.useEffect(() => {
+      onReadyRef.current?.()
+    }, [])
+    return (
+      <div
+        data-slot="mock-twin3d-iframe"
+        data-hud={hud ?? 'default'}
+        data-initial-theme={initialTheme ?? ''}
+        data-intro={String(intro)}
+      >
+        {shareTitle || '3D 实景'}
+      </div>
+    )
+  }),
 }))
 
 import type { ExpressRunSnapshot } from '@/lib/express-runner'
@@ -377,7 +413,15 @@ describe('Express 3-step wizard & immersive result UI (#359)', () => {
     const snapInt = makeSnapshot('integrator', true)
     mount(<ExpressResultView initialSnapshot={snapInt} twin3dCost={80} desktopAllowed={false} />)
 
-    expect(host.querySelector('[data-slot="mock-twin3d-iframe"]')).not.toBeNull()
+    const iframeHost = host.querySelector('[data-slot="mock-twin3d-iframe"]')
+    expect(iframeHost).not.toBeNull()
+    expect(iframeHost?.getAttribute('data-hud')).toBe('frameless')
+    expect(iframeHost?.getAttribute('data-initial-theme')).toBe('night')
+    expect(iframeHost?.getAttribute('data-intro')).toBe('false')
+    const stage3d = host.querySelector('[data-slot="express-stage-3d"]')
+    expect(stage3d?.getAttribute('data-density')).toBe('card')
+    expect(stage3d?.querySelector('[data-action="cycle-weather"]')).not.toBeNull()
+    expect(stage3d?.querySelector('[data-action="smart-control-toggle"]')).not.toBeNull()
     expect(host.querySelector('[data-slot="express-quote-total"]')?.textContent).toBe('待定价')
     expect(host.querySelector('[data-slot="express-jd-link"]')).toBeNull()
     expect(host.querySelector('[data-slot="express-jd-link-mobile"]')).toBeNull()

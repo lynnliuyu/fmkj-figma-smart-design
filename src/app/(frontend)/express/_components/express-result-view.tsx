@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   AlertCircle,
@@ -19,7 +19,11 @@ import {
   Sparkles,
 } from 'lucide-react'
 
-import { Twin3dIframeHost } from '@/components/twin-3d/Twin3dIframeHost'
+import {
+  Twin3dFramelessStage,
+  useTwin3dFramelessState,
+} from '@/components/twin-3d/Twin3dFramelessChrome'
+import { Twin3dIframeHost, type Twin3dIframeHandle } from '@/components/twin-3d/Twin3dIframeHost'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
@@ -84,6 +88,15 @@ export function ExpressResultView({
   const [busyAction, setBusyAction] = useState<'retry' | 'generate3d' | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [desktopDialogAction, setDesktopDialogAction] = useState<DesktopProActionKind | null>(null)
+  const twin3dHostRef = useRef<Twin3dIframeHandle>(null)
+  const frameless = useTwin3dFramelessState(twin3dHostRef, {
+    escDisabled: Boolean(desktopDialogAction),
+  })
+  const { resetForReload } = frameless
+
+  useEffect(() => {
+    if (viewTab !== '3d') resetForReload()
+  }, [viewTab, resetForReload])
 
   const run = snapshot.run
   const isRunning = run?.status === 'running'
@@ -365,12 +378,28 @@ export function ExpressResultView({
         ) : (
           <div id="express-panel-3d" className="space-y-3">
             {snapshot.twin3d ? (
-              <Twin3dIframeHost
-                mode="share"
-                shareTitle={snapshot.projectName}
-                payload={snapshot.twin3d}
-                iframeClassName="h-[460px] sm:h-[560px] lg:h-[640px]"
-              />
+              <Twin3dFramelessStage
+                controller={frameless}
+                density="card"
+                dataSlot="express-stage-3d"
+                className="h-115 w-full overflow-hidden rounded-xl border border-border sm:h-140 lg:h-160"
+              >
+                <Twin3dIframeHost
+                  ref={twin3dHostRef}
+                  mode="share"
+                  hud="frameless"
+                  shareTitle={snapshot.projectName}
+                  payload={snapshot.twin3d}
+                  initialTheme="night"
+                  intro={false}
+                  className="h-full w-full rounded-none border-0 bg-transparent"
+                  iframeClassName="block h-full w-full border-0 lg:h-full"
+                  onReady={frameless.handleReady}
+                  onViewModeChanged={frameless.handleViewModeChanged}
+                  onSmartPanelStateChange={frameless.handleSmartPanelStateChange}
+                  onFirstPersonTourStateChange={frameless.handleFirstPersonTourStateChange}
+                />
+              </Twin3dFramelessStage>
             ) : (
               <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-border bg-muted/20 px-6 py-14 text-center">
                 <div className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">

@@ -24,6 +24,7 @@ import type {
   EeveePointPayload,
   EeveeProjectTwinPayload,
   EeveeSheetPayload,
+  Twin3dHudMode,
   Twin3dQuoteContext,
   Twin3dShell,
   Twin3dStudioTheme,
@@ -44,6 +45,7 @@ export function buildTwin3dIframeSrc(opts: {
   plan?: string
   view?: '2d' | '3d'
   theme?: Twin3dStudioTheme
+  hud?: Twin3dHudMode
   interactive?: boolean
   intro?: boolean
   sharePermission?: 'sandbox' | 'view'
@@ -61,6 +63,9 @@ export function buildTwin3dIframeSrc(opts: {
   }
   if (opts.theme) {
     params.set('theme', opts.theme)
+  }
+  if (opts.hud === 'frameless') {
+    params.set('hud', 'frameless')
   }
   if (opts.intro === false) {
     params.set('intro', '0')

@@ -21,6 +21,7 @@ import {
   type Twin3dDeviceCommand,
   type Twin3dFirstPersonTourAction,
   type Twin3dHeroStage,
+  type Twin3dHudMode,
   type Twin3dInboundMessage,
   type Twin3dOutboundDeviceToggled,
   type Twin3dOutboundFirstPersonTourState,
@@ -77,6 +78,7 @@ export type Twin3dIframeViewportProps = {
   plan?: string
   initialViewMode?: '2d' | '3d'
   initialTheme?: Twin3dStudioTheme
+  hud?: Twin3dHudMode
   interactive?: boolean
   intro?: boolean
   sharePermission?: 'sandbox' | 'view'
@@ -118,6 +120,7 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
       plan,
       initialViewMode = '3d',
       initialTheme,
+      hud,
       interactive = false,
       intro,
       sharePermission,
@@ -164,6 +167,7 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
               plan,
               view: mode === 'hero' ? initialViewMode : undefined,
               theme: initialTheme,
+              hud,
               interactive,
               intro,
               sharePermission,
@@ -178,6 +182,7 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
         plan,
         initialViewMode,
         initialTheme,
+        hud,
         interactive,
         intro,
         sharePermission,
