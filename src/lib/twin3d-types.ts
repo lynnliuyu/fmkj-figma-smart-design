@@ -428,6 +428,42 @@ export type Twin3dOutboundFirstPersonTourState = {
   durationSec: number
 }
 
+export type Twin3dReelStageId = 'orbit' | 'focus' | 'pullback'
+export type Twin3dReelExtension = 'mp4' | 'webm'
+export type Twin3dReelErrorCode = 'unsupported' | 'cancelled' | 'busy' | 'not_ready' | 'failed'
+
+export type Twin3dOutboundReelProgress = {
+  protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+  kind: 'eevee:reel_progress'
+  requestId: string
+  elapsedSec: number
+  durationSec: number
+  progress: number
+  stage: Twin3dReelStageId
+  sceneCue?: string
+}
+
+export type Twin3dOutboundReelReady = {
+  protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+  kind: 'eevee:reel_ready'
+  requestId: string
+  mimeType: string
+  extension: Twin3dReelExtension
+  durationSec: number
+  width: number
+  height: number
+  sizeBytes: number
+  buffer: ArrayBuffer
+}
+
+export type Twin3dOutboundReelError = {
+  protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+  kind: 'eevee:reel_error'
+  requestId: string
+  code: Twin3dReelErrorCode
+  error: string
+}
+
 export type Twin3dOutboundMessage =
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
@@ -438,6 +474,9 @@ export type Twin3dOutboundMessage =
   | Twin3dOutboundDeviceToggled
   | Twin3dOutboundLoadingProgress
   | Twin3dOutboundFirstPersonTourState
+  | Twin3dOutboundReelProgress
+  | Twin3dOutboundReelReady
+  | Twin3dOutboundReelError
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
       kind: 'twin:view_mode_changed'
@@ -574,4 +613,16 @@ export type Twin3dInboundMessage =
       action: Twin3dFirstPersonTourAction
       actIndex?: number
       timeSec?: number
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:record_reel'
+      requestId: string
+      durationSec?: number
+      fps?: number
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:cancel_reel'
+      requestId?: string
     }

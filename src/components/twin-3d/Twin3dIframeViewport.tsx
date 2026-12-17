@@ -29,6 +29,9 @@ import {
   type Twin3dOutboundMessage,
   type Twin3dOutboundOpenQuoteItem,
   type Twin3dOutboundPointSelected,
+  type Twin3dOutboundReelError,
+  type Twin3dOutboundReelProgress,
+  type Twin3dOutboundReelReady,
   type Twin3dOutboundSnapshotReady,
   type Twin3dSceneId,
   type Twin3dStudioTheme,
@@ -67,6 +70,8 @@ export type Twin3dIframeHandle = {
   ) => void
   setViewportActive: (active: boolean) => void
   requestSnapshot: (maxWidth?: number) => Promise<Twin3dOutboundSnapshotReady>
+  startReelRecording: (opts?: { durationSec?: number; fps?: number }) => string | null
+  cancelReelRecording: (requestId?: string) => boolean
   isReady: () => boolean
 }
 
@@ -102,6 +107,9 @@ export type Twin3dIframeViewportProps = {
   onHeroWheel?: (deltaY: number) => void
   onLoadingProgress?: (msg: Twin3dOutboundLoadingProgress) => void
   onFirstPersonTourStateChange?: (msg: Twin3dOutboundFirstPersonTourState) => void
+  onReelProgress?: (msg: Twin3dOutboundReelProgress) => void
+  onReelReady?: (msg: Twin3dOutboundReelReady) => void
+  onReelError?: (msg: Twin3dOutboundReelError) => void
 }
 
 type SnapshotWaiter = {
@@ -300,6 +308,23 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
             }
           })
         },
+        startReelRecording: (opts?: { durationSec?: number; fps?: number }) => {
+          const requestId = `reel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+          const sent = postToTwin({
+            protocol: PROTOCOL,
+            kind: 'eevee:record_reel',
+            requestId,
+            ...(opts?.durationSec !== undefined ? { durationSec: opts.durationSec } : {}),
+            ...(opts?.fps !== undefined ? { fps: opts.fps } : {}),
+          })
+          return sent ? requestId : null
+        },
+        cancelReelRecording: (requestId?: string) =>
+          postToTwin({
+            protocol: PROTOCOL,
+            kind: 'eevee:cancel_reel',
+            ...(requestId ? { requestId } : {}),
+          }),
         isReady: () => readyRef.current,
       }
     }, [postToTwin, sendCommands, setScene, setViewMode])
@@ -397,6 +422,15 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
             return
           case 'twin:first_person_tour_state':
             cur.onFirstPersonTourStateChange?.(msg as Twin3dOutboundFirstPersonTourState)
+            return
+          case 'eevee:reel_progress':
+            cur.onReelProgress?.(msg as Twin3dOutboundReelProgress)
+            return
+          case 'eevee:reel_ready':
+            cur.onReelReady?.(msg as Twin3dOutboundReelReady)
+            return
+          case 'eevee:reel_error':
+            cur.onReelError?.(msg as Twin3dOutboundReelError)
             return
           case 'twin:snapshot_ready': {
             const snap = msg as Twin3dOutboundSnapshotReady

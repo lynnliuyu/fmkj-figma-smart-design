@@ -37,7 +37,7 @@ export interface CommandNotice {
 export interface EeveeTransportAdapter {
   readonly name: string;
   connect(onInbound: (rawMessage: unknown) => void): void;
-  send(message: EeveeOutboundMessage): void;
+  send(message: EeveeOutboundMessage, transfer?: Transferable[]): void;
   disconnect(): void;
 }
 
@@ -65,6 +65,10 @@ export interface StudioEngineSnapshot {
     seq: number; action: 'start' | 'pause' | 'resume' | 'stop' | 'restart' | 'jump' | 'seek';
     actIndex?: number; timeSec?: number;
   } | null;
+  reelRequest:
+    | { seq: number; action: 'start'; requestId: string; durationSec?: number; fps?: number }
+    | { seq: number; action: 'cancel'; requestId?: string }
+    | null;
 }
 
 export interface StudioEngineOptions {
@@ -204,6 +208,8 @@ export class FloorPlanStudioEngine {
   private heroProgressSeq = 0;
   private firstPersonTourReqSeq = 0;
   private firstPersonTourRequest: StudioEngineSnapshot['firstPersonTourRequest'] = null;
+  private reelReqSeq = 0;
+  private reelRequest: StudioEngineSnapshot['reelRequest'] = null;
 
   constructor(options: StudioEngineOptions) {
     this.plan = options.initialPlan;
@@ -242,7 +248,7 @@ export class FloorPlanStudioEngine {
       hudModeOverride: this.hudModeOverride, smartPanelToggleRequest: this.smartPanelToggleRequest,
       mepHighlight: this.mepHighlight, showEdges: this.showEdges, showAnnotations: this.showAnnotations,
       visualFlagsSeq: this.visualFlagsSeq, heroProgress: this.heroProgress, heroProgressSeq: this.heroProgressSeq,
-      firstPersonTourRequest: this.firstPersonTourRequest,
+      firstPersonTourRequest: this.firstPersonTourRequest, reelRequest: this.reelRequest,
     };
   }
 
@@ -312,9 +318,9 @@ export class FloorPlanStudioEngine {
     if (this.transport) { this.transport.disconnect(); this.transport = null; this.notify(); }
   }
 
-  private emitOutbound(msg: EeveeOutboundMessage): void {
+  private emitOutbound(msg: EeveeOutboundMessage, transfer?: Transferable[]): void {
     if (this.sandboxMode && msg.kind === 'twin:device_intent') return;
-    this.transport?.send(msg);
+    this.transport?.send(msg, transfer);
   }
 
   setSyncMode(mode: EngineSyncMode): void {
@@ -706,6 +712,19 @@ export class FloorPlanStudioEngine {
           ...(msg.timeSec !== undefined ? { timeSec: msg.timeSec } : {}),
         };
         this.notify(); return;
+      case 'eevee:record_reel':
+        this.reelRequest = {
+          seq: ++this.reelReqSeq, action: 'start', requestId: msg.requestId,
+          ...(msg.durationSec !== undefined ? { durationSec: msg.durationSec } : {}),
+          ...(msg.fps !== undefined ? { fps: msg.fps } : {}),
+        };
+        this.notify(); return;
+      case 'eevee:cancel_reel':
+        this.reelRequest = {
+          seq: ++this.reelReqSeq, action: 'cancel',
+          ...(msg.requestId !== undefined ? { requestId: msg.requestId } : {}),
+        };
+        this.notify(); return;
       case 'eevee:bind_entities': this.setEntityBindings(msg.bindings); return;
       case 'eevee:state_patch': this.applyAuthoritativeCommands(msg.commands); return;
       case 'eevee:command_ack': this.settlePendingByRequestId(msg.requestId, msg.ok, msg.error); return;
@@ -857,6 +876,15 @@ export class FloorPlanStudioEngine {
   notifyHeroWheel(deltaY: number): void { if (Number.isFinite(deltaY) && deltaY !== 0) this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:hero_wheel', deltaY }); }
   emitSnapshotResult(payload: { requestId: string; ok: boolean; dataUrl?: string; width?: number; height?: number; error?: string }): void {
     this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:snapshot_ready', ...payload });
+  }
+  emitReelProgress(payload: { requestId: string; elapsedSec: number; durationSec: number; progress: number; stage: 'orbit' | 'focus' | 'pullback'; sceneCue?: string }): void {
+    this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'eevee:reel_progress', ...payload });
+  }
+  emitReelReady(payload: { requestId: string; mimeType: string; extension: 'mp4' | 'webm'; durationSec: number; width: number; height: number; sizeBytes: number; buffer: ArrayBuffer }): void {
+    this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'eevee:reel_ready', ...payload }, [payload.buffer]);
+  }
+  emitReelError(payload: { requestId: string; code: 'unsupported' | 'cancelled' | 'busy' | 'not_ready' | 'failed'; error: string }): void {
+    this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'eevee:reel_error', ...payload });
   }
   exportEntitySlots(): EntitySlotDescriptor[] { return discoverEntitySlots(this.compiled, this.smartState, this.bindings); }
   exportAiManifest() { return buildCompactAiManifest(ALL_ASSETS, ALL_ZONE_PRESETS); }

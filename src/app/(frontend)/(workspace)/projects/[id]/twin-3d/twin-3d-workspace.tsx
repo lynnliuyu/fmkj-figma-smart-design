@@ -30,6 +30,7 @@ import { Twin3dIframeHost, type Twin3dIframeHandle } from '@/components/twin-3d/
 import { WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { Twin3dEmptyState } from './twin-3d-empty-state'
 import { Twin3dPointsDrawer } from './twin-3d-points-drawer'
+import { Twin3dReelProgressPill, useWorkspaceReelRecorder } from './twin-3d-reel-controls'
 import { Twin3dWorkspaceToolsMenu } from './twin-3d-tools-menu'
 import { AiTaskProgressCard } from '@/components/ai-task-progress'
 import { ModalErrorAlert } from '../point-map/auth-expired-alert'
@@ -152,6 +153,18 @@ export function Twin3dWorkspace({
     escDisabled: confirmOpen || standardizeOpen || toolsMenuOpen || pointsDrawerOpen,
   })
 
+  const reel = useWorkspaceReelRecorder({
+    hostRef,
+    projectName,
+    onBeforeStart: () => {
+      setToolsMenuOpen(false)
+      setPointsDrawerOpen(false)
+      setLastSnapshot(null)
+      frameless.closeTransientOverlays()
+    },
+    showToast,
+  })
+
   useEffect(() => {
     setFloorList(floors)
   }, [floors])
@@ -159,6 +172,7 @@ export function Twin3dWorkspace({
   const handleSelectFloor = async (nextSheetId: string) => {
     if (nextSheetId === activeSheetId || generating || standardizing || switchingFloor) return
     const floor = floorList.find((f) => f.sheetId === nextSheetId)
+    reel.cancelRecording()
     setToolsMenuOpen(false)
     setPointsDrawerOpen(false)
     frameless.closeTransientOverlays()
@@ -832,6 +846,7 @@ export function Twin3dWorkspace({
         showFirstPersonTour
         toolsMenuOpen={toolsMenuOpen}
         hideRightRail={pointsDrawerOpen}
+        hideChromeForRecording={reel.isRecording}
         startSlot={
           <>
             <Link
@@ -872,6 +887,8 @@ export function Twin3dWorkspace({
             iframeReady={frameless.ready}
             capturing={capturing}
             onCaptureSnapshot={() => void handleCaptureSnapshot()}
+            recordingReel={reel.isRecording}
+            onRecordReel={reel.startRecording}
             generating={generating}
             canRegenerate={preview.hasSheet}
             onRegenerate={() => openGenerateConfirm('regenerate')}
@@ -909,9 +926,14 @@ export function Twin3dWorkspace({
           onViewModeChanged={frameless.handleViewModeChanged}
           onSmartPanelStateChange={frameless.handleSmartPanelStateChange}
           onFirstPersonTourStateChange={frameless.handleFirstPersonTourStateChange}
+          onReelProgress={reel.handleReelProgress}
+          onReelReady={reel.handleReelReady}
+          onReelError={reel.handleReelError}
         />
 
-        {lastSnapshot ? (
+        <Twin3dReelProgressPill recording={reel.recording} onCancel={reel.cancelRecording} />
+
+        {lastSnapshot && !reel.isRecording ? (
           <div
             data-slot="twin3d-snapshot-banner"
             className="fixed right-5 bottom-5 z-40 flex items-center gap-2.5 rounded-full border border-white/20 bg-neutral-900/80 px-3.5 py-1.5 text-xs text-white shadow-xl backdrop-blur-xl"

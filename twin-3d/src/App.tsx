@@ -33,6 +33,7 @@ import {
   type CarScriptId, type CarScriptTriggerResult, type DirectorCameraPoseInput,
   type NormalizedDirectorCameraPose, type SceneBoundsSnapshot, type StudioOptionsPatch,
 } from './viewer/reelDirector';
+import { useAppReelRecorder } from './viewer/reelRecorder';
 
 const AssetFxLab = lazy(() => import('./viewer/AssetFxLab').then((m) => ({ default: m.AssetFxLab })));
 const DeviceShowcaseModal = lazy(() => import('./viewer/DeviceShowcaseModal').then((m) => ({ default: m.DeviceShowcaseModal })));
@@ -800,10 +801,16 @@ export const App: React.FC = () => {
     onToggleContact: handleToggleContact, onToggleHazardAlert: handleToggleHazardAlert,
   } : undefined;
 
+  const { isReelRecording, handleRegisterReelBridge } = useAppReelRecorder({
+    engine, reelRequest: snapshot.reelRequest, wallMode, mepHighlight, showAnnotations, viewDimension, smartCollapsed,
+    setWallMode, setMepHighlight, setShowAnnotations, setViewDimension, setSmartCollapsed, clearSelectionState,
+    stopFirstPersonTour: () => dispatchTourControl({ action: 'stop' }),
+  });
+
   const isFirstPersonTourActive = Boolean(tourHud?.active);
-  const suppressUiForFpClean = urlConfig.fpClean && (isFirstPersonTourActive || urlConfig.autoTour);
-  const renderSmartPanel = !isFirstPersonTourActive && !suppressUiForFpClean && shouldRenderSmartControlPanel({ embedMode: effectiveEmbedMode, awaitHostProject: isAwaitingHostPlan, hideAllUi: urlConfig.hideAllUi });
-  const renderLegacyHud = !isFirstPersonTourActive && !suppressUiForFpClean && shouldRenderLegacyHudOverlay({ embedMode: effectiveEmbedMode, hudMode: effectiveHudMode, awaitHostProject: isAwaitingHostPlan, hideAllUi: urlConfig.hideAllUi });
+  const suppressUiForFpClean = isReelRecording || (urlConfig.fpClean && (isFirstPersonTourActive || urlConfig.autoTour));
+  const renderSmartPanel = !isReelRecording && !isFirstPersonTourActive && !suppressUiForFpClean && shouldRenderSmartControlPanel({ embedMode: effectiveEmbedMode, awaitHostProject: isAwaitingHostPlan, hideAllUi: urlConfig.hideAllUi });
+  const renderLegacyHud = !isReelRecording && !isFirstPersonTourActive && !suppressUiForFpClean && shouldRenderLegacyHudOverlay({ embedMode: effectiveEmbedMode, hudMode: effectiveHudMode, awaitHostProject: isAwaitingHostPlan, hideAllUi: urlConfig.hideAllUi });
   const effectivePanelViewDimension: ViewDimensionMode = heroScrubEnabled ? (heroInBlueprintOrMorph ? '2d' : '3d') : effectiveViewDimension;
   const hideSmartPanelForTransition = shouldFadeHideSmartControlPanel({ embedMode: effectiveEmbedMode, hudMode: effectiveHudMode, viewDimension: effectivePanelViewDimension, isMorphing, heroInBlueprintOrMorph });
   const hideOwnSmartTrigger = shouldHideOwnSmartPanelTrigger({ embedMode: effectiveEmbedMode, hudMode: effectiveHudMode });
@@ -852,10 +859,11 @@ export const App: React.FC = () => {
         onRegisterDirectorCamera={handleRegisterDirectorCamera}
         onHeroWheel={isHeroEmbed ? handleHeroWheel : undefined}
         onRegisterExportPng={handleRegisterExportPng} onRegisterCaptureSnapshot={handleRegisterCaptureSnapshot}
+        onRegisterReelBridge={handleRegisterReelBridge}
         onGarageDoorPhysicalOpenChange={handleGarageDoorPhysicalOpen} onVehicleDoorwayStatusesChange={handleVehicleDoorwayStatuses}
         onRegisterFirstPersonTour={handleRegisterFirstPersonTour} onFirstPersonTourHudChange={handleFirstPersonTourHudChange}
         onFirstPersonTourActTrigger={handleFirstPersonTourActTrigger} onFirstPersonTourModeChange={handleFirstPersonTourModeChange}
-        fpClean={urlConfig.fpClean}
+        fpClean={urlConfig.fpClean || isReelRecording}
       />
       {mountBootCurtain && (
         <div className={`client-3d-boot-curtain${showBootCurtain ? ' is-visible' : ' is-hidden'}`} data-stage={isAwaitingHostPlan ? 'awaiting-project' : 'warming-up'} aria-live="polite">
