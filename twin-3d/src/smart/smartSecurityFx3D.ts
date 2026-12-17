@@ -279,6 +279,8 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     if (!cam.itemId) {
       podMount = new THREE.Group();
       podMount.name = `sec_cam_pod_${cam.id}`;
+      // Issue #746 r2: 标记 dynamicTransform，避免 createSmartFxUnifiedBatcher 在俯视首帧把不透明机身死焊进 settled_static_batch 导致进第一人称时机身悬空与镜头分裂
+      podMount.userData.dynamicTransform = true;
       podMount.position.set(0, ceilingTopYM, 0);
       podMount.rotation.y = facingRad;
       const podParts = [
@@ -326,6 +328,9 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     const hitMesh = fxMesh(panGroup, camHitGeo, invisibleHitMat, 0, [0, podY, 0.01], { untrackGeo: true, layer: 2 });
     const podMat = fxBasicMat(0xe2e5ea, 0.72, { side: THREE.DoubleSide });
     const ledMount = new THREE.Group();
+    ledMount.name = `sec_cam_led_${cam.id}`;
+    // 随 setFirstPersonCeilingMode 动态升降，禁止被顶层 untexNormBucket 静态冻结在旧标高
+    ledMount.userData.dynamicTransform = true;
     ledMount.rotation.y = facingRad;
     const ledMesh = fxMesh(ledMount, camPodLedGeo, podMat, 8, [0, resolveCameraLedYM(cam.itemId, podY), SMART_CAMERA_LED_Z_M], { untrackGeo: true });
     g.add(ledMount);

@@ -226,4 +226,80 @@ describe('Issue #746: 全部摄像头贴墙顶/吊顶（零 2.05/2.25m 低挂、
       fx.dispose();
     }
   });
+
+  it('r2 回归：启用 createSmartFxUnifiedBatcher（cutWallIds 为空）后，无 itemId 兜底摄像头 podMount/Body 与 ledMount 绝不被静态合批冻结在旧标高（零机身/镜头分裂）', () => {
+    const compiledCompact = compileFloorPlan(COMPACT_PRESET_APT_PLAN, COMPILE_CTX);
+    const smartState = deriveSmartHomeState(compiledCompact, 'home');
+    const fx = createSmartEffectsController(compiledCompact, { heroMode: false });
+
+    const bodyGeo = new THREE.CylinderGeometry(0.052, 0.044, 0.064, 12);
+    bodyGeo.translate(0, -0.032, 0);
+    const bodyMat = new THREE.MeshStandardMaterial({ name: 'Atlas_Opaque', color: 0x2a2e36, roughness: 0.35, metalness: 0.72 });
+    const lensGeo = new THREE.SphereGeometry(0.012, 8, 8);
+    lensGeo.translate(0, -SMART_CAMERA_LENS_DROP_M, 0.021);
+    const lensMat = new THREE.MeshPhysicalMaterial({ name: 'Optical_Lens_Glass', color: 0x0b1a36, transparent: true, opacity: 0.92 });
+
+    try {
+      // 1. 俯视模式首帧触发完整 smartUnifiedBatcher.sync(true)
+      fx.update(smartState, 0.016, 1.0, 'night', new Set(), undefined, false);
+
+      const livingCam = smartState.security.cameras.find((c) => c.id === 'cam_living')!;
+      expect(livingCam).toBeDefined();
+      const rig = fx.getDeviceObject('camera', livingCam.id)!;
+      const podMount = rig.getObjectByName(`sec_cam_pod_${livingCam.id}`)!;
+      const ledMount = rig.getObjectByName(`sec_cam_led_${livingCam.id}`)!;
+      expect(podMount.userData.dynamicTransform).toBe(true);
+      expect(ledMount.userData.dynamicTransform).toBe(true);
+
+      // 模拟浏览器异步加载 smart_camera.glb（不透明 Body + 透明 Optical_Lens_Glass）并再跑一帧 unified batcher
+      const mockGlb = new THREE.Group();
+      const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+      bodyMesh.name = 'Camera_Body_Opaque';
+      const lensMesh = new THREE.Mesh(lensGeo, lensMat);
+      lensMesh.name = 'Optical_Lens_Glass';
+      mockGlb.add(bodyMesh, lensMesh);
+      podMount.clear();
+      podMount.add(mockGlb);
+      podMount.updateMatrixWorld(true);
+
+      fx.update(smartState, 0.016, 1.016, 'night', new Set(), undefined, false);
+
+      // 关键断言：Body、Lens、LED 均留在 Layer 0，绝不被 fx_unified_render_batch 挪走至 Layer 2 并烘焙到 2.680m！
+      expect((bodyMesh.layers.mask & 1) !== 0).toBe(true);
+      expect((lensMesh.layers.mask & 1) !== 0).toBe(true);
+      const ledMesh = ledMount.children.find((c): c is THREE.Mesh => c instanceof THREE.Mesh)!;
+      expect((ledMesh.layers.mask & 1) !== 0).toBe(true);
+
+      // 2. 切入第一人称吊顶模式：机身与镜头必须一体同步抬升至吊顶（compact 客厅内凹灯槽 2.785m），零分裂！
+      const expectedFpM = getFirstPersonCeilingHeightAtM(compiledCompact, livingCam.positionMm[0] / 1000, livingCam.positionMm[1] / 1000);
+      expect(expectedFpM).toBeGreaterThan(2.75); // 确认命中内凹吊顶 2.785m，重现 r1 实测场景
+      fx.setFirstPersonCeilingMode?.(true);
+      fx.update(smartState, 0.016, 1.032, 'night', new Set(), undefined, false);
+
+      expect((bodyMesh.layers.mask & 1) !== 0).toBe(true);
+      expect((ledMesh.layers.mask & 1) !== 0).toBe(true);
+      const bodyWorldBox = new THREE.Box3().setFromObject(bodyMesh);
+      const lensWorldBox = new THREE.Box3().setFromObject(lensMesh);
+      const ledWorldPos = new THREE.Vector3();
+      ledMesh.getWorldPosition(ledWorldPos);
+      expect(bodyWorldBox.max.y).toBeCloseTo(expectedFpM, 3);
+      expect(bodyWorldBox.min.y).toBeCloseTo(expectedFpM - 0.064, 3);
+      expect((lensWorldBox.min.y + lensWorldBox.max.y) * 0.5).toBeCloseTo(expectedFpM - SMART_CAMERA_LENS_DROP_M, 3);
+      expect(ledWorldPos.y).toBeCloseTo(expectedFpM - SMART_CAMERA_LED_DROP_M, 3);
+
+      // 3. 退出第一人称模式：机身、镜头与 LED 一体同步回落至 2.680m 渲染墙顶
+      const wallTopM = RENDERED_FULL_WALL_MAX_HEIGHT_MM / 1000;
+      fx.setFirstPersonCeilingMode?.(false);
+      fx.update(smartState, 0.016, 1.048, 'night', new Set(), undefined, false);
+      const bodyBackBox = new THREE.Box3().setFromObject(bodyMesh);
+      expect(bodyBackBox.max.y).toBeCloseTo(wallTopM, 3);
+      expect((bodyMesh.layers.mask & 1) !== 0).toBe(true);
+    } finally {
+      fx.dispose();
+      bodyGeo.dispose();
+      lensGeo.dispose();
+      bodyMat.dispose();
+      lensMat.dispose();
+    }
+  });
 });

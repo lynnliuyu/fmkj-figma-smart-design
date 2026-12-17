@@ -400,7 +400,7 @@ describe('Issue #713: Ceiling-flush MEP fixtures, recessed downlight embedding &
       fx.dispose();
     }
 
-    // Also verify 180㎡ wall-top garage camera FX aligns to 2.80m wall top in overview and snaps flush to 2.665m FP ceiling!
+    // Also verify 180㎡ wall-top garage camera FX aligns to 2.68m rendered wall top in overview and snaps flush to 2.665m FP ceiling!
     const compiled180 = compileFloorPlan(VILLA_GARAGE_180_PLAN, COMPILE_CTX);
     const state180 = deriveSmartHomeState(compiled180);
     const fx180 = createSmartEffectsController(compiled180, { heroMode: false });
