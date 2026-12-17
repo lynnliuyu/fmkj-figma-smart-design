@@ -81,9 +81,11 @@ export function useTwin3dFramelessState(
 
   const readyRef = useRef(false)
   const smartOpenRef = useRef(false)
+  const firstPersonTourActiveRef = useRef(false)
   const latestRef = useRef({ solarHour, weather, onBeforeOpenOverlay: opts?.onBeforeOpenOverlay })
   latestRef.current = { solarHour, weather, onBeforeOpenOverlay: opts?.onBeforeOpenOverlay }
   smartOpenRef.current = smartPanelOpen
+  firstPersonTourActiveRef.current = firstPersonTourActive
 
   const lastSolarSendAtRef = useRef(0)
   const solarThrottleTimerRef = useRef<number | undefined>(undefined)
@@ -125,31 +127,37 @@ export function useTwin3dFramelessState(
     [hostRef],
   )
 
-  const closeSmartPanel = useCallback(() => {
-    smartOpenRef.current = false
-    setSmartPanelOpen(false)
-    if (readyRef.current || hostRef.current?.isReady()) {
-      hostRef.current?.setSmartPanelOpen(false)
-    }
-  }, [hostRef])
+  const closeSmartPanel = useCallback(
+    (force = false) => {
+      const wasOpen = smartOpenRef.current
+      smartOpenRef.current = false
+      setSmartPanelOpen(false)
+      if ((wasOpen || force) && (readyRef.current || hostRef.current?.isReady?.())) {
+        hostRef.current?.setSmartPanelOpen?.(false)
+      }
+    },
+    [hostRef],
+  )
 
   const stopFirstPersonTour = useCallback(() => {
-    setFirstPersonTourActive((prev) => {
-      if (prev) hostRef.current?.controlFirstPersonTour('stop')
-      return false
-    })
+    if (firstPersonTourActiveRef.current) {
+      firstPersonTourActiveRef.current = false
+      hostRef.current?.controlFirstPersonTour?.('stop')
+    }
+    setFirstPersonTourActive(false)
   }, [hostRef])
 
   const closeTransientOverlays = useCallback(() => {
     setTimeOpen(false)
     closeSmartPanel()
-  }, [closeSmartPanel])
+    stopFirstPersonTour()
+  }, [closeSmartPanel, stopFirstPersonTour])
 
   const handleReady = useCallback(() => {
     readyRef.current = true
     setReady(true)
     const { solarHour: curHour, weather: curWeather } = latestRef.current
-    hostRef.current?.setTheme(themeFromSolarHour(curHour), {
+    hostRef.current?.setTheme?.(themeFromSolarHour(curHour), {
       solarHour: curHour,
       weather: curWeather.id,
       translucentMode: true,
@@ -176,6 +184,7 @@ export function useTwin3dFramelessState(
 
   const handleFirstPersonTourStateChange = useCallback(
     (msg: Twin3dOutboundFirstPersonTourState) => {
+      firstPersonTourActiveRef.current = msg.active
       setFirstPersonTourActive(msg.active)
       if (msg.active) {
         setTimeOpen(false)
@@ -259,7 +268,7 @@ export function useTwin3dFramelessState(
   }, [hostRef, stopFirstPersonTour])
 
   const handleToggleFirstPersonTour = useCallback(() => {
-    if (firstPersonTourActive) {
+    if (firstPersonTourActiveRef.current) {
       stopFirstPersonTour()
       return
     }
@@ -267,19 +276,31 @@ export function useTwin3dFramelessState(
     closeSmartPanel()
     latestRef.current.onBeforeOpenOverlay?.()
     setViewMode('3d')
+    firstPersonTourActiveRef.current = true
     setFirstPersonTourActive(true)
-    hostRef.current?.controlFirstPersonTour('start')
-  }, [closeSmartPanel, firstPersonTourActive, hostRef, stopFirstPersonTour])
+    hostRef.current?.controlFirstPersonTour?.('start')
+  }, [closeSmartPanel, hostRef, stopFirstPersonTour])
 
   const resetForReload = useCallback(() => {
+    if (solarThrottleTimerRef.current !== undefined) {
+      window.clearTimeout(solarThrottleTimerRef.current)
+      solarThrottleTimerRef.current = undefined
+    }
+    if (smartOpenRef.current && (readyRef.current || hostRef.current?.isReady?.())) {
+      hostRef.current?.setSmartPanelOpen?.(false)
+    }
+    if (firstPersonTourActiveRef.current) {
+      hostRef.current?.controlFirstPersonTour?.('stop')
+    }
     readyRef.current = false
     smartOpenRef.current = false
+    firstPersonTourActiveRef.current = false
     setReady(false)
     setTimeOpen(false)
     setSmartPanelOpen(false)
     setFirstPersonTourActive(false)
     setViewMode('3d')
-  }, [])
+  }, [hostRef])
 
   // 展开钛金属 iPhone 或第一人称漫游时，支持按 Esc 收起/退出
   useEffect(() => {

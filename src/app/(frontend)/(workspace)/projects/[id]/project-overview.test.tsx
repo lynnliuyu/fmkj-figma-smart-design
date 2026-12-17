@@ -12,7 +12,7 @@ vi.mock('@/components/twin-3d/Twin3dIframeViewport', async () => {
   const React = await import('react')
   return {
     Twin3dIframeViewport: React.forwardRef(function MockTwin3dIframeViewport(
-      { mode, hud, initialTheme, payload, onReady }: any,
+      { mode, hud, initialTheme, intro, payload, onReady }: any,
       ref,
     ) {
       const onReadyRef = React.useRef(onReady)
@@ -33,6 +33,7 @@ vi.mock('@/components/twin-3d/Twin3dIframeViewport', async () => {
           data-mode={mode}
           data-hud={hud ?? 'default'}
           data-initial-theme={initialTheme ?? ''}
+          data-intro={String(intro)}
           data-project-id={payload?.projectId ?? ''}
           data-sheet-id={payload?.sheet?.id ?? ''}
         />
@@ -311,6 +312,7 @@ describe('Issue #619 项目总览页极简三块布局（overview-summary & Proj
       'data-mode': 'design',
       'data-hud': 'frameless',
       'data-initial-theme': 'night',
+      'data-intro': 'false',
       'data-project-id': PID,
       'data-sheet-id': s0.id,
     })

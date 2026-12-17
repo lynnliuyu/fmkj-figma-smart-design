@@ -42,8 +42,15 @@ vi.mock('@/components/twin-3d/Twin3dIframeHost', () => ({
       shareTitle,
       hud,
       initialTheme,
+      intro,
       onReady,
-    }: { shareTitle?: string; hud?: string; initialTheme?: string; onReady?: () => void },
+    }: {
+      shareTitle?: string
+      hud?: string
+      initialTheme?: string
+      intro?: boolean
+      onReady?: () => void
+    },
     ref,
   ) {
     const onReadyRef = React.useRef(onReady)
@@ -63,6 +70,7 @@ vi.mock('@/components/twin-3d/Twin3dIframeHost', () => ({
         data-slot="mock-twin3d-iframe"
         data-hud={hud ?? 'default'}
         data-initial-theme={initialTheme ?? ''}
+        data-intro={String(intro)}
       >
         {shareTitle || '3D 实景'}
       </div>
@@ -409,6 +417,7 @@ describe('Express 3-step wizard & immersive result UI (#359)', () => {
     expect(iframeHost).not.toBeNull()
     expect(iframeHost?.getAttribute('data-hud')).toBe('frameless')
     expect(iframeHost?.getAttribute('data-initial-theme')).toBe('night')
+    expect(iframeHost?.getAttribute('data-intro')).toBe('false')
     const stage3d = host.querySelector('[data-slot="express-stage-3d"]')
     expect(stage3d?.getAttribute('data-density')).toBe('card')
     expect(stage3d?.querySelector('[data-action="cycle-weather"]')).not.toBeNull()

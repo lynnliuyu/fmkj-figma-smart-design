@@ -159,20 +159,29 @@ export function Twin3dWorkspace({
   const handleSelectFloor = async (nextSheetId: string) => {
     if (nextSheetId === activeSheetId || generating || standardizing || switchingFloor) return
     const floor = floorList.find((f) => f.sheetId === nextSheetId)
-    setSelectedPointId(null)
-    setLastSnapshot(null)
     setToolsMenuOpen(false)
     setPointsDrawerOpen(false)
-    frameless.resetForReload()
-    setActiveSheetId(nextSheetId)
-    if (floor) setPreview(previewFromFloor(floor))
+    frameless.closeTransientOverlays()
+
+    const commitFloorSwitch = (
+      nextFloor: Twin3dFloorSummary | undefined,
+      nextPayload: EeveeProjectTwinPayload | null,
+    ) => {
+      setSelectedPointId(null)
+      setLastSnapshot(null)
+      frameless.resetForReload()
+      setActiveSheetId(nextSheetId)
+      if (nextFloor) setPreview(previewFromFloor(nextFloor))
+      setPayload(nextPayload)
+    }
+
     if (floor && !floor.hasShell) {
-      setPayload(null)
+      commitFloorSwitch(floor, null)
       return
     }
     const cached = payloadCacheRef.current.get(nextSheetId)
     if (cached) {
-      setPayload(cached)
+      commitFloorSwitch(floor, cached)
       return
     }
     setSwitchingFloor(true)
@@ -192,11 +201,15 @@ export function Twin3dWorkspace({
         return
       }
       if (Array.isArray(json.floors)) setFloorList(json.floors)
+      const resolvedFloor =
+        (Array.isArray(json.floors) ? json.floors : floorList).find(
+          (f) => f.sheetId === nextSheetId,
+        ) ?? floor
       if (json.project) {
         payloadCacheRef.current.set(nextSheetId, json.project)
-        setPayload(json.project)
+        commitFloorSwitch(resolvedFloor, json.project)
       } else {
-        setPayload(null)
+        commitFloorSwitch(resolvedFloor, null)
       }
     } catch {
       showToast({ body: '网络异常，切换楼层 3D 失败', type: 'error' })
@@ -851,11 +864,9 @@ export function Twin3dWorkspace({
             }}
             pointsDrawerOpen={pointsDrawerOpen}
             onTogglePointsDrawer={() => {
-              setPointsDrawerOpen((open) => {
-                const next = !open
-                if (next) frameless.closeTransientOverlays()
-                return next
-              })
+              const next = !pointsDrawerOpen
+              if (next) frameless.closeTransientOverlays()
+              setPointsDrawerOpen(next)
             }}
             readOnly={readOnly}
             iframeReady={frameless.ready}
@@ -903,7 +914,7 @@ export function Twin3dWorkspace({
         {lastSnapshot ? (
           <div
             data-slot="twin3d-snapshot-banner"
-            className="fixed top-14 right-5 z-50 flex items-center gap-2.5 rounded-full border border-white/20 bg-neutral-900/80 px-3.5 py-1.5 text-xs text-white shadow-xl backdrop-blur-xl"
+            className="fixed right-5 bottom-5 z-40 flex items-center gap-2.5 rounded-full border border-white/20 bg-neutral-900/80 px-3.5 py-1.5 text-xs text-white shadow-xl backdrop-blur-xl"
           >
             <CheckCircle2 className="size-3.5 shrink-0 text-emerald-400" />
             <span className="tabular-nums">

@@ -70,7 +70,7 @@
 }
 
 .t3d-stage:is([data-time-open='true'], [data-tools-open='true']) .t3d-topbar {
-  z-index: 45;
+  z-index: 60;
 }
 
 /* 进入第一人称漫游时自动收起宿主顶栏与右侧触发器，零遮挡第一人称小地图与底部 HUD */
@@ -94,7 +94,7 @@
   pointer-events: auto;
 }
 
-:is(.t3d-topbar, .t3d-right-rail) :is(button, a) {
+:where(.t3d-topbar, .t3d-right-rail) :where(button, a) {
   appearance: none;
   margin: 0;
   border: 0;
@@ -429,8 +429,7 @@
 }
 
 .t3d-stage[data-density='card'] .t3d-solar-popover {
-  width: min(19rem, calc(100% - 1.5rem));
-  min-width: 17.5rem;
+  width: min(17.5rem, calc(100vw - 2rem));
   max-height: 19.5rem;
 }
 

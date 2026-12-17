@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import * as React from 'react'
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -36,6 +38,7 @@ const setSmartPanelOpenMock = vi.fn()
 const controlFirstPersonTourMock = vi.fn()
 const requestSnapshotMock = vi.fn()
 let lastOnPointSelected: ((msg: { pointId?: string | null }) => void) | undefined
+let lastOnReady: (() => void) | undefined
 let lastOnSmartPanelStateChange: ((open: boolean) => void) | undefined
 let lastOnFirstPersonTourStateChange:
   | ((msg: { active: boolean; roomName?: string | null }) => void)
@@ -49,6 +52,7 @@ vi.mock('@/components/twin-3d/Twin3dIframeHost', () => ({
       payload: { projectName?: string } | null
       hud?: string
       initialTheme?: string
+      intro?: boolean
       onReady?: () => void
       onPointSelected?: (msg: { pointId?: string | null }) => void
       onSmartPanelStateChange?: (open: boolean) => void
@@ -58,6 +62,7 @@ vi.mock('@/components/twin-3d/Twin3dIframeHost', () => ({
     ref,
   ) {
     lastHostProps = props as Record<string, unknown>
+    lastOnReady = props.onReady
     lastOnPointSelected = props.onPointSelected
     lastOnSmartPanelStateChange = props.onSmartPanelStateChange
     lastOnFirstPersonTourStateChange = props.onFirstPersonTourStateChange
@@ -622,9 +627,10 @@ describe('Twin3dWorkspace 交互与 30 积分规则', () => {
       STD_PREVIEW,
     )
 
-    // 1. iframe 必须走 hud=frameless + initialTheme=night，彻底告别旧 HudOverlay 和底部自动化栏
+    // 1. iframe 必须走 hud=frameless + initialTheme=night + intro=false，彻底告别旧 HudOverlay 和底部自动化栏
     expect(lastHostProps?.hud).toBe('frameless')
     expect(lastHostProps?.initialTheme).toBe('night')
+    expect(lastHostProps?.intro).toBe(false)
     expect(dom.slot('twin3d-frameless-topbar')).not.toBeNull()
     expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('false')
 
@@ -689,5 +695,173 @@ describe('Twin3dWorkspace 交互与 30 积分规则', () => {
     expect(dom.slot('twin3d-share-link')?.getAttribute('href')).toBe('/projects/proj-748/share')
     await dom.clickAsync(dom.slot('twin3d-capture-snapshot'), 2)
     expect(requestSnapshotMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('Issue #748 r2 回归（🔴-1）：点位抽屉打开时「更多」菜单层级高于 z-50 抽屉，2K 快照条定位右下角不遮挡顶栏与全屋智控', async () => {
+    const cssText = readFileSync(
+      path.resolve(process.cwd(), 'src/components/twin-3d/twin3d-frameless.css'),
+      'utf8',
+    )
+    expect(cssText).toMatch(
+      /\.t3d-stage:is\(\[data-time-open='true'\],\s*\[data-tools-open='true'\]\)\s*\.t3d-topbar\s*\{[^}]*z-index:\s*60;/,
+    )
+    expect(cssText).toContain(':where(.t3d-topbar, .t3d-right-rail) :where(button, a)')
+
+    requestSnapshotMock.mockResolvedValueOnce({
+      ok: true,
+      dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+    })
+    stubFetch(
+      vi.fn(async () =>
+        jsonResponse({
+          ok: true,
+          mediaId: 'm-snap-1',
+          url: '/api/media/file/snap-2k.png',
+          width: 2048,
+          height: 1152,
+        }),
+      ),
+    )
+
+    renderWorkspace(
+      {
+        projectId: 'proj-748-z',
+        projectName: '层级避让回归测试',
+        initialPayload: {
+          ...SAMPLE_SHELL,
+          projectId: 'proj-748-z',
+          points: [twinPoint('pt-1', 'K1', 'switch-2', 'Aqara H1 开关', 'Aqara', 199)],
+        },
+      },
+      STD_PREVIEW,
+    )
+
+    // 1. 先打开点位清单抽屉（z-50），再打开右上角「更多」菜单：舞台标记 data-tools-open="true" 将顶栏提至 z-60
+    dom.clickSlot('twin3d-tools-menu-trigger')
+    dom.clickSlot('twin3d-points-drawer-toggle')
+    expect(dom.slot('twin3d-points-drawer')).not.toBeNull()
+    dom.clickSlot('twin3d-tools-menu-trigger')
+    expect(dom.q('.t3d-stage')?.getAttribute('data-tools-open')).toBe('true')
+    expect(dom.slot('twin3d-tools-menu')).not.toBeNull()
+    expect(dom.slotText('twin3d-points-drawer-toggle')).toContain('已打开')
+
+    // 2. 触发保存 2K 快照，成功提示条落在右下角 bottom-5 right-5 z-40（绝不占据 top-14 z-50 遮挡顶栏/全屋智控）
+    await dom.clickAsync(dom.slot('twin3d-capture-snapshot'), 4)
+    const banner = dom.slot('twin3d-snapshot-banner')!
+    expect(banner).not.toBeNull()
+    expect(banner.className).toContain('bottom-5')
+    expect(banner.className).toContain('right-5')
+    expect(banner.className).toContain('z-40')
+    expect(banner.className).not.toContain('top-14')
+    expect(banner.className).not.toContain('z-50')
+  })
+
+  it('Issue #748 r2 回归（🔴-2）：多楼层切换失败绝不锁死顶栏/智控，展开钛金属 iPhone 时切层自动向 iframe 发送收起指令', async () => {
+    const payload1F: EeveeProjectTwinPayload = {
+      ...SAMPLE_SHELL,
+      projectId: 'proj-748-mf',
+      projectName: '多层切层测试',
+      sheet: {
+        id: 'sh-1f',
+        name: '一层',
+        imageUrl: '/demo-plans/gy-1f-light.png',
+        width: 1200,
+        height: 800,
+      },
+    }
+    const payload2F: EeveeProjectTwinPayload = {
+      ...SAMPLE_SHELL,
+      projectId: 'proj-748-mf',
+      projectName: '多层切层测试 · 二层',
+      sheet: {
+        id: 'sh-2f',
+        name: '二层',
+        imageUrl: '/demo-plans/gy-2f-light.png',
+        width: 1200,
+        height: 800,
+      },
+    }
+    const floors = [
+      {
+        sheetId: 'sh-1f',
+        name: '一层',
+        floorTag: '1F',
+        hasShell: true,
+        isDefault: true,
+        isStandardized: true,
+        imageUrl: '/demo-plans/gy-1f-light.png',
+        areaCount: 2,
+        pointCount: 4,
+        areaNames: ['客厅'],
+      },
+      {
+        sheetId: 'sh-2f',
+        name: '二层',
+        floorTag: '2F',
+        hasShell: true,
+        isDefault: false,
+        isStandardized: true,
+        imageUrl: '/demo-plans/gy-2f-light.png',
+        areaCount: 2,
+        pointCount: 3,
+        areaNames: ['主卧'],
+      },
+    ]
+
+    const fetchMock = stubFetch(
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse({ ok: false, error: '服务端临时超时' }, 500))
+        .mockResolvedValueOnce(jsonResponse({ ok: true, project: payload2F, floors })),
+    )
+
+    renderWorkspace(
+      {
+        projectId: 'proj-748-mf',
+        projectName: '多层切层测试',
+        initialPayload: payload1F,
+        floors,
+        initialSheetId: 'sh-1f',
+      },
+      { ...STD_PREVIEW, sheetId: 'sh-1f', sheetName: '一层' },
+    )
+
+    const controlsFieldset = () => dom.slot<HTMLFieldSetElement>('twin3d-frameless-controls')!
+    const rightRailFieldset = () => dom.slot<HTMLFieldSetElement>('twin3d-right-rail')!
+    expect(controlsFieldset().disabled).toBe(false)
+    expect(rightRailFieldset().disabled).toBe(false)
+
+    // 1. 展开钛金属 iPhone 后切至 2F，但 2F 接口返回 500：
+    //    - 立即向 iframe 发送 setSmartPanelOpen(false) 收起 iPhone；
+    //    - 失败后 activeSheetId 仍停留在 1F，且 ready 保持 true，顶栏与全屋智控绝不卡死！
+    dom.click(dom.q<HTMLButtonElement>('[data-action="smart-control-toggle"]'))
+    expect(setSmartPanelOpenMock).toHaveBeenLastCalledWith(true)
+    await dom.clickAsync(dom.q<HTMLButtonElement>('[data-floor-sheet-id="sh-2f"]'), 3)
+
+    expect(setSmartPanelOpenMock).toHaveBeenLastCalledWith(false)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(toastMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error', body: '服务端临时超时' }),
+    )
+    expect(dom.q('[data-floor-sheet-id="sh-1f"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(controlsFieldset().disabled).toBe(false)
+    expect(rightRailFieldset().disabled).toBe(false)
+
+    // 2. 再次展开钛金属 iPhone 后成功切至 2F：
+    //    - 先发 setSmartPanelOpen(false) 关闭旧 iPhone 防叠压；
+    //    - 2F payload 就位并重置 ready 等待新 twin:ready，就绪后恢复可操控且右侧入口可见。
+    dom.click(dom.q<HTMLButtonElement>('[data-action="smart-control-toggle"]'))
+    expect(setSmartPanelOpenMock).toHaveBeenLastCalledWith(true)
+    await dom.clickAsync(dom.q<HTMLButtonElement>('[data-floor-sheet-id="sh-2f"]'), 3)
+
+    expect(setSmartPanelOpenMock).toHaveBeenLastCalledWith(false)
+    expect(dom.q('[data-floor-sheet-id="sh-2f"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(dom.slotText('twin3d-iframe-host')).toContain('二层')
+    expect(controlsFieldset().disabled).toBe(true)
+
+    act(() => lastOnReady?.())
+    expect(controlsFieldset().disabled).toBe(false)
+    expect(rightRailFieldset().disabled).toBe(false)
+    expect(rightRailFieldset().getAttribute('data-hidden')).toBe('false')
   })
 })
