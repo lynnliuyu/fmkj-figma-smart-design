@@ -8,7 +8,7 @@ import {
   type FloorLightmapDomain,
   type WallLightmapAtlas,
 } from './cyclesLightmapUv';
-import { makeBoxPart, makeCylinderPart, mm } from './geometryUtils';
+import { makeBoxPart, makeCylinderPart, mm, RENDERED_FULL_WALL_MAX_HEIGHT_MM } from './geometryUtils';
 import { getDoorFinishes } from './materials';
 import { mergeGroupMeshesByMaterial } from './meshMerge';
 import { scheduleOpeningGlbUpgrade } from './openingGlbAssembler';
@@ -378,7 +378,7 @@ function buildSingleSeamlessWall(
   rooms: RoomSpec[], materials: WhiteModelMaterials, skipCutGroup = false,
   wallLightmapAtlas: WallLightmapAtlas | null = null
 ): WallRuntimeHandle {
-  const fullHeight = wall.height ?? (wall.type === 'half' ? geo.height : Math.min(geo.height, 2680));
+  const fullHeight = wall.height ?? (wall.type === 'half' ? geo.height : Math.min(geo.height, RENDERED_FULL_WALL_MAX_HEIGHT_MM));
   const cutHeight = Math.min(fullHeight, standards.architecture.cutawayWallHeight);
   const xStart = -trim.startExtMm, xEnd = geo.length + trim.endExtMm;
 

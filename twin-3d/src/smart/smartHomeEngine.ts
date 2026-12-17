@@ -163,6 +163,10 @@ export function deriveSmartHomeState(
   });
 
   const isEeveeProject = compiled.spec.meta.id.startsWith('eevee_') || compiled.resolvedItems.some((i) => typeof i.spec.params?.eeveePointId === 'string');
+  const roomTypeById = new Map(compiled.spec.rooms.map((r) => [r.id, r.type]));
+  const explicitCameraItems = compiled.resolvedItems.filter((i) => i.asset.id === 'smart_camera' || i.spec.params?.eeveeDeviceType === 'camera');
+  const hasExplicitEntryCamera = explicitCameraItems.some((i) => i.spec.id.startsWith('cam_entry') || (i.spec.roomId ? roomTypeById.get(i.spec.roomId) === 'entry' : false));
+  const hasExplicitLivingCamera = explicitCameraItems.some((i) => i.spec.id === 'cam_living' || (i.spec.roomId ? isLiving(roomTypeById.get(i.spec.roomId)) : false));
   const preparedWallBoxes = prepareWallBoxes(compiled.spec.walls, compiled.standards);
   const wallMap = new Map(compiled.spec.walls.map((w) => [w.id, w]));
 
@@ -177,7 +181,7 @@ export function deriveSmartHomeState(
     if (opening.type === 'entry_door') {
       locks.push({ id: `lock_${opening.id}`, roomId, openingId: opening.id, name: '入户智能门锁', locked: true, batteryPct: 92 });
       contacts.push({ id: `contact_${opening.id}`, roomId, openingId: opening.id, name: '入户门磁', kind: 'door', open: false });
-      if (!isEeveeProject) {
+      if (!isEeveeProject && !hasExplicitEntryCamera) {
         const dx = compiled.boundsMm.centerX - ox, dy = compiled.boundsMm.centerY - oy, inv = 1 / (Math.hypot(dx, dy) || 1);
         cameras.push({ id: `cam_entry_${opening.id}`, roomId, name: '玄关看护云台', on: true, positionMm: [ox + dx * inv * 420, oy + dy * inv * 420], facingDeg: (Math.atan2(dx, dy) * 180) / Math.PI, fovDeg: 68, rangeMm: 2700, motionDetected: false });
       }
@@ -217,11 +221,17 @@ export function deriveSmartHomeState(
           const cdx = rm.centroidMm[0] - originMm[0], cdy = rm.centroidMm[1] - originMm[1];
           if (hitDist < 480 && Math.hypot(cdx, cdy) > 250) facingDeg = (Math.atan2(cdx, cdy) * 180) / Math.PI;
         }
+      } else if (
+        item.spec.placement.mode === 'wall_attach' ||
+        (item.spec.placement.mode === 'world' && typeof item.spec.placement.rotationDeg === 'number' && item.spec.placement.rotationDeg !== 0)
+      ) {
+        facingDeg = (item.rotationRad * 180) / Math.PI;
       } else if (rm) {
         const cdx = rm.centroidMm[0] - originMm[0], cdy = rm.centroidMm[1] - originMm[1];
         facingDeg = Math.hypot(cdx, cdy) > 10 ? (Math.atan2(cdx, cdy) * 180) / Math.PI : 0;
       }
-      cameras.push({ id: `cam_${item.spec.id}`, roomId, name: item.spec.label ?? '智能摄像头', on: true, positionMm: originMm, facingDeg, fovDeg, rangeMm, motionDetected: false, itemId: item.spec.id });
+      const camId = item.spec.id.startsWith('cam_') ? item.spec.id : `cam_${item.spec.id}`;
+      cameras.push({ id: camId, roomId, name: item.spec.label ?? '智能摄像头', on: true, positionMm: originMm, facingDeg, fovDeg, rangeMm, motionDetected: false, itemId: item.spec.id });
     }
     if (aid === 'ac_wall_indoor' && item.spec.roomId) {
       acRoomSet.add(item.spec.roomId);
@@ -256,7 +266,7 @@ export function deriveSmartHomeState(
     }
   }
 
-  if (!isEeveeProject) {
+  if (!isEeveeProject && !hasExplicitLivingCamera) {
     const lm = compiled.roomMetrics.find((r) => isLiving(r.type));
     if (lm) cameras.push({ id: 'cam_living', roomId: lm.id, name: '客厅全景摄像头', on: true, positionMm: [lm.centroidMm[0] + 1350, lm.centroidMm[1] - 1150], facingDeg: -50, fovDeg: 74, rangeMm: 3200, motionDetected: false });
   }

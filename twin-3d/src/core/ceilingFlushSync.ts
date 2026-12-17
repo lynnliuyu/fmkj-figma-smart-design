@@ -1,12 +1,16 @@
-import { mm } from './geometryUtils';
-import { getFirstPersonCeilingHeightAtM } from '../smart/firstPersonCeiling3D';
+import { mm, RENDERED_FULL_WALL_MAX_HEIGHT_MM } from './geometryUtils';
+import { FIRST_PERSON_CEILING_UNDERSIDE_MM, getFirstPersonCeilingHeightAtM } from '../smart/firstPersonCeiling3D';
 import type { CompiledFloorPlan, ResolvedItem, RoomType } from './types';
 
+export { RENDERED_FULL_WALL_MAX_HEIGHT_MM };
+
 const OUTDOOR_ROOM_TYPES = new Set<RoomType>(['terrace', 'porch', 'pool']);
+const WET_CEILING_ROOM_TYPES = new Set<RoomType>(['bathroom', 'kitchen', 'laundry', 'utility']);
 
 /**
  * 全部吸顶贴顶类 MEP / 灯具资产集合。
- * 注意：显式 `wall_attach`（如 `villa_garage` 壁挂在北墙的 `garage_cam_1`）保持壁装，绝不强拉至吊顶。
+ * 注意：wall_attach 吸顶设备（如贴墙顶安装的 `smart_camera` / `garage_cam_1`）默认随墙顶与第一人称吊顶联动贴顶；
+ * 仅当用户显式指定低于吊顶的墙腰标高（`elevation < FIRST_PERSON_CEILING_UNDERSIDE_MM`）时才保持原壁挂标高。
  */
 export const CEILING_FLUSH_ASSET_IDS: ReadonlySet<string> = new Set([
   'downlight_fixture',
@@ -26,8 +30,37 @@ export const CEILING_FLUSH_ASSET_IDS: ReadonlySet<string> = new Set([
 ]);
 
 export function isCeilingFlushItem(resolved: ResolvedItem): boolean {
-  if (resolved.spec.placement.mode === 'wall_attach') return false;
-  return CEILING_FLUSH_ASSET_IDS.has(resolved.asset.id) || resolved.asset.mountType === 'ceiling';
+  const isCeilingAsset = CEILING_FLUSH_ASSET_IDS.has(resolved.asset.id) || resolved.asset.mountType === 'ceiling';
+  if (!isCeilingAsset) return false;
+  if (resolved.spec.placement.mode === 'wall_attach') {
+    const explicitElev = resolved.spec.placement.elevation;
+    if (explicitElev !== undefined && explicitElev < FIRST_PERSON_CEILING_UNDERSIDE_MM) return false;
+  }
+  return true;
+}
+
+/**
+ * 解析房间在当前模式下的墙顶 / 第一人称吊顶标高 (mm)，供无 itemId 兜底摄像头与吸顶设备共用单一真相。
+ */
+export function resolveRoomWallTopElevationMm(
+  compiled: CompiledFloorPlan,
+  roomId: string | undefined,
+  xMm: number,
+  yMm: number,
+  firstPersonCeilingActive: boolean
+): number {
+  const room = roomId ? compiled.spec.rooms.find((r) => r.id === roomId) : undefined;
+  if (firstPersonCeilingActive && (!room || !OUTDOOR_ROOM_TYPES.has(room.type))) {
+    return Math.round(getFirstPersonCeilingHeightAtM(compiled, mm(xMm), mm(yMm)) * 1000);
+  }
+  const arch = compiled.standards.architecture;
+  const cap = (h: number) => Math.min(h, RENDERED_FULL_WALL_MAX_HEIGHT_MM);
+  if (!room) return cap(arch.ceilingHeight);
+  if (room.ceilingHeight !== undefined) return cap(room.ceilingHeight);
+  if (room.type === 'garage') return cap(arch.garageCeilingHeight);
+  if (OUTDOOR_ROOM_TYPES.has(room.type)) return cap(arch.ceilingHeight);
+  if (room.isWetArea || WET_CEILING_ROOM_TYPES.has(room.type)) return cap(arch.wetAreaCeilingHeight);
+  return cap(arch.ceilingHeight);
 }
 
 /**

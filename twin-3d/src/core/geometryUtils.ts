@@ -4,6 +4,9 @@ import type { WhiteMaterialRole, WhiteModelMaterials } from './types';
 
 export const MM_TO_M = 0.001;
 
+/** `wallBuilder.ts` 全高实体墙俯视模式下的视觉顶面封顶高度 (mm)，保证贴墙顶摄像头顶盘与渲染墙顶 0mm 齐平不浮空 */
+export const RENDERED_FULL_WALL_MAX_HEIGHT_MM = 2680;
+
 export function mm(value: number): number {
   return value * MM_TO_M;
 }
