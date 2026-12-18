@@ -30,7 +30,7 @@ const mockCatalog = (...items: ReturnType<typeof product>[]) =>
   mocks.getCatalog.mockResolvedValue(items)
 const pt = (deviceType: string, code = 'K1') => ({
   id: `el-${Math.random().toString(36).slice(2)}`,
-  type: 'rectangle',
+  type: 'image',
   isDeleted: false,
   customData: { code, deviceType },
 })
