@@ -14,8 +14,15 @@ import type {
 
 export const REEL_DEFAULT_DURATION_SEC = 10
 const REEL_SAFETY_TIMEOUT_EXTRA_MS = 8_000
+export const REEL_2D_DISABLED_MESSAGE = '请先切回 3D 视图再录视频'
 export const REEL_UNSUPPORTED_FALLBACK_MESSAGE =
   '当前浏览器暂不支持本地视频录制，建议使用 Eevee 桌面客户端或新版 Chrome / Edge'
+
+const VALID_REEL_EXTENSIONS = new Set<Twin3dReelExtension>(['mp4', 'webm'])
+
+export function isValidReelExtension(ext: unknown): ext is Twin3dReelExtension {
+  return typeof ext === 'string' && VALID_REEL_EXTENSIONS.has(ext as Twin3dReelExtension)
+}
 
 /** 探测真实浏览器是否支持离屏画布视频录制；SSR 与非浏览器测试环境返回 null（交由运行时回传判定）。 */
 export function getBrowserReelUnsupportedReason(): string | null {
@@ -76,6 +83,7 @@ export function triggerReelBlobDownload(
 export function useWorkspaceReelRecorder(opts: {
   hostRef: RefObject<Twin3dIframeHandle | null>
   projectName: string
+  getBlockedReason?: () => string | null
   onBeforeStart: () => void
   showToast: (toast: { body: string; type?: 'info' | 'error' }) => void
 }) {
@@ -116,6 +124,11 @@ export function useWorkspaceReelRecorder(opts: {
     const cur = latestRef.current
     if (unsupportedReason) {
       cur.showToast({ body: unsupportedReason, type: 'error' })
+      return
+    }
+    const blockedReason = cur.getBlockedReason?.()
+    if (blockedReason) {
+      cur.showToast({ body: blockedReason, type: 'info' })
       return
     }
     cur.onBeforeStart()
@@ -165,6 +178,17 @@ export function useWorkspaceReelRecorder(opts: {
     (msg: Twin3dOutboundReelReady) => {
       if (activeReqIdRef.current !== msg.requestId) return
       clearRecordingState()
+      if (
+        !(msg.buffer instanceof ArrayBuffer) ||
+        msg.buffer.byteLength <= 0 ||
+        !isValidReelExtension(msg.extension)
+      ) {
+        latestRef.current.showToast({
+          body: '收到的视频数据格式异常或为空，请重新录制',
+          type: 'error',
+        })
+        return
+      }
       const filename = buildReelFilename(latestRef.current.projectName, msg.extension)
       triggerReelBlobDownload(msg.buffer, msg.mimeType, filename)
       latestRef.current.showToast({

@@ -46,7 +46,10 @@ export function QuotePointDriftBanner({
   const router = useRouter()
   const showToast = useToast()
   const [internalSyncing, startTransition] = useTransition()
-  const [syncedLocally, setSyncedLocally] = useState(false)
+  // 绑定当前 quoteId + scope + pointMapSignature：一旦点位图签名或目标报价变化自动复位，避免隐藏新差异
+  const syncStateKey = `${quoteId ?? ''}|${report.scope}|${report.pointMapSignature}`
+  const [syncedStateKey, setSyncedStateKey] = useState<string | null>(null)
+  const syncedLocally = syncedStateKey === syncStateKey
 
   if (!report.hasDrift || (syncedLocally && !onSync)) return null
 
@@ -69,15 +72,15 @@ export function QuotePointDriftBanner({
       return
     }
     if (!quoteId) return
+    const clickedKey = syncStateKey
     startTransition(async () => {
       const res = await syncQuoteFromPointMap(quoteId, report.scope)
       if (!res.ok) {
         showToast({ body: res.error, type: 'error' })
         return
       }
-      if (report.pendingPointCount === 0) {
-        setSyncedLocally(true)
-      }
+      // 严格依据服务端实际返回值 `res.pending === 0` 置位；仍有未匹配点位时保留提示条不误隐藏
+      setSyncedStateKey(res.pending === 0 ? clickedKey : null)
       showToast({
         body:
           res.pending > 0

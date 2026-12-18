@@ -118,6 +118,7 @@ type SnapshotWaiter = {
 }
 
 const PROTOCOL = EEVEE_TWIN3D_PROTOCOL_VERSION
+const VALID_REEL_EXTENSIONS = new Set(['mp4', 'webm'])
 
 export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeViewportProps>(
   function Twin3dIframeViewport(props, ref) {
@@ -426,9 +427,30 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
           case 'eevee:reel_progress':
             cur.onReelProgress?.(msg as Twin3dOutboundReelProgress)
             return
-          case 'eevee:reel_ready':
-            cur.onReelReady?.(msg as Twin3dOutboundReelReady)
+          case 'eevee:reel_ready': {
+            const readyMsg = msg as Partial<Twin3dOutboundReelReady>
+            const hasValidRequestId =
+              typeof readyMsg.requestId === 'string' && readyMsg.requestId.length > 0
+            const hasValidBuffer =
+              readyMsg.buffer instanceof ArrayBuffer && readyMsg.buffer.byteLength > 0
+            const hasValidExtension =
+              typeof readyMsg.extension === 'string' &&
+              VALID_REEL_EXTENSIONS.has(readyMsg.extension)
+            if (!hasValidRequestId || !hasValidBuffer || !hasValidExtension) {
+              if (hasValidRequestId) {
+                cur.onReelError?.({
+                  protocol: PROTOCOL,
+                  kind: 'eevee:reel_error',
+                  requestId: readyMsg.requestId!,
+                  code: 'failed',
+                  error: '收到的视频数据格式异常或为空，请重新录制',
+                })
+              }
+              return
+            }
+            cur.onReelReady?.(readyMsg as Twin3dOutboundReelReady)
             return
+          }
           case 'eevee:reel_error':
             cur.onReelError?.(msg as Twin3dOutboundReelError)
             return

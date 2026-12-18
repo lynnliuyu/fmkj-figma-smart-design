@@ -18,10 +18,12 @@ import {
 const toastMock = vi.fn()
 const startReelRecordingMock = vi.fn(() => 'reel_test_1')
 const cancelReelRecordingMock = vi.fn(() => true)
+const setSmartPanelOpenMock = vi.fn()
 
 let lastOnReelProgress: ((msg: Twin3dOutboundReelProgress) => void) | undefined
 let lastOnReelReady: ((msg: Twin3dOutboundReelReady) => void) | undefined
 let lastOnReelError: ((msg: Twin3dOutboundReelError) => void) | undefined
+let lastOnSmartPanelStateChange: ((open: boolean) => void) | undefined
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
@@ -36,6 +38,7 @@ vi.mock('@/components/twin-3d/Twin3dIframeHost', () => ({
     props: {
       payload: { projectName?: string } | null
       onReady?: () => void
+      onSmartPanelStateChange?: (open: boolean) => void
       onReelProgress?: (msg: Twin3dOutboundReelProgress) => void
       onReelReady?: (msg: Twin3dOutboundReelReady) => void
       onReelError?: (msg: Twin3dOutboundReelError) => void
@@ -45,13 +48,14 @@ vi.mock('@/components/twin-3d/Twin3dIframeHost', () => ({
     lastOnReelProgress = props.onReelProgress
     lastOnReelReady = props.onReelReady
     lastOnReelError = props.onReelError
+    lastOnSmartPanelStateChange = props.onSmartPanelStateChange
     const onReadyRef = React.useRef(props.onReady)
     onReadyRef.current = props.onReady
     React.useImperativeHandle(ref, () => ({
       highlightPoints: vi.fn(),
       setViewMode: vi.fn(),
       setTheme: vi.fn(),
-      setSmartPanelOpen: vi.fn(),
+      setSmartPanelOpen: setSmartPanelOpenMock,
       controlFirstPersonTour: vi.fn(),
       setWifiCoverage: vi.fn(),
       requestSnapshot: vi.fn(),
@@ -77,9 +81,11 @@ beforeEach(() => {
   toastMock.mockReset()
   startReelRecordingMock.mockClear()
   cancelReelRecordingMock.mockClear()
+  setSmartPanelOpenMock.mockClear()
   lastOnReelProgress = undefined
   lastOnReelReady = undefined
   lastOnReelError = undefined
+  lastOnSmartPanelStateChange = undefined
 })
 
 afterEach(() => {
@@ -287,5 +293,98 @@ describe('Issue #750 · 客户端 3D「一键录制 10 秒漫游视频」菜单�
     dom.clickSlot('twin3d-reel-cancel-button')
     expect(dom.slot('twin3d-frameless-topbar')?.getAttribute('aria-hidden')).toBeNull()
     expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('false')
+  })
+
+  it('Issue #760：2D 视图态禁用顶栏与「更多」菜单录视频入口并给出中文提示；切回 3D 立即恢复可录', () => {
+    dom.renderSync(
+      <Twin3dWorkspace
+        {...makeTwin3dWorkspaceProps({
+          projectId: 'proj-reel-760-2d',
+          projectName: '云境2D禁录',
+          initialPayload: SAMPLE_SHELL,
+          sheetPreview: makeSheetPreview({
+            sheetName: '一层',
+            imageUrl: '/demo-plans/gy-1f-light.png',
+          }),
+        })}
+      />,
+    )
+
+    const topbarRecBtn = dom.slot<HTMLButtonElement>('twin3d-topbar-record-reel')!
+    expect(topbarRecBtn.disabled).toBe(false)
+
+    // 切到 2D 视图：顶栏「录视频」与「更多」菜单均禁用并附清晰中文提示
+    dom.click(dom.q<HTMLButtonElement>('button[data-view-mode-btn="2d"]'))
+    expect(topbarRecBtn.disabled).toBe(true)
+    expect(topbarRecBtn.title).toContain('请先切回 3D 视图再录视频')
+    expect(topbarRecBtn.getAttribute('aria-label')).toContain('请先切回 3D 视图再录视频')
+
+    dom.clickSlot('twin3d-tools-menu-trigger')
+    const menuRecBtn = dom.slot<HTMLButtonElement>('twin3d-record-reel')!
+    expect(menuRecBtn.disabled).toBe(true)
+    expect(menuRecBtn.title).toContain('请先切回 3D 视图再录视频')
+    expect(menuRecBtn.textContent).toContain('仅 3D 可录')
+
+    // 切回 3D 视图后两处均立即恢复可用
+    dom.clickSlot('twin3d-tools-menu-trigger')
+    dom.click(dom.q<HTMLButtonElement>('button[data-view-mode-btn="3d"]'))
+    expect(topbarRecBtn.disabled).toBe(false)
+    expect(topbarRecBtn.title).toContain('录制 10 秒 3D 漫游视频')
+  })
+
+  it('Issue #760：录制期间 Esc 仅取消录制不串扰 frameless 监听器，且非法 eevee:reel_ready 载荷被拦截报错不下载', () => {
+    const createObjectURL = vi.fn(() => 'blob:should-not-download')
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true })
+
+    dom.renderSync(
+      <Twin3dWorkspace
+        {...makeTwin3dWorkspaceProps({
+          projectId: 'proj-reel-760-guard',
+          projectName: '云境异常兜底',
+          initialPayload: SAMPLE_SHELL,
+          sheetPreview: makeSheetPreview({
+            sheetName: '一层',
+            imageUrl: '/demo-plans/gy-1f-light.png',
+          }),
+        })}
+      />,
+    )
+
+    // 1. 开始录制后模拟收到异常 smartPanelState=true，此时按 Esc 应只触发 cancelRecording，不调用 frameless closeSmartPanel
+    dom.clickSlot('twin3d-topbar-record-reel')
+    setSmartPanelOpenMock.mockClear()
+    act(() => {
+      lastOnSmartPanelStateChange?.(true)
+    })
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(cancelReelRecordingMock).toHaveBeenCalledWith('reel_test_1')
+    expect(setSmartPanelOpenMock).not.toHaveBeenCalled()
+
+    // 2. 非法空 ArrayBuffer 或越界扩展名：拦截下载、清理录制态并提示中文错误
+    dom.clickSlot('twin3d-topbar-record-reel')
+    act(() => {
+      lastOnReelReady?.({
+        protocol: '1.0',
+        kind: 'eevee:reel_ready',
+        requestId: 'reel_test_1',
+        mimeType: 'video/mp4',
+        extension: 'exe' as 'mp4',
+        durationSec: 10,
+        width: 1280,
+        height: 720,
+        sizeBytes: 0,
+        buffer: new ArrayBuffer(0),
+      })
+    })
+    expect(createObjectURL).not.toHaveBeenCalled()
+    expect(dom.slot('twin3d-reel-progress-pill')).toBeNull()
+    expect(toastMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'error',
+        body: expect.stringContaining('视频数据格式异常或为空'),
+      }),
+    )
   })
 })

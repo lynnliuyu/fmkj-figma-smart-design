@@ -474,6 +474,7 @@ function FramelessSolarTimePicker({
 
 export interface Twin3dFramelessRecordAction {
   disabled?: boolean
+  disabledReason?: string | null
   recording?: boolean
   unsupportedReason?: string | null
   onRecord: () => void
@@ -546,11 +547,14 @@ export function Twin3dFramelessStage({
     smartPanelOpen ||
     viewMode === '2d' ||
     firstPersonTourActive
+  const viewMode2dReason = viewMode === '2d' ? '请先切回 3D 视图再录视频' : null
+  const recordBlockReason =
+    recordAction?.unsupportedReason || recordAction?.disabledReason || viewMode2dReason
   const recordDisabled =
     !ready ||
     Boolean(recordAction?.disabled) ||
     Boolean(recordAction?.recording) ||
-    Boolean(recordAction?.unsupportedReason)
+    Boolean(recordBlockReason)
 
   return (
     <Theme theme={themes[defaultThemeSlug]} mode={isDarkChrome ? 'dark' : 'light'}>
@@ -670,15 +674,16 @@ export function Twin3dFramelessStage({
                 data-action="record-reel"
                 data-recording={recordAction.recording ? 'true' : 'false'}
                 data-unsupported={recordAction.unsupportedReason ? 'true' : 'false'}
+                data-disabled-reason={recordBlockReason ?? undefined}
                 disabled={recordDisabled}
                 aria-label={
-                  recordAction.unsupportedReason
-                    ? `录视频不可用：${recordAction.unsupportedReason}`
+                  recordBlockReason
+                    ? `录视频不可用：${recordBlockReason}`
                     : recordAction.recording
                       ? '正在录制 10 秒 3D 漫游视频'
                       : '录制 10 秒 3D 漫游视频'
                 }
-                title={recordAction.unsupportedReason || '录制 10 秒 3D 漫游视频（10s · MP4）'}
+                title={recordBlockReason || '录制 10 秒 3D 漫游视频（10s · MP4）'}
                 onClick={recordAction.onRecord}
               >
                 <Video aria-hidden className="size-3.5" strokeWidth={1.6} />

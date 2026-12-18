@@ -29,6 +29,7 @@ export interface Twin3dWorkspaceToolsMenuProps {
   onCaptureSnapshot: () => void
   recordingReel: boolean
   reelUnsupportedReason?: string | null
+  reelDisabledReason?: string | null
   onRecordReel: () => void
   generating: boolean
   canRegenerate: boolean
@@ -52,6 +53,7 @@ export function Twin3dWorkspaceToolsMenu({
   onCaptureSnapshot,
   recordingReel,
   reelUnsupportedReason = null,
+  reelDisabledReason = null,
   onRecordReel,
   generating,
   canRegenerate,
@@ -155,30 +157,43 @@ export function Twin3dWorkspaceToolsMenu({
             <span className="t3d-tools-meta">2K</span>
           </button>
 
-          <button
-            type="button"
-            role="menuitem"
-            data-slot="twin3d-record-reel"
-            disabled={!iframeReady || recordingReel || capturing || Boolean(reelUnsupportedReason)}
-            title={reelUnsupportedReason || undefined}
-            onClick={() => {
-              onOpenChange(false)
-              onRecordReel()
-            }}
-            className="t3d-tools-item"
-          >
-            <span className="t3d-tools-item-main">
-              {recordingReel ? (
-                <Loader2 aria-hidden className="size-3.5 animate-spin" />
-              ) : (
-                <Video aria-hidden className="size-3.5" strokeWidth={1.6} />
-              )}
-              <span>{recordingReel ? '正在录制漫游视频…' : '录制 10 秒漫游视频'}</span>
-            </span>
-            <span className="t3d-tools-meta">
-              {reelUnsupportedReason ? '暂不支持' : '10s · MP4'}
-            </span>
-          </button>
+          {(() => {
+            const reelBlockReason = reelUnsupportedReason || reelDisabledReason
+            return (
+              <button
+                type="button"
+                role="menuitem"
+                data-slot="twin3d-record-reel"
+                data-disabled-reason={reelBlockReason ?? undefined}
+                disabled={!iframeReady || recordingReel || capturing || Boolean(reelBlockReason)}
+                aria-label={
+                  reelBlockReason ? `录制 10 秒漫游视频不可用：${reelBlockReason}` : undefined
+                }
+                title={reelBlockReason || undefined}
+                onClick={() => {
+                  onOpenChange(false)
+                  onRecordReel()
+                }}
+                className="t3d-tools-item"
+              >
+                <span className="t3d-tools-item-main">
+                  {recordingReel ? (
+                    <Loader2 aria-hidden className="size-3.5 animate-spin" />
+                  ) : (
+                    <Video aria-hidden className="size-3.5" strokeWidth={1.6} />
+                  )}
+                  <span>{recordingReel ? '正在录制漫游视频…' : '录制 10 秒漫游视频'}</span>
+                </span>
+                <span className="t3d-tools-meta">
+                  {reelUnsupportedReason
+                    ? '暂不支持'
+                    : reelDisabledReason
+                      ? '仅 3D 可录'
+                      : '10s · MP4'}
+                </span>
+              </button>
+            )
+          })()}
 
           {!readOnly ? (
             <button

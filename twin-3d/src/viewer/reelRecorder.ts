@@ -45,6 +45,7 @@ export interface ViewportReelBridge {
   setCameraPose: (pose: ViewportCameraPoseSnapshot) => void;
   setRecordingLock: (locked: boolean) => void;
   ensure3dReady: () => void;
+  restoreViewDimension?: (dim: ViewDimensionMode) => void;
   renderFrameNow: (forceShadows?: boolean) => void;
 }
 
@@ -310,6 +311,7 @@ interface ActiveReelSession {
   width: number;
   height: number;
   mimeSelection: ReelMimeSelection;
+  recordCanvas: HTMLCanvasElement;
   stream: MediaStream;
   recorder: MediaRecorderLike;
   chunks: Blob[];
@@ -384,19 +386,7 @@ export class ReelRecorderController {
     recordCanvas.width = width;
     recordCanvas.height = height;
 
-    const savedPose = bridge.getCameraPose();
-    this.deps.onEnterRecording();
-    bridge.ensure3dReady();
-    bridge.setRecordingLock(true);
-
-    const aspect = width / Math.max(1, height);
-    const initialSample = evaluateReelChoreography(this.deps.getCompiled(), aspect, 0, durationSec);
-    this.deps.onApplySceneCue(initialSample.sceneCue);
-    bridge.setCameraPose(initialSample.pose);
-    bridge.renderFrameNow(true);
-    paintCompositeFrame(ctx, webglCanvas, width, height, this.deps.getTheme());
-
-    let stream: MediaStream;
+    let stream: MediaStream | null = null;
     let recorder: MediaRecorderLike;
     try {
       stream = recordCanvas.captureStream(fps);
@@ -410,7 +400,17 @@ export class ReelRecorderController {
         recorder = new recorderCtor(stream, { mimeType: mimeSelection.mimeType });
       }
     } catch {
-      this.restoreViewport(bridge, savedPose);
+      if (stream) {
+        for (const track of stream.getTracks()) {
+          try {
+            track.stop();
+          } catch {
+            /* ignore track stop error */
+          }
+        }
+      }
+      recordCanvas.width = 0;
+      recordCanvas.height = 0;
       this.deps.onError({
         requestId,
         code: 'unsupported',
@@ -418,6 +418,18 @@ export class ReelRecorderController {
       });
       return;
     }
+
+    const savedPose = bridge.getCameraPose();
+    this.deps.onEnterRecording();
+    bridge.ensure3dReady();
+    bridge.setRecordingLock(true);
+
+    const aspect = width / Math.max(1, height);
+    const initialSample = evaluateReelChoreography(this.deps.getCompiled(), aspect, 0, durationSec);
+    this.deps.onApplySceneCue(initialSample.sceneCue);
+    bridge.setCameraPose(initialSample.pose);
+    bridge.renderFrameNow(true);
+    paintCompositeFrame(ctx, webglCanvas, width, height, this.deps.getTheme());
 
     const nowFn = this.deps.now ?? (() => performance.now());
     const startMs = nowFn();
@@ -427,6 +439,7 @@ export class ReelRecorderController {
       width,
       height,
       mimeSelection,
+      recordCanvas,
       stream,
       recorder,
       chunks: [],
@@ -594,6 +607,8 @@ export class ReelRecorderController {
     if (restoreState) {
       this.restoreViewport(this.deps.getBridge(), session.savedPose);
     }
+    session.recordCanvas.width = 0;
+    session.recordCanvas.height = 0;
   }
 
   private async finalizeStoppedSession(session: ActiveReelSession): Promise<void> {
@@ -713,6 +728,9 @@ export function useAppReelRecorder(opts: {
         cur.setMepHighlight(saved.mepHighlight);
         cur.setShowAnnotations(saved.showAnnotations);
         cur.setViewDimension(saved.viewDimension);
+        if (saved.viewDimension === '2d') {
+          bridgeRef.current?.restoreViewDimension?.('2d');
+        }
         cur.setSmartCollapsed(saved.smartCollapsed);
         cur.engine.applyStudioOptions({
           theme: saved.theme,
@@ -754,5 +772,9 @@ export function useAppReelRecorder(opts: {
     bridgeRef.current = bridge;
   }, []);
 
-  return { isReelRecording, handleRegisterReelBridge };
+  const cancelReelRecording = useCallback(() => {
+    controllerRef.current?.cancel();
+  }, []);
+
+  return { isReelRecording, handleRegisterReelBridge, cancelReelRecording };
 }
