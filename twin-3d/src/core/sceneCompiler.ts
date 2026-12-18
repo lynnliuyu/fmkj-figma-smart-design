@@ -1055,6 +1055,13 @@ export function buildThreeFloorPlan(
       const markAnimated = (obj: THREE.Object3D) => {
         if (!animatedOpeningPivots.has(obj)) { animatedOpeningPivots.add(obj); openingsSlot.dirty = true; }
       };
+      const markStationary = (obj: THREE.Object3D) => {
+        if (animatedOpeningPivots.has(obj)) {
+          obj.updateMatrixWorld(true);
+          animatedOpeningPivots.delete(obj);
+          openingsSlot.dirty = true;
+        }
+      };
       for (const obj of openingPivots) {
         const openingId = obj.userData.openingId as string | undefined;
         if (!openingId || !openByOpeningId.has(openingId)) continue;
@@ -1072,9 +1079,14 @@ export function buildThreeFloorPlan(
             markAnimated(obj);
             applyGarageDoorOpenFraction(obj, curFrac + diff * Math.max(0.04, Math.min(1, lerpFactor)));
             moving = true;
-          } else if (curFrac !== targetFrac) {
-            markAnimated(obj);
-            applyGarageDoorOpenFraction(obj, targetFrac);
+          } else {
+            if (curFrac !== targetFrac) {
+              markAnimated(obj);
+              applyGarageDoorOpenFraction(obj, targetFrac);
+            }
+            if (targetFrac <= 0.001 && requestedTargetFrac <= 0.001) {
+              markStationary(obj);
+            }
           }
           if (targetFrac > requestedTargetFrac + 0.001) moving = true;
           continue;
@@ -1085,7 +1097,12 @@ export function buildThreeFloorPlan(
         const targetRad = closedRad + (openRad - closedRad) * openFrac;
         const diff = targetRad - obj.rotation.y;
         if (Math.abs(diff) > 0.004) { markAnimated(obj); obj.rotation.y += diff * lerpFactor; moving = true; }
-        else if (obj.rotation.y !== targetRad) { markAnimated(obj); obj.rotation.y = targetRad; }
+        else {
+          if (obj.rotation.y !== targetRad) { markAnimated(obj); obj.rotation.y = targetRad; }
+          if (openFrac <= 0.001 && Math.abs(obj.rotation.y - closedRad) <= 0.001) {
+            markStationary(obj);
+          }
+        }
       }
       if (openingsSlot.dirty && settledBatchActive) syncStationaryOpeningsBatch(true);
       return moving;

@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import type { DimensionsMm, FloorPlanSpec, OpeningSpec, ResidentialStandards, ResolvedItem, RoomSpec, Vec2Mm, WallSpec } from './types';
 
-const HANDCRAFTED_DEMO_PLAN_IDS = new Set(['reference_residence_110', 'villa_garage_180', 'compact_preset_apt']);
+export const HANDCRAFTED_DEMO_PLAN_IDS = new Set([
+  'reference_residence_110',
+  'villa_garage_180',
+  'compact_preset_1br',
+  'compact_preset_apt',
+]);
 const OUTDOOR_ROOM_TYPES = new Set<RoomSpec['type']>(['terrace', 'porch', 'balcony', 'garage', 'pool']);
 const SKIP_ASSET_IDS = new Set([
   'car_sedan', 'courtyard_tree', 'pergola_slatted', 'outdoor_dining_table', 'outdoor_armchair',

@@ -11,7 +11,7 @@ import type { CompiledFloorPlan, OpeningSpec, ResolvedItem, RoomSpec, RoomType, 
 import { createResidentialCurtainSubsystem } from './curtainDrape3D';
 import type { PreparedWallBoxes } from './cameraFovBuffer';
 import {
-  createBaseboardWashTexture, createCoveBloomTexture, createDownlightBeamTexture,
+  createBaseboardWashTexture, createCoveBloomTexture,
   createLinearWashTexture, createMoonlightTexture, createRadialGlowTexture,
   createSmartFxAtlasTexture, createSpotPoolTexture, createWallScallopTexture,
 } from './fxTextures';
@@ -109,7 +109,6 @@ export function createSmartEffectsController(
   const moonlightTex = trackTex(createMoonlightTexture());
   const linearWashTex = trackTex(createLinearWashTexture());
   const coveBloomTex = trackTex(createCoveBloomTexture());
-  const downlightBeamTex = trackTex(createDownlightBeamTexture());
   const spotPoolTex = trackTex(createSpotPoolTexture());
   const wallScallopTex = trackTex(createWallScallopTexture());
   const smartFxAtlasTex = trackTex(createSmartFxAtlasTexture([
@@ -514,7 +513,7 @@ export function createSmartEffectsController(
   // 12–15. 建筑灯带/无主灯 + 地暖 + Wi-Fi 覆盖子系统
   const archLightingFx = createArchLightingFxSubsystem({
     compiled, heroMode, builders, wallGeoMap, roomMap, roomPolygonIndex, blockingWallSegments,
-    boundsCenter, centralAcBlockedByWall, radialGlowTex, linearWashTex, coveBloomTex, downlightBeamTex,
+    boundsCenter, centralAcBlockedByWall, radialGlowTex, linearWashTex, coveBloomTex,
     spotPoolTex, wallScallopTex,
   });
   root.add(archLightingFx.archStripsGroup, archLightingFx.accentLightsGroup, archLightingFx.noMainLightingGroup, archLightingFx.wallScallopsGroup);

@@ -46,6 +46,26 @@
   max-height: calc(100vh - 128px);
 }
 
+/* Standalone / share HUD topbar clearance (#762): strictly scoped away from .embed-hero / .hud-frameless / .embed-design */
+@media (min-width: 721px) {
+  .app-shell:not(.embed-hero):not(.hud-frameless):not(.embed-design) .sh-control-deck {
+    top: var(--twin3d-topbar-clear-top, clamp(4.25rem, 7.2vh, 5rem));
+  }
+  .app-shell:not(.embed-hero):not(.hud-frameless):not(.embed-design) .sh-control-deck:not(.is-collapsed) {
+    height: min(768px, calc(100vh - var(--twin3d-topbar-clear-top, clamp(4.25rem, 7.2vh, 5rem)) - 24px));
+    max-height: calc(100vh - var(--twin3d-topbar-clear-top, clamp(4.25rem, 7.2vh, 5rem)) - 24px);
+  }
+}
+@media (min-width: 721px) and (max-width: 1680px) {
+  .app-shell:not(.embed-hero):not(.hud-frameless):not(.embed-design) .sh-control-deck {
+    top: var(--twin3d-topbar-clear-top, 108px);
+  }
+  .app-shell:not(.embed-hero):not(.hud-frameless):not(.embed-design) .sh-control-deck:not(.is-collapsed) {
+    height: min(768px, calc(100vh - var(--twin3d-topbar-clear-top, 108px) - 24px));
+    max-height: calc(100vh - var(--twin3d-topbar-clear-top, 108px) - 24px);
+  }
+}
+
 .sh-control-deck.is-hidden { opacity: 0; pointer-events: none; transform: translateX(10px); }
 .sh-control-deck.is-light-surface { --sh-halo: rgba(255, 255, 255, 0.94); }
 
@@ -652,6 +672,17 @@
     width: min(344px, calc(100vw - 24px));
     height: min(68vh, 560px);
     max-height: min(68vh, 560px);
+  }
+  .app-shell:not(.embed-hero):not(.hud-frameless):not(.embed-design) .sh-control-deck {
+    bottom: 58px;
+  }
+  .app-shell:not(.embed-hero):not(.hud-frameless):not(.embed-design) .sh-control-deck.is-collapsed {
+    left: auto;
+    right: 12px;
+    margin-inline: 0;
+    width: auto;
+    height: auto;
+    max-height: none;
   }
   .sh-iphone-frame { padding: 6px; border-radius: 36px; }
   .sh-iphone-screen { border-radius: 30px; }

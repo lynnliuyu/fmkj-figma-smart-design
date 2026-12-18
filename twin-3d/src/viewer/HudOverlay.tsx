@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, Camera, CheckCircle2, Clock, Cloud, CloudRain, Code2, Compass, Copy, Eye, Footprints,
   Gauge, Grid, Lock, MoreHorizontal, Ruler, Share2, ShieldAlert, ShieldCheck, Snowflake, Sparkles, Sun, Thermometer, Wifi, X, Zap,
@@ -171,6 +171,10 @@ const InspectorHeader: React.FC<{ cat: string; title: string; onClose: () => voi
   </div>
 );
 
+export function computeTopbarClearDeckTopPx(topbarBottomPx: number): number {
+  return Math.max(68, Math.ceil(topbarBottomPx) + 12);
+}
+
 export const HudOverlay: React.FC<HudOverlayProps> = ({
   demos, activeDemoId, onSelectDemo, compiled, smartState, theme, onThemeChange, weather, onWeatherChange,
   solarHour, onSolarHourChange, translucentMode, onToggleTranslucent, wallMode, onWallModeChange,
@@ -196,6 +200,30 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   const [jsonDraft, setJsonDraft] = useState('');
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const topBarRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const header = topBarRef.current;
+    const shell = header?.closest<HTMLElement>('.app-shell') ?? null;
+    if (!header || !shell) return;
+    if (isDesignEmbed) {
+      shell.style.removeProperty('--twin3d-topbar-clear-top');
+      return;
+    }
+    const syncClearTop = () => {
+      const bottom = header.getBoundingClientRect().bottom;
+      if (bottom > 0) shell.style.setProperty('--twin3d-topbar-clear-top', `${computeTopbarClearDeckTopPx(bottom)}px`);
+    };
+    syncClearTop();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncClearTop) : null;
+    ro?.observe(header);
+    window.addEventListener('resize', syncClearTop);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', syncClearTop);
+      shell.style.removeProperty('--twin3d-topbar-clear-top');
+    };
+  }, [isDesignEmbed]);
 
   const aiManifestText = useMemo(() => (modal === 'manifest' ? JSON.stringify(buildCompactAiManifest(ALL_ASSETS, ALL_ZONE_PRESETS), null, 2) : ''), [modal]);
   const avgTemp = useMemo(() => {
@@ -244,7 +272,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
   return (
     <>
-      <header className={`top-minimal-bar ${isDesignEmbed ? 'is-design-embed' : ''}`}>
+      <header ref={topBarRef} className={`top-minimal-bar ${isDesignEmbed ? 'is-design-embed' : ''}`}>
         {!isDesignEmbed && (
           <div className="top-left-cluster">
             <div className="eevee-brand glass-pill">
