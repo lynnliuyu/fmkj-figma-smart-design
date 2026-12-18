@@ -23,6 +23,7 @@ import {
   extractSanitizedErrno,
   postStyleEditsWithFallback,
   resolvePublicIpv4ViaDns,
+  resolveSystemIpv4ViaDns,
   type DirectHttpsGetFn,
   type DirectHttpsPostFn,
   type PublicDnsResolve4Fn,
@@ -42,6 +43,7 @@ export {
   extractSanitizedErrno,
   postStyleEditsWithFallback,
   resolvePublicIpv4ViaDns,
+  resolveSystemIpv4ViaDns,
   type DirectHttpsGetFn,
   type DirectHttpsPostFn,
   type PublicDnsResolve4Fn,
@@ -232,6 +234,7 @@ export async function generateStyledFloorPlan(opts: {
   signal?: AbortSignal
   timeoutMs?: number
   fetchFn?: typeof fetch
+  systemResolve4Fn?: PublicDnsResolve4Fn
   resolve4Fn?: PublicDnsResolve4Fn
   httpsPostFn?: DirectHttpsPostFn
   httpsGetFn?: DirectHttpsGetFn
@@ -249,9 +252,17 @@ export async function generateStyledFloorPlan(opts: {
   const template = styleTemplateById(opts.styleId)
   if (!template) throw new StyleTransferError('风格模板不存在', 400, 'client')
 
-  const { image: source, size } = await normalizeFloorplanEditSource(
-    decodeDataUrl(opts.sourceImage),
-  )
+  const rawSourceBuffer = decodeDataUrl(opts.sourceImage)
+  let source: Buffer
+  let size: string
+  try {
+    const normalized = await normalizeFloorplanEditSource(rawSourceBuffer)
+    source = normalized.image
+    size = normalized.size
+  } catch (err) {
+    if (err instanceof StyleTransferError) throw err
+    throw new StyleTransferError('源户型图无法解码，请上传有效的 PNG/JPG/WebP 图片', 400, 'client')
+  }
   const stylePath = path.join(process.cwd(), 'public', template.file.replace(/^\//, ''))
   const style = await readFile(stylePath).catch(() => null)
   if (!style) throw new StyleTransferError('风格模板图片缺失', 503, 'upstream')
@@ -309,27 +320,39 @@ export async function generateStyledFloorPlan(opts: {
     retryBackoffMs: opts.retryBackoffMs,
   })
 
-  let parsed: { data?: Array<{ b64_json?: string; url?: string }> }
+  let parsedRaw: unknown
   try {
-    parsed = JSON.parse(raw) as { data?: Array<{ b64_json?: string; url?: string }> }
+    parsedRaw = JSON.parse(raw)
   } catch {
     console.warn('[style-transfer]', { stage: 'edits_parse', reason: 'invalid_json' })
     throw new StyleTransferError('风格化接口返回无法解析', 502, 'upstream')
   }
-  const item = parsed.data?.[0]
+  if (!parsedRaw || typeof parsedRaw !== 'object' || Array.isArray(parsedRaw)) {
+    console.warn('[style-transfer]', { stage: 'edits_parse', reason: 'invalid_payload' })
+    throw new StyleTransferError('风格化接口返回无法解析', 502, 'upstream')
+  }
+  const rawData = (parsedRaw as { data?: unknown }).data
+  const firstEntry = Array.isArray(rawData) ? rawData[0] : undefined
+  const item =
+    firstEntry && typeof firstEntry === 'object' && !Array.isArray(firstEntry)
+      ? (firstEntry as { b64_json?: unknown; url?: unknown })
+      : null
+  const b64Json = typeof item?.b64_json === 'string' ? item.b64_json.trim() : ''
+  const imageUrl = typeof item?.url === 'string' ? item.url.trim() : ''
   let buffer: Buffer | null = null
-  if (item?.b64_json) {
-    buffer = Buffer.from(item.b64_json, 'base64')
-  } else if (item?.url) {
+  if (b64Json) {
+    buffer = Buffer.from(b64Json, 'base64')
+  } else if (imageUrl) {
     const remainingMs = totalBudgetMs - (Date.now() - startedAt)
     if (budgetSignal.aborted || remainingMs <= 0) {
       throw new StyleTransferError('风格化请求超时', 504, 'upstream')
     }
     try {
-      buffer = await downloadImage(item.url, {
+      buffer = await downloadImage(imageUrl, {
         signal: budgetSignal,
         timeoutMs: remainingMs,
         fetchFn: opts.fetchFn,
+        systemResolve4Fn: opts.systemResolve4Fn,
         resolve4Fn: opts.resolve4Fn,
         httpsGetFn: opts.httpsGetFn,
         retryBackoffMs: opts.retryBackoffMs,

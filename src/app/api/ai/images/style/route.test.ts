@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto'
+
+import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -5,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   getPayloadClient: vi.fn(),
   getPluginFlags: vi.fn(),
   generateStyledFloorPlan: vi.fn(),
+  actualGenerateStyledFloorPlan: null as null | ((...args: never[]) => unknown),
 }))
 
 vi.mock('@/lib/app-auth', () => ({
@@ -18,9 +22,13 @@ vi.mock('@/plugins/state', () => ({
 }))
 vi.mock('@/plugins/ai-copilot/style-transfer', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/plugins/ai-copilot/style-transfer')>()
+  mocks.actualGenerateStyledFloorPlan = actual.generateStyledFloorPlan as (
+    ...args: never[]
+  ) => unknown
   return { ...actual, generateStyledFloorPlan: mocks.generateStyledFloorPlan }
 })
 
+import { STYLE_TEMPLATES } from '@/lib/style-templates'
 import { STYLE_TRANSFER_COST, StyleTransferError } from '@/plugins/ai-copilot/style-transfer'
 
 import { POST } from './route'
@@ -128,5 +136,52 @@ describe('POST /api/ai/images/style 错误分类、全额退款与脱敏日志',
     const logged = JSON.stringify(warnSpy.mock.calls)
     expect(logged).toContain('route_upstream')
     expect(logged).not.toContain('sk-CANARY')
+  })
+
+  it('真实调用链（不跳过 generateStyledFloorPlan）：Sharp 坏图解码返 400、上游 JSON null/非对象与 307 重定向返 502 且全额退款', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mocks.generateStyledFloorPlan.mockImplementation((args: never) =>
+      mocks.actualGenerateStyledFloorPlan!(args),
+    )
+    const styleId = STYLE_TEMPLATES[0]!.id
+
+    // 1. 合法 data URL 头 + 足够长度但内容损坏无法解码 → 真实 Sharp 异常归类为客户端 400（绝不逃逸 500）+ 全额退积分
+    const corruptPng = `data:image/png;base64,${Buffer.alloc(2048, 0xab).toString('base64')}`
+    const badDecodeRes = await POST(makeRequest({ sourceImage: corruptPng, styleId }))
+    expect(badDecodeRes.status).toBe(400)
+    expect(await badDecodeRes.json()).toEqual({
+      ok: false,
+      error: '源户型图无法解码，请上传有效的 PNG/JPG/WebP 图片',
+    })
+    expect(ledgerCalls.map((c) => c.delta)).toEqual([-STYLE_TRANSFER_COST, STYLE_TRANSFER_COST])
+
+    // 2. 有效图片但上游返回合法 JSON `null` / `[]` / `123` / `{"data":[null]}` → 严格归类为上游 502（绝不逃逸 500）+ 全额退积分
+    const validPngBuf = await sharp(randomBytes(64 * 64 * 3), {
+      raw: { width: 64, height: 64, channels: 3 },
+    })
+      .png()
+      .toBuffer()
+    const validSource = `data:image/png;base64,${validPngBuf.toString('base64')}`
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+
+    for (const badBody of ['null', '[]', '123', '{"data":[null]}']) {
+      ledgerCalls.length = 0
+      fetchSpy.mockResolvedValueOnce(new Response(badBody, { status: 200 }))
+      const res = await POST(makeRequest({ sourceImage: validSource, styleId }))
+      expect(res.status).toBe(502)
+      expect(ledgerCalls.map((c) => c.delta)).toEqual([-STYLE_TRANSFER_COST, STYLE_TRANSFER_COST])
+    }
+
+    // 3. 上游返回 307 重定向 → 真实链路拒绝跟随且不重试，归类 502 + 全额退积分
+    ledgerCalls.length = 0
+    fetchSpy.mockClear()
+    fetchSpy.mockResolvedValueOnce(
+      new Response(null, { status: 307, headers: { location: 'https://evil.example/replay' } }),
+    )
+    const redirRes = await POST(makeRequest({ sourceImage: validSource, styleId }))
+    expect(redirRes.status).toBe(502)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy.mock.calls[0]?.[1]).toMatchObject({ redirect: 'manual' })
+    expect(ledgerCalls.map((c) => c.delta)).toEqual([-STYLE_TRANSFER_COST, STYLE_TRANSFER_COST])
   })
 })

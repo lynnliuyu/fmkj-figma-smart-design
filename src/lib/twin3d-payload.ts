@@ -232,17 +232,22 @@ export function buildEeveeProjectTwinPayload(opts: {
   const rawScaleSource = rawSheetEl?.customData?.scaleSource
   const sheetScaleSource: ScaleSource | null =
     rawScaleSource === 'manual' ? 'manual' : rawScaleSource === 'auto' ? 'auto' : null
-  const baseShell = calibrateTwin3dShellOnRead(rawBaseShell, {
+  const calibrated = calibrateTwin3dShellOnRead(rawBaseShell, {
     scaleSource: sheetScaleSource,
-  }).shell
+  })
+  const baseShell = calibrated.shell
 
   let sheetPayload: EeveeSheetPayload | null = null
   if (targetSheet) {
     const rawMmPerUnit = rawSheetEl?.customData?.mmPerUnit
-    const mmPerUnit =
+    const rawValidMmPerUnit =
       typeof rawMmPerUnit === 'number' && Number.isFinite(rawMmPerUnit) && rawMmPerUnit > 0
         ? rawMmPerUnit
         : null
+    const mmPerUnit =
+      rawValidMmPerUnit !== null && calibrated.adjusted && !baseShell.backdrop2d?.wallBoundsPx
+        ? Math.round(rawValidMmPerUnit * calibrated.multiplier * 1000) / 1000
+        : rawValidMmPerUnit
     const safeUrl = safePublicImageUrl(targetSheet.url)
     const cb = targetSheet.contentBox
     const validContentBox =

@@ -5,11 +5,13 @@
  * - 统一可中止短退避重试（ECONNRESET / UND_ERR_SOCKET / HTTP 502 / 503 / 504）；
  * - 所有诊断日志严格仅含 stage + 白名单 errno + 数字 HTTP status（0 URL / 密钥 / IP 泄露）。
  */
-import { Resolver } from 'node:dns/promises'
+import { lookup as dnsLookup, Resolver } from 'node:dns/promises'
 import https from 'node:https'
 import { isIP } from 'node:net'
 
 import { isBlockedIPv4 } from '@/lib/ai-channels-url-guard'
+
+const DEFAULT_GLOBAL_FETCH = globalThis.fetch
 
 export type StyleTransferErrorKind = 'client' | 'upstream'
 
@@ -150,6 +152,30 @@ export type DirectHttpsPostFn = (opts: {
   signal: AbortSignal
 }) => Promise<{ status: number; buffer: Buffer }>
 
+export async function resolveSystemIpv4ViaDns(
+  hostname: string,
+  signal: AbortSignal,
+): Promise<string[]> {
+  if (signal.aborted) {
+    throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+  }
+  let onAbort: (() => void) | null = null
+  const abortPromise = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+  const lookupPromise = dnsLookup(hostname, { family: 4, all: true }).then((entries) =>
+    entries.map((entry) => entry.address),
+  )
+  lookupPromise.catch(() => undefined)
+  abortPromise.catch(() => undefined)
+  try {
+    return await Promise.race([lookupPromise, abortPromise])
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort)
+  }
+}
+
 export async function resolvePublicIpv4ViaDns(
   hostname: string,
   signal: AbortSignal,
@@ -204,8 +230,8 @@ async function directHttpsRequest(opts: {
     }
     const onAbort = () => {
       const reason = signal.reason ?? new DOMException('Aborted', 'AbortError')
-      req.destroy(reason instanceof Error ? reason : undefined)
       finish(() => reject(reason))
+      req.destroy(reason instanceof Error ? reason : undefined)
     }
 
     const headers: Record<string, string> = {
@@ -228,20 +254,30 @@ async function directHttpsRequest(opts: {
       (res) => {
         const status = res.statusCode ?? 0
         if (status < 200 || status >= 300) {
+          finish(() => resolve({ status, buffer: Buffer.alloc(0) }))
           res.destroy()
           req.destroy()
-          finish(() => resolve({ status, buffer: Buffer.alloc(0) }))
+          return
+        }
+        const rawCl = res.headers['content-length']
+        const clHeader = Array.isArray(rawCl) ? rawCl[0] : rawCl
+        const contentLength = clHeader ? Number(clHeader) : Number.NaN
+        if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+          finish(() => reject(new StyleTransferError(oversizeMessage, undefined, 'upstream')))
+          res.destroy()
+          req.destroy()
           return
         }
         const chunks: Buffer[] = []
         let totalBytes = 0
         res.on('data', (chunk: Buffer | string) => {
+          if (settled) return
           const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
           totalBytes += buf.length
           if (totalBytes > maxBytes) {
+            finish(() => reject(new StyleTransferError(oversizeMessage, undefined, 'upstream')))
             res.destroy()
             req.destroy()
-            finish(() => reject(new StyleTransferError(oversizeMessage, undefined, 'upstream')))
             return
           }
           chunks.push(buf)
@@ -400,12 +436,12 @@ export async function downloadImage(
     signal?: AbortSignal
     timeoutMs?: number
     fetchFn?: typeof fetch
+    systemResolve4Fn?: PublicDnsResolve4Fn
     resolve4Fn?: PublicDnsResolve4Fn
     httpsGetFn?: DirectHttpsGetFn
     retryBackoffMs?: number
   },
 ): Promise<Buffer> {
-  const fetchImpl = opts?.fetchFn ?? fetch
   const backoffMs = Math.max(0, opts?.retryBackoffMs ?? DOWNLOAD_SOCKET_RETRY_BACKOFF_MS)
   const signal =
     opts?.signal ??
@@ -413,8 +449,122 @@ export async function downloadImage(
       ? AbortSignal.timeout(Math.max(1, opts.timeoutMs))
       : AbortSignal.timeout(60_000))
 
+  // 前置静态校验：任何网络/DNS 请求之前拒绝非公网 HTTPS / 非 443 / IP 字面量 / 凭据 / 内网域名
+  const parsed = parsePublicHttpsUrlForDnsFallback(url)
+  if (!parsed) {
+    throw new StyleTransferError('图片下载目标地址不合法，已拒绝连接', undefined, 'upstream')
+  }
+
+  const httpsGet = opts?.httpsGetFn ?? directHttpsGet
+  const publicResolve4 = opts?.resolve4Fn ?? resolvePublicIpv4ViaDns
+  const systemResolve4 = opts?.systemResolve4Fn ?? resolveSystemIpv4ViaDns
+  const useCustomFetch = Boolean(
+    opts?.fetchFn && opts.fetchFn !== DEFAULT_GLOBAL_FETCH && !opts?.systemResolve4Fn,
+  )
+
+  const directDownloadByResolver = async (
+    resolver: PublicDnsResolve4Fn,
+    origErr?: unknown,
+  ): Promise<Buffer> => {
+    let rawAddresses: string[]
+    try {
+      rawAddresses = await resolver(parsed.hostname, signal)
+    } catch (dnsErr) {
+      if (signal.aborted || dnsErr instanceof StyleTransferError) throw dnsErr
+      if (extractSanitizedErrno(dnsErr)) throw dnsErr
+      throw origErr ?? dnsErr
+    }
+    const publicIps = assertPublicIpv4Records(rawAddresses)
+    const directRes = await httpsGet({ ip: publicIps[0]!, url: parsed, signal })
+    if (directRes.status < 200 || directRes.status >= 300) {
+      throw new StyleTransferError(
+        `下载生成图失败：HTTP ${directRes.status}`,
+        directRes.status,
+        'upstream',
+      )
+    }
+    if (signal.aborted) {
+      throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+    }
+    return directRes.buffer
+  }
+
+  const shouldRetryDirect = async (
+    err: unknown,
+    stage: 'download_fetch' | 'download_dns_fallback',
+    attempt: number,
+    canRetry: boolean,
+  ): Promise<boolean> => {
+    if (signal.aborted) throw err
+    const errno = extractSanitizedErrno(err)
+    const retryableHttp =
+      err instanceof StyleTransferError &&
+      typeof err.status === 'number' &&
+      TRANSIENT_HTTP_STATUSES.has(err.status)
+    const retryableSocket = Boolean(errno && SOCKET_RETRY_ERRNO_CODES.has(errno))
+    if (canRetry && (retryableHttp || retryableSocket)) {
+      console.warn('[style-transfer]', {
+        stage,
+        ...(errno ? { errno } : {}),
+        ...(err instanceof StyleTransferError && typeof err.status === 'number'
+          ? { status: err.status }
+          : {}),
+        attempt: attempt + 1,
+        retrying: true,
+      })
+      await sleepWithAbort(backoffMs, signal)
+      return true
+    }
+    return false
+  }
+
+  // 生产主路径：先解析并校验全部 IPv4，再直连固定公网 IP（防 DNS 重绑定、禁 3xx 重定向、50MB 上限）
+  if (!useCustomFetch) {
+    let usePublicDns = false
+    let lastOrigErr: unknown = null
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const canRetry = attempt === 0 && !signal.aborted
+      if (usePublicDns) {
+        try {
+          return await directDownloadByResolver(publicResolve4, lastOrigErr)
+        } catch (dnsErr) {
+          if (await shouldRetryDirect(dnsErr, 'download_dns_fallback', attempt, canRetry)) continue
+          throw dnsErr
+        }
+      }
+      try {
+        return await directDownloadByResolver(systemResolve4)
+      } catch (err) {
+        if (signal.aborted) throw err
+        const errno = extractSanitizedErrno(err)
+        if (errno && DNS_FALLBACK_ERRNO_CODES.has(errno)) {
+          usePublicDns = true
+          lastOrigErr = err
+          try {
+            return await directDownloadByResolver(publicResolve4, err)
+          } catch (dnsErr) {
+            if (await shouldRetryDirect(dnsErr, 'download_dns_fallback', attempt, canRetry)) {
+              continue
+            }
+            throw dnsErr
+          }
+        }
+        if (await shouldRetryDirect(err, 'download_fetch', attempt, canRetry)) continue
+        throw err
+      }
+    }
+    throw new StyleTransferError('下载生成图失败，请稍后重试', 502, 'upstream')
+  }
+
+  // 注入自定义 fetchFn（测试或自定义适配层）：同样已通过前置 URL 校验且严格 redirect: 'manual' 禁止 3xx 跟随
+  const fetchImpl = opts!.fetchFn!
   const fetchOnce = async (): Promise<Buffer> => {
-    const res = await fetchImpl(url, { signal })
+    const res = await fetchImpl(url, { signal, redirect: 'manual' })
+    if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+      void res.body?.cancel().catch(() => undefined)
+      const status = res.status >= 300 && res.status < 400 ? res.status : 302
+      throw new StyleTransferError(`下载生成图失败：HTTP ${status}`, status, 'upstream')
+    }
     if (!res.ok) {
       void res.body?.cancel().catch(() => undefined)
       throw new StyleTransferError(`下载生成图失败：HTTP ${res.status}`, res.status, 'upstream')
@@ -425,40 +575,6 @@ export async function downloadImage(
     })
   }
 
-  const dnsFallbackOnce = async (origErr: unknown): Promise<Buffer> => {
-    const parsed = parsePublicHttpsUrlForDnsFallback(url)
-    if (!parsed) {
-      throw new StyleTransferError(
-        '图片下载目标地址不合法，已拒绝公共 DNS 兜底',
-        undefined,
-        'upstream',
-      )
-    }
-    const resolve4 = opts?.resolve4Fn ?? resolvePublicIpv4ViaDns
-    const httpsGet = opts?.httpsGetFn ?? directHttpsGet
-    let rawAddresses: string[]
-    try {
-      rawAddresses = await resolve4(parsed.hostname, signal)
-    } catch (dnsErr) {
-      if (signal.aborted || dnsErr instanceof StyleTransferError) throw dnsErr
-      if (extractSanitizedErrno(dnsErr)) throw dnsErr
-      throw origErr
-    }
-    const publicIps = assertPublicIpv4Records(rawAddresses)
-    const fallbackRes = await httpsGet({ ip: publicIps[0]!, url: parsed, signal })
-    if (fallbackRes.status < 200 || fallbackRes.status >= 300) {
-      throw new StyleTransferError(
-        `下载生成图失败：HTTP ${fallbackRes.status}`,
-        fallbackRes.status,
-        'upstream',
-      )
-    }
-    if (signal.aborted) {
-      throw signal.reason ?? new DOMException('Aborted', 'AbortError')
-    }
-    return fallbackRes.buffer
-  }
-
   let useDnsFallback = false
   let lastDnsOrigErr: unknown = null
 
@@ -466,28 +582,9 @@ export async function downloadImage(
     const canRetry = attempt === 0 && !signal.aborted
     if (useDnsFallback) {
       try {
-        return await dnsFallbackOnce(lastDnsOrigErr)
+        return await directDownloadByResolver(publicResolve4, lastDnsOrigErr)
       } catch (dnsErr) {
-        if (signal.aborted) throw dnsErr
-        const dnsErrno = extractSanitizedErrno(dnsErr)
-        const retryableHttp =
-          dnsErr instanceof StyleTransferError &&
-          typeof dnsErr.status === 'number' &&
-          TRANSIENT_HTTP_STATUSES.has(dnsErr.status)
-        const retryableSocket = Boolean(dnsErrno && SOCKET_RETRY_ERRNO_CODES.has(dnsErrno))
-        if (canRetry && (retryableHttp || retryableSocket)) {
-          console.warn('[style-transfer]', {
-            stage: 'download_dns_fallback',
-            ...(dnsErrno ? { errno: dnsErrno } : {}),
-            ...(dnsErr instanceof StyleTransferError && typeof dnsErr.status === 'number'
-              ? { status: dnsErr.status }
-              : {}),
-            attempt: attempt + 1,
-            retrying: true,
-          })
-          await sleepWithAbort(backoffMs, signal)
-          continue
-        }
+        if (await shouldRetryDirect(dnsErr, 'download_dns_fallback', attempt, canRetry)) continue
         throw dnsErr
       }
     }
@@ -514,28 +611,9 @@ export async function downloadImage(
         useDnsFallback = true
         lastDnsOrigErr = err
         try {
-          return await dnsFallbackOnce(err)
+          return await directDownloadByResolver(publicResolve4, err)
         } catch (dnsErr) {
-          if (signal.aborted) throw dnsErr
-          const dnsErrno = extractSanitizedErrno(dnsErr)
-          const retryableHttp =
-            dnsErr instanceof StyleTransferError &&
-            typeof dnsErr.status === 'number' &&
-            TRANSIENT_HTTP_STATUSES.has(dnsErr.status)
-          const retryableSocket = Boolean(dnsErrno && SOCKET_RETRY_ERRNO_CODES.has(dnsErrno))
-          if (canRetry && (retryableHttp || retryableSocket)) {
-            console.warn('[style-transfer]', {
-              stage: 'download_dns_fallback',
-              ...(dnsErrno ? { errno: dnsErrno } : {}),
-              ...(dnsErr instanceof StyleTransferError && typeof dnsErr.status === 'number'
-                ? { status: dnsErr.status }
-                : {}),
-              attempt: attempt + 1,
-              retrying: true,
-            })
-            await sleepWithAbort(backoffMs, signal)
-            continue
-          }
+          if (await shouldRetryDirect(dnsErr, 'download_dns_fallback', attempt, canRetry)) continue
           throw dnsErr
         }
       }
@@ -572,6 +650,28 @@ export async function postStyleEditsWithFallback(opts: {
   const backoffMs = Math.max(0, opts.retryBackoffMs ?? DOWNLOAD_SOCKET_RETRY_BACKOFF_MS)
   const { url, apiKey, buildForm, signal } = opts
 
+  // 前置校验目标 URL，防止被配置或跳转为非公网 HTTPS / 凭据 / 内网目标
+  const parsed = parsePublicHttpsUrlForDnsFallback(url)
+  if (!parsed) {
+    throw new StyleTransferError('风格化服务目标地址不合法，已拒绝连接', undefined, 'upstream')
+  }
+
+  const sleepBackoff = async (stage: 'edits_http' | 'edits_fetch' | 'edits_dns_fallback') => {
+    try {
+      await sleepWithAbort(backoffMs, signal)
+    } catch (sleepErr) {
+      if (signal.aborted) {
+        console.warn('[style-transfer]', {
+          stage,
+          errno: extractSanitizedErrno(sleepErr) ?? 'ABORT_ERR',
+          aborted: true,
+        })
+        throw new StyleTransferError('风格化请求超时', 504, 'upstream')
+      }
+      throw sleepErr
+    }
+  }
+
   const serializeMultipart = async (): Promise<{ contentType: string; body: Buffer }> => {
     const formRes = new Response(buildForm())
     const contentType = formRes.headers.get('content-type') || 'multipart/form-data'
@@ -585,7 +685,17 @@ export async function postStyleEditsWithFallback(opts: {
       headers: { Authorization: `Bearer ${apiKey}` },
       body: buildForm(),
       signal,
+      redirect: 'manual',
     })
+    if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+      void res.body?.cancel().catch(() => undefined)
+      const status = res.status >= 300 && res.status < 400 ? res.status : 302
+      throw new StyleTransferError(
+        `风格化服务返回异常（HTTP ${status}），请稍后重试`,
+        status,
+        'upstream',
+      )
+    }
     if (!res.ok) {
       void res.body?.cancel().catch(() => undefined)
       throw new StyleTransferError(
@@ -602,14 +712,6 @@ export async function postStyleEditsWithFallback(opts: {
   }
 
   const dnsFallbackOnce = async (origErr: unknown): Promise<string> => {
-    const parsed = parsePublicHttpsUrlForDnsFallback(url)
-    if (!parsed) {
-      throw new StyleTransferError(
-        '风格化服务目标地址不合法，已拒绝公共 DNS 兜底',
-        undefined,
-        'upstream',
-      )
-    }
     const resolve4 = opts.resolve4Fn ?? resolvePublicIpv4ViaDns
     const httpsPost = opts.httpsPostFn ?? directHttpsPost
     let rawAddresses: string[]
@@ -679,7 +781,7 @@ export async function postStyleEditsWithFallback(opts: {
         attempt: attempt + 1,
         retrying: true,
       })
-      await sleepWithAbort(backoffMs, signal)
+      await sleepBackoff('edits_dns_fallback')
       return 'retry'
     }
     if (dnsErr instanceof StyleTransferError) {
@@ -732,7 +834,7 @@ export async function postStyleEditsWithFallback(opts: {
             attempt: attempt + 1,
             retrying: true,
           })
-          await sleepWithAbort(backoffMs, signal)
+          await sleepBackoff('edits_http')
           continue
         }
         console.warn('[style-transfer]', {
@@ -769,7 +871,7 @@ export async function postStyleEditsWithFallback(opts: {
           attempt: attempt + 1,
           retrying: true,
         })
-        await sleepWithAbort(backoffMs, signal)
+        await sleepBackoff('edits_fetch')
         continue
       }
 

@@ -484,11 +484,16 @@ export function computePhysicalScaleCorrection(opts: {
   const sortedTriggers = triggered.map((s) => s.triggerMult).sort((a, b) => b - a)
   const secondTriggerClear = sortedTriggers.length >= 2 ? sortedTriggers[1]! * 1.015 : 1
   let multiplier = Math.max(refMedian, criticalFloor, secondTriggerClear)
-  // 合理上限：防止单一畸形极小房间把总面积吹爆；若受上限钳制已无需放大则不重复触发（保证幂等）
-  if (indoorRooms.length >= 3 && totalIndoorM2 > 0) {
+  // 绝对物理边界上限（替代相对倍率截断以保证任何极小壳体二次调用均严格幂等）：
+  // 1) 总室内面积上限 maxSaneAreaM2；2) 单间跨度绝对上限 78m（与 3D 护栏 MAX_SCALED_SPAN_MM 一致）
+  if (indoorRooms.length >= 1 && totalIndoorM2 > 0) {
     const maxSaneAreaM2 = Math.max(380, indoorRooms.length * 26)
     const maxByArea = Math.sqrt(maxSaneAreaM2 / totalIndoorM2)
     multiplier = Math.min(multiplier, Math.max(criticalFloor, maxByArea))
+  }
+  const maxRoomSpanMm = indoorRooms.reduce((mx, r) => Math.max(mx, r.widthMm, r.heightMm), 0)
+  if (maxRoomSpanMm > 0) {
+    multiplier = Math.min(multiplier, 78_000 / maxRoomSpanMm)
   }
   if (!Number.isFinite(multiplier) || multiplier <= 1.02) {
     return {
@@ -499,7 +504,7 @@ export function computePhysicalScaleCorrection(opts: {
       triggeredCount: triggered.length,
     }
   }
-  multiplier = Math.round(clamp(multiplier, 1.05, 3.2) * 1000) / 1000
+  multiplier = Math.round(multiplier * 1000) / 1000
 
   return {
     triggered: true,

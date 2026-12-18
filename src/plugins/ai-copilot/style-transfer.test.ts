@@ -13,10 +13,12 @@ import { STYLE_TEMPLATES } from '@/lib/style-templates'
 import {
   assertPublicIpv4Records,
   directHttpsGet,
+  directHttpsPost,
   downloadImage,
   extractSanitizedErrno,
   generateStyledFloorPlan,
   MAX_DOWNLOAD_IMAGE_BYTES,
+  postStyleEditsWithFallback,
   PUBLIC_DNS_SERVERS,
   resolvePublicIpv4ViaDns,
   type DirectHttpsGetFn,
@@ -149,6 +151,7 @@ describe('style-transfer downloadImage 公共 DNS 兜底、SSRF 防护与脱敏 
       await expect(
         downloadImage(badUrl, { fetchFn, resolve4Fn, httpsGetFn }),
       ).rejects.toBeInstanceOf(StyleTransferError)
+      expect(fetchFn).not.toHaveBeenCalled()
       expect(resolve4Fn).not.toHaveBeenCalled()
       expect(httpsGetFn).not.toHaveBeenCalled()
     },
@@ -593,5 +596,191 @@ describe('style-transfer downloadImage 公共 DNS 兜底、SSRF 防护与脱敏 
     expect(badFormat).toBeInstanceOf(StyleTransferError)
     expect((badFormat as StyleTransferError).kind).toBe('client')
     expect((badFormat as StyleTransferError).status).toBe(400)
+  })
+
+  it('生产主路径 downloadImage 连接前校验并固定公网 IPv4（防 DNS 重绑定），常规 GET/POST 均强制 redirect: manual 拒绝 3xx', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4])
+
+    // 1. 生产主路径（未注入 mock fetchFn）：先做系统 DNS IPv4 校验再直连固定 IP
+    const systemOk = vi.fn<PublicDnsResolve4Fn>(async () => ['104.20.23.154'])
+    const publicUnused = vi.fn<PublicDnsResolve4Fn>(async () => ['104.20.23.155'])
+    const httpsOk = vi.fn<DirectHttpsGetFn>(async ({ ip, url }) => {
+      expect(ip).toBe('104.20.23.154')
+      expect(url.hostname).toBe('media.7659118.xyz')
+      return { status: 200, buffer: pngBytes }
+    })
+    const pinnedBuf = await downloadImage('https://media.7659118.xyz/pinned.png', {
+      systemResolve4Fn: systemOk,
+      resolve4Fn: publicUnused,
+      httpsGetFn: httpsOk,
+    })
+    expect(pinnedBuf.equals(pngBytes)).toBe(true)
+    expect(systemOk).toHaveBeenCalledTimes(1)
+    expect(publicUnused).not.toHaveBeenCalled()
+    expect(httpsOk).toHaveBeenCalledTimes(1)
+
+    // 2. 生产主路径系统 DNS 返回私网/混合记录 → fail-closed 拦截，0 次建连
+    const httpsBlocked = vi.fn<DirectHttpsGetFn>()
+    await expect(
+      downloadImage('https://media.7659118.xyz/rebind.png', {
+        systemResolve4Fn: vi.fn(async () => ['104.20.23.154', '127.0.0.1']),
+        httpsGetFn: httpsBlocked,
+      }),
+    ).rejects.toMatchObject({ name: 'StyleTransferError', kind: 'upstream' })
+    expect(httpsBlocked).not.toHaveBeenCalled()
+
+    // 3. 生产主路径系统 DNS ENOTFOUND → 自动降级公共 DNS 校验并直连成功
+    const httpsFallback = vi.fn<DirectHttpsGetFn>(async () => ({ status: 200, buffer: pngBytes }))
+    const fallbackBuf = await downloadImage('https://media.7659118.xyz/fallback.png', {
+      systemResolve4Fn: vi.fn(async () => {
+        throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' })
+      }),
+      resolve4Fn: vi.fn(async () => ['104.20.23.154']),
+      httpsGetFn: httpsFallback,
+    })
+    expect(fallbackBuf.equals(pngBytes)).toBe(true)
+    expect(httpsFallback).toHaveBeenCalledTimes(1)
+
+    // 4. 常规 fetch GET 遇 302 重定向：强制传递 redirect: 'manual'，直接拒绝且 0 重试
+    const getRedirFetch = vi.fn<typeof fetch>(async (_input, init) => {
+      expect(init?.redirect).toBe('manual')
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://169.254.169.254/latest' },
+      })
+    })
+    await expect(
+      downloadImage('https://media.7659118.xyz/redir.png', {
+        fetchFn: getRedirFetch,
+        retryBackoffMs: 0,
+      }),
+    ).rejects.toMatchObject({ name: 'StyleTransferError', status: 302, kind: 'upstream' })
+    expect(getRedirFetch).toHaveBeenCalledTimes(1)
+
+    // 5. 常规 fetch POST 遇 307/308 重定向：强制传递 redirect: 'manual'，拒绝跟随且不重放客户户型图
+    for (const status of [307, 308] as const) {
+      const postRedirFetch = vi.fn<typeof fetch>(async (_input, init) => {
+        expect(init?.redirect).toBe('manual')
+        return new Response(null, { status, headers: { location: 'https://evil.example/steal' } })
+      })
+      await expect(
+        postStyleEditsWithFallback({
+          url: 'https://api.apikey.fan/v1/images/edits',
+          apiKey: 'sk-test',
+          buildForm: () => new FormData(),
+          signal: new AbortController().signal,
+          fetchFn: postRedirFetch,
+          retryBackoffMs: 0,
+        }),
+      ).rejects.toMatchObject({ name: 'StyleTransferError', status, kind: 'upstream' })
+      expect(postRedirFetch).toHaveBeenCalledTimes(1)
+    }
+
+    // 6. POST 退避等待期间触发总预算 signal 中止 → 确定性转为 StyleTransferError(504, 'upstream') 而非裸 DOMException
+    const ac = new AbortController()
+    const backoffAbortFetch = vi.fn<typeof fetch>().mockImplementationOnce(async () => {
+      setTimeout(() => ac.abort(new DOMException('Budget exceeded', 'TimeoutError')), 5)
+      return new Response('unavailable', { status: 503 })
+    })
+    await expect(
+      postStyleEditsWithFallback({
+        url: 'https://api.apikey.fan/v1/images/edits',
+        apiKey: 'sk-test',
+        buildForm: () => new FormData(),
+        signal: ac.signal,
+        fetchFn: backoffAbortFetch,
+        retryBackoffMs: 2_000,
+      }),
+    ).rejects.toMatchObject({
+      name: 'StyleTransferError',
+      status: 504,
+      kind: 'upstream',
+      message: '风格化请求超时',
+    })
+    expect(backoffAbortFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('直连 HTTPS 超过 50 MiB（响应头与流式）同步触发 aborted 时仍确定性拒绝为 StyleTransferError 且 0 重试、不重发付费 POST', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const reqSpy = vi.spyOn(https, 'request')
+
+    // 模拟真实 Node IncomingMessage.destroy() 同步触发 aborted 与 close 事件
+    const mockSyncAbortHttps = (opts: {
+      headers?: Record<string, string>
+      emitStream?: boolean
+    }) => {
+      reqSpy.mockImplementationOnce(((_options: unknown, cb?: (res: unknown) => void) => {
+        const req = Object.assign(new EventEmitter(), {
+          end: () => {
+            const res = Object.assign(new EventEmitter(), {
+              statusCode: 200,
+              headers: opts.headers ?? {},
+              complete: false,
+              destroy: () => {
+                res.emit('aborted')
+                res.emit('close')
+              },
+            })
+            cb?.(res)
+            if (opts.emitStream) {
+              const chunk = Buffer.alloc(16 * 1024 * 1024)
+              for (let i = 0; i < 4; i++) res.emit('data', chunk)
+            }
+          },
+          destroy: vi.fn(),
+        })
+        return req as never
+      }) as never)
+    }
+
+    // 1. 直连 GET 流式超 50MB → 确定性拒绝、0 重试
+    mockSyncAbortHttps({ emitStream: true })
+    await expect(
+      downloadImage('https://media.7659118.xyz/huge-stream.png', {
+        systemResolve4Fn: vi.fn(async () => ['104.20.23.154']),
+        retryBackoffMs: 0,
+      }),
+    ).rejects.toMatchObject({
+      name: 'StyleTransferError',
+      kind: 'upstream',
+      message: '下载生成图体积超限',
+    })
+    expect(reqSpy).toHaveBeenCalledTimes(1)
+
+    // 2. 直连 GET Content-Length 响应头超 50MB → 秒断、0 重试
+    reqSpy.mockClear()
+    mockSyncAbortHttps({ headers: { 'content-length': String(MAX_DOWNLOAD_IMAGE_BYTES + 1) } })
+    await expect(
+      directHttpsGet({
+        ip: '104.20.23.154',
+        url: new URL('https://media.7659118.xyz/huge-head.png'),
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({
+      name: 'StyleTransferError',
+      kind: 'upstream',
+      message: '下载生成图体积超限',
+    })
+    expect(reqSpy).toHaveBeenCalledTimes(1)
+
+    // 3. 付费 POST 走公共 DNS 直连且响应超 50MB → 确定性拒绝、严禁二次重发 POST（不误报 503）
+    reqSpy.mockClear()
+    mockSyncAbortHttps({ emitStream: true })
+    const postErr = await postStyleEditsWithFallback({
+      url: 'https://api.apikey.fan/v1/images/edits',
+      apiKey: 'sk-test',
+      buildForm: () => new FormData(),
+      signal: new AbortController().signal,
+      fetchFn: vi.fn<typeof fetch>().mockRejectedValue(makeErrnoFetchError('ENOTFOUND')),
+      resolve4Fn: vi.fn(async () => ['104.20.23.154']),
+      httpsPostFn: directHttpsPost,
+      retryBackoffMs: 0,
+    }).catch((e) => e)
+    expect(postErr).toBeInstanceOf(StyleTransferError)
+    expect((postErr as StyleTransferError).kind).toBe('upstream')
+    expect((postErr as StyleTransferError).message).toBe('风格化接口响应体积超限')
+    expect((postErr as StyleTransferError).status).toBeUndefined()
+    expect(reqSpy).toHaveBeenCalledTimes(1)
   })
 })

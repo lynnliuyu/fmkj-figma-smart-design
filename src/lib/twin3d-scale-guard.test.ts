@@ -367,4 +367,65 @@ describe('Issue #754 · 3D 读时物理尺度兜底纠偏与严格幂等性', ()
     expect(demoRes.adjusted).toBe(false)
     expect(demoRes.multiplier).toBe(1)
   })
+
+  it('极小尺度壳体（1000×1000mm 明确双车库 / 触及 78m 跨度上限）二次读时严格幂等，且无 wallBoundsPx 老壳同步缩放 mmPerUnit', () => {
+    // 1. Codex 审计反例：仅含 1000×1000mm 明确双车库（首轮直达 6000×6000mm，二次必 multiplier:1, adjusted:false）
+    const tinyGarageShell: Twin3dShell = {
+      walls: rectWalls(1000, 1000, { thickness: 200 }),
+      openings: [],
+      rooms: [makeRectRoom('r-g', '双车库', 'garage', 0, 0, 1000, 1000)],
+      furniture: [],
+    }
+    const g1 = calibrateTwin3dShellOnRead(tinyGarageShell, { scaleSource: 'auto' })
+    expect(g1.adjusted).toBe(true)
+    expect(g1.multiplier).toBe(6)
+    const g1Span = roomSpanMm(g1.shell.rooms![0]!)
+    expect(g1Span.widthMm).toBe(6000)
+    expect(g1Span.heightMm).toBe(6000)
+
+    const g2 = calibrateTwin3dShellOnRead(g1.shell, { scaleSource: 'auto' })
+    expect(g2.adjusted).toBe(false)
+    expect(g2.multiplier).toBe(1)
+    expect(roomSpanMm(g2.shell.rooms![0]!)).toEqual(g1Span)
+
+    // 2. 极窄双车库与外墙触及 78m 跨度护栏上限时，首轮触顶、二次仍严格幂等
+    const cappedOuterShell: Twin3dShell = {
+      walls: rectWalls(40_000, 40_000, { thickness: 240 }),
+      openings: [],
+      rooms: [makeRectRoom('r-g2', '双车库', 'garage', 0, 0, 1000, 1000)],
+      furniture: [],
+    }
+    const c1 = calibrateTwin3dShellOnRead(cappedOuterShell, { scaleSource: 'auto' })
+    expect(c1.adjusted).toBe(true)
+    expect(c1.multiplier).toBeCloseTo(1.95, 2)
+    const c2 = calibrateTwin3dShellOnRead(c1.shell, { scaleSource: 'auto' })
+    expect(c2.adjusted).toBe(false)
+    expect(c2.multiplier).toBe(1)
+
+    const skinnyGarageShell: Twin3dShell = {
+      walls: rectWalls(100, 10_000, { thickness: 200 }),
+      openings: [],
+      rooms: [makeRectRoom('r-g3', '双车库', 'garage', 0, 0, 100, 10_000)],
+      furniture: [],
+    }
+    const s1 = calibrateTwin3dShellOnRead(skinnyGarageShell, { scaleSource: 'auto' })
+    expect(s1.adjusted).toBe(true)
+    const s2 = calibrateTwin3dShellOnRead(s1.shell, { scaleSource: 'auto' })
+    expect(s2.adjusted).toBe(false)
+    expect(s2.multiplier).toBe(1)
+
+    // 3. 无 backdrop2d.wallBoundsPx 的早期老壳经读时放大时，sheet.mmPerUnit 同步按 multiplier 缩放保持 2D→3D 对齐
+    const legacyNoWallBounds = { ...makeStoredShrunk12RoomVilla66m2(), backdrop2d: undefined }
+    const legacyPayload = buildEeveeProjectTwinPayload({
+      project: {
+        id: 'proj-legacy-mm',
+        name: '无 wallBoundsPx 老壳',
+        pointMap: makeProjectScene('auto'),
+        twin3d: legacyNoWallBounds,
+      },
+      products: [],
+      redactForShare: false,
+    })
+    expect(legacyPayload?.sheet?.mmPerUnit).toBeGreaterThan(20)
+  })
 })
