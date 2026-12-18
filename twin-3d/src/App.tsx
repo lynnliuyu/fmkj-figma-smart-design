@@ -216,6 +216,8 @@ export const App: React.FC = () => {
     smartCollapsed: boolean; smartState: SmartHomeState; heroScrubEnabled: boolean; heroProgress: number | null;
   } | null>(null);
   const carSequenceTimerRef = useRef<number | null>(null);
+  const isReelRecordingRef = useRef(false);
+  const cancelReelRecordingRef = useRef<() => void>(() => {});
   const lastViewModeReqSeqRef = useRef(0);
   const lastSnapshotReqSeqRef = useRef(0);
   const lastFocusedRoomIdRef = useRef<string | 'all'>('all');
@@ -319,10 +321,19 @@ export const App: React.FC = () => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (e.key === 'Escape') {
+        if (isReelRecordingRef.current) {
+          e.preventDefault();
+          cancelReelRecordingRef.current();
+          return;
+        }
         setSmartCollapsed((prev) => { if (prev) return prev; userToggledSmartPanelRef.current = true; return true; });
         return;
       }
       if (e.key === 't' || e.key === 'T') {
+        if (isReelRecordingRef.current) {
+          e.preventDefault();
+          return;
+        }
         e.preventDefault();
         clearSelectionState();
         setMorphDurationSec(undefined);
@@ -801,11 +812,13 @@ export const App: React.FC = () => {
     onToggleContact: handleToggleContact, onToggleHazardAlert: handleToggleHazardAlert,
   } : undefined;
 
-  const { isReelRecording, handleRegisterReelBridge } = useAppReelRecorder({
+  const { isReelRecording, handleRegisterReelBridge, cancelReelRecording } = useAppReelRecorder({
     engine, reelRequest: snapshot.reelRequest, wallMode, mepHighlight, showAnnotations, viewDimension, smartCollapsed,
     setWallMode, setMepHighlight, setShowAnnotations, setViewDimension, setSmartCollapsed, clearSelectionState,
     stopFirstPersonTour: () => dispatchTourControl({ action: 'stop' }),
   });
+  isReelRecordingRef.current = isReelRecording;
+  cancelReelRecordingRef.current = cancelReelRecording;
 
   const isFirstPersonTourActive = Boolean(tourHud?.active);
   const suppressUiForFpClean = isReelRecording || (urlConfig.fpClean && (isFirstPersonTourActive || urlConfig.autoTour));

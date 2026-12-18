@@ -15,6 +15,7 @@ const listMocks = vi.hoisted(() => ({
   quotesFindArgs: null as Record<string, unknown> | null,
   quotesDocs: [] as Array<Record<string, unknown>>,
   projectPointMap: null as unknown,
+  finalQuote: null as string | null,
   catalog: [] as Array<Record<string, unknown>>,
 }))
 
@@ -85,7 +86,7 @@ vi.mock('@/lib/payload', () => ({
           status: 'active',
           pointCount: 4,
           updatedAt: '2026-12-12T03:00:00.000Z',
-          finalQuote: null,
+          finalQuote: listMocks.finalQuote,
           ...(listMocks.projectPointMap ? { pointMap: listMocks.projectPointMap } : {}),
         }
       }
@@ -118,6 +119,7 @@ import ProjectQuotesPage from './page'
 beforeEach(() => {
   listMocks.quotesFindArgs = null
   listMocks.projectPointMap = null
+  listMocks.finalQuote = null
   listMocks.catalog = []
   listMocks.quotesDocs = [
     {
@@ -336,5 +338,92 @@ describe('ProjectQuotesPage (/projects/[id]/quotes) 报价列表金额展示 (#4
     expect(syncedHtml).not.toContain('data-slot="quote-point-drift-banner"')
     expect(syncedHtml).not.toContain('与点位图差')
     expect(syncedHtml).toContain('共 10 件')
+  })
+
+  it('Issue #760：项目存在超过 10 份报价且定稿报价位于第 12 位时，仍保底纳入 finalId 差异检查并在顶部呈现提醒条', async () => {
+    const sheet = buildSheetElements({
+      index: 0,
+      name: '一层',
+      fileId: 'sh-f1',
+      sheetId: 'sh-1',
+      width: 1200,
+      height: 800,
+    })
+    const sx = sheet[0]!.x
+    const sy = sheet[0]!.y
+    const points = Array.from({ length: 6 }, (_, i) =>
+      buildPointElements({
+        deviceType: 'downlight',
+        cx: sx + 120 + i * 50,
+        cy: sy + 180,
+        code: `L${i + 1}`,
+        productId: 'prod-dl',
+      }),
+    ).flat()
+    listMocks.projectPointMap = compactScene([...sheet, ...points], {
+      'sh-f1': { id: 'sh-f1', dataURL: '/demo-plans/gy-1f-light.png', mimeType: 'image/png' },
+      'mk2-downlight': markerFile('downlight'),
+    })
+    listMocks.catalog = [
+      {
+        id: 'prod-dl',
+        name: '易来深防眩筒灯',
+        sku: 'DL-1',
+        price: 129,
+        status: 'active',
+        deviceType: 'downlight',
+        platforms: ['米家'],
+        brand: { name: '易来' },
+        image: null,
+      },
+    ]
+
+    // 前 11 份均为已对齐的草稿，第 12 份（索引 11，超出前 10 切片）为手动定稿且少算 3 个筒灯
+    listMocks.finalQuote = 'q-12-final'
+    listMocks.quotesDocs = [
+      ...Array.from({ length: 11 }, (_, idx) => ({
+        id: `q-${idx + 1}`,
+        title: `草稿报价 ${idx + 1}`,
+        status: 'draft',
+        total: 774,
+        productTotal: 774,
+        feeTotal: 0,
+        discount: 0,
+        items: [
+          {
+            id: `i-${idx}`,
+            product: 'prod-dl',
+            deviceType: 'downlight',
+            name: '筒灯',
+            quantity: 6,
+          },
+        ],
+        fees: [],
+        updatedAt: `2026-12-18T03:${String(20 - idx).padStart(2, '0')}:00.000Z`,
+      })),
+      {
+        id: 'q-12-final',
+        title: '定稿主报价',
+        status: 'sent',
+        total: 387,
+        productTotal: 387,
+        feeTotal: 0,
+        discount: 0,
+        items: [
+          { id: 'i-final', product: 'prod-dl', deviceType: 'downlight', name: '筒灯', quantity: 3 },
+        ],
+        fees: [],
+        updatedAt: '2026-12-18T02:00:00.000Z',
+      },
+    ]
+
+    const html = renderToStaticMarkup(
+      await ProjectQuotesPage({
+        params: Promise.resolve({ id: 'p-quotes-list' }),
+        searchParams: Promise.resolve({}),
+      }),
+    )
+    expect(html).toContain('data-slot="quote-point-drift-banner"')
+    expect(html).toContain('2D 点位 6 个 · 报价单 3 个（差 3 个）')
   })
 })

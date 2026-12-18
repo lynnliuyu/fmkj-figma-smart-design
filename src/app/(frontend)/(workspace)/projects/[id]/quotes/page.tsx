@@ -76,10 +76,16 @@ export default async function ProjectQuotesPage({
       })
       .catch(() => null)) as { pointMap?: unknown; defaultProducts?: unknown } | null
     if (projectPointDoc?.pointMap) {
+      // 最多并行核对最近 10 份报价，同时保底纳入定稿/合同报价 `finalId`，避免多报价项目漏检顶部差异
+      const targetQuotes = quotes.slice(0, 10)
+      if (!targetQuotes.some((q) => String(q.id) === finalId)) {
+        const finalDoc = quotes.find((q) => String(q.id) === finalId)
+        if (finalDoc) targetQuotes.push(finalDoc)
+      }
       const [catalog, quoteDocs] = await Promise.all([
         getCatalog().catch(() => []),
         Promise.all(
-          quotes.slice(0, 10).map((q) =>
+          targetQuotes.map((q) =>
             payload
               .findByID({
                 collection: 'quotes',

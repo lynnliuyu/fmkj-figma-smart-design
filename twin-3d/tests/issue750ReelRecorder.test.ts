@@ -325,8 +325,10 @@ describe('Issue #750 · 客户端 3D 一键录制 10 秒漫游视频（协议、
       expect(readyPayload!.sizeBytes).toBeGreaterThan(0);
       expect(readyPayload!.buffer.byteLength).toBe(readyPayload!.sizeBytes);
 
-      // 100% 释放流轨道、解除锁定、复原原始相机视角与场景状态
+      // 100% 释放流轨道、清零离屏画布、解除锁定、复原原始相机视角与场景状态
       expect(stopTrack).toHaveBeenCalledTimes(1);
+      expect(canvas.width).toBe(0);
+      expect(canvas.height).toBe(0);
       expect(setRecordingLock).toHaveBeenLastCalledWith(false);
       expect(poseHistory[poseHistory.length - 1]).toEqual(savedPose);
       expect(onExitRecording).toHaveBeenCalledTimes(1);
@@ -418,9 +420,114 @@ describe('Issue #750 · 客户端 3D 一键录制 10 秒漫游视频（协议、
       expect(onError).toHaveBeenCalledWith(
         expect.objectContaining({ requestId: 'reel_cancel', code: 'cancelled' }),
       );
+      expect(canvas.width).toBe(0);
+      expect(canvas.height).toBe(0);
     } finally {
       vi.unstubAllGlobals();
       vi.useRealTimers();
     }
+  });
+
+  it('Issue #760：captureStream 成功但两次 MediaRecorder 构造均失败时停轨防泄漏并清零离屏画布；teardown 必清画布缓冲', () => {
+    const savedPose: ViewportCameraPoseSnapshot = {
+      position: [10, 9, 10],
+      target: [0, 0.5, 0],
+      fov: 32,
+    };
+    const bridge: ViewportReelBridge = {
+      getCanvas: () => ({ width: 1280, height: 720 }) as unknown as HTMLCanvasElement,
+      getViewportSize: () => ({ width: 1280, height: 720 }),
+      getCameraPose: () => savedPose,
+      setCameraPose: vi.fn(),
+      setRecordingLock: vi.fn(),
+      ensure3dReady: vi.fn(),
+      renderFrameNow: vi.fn(),
+    };
+
+    // 1. captureStream 成功返回带 track 的流，但两次 new MediaRecorder 均抛出异常
+    const { canvas: failCanvas, stopTrack: failStopTrack } = makeMockCanvas(true);
+    let ctorAttempts = 0;
+    class AlwaysThrowRecorder implements MediaRecorderLike {
+      static isTypeSupported = () => true;
+      state = 'inactive';
+      ondataavailable = null;
+      onstop = null;
+      onerror = null;
+      constructor() {
+        ctorAttempts += 1;
+        throw new Error('codec init failed');
+      }
+      start() {}
+      stop() {}
+    }
+
+    const onEnterFail = vi.fn();
+    const onErrorFail = vi.fn();
+    const ctrlFail = new ReelRecorderController({
+      getBridge: () => bridge,
+      getCompiled: () => DEMO_COMPILED,
+      getTheme: () => 'night',
+      onEnterRecording: onEnterFail,
+      onExitRecording: vi.fn(),
+      onApplySceneCue: vi.fn(),
+      onProgress: vi.fn(),
+      onReady: vi.fn(),
+      onError: onErrorFail,
+      mediaRecorderCtor: AlwaysThrowRecorder as unknown as MediaRecorderCtorLike,
+      createCanvas: () => failCanvas,
+    });
+
+    ctrlFail.start({ requestId: 'reel_ctor_fail' });
+    expect(ctorAttempts).toBe(2);
+    expect(failStopTrack).toHaveBeenCalledTimes(1);
+    expect(failCanvas.width).toBe(0);
+    expect(failCanvas.height).toBe(0);
+    expect(onEnterFail).not.toHaveBeenCalled();
+    expect(ctrlFail.isRecording()).toBe(false);
+    expect(onErrorFail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestId: 'reel_ctor_fail',
+        code: 'unsupported',
+      }),
+    );
+
+    // 2. MediaRecorder.start() 抛异常走 teardownSession：同样停轨、复原并把 recordCanvas 置 0×0
+    const { canvas: startErrCanvas, stopTrack: startErrStopTrack } = makeMockCanvas(true);
+    class ThrowOnStartRecorder implements MediaRecorderLike {
+      static isTypeSupported = () => true;
+      state = 'inactive';
+      ondataavailable = null;
+      onstop = null;
+      onerror = null;
+      start() {
+        throw new Error('start failed');
+      }
+      stop() {}
+    }
+
+    const onExitStartErr = vi.fn();
+    const onErrStartErr = vi.fn();
+    const ctrlStartErr = new ReelRecorderController({
+      getBridge: () => bridge,
+      getCompiled: () => DEMO_COMPILED,
+      getTheme: () => 'night',
+      onEnterRecording: vi.fn(),
+      onExitRecording: onExitStartErr,
+      onApplySceneCue: vi.fn(),
+      onProgress: vi.fn(),
+      onReady: vi.fn(),
+      onError: onErrStartErr,
+      mediaRecorderCtor: ThrowOnStartRecorder as unknown as MediaRecorderCtorLike,
+      createCanvas: () => startErrCanvas,
+    });
+
+    ctrlStartErr.start({ requestId: 'reel_start_fail' });
+    expect(startErrStopTrack).toHaveBeenCalledTimes(1);
+    expect(startErrCanvas.width).toBe(0);
+    expect(startErrCanvas.height).toBe(0);
+    expect(onExitStartErr).toHaveBeenCalledTimes(1);
+    expect(onErrStartErr).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: 'reel_start_fail', code: 'failed' }),
+    );
   });
 });

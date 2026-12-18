@@ -30,7 +30,11 @@ import { Twin3dIframeHost, type Twin3dIframeHandle } from '@/components/twin-3d/
 import { WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { Twin3dEmptyState } from './twin-3d-empty-state'
 import { Twin3dPointsDrawer } from './twin-3d-points-drawer'
-import { Twin3dReelProgressPill, useWorkspaceReelRecorder } from './twin-3d-reel-controls'
+import {
+  REEL_2D_DISABLED_MESSAGE,
+  Twin3dReelProgressPill,
+  useWorkspaceReelRecorder,
+} from './twin-3d-reel-controls'
 import { Twin3dWorkspaceToolsMenu } from './twin-3d-tools-menu'
 import { AiTaskProgressCard } from '@/components/ai-task-progress'
 import { ModalErrorAlert } from '../point-map/auth-expired-alert'
@@ -148,22 +152,30 @@ export function Twin3dWorkspace({
     setPointsDrawerOpen(false)
   }, [])
 
-  const frameless = useTwin3dFramelessState(hostRef, {
-    onBeforeOpenOverlay: closeWorkspaceOverlays,
-    escDisabled: confirmOpen || standardizeOpen || toolsMenuOpen || pointsDrawerOpen,
-  })
+  const closeTransientOverlaysRef = useRef<() => void>(() => {})
+  const viewModeRef = useRef<'2d' | '3d'>('3d')
 
   const reel = useWorkspaceReelRecorder({
     hostRef,
     projectName,
+    getBlockedReason: () => (viewModeRef.current === '2d' ? REEL_2D_DISABLED_MESSAGE : null),
     onBeforeStart: () => {
       setToolsMenuOpen(false)
       setPointsDrawerOpen(false)
       setLastSnapshot(null)
-      frameless.closeTransientOverlays()
+      closeTransientOverlaysRef.current()
     },
     showToast,
   })
+
+  const frameless = useTwin3dFramelessState(hostRef, {
+    onBeforeOpenOverlay: closeWorkspaceOverlays,
+    escDisabled:
+      confirmOpen || standardizeOpen || toolsMenuOpen || pointsDrawerOpen || reel.isRecording,
+  })
+  closeTransientOverlaysRef.current = frameless.closeTransientOverlays
+  viewModeRef.current = frameless.viewMode
+  const reel2dDisabledReason = frameless.viewMode === '2d' ? REEL_2D_DISABLED_MESSAGE : null
 
   useEffect(() => {
     setFloorList(floors)
@@ -849,6 +861,7 @@ export function Twin3dWorkspace({
         hideChromeForRecording={reel.isRecording}
         recordAction={{
           disabled: capturing,
+          disabledReason: reel2dDisabledReason,
           recording: reel.isRecording,
           unsupportedReason: reel.unsupportedReason,
           onRecord: reel.startRecording,
@@ -895,6 +908,7 @@ export function Twin3dWorkspace({
             onCaptureSnapshot={() => void handleCaptureSnapshot()}
             recordingReel={reel.isRecording}
             reelUnsupportedReason={reel.unsupportedReason}
+            reelDisabledReason={reel2dDisabledReason}
             onRecordReel={reel.startRecording}
             generating={generating}
             canRegenerate={preview.hasSheet}

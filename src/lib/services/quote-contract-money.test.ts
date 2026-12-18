@@ -24,8 +24,9 @@ vi.mock('@/lib/cached-data', () => ({
   resolveMediaUrl: (m: { url?: string } | null) => m?.url ?? null,
 }))
 
+import { countScenePoints } from '@/lib/point-count'
 import { saveContractInput } from './contract-service'
-import { saveQuoteInput, syncQuoteWithPointMap } from './quote-service'
+import { saveQuoteInput, summarizePointMapForQuote, syncQuoteWithPointMap } from './quote-service'
 
 const IMG = { id: 'm-1', url: '/img/sw.jpg', alt: 'switch' }
 const product = (over: Partial<CatalogProduct> = {}) => makeCatalogProduct({ image: IMG, ...over })
@@ -687,5 +688,75 @@ describe('serviceFailure 的 4xx 透传', () => {
       }),
     )
     expectRejected(r, '撤销签订')
+  })
+})
+
+describe('Issue #760 · quote-service scopedPoints 与前端有效点位口径完全同源', () => {
+  it('剔除非 image 辅助图元、NON_POINT_KINDS（底图/区域/标注）、已删除元素与重复 id，与 countScenePoints 完全一致', () => {
+    const dl = catalogItem('prod-dl', '易来筒灯', 'DL-1', 129, {
+      deviceType: 'downlight',
+      image: IMG,
+    })
+    const pointMap = {
+      elements: [
+        // 合法点位 1 & 2
+        {
+          id: 'pt-1',
+          type: 'image',
+          customData: { deviceType: 'downlight', productId: 'prod-dl' },
+        },
+        {
+          id: 'pt-2',
+          type: 'image',
+          customData: { deviceType: 'downlight', productId: 'prod-dl' },
+        },
+        // 重复 id -> 去重
+        {
+          id: 'pt-2',
+          type: 'image',
+          customData: { deviceType: 'downlight', productId: 'prod-dl' },
+        },
+        // 已删除 -> 剔除
+        {
+          id: 'pt-del',
+          type: 'image',
+          isDeleted: true,
+          customData: { deviceType: 'downlight', productId: 'prod-dl' },
+        },
+        // 非 image 辅助画布图元（即使历史误带 customData.deviceType）-> 剔除
+        {
+          id: 'aux-text',
+          type: 'text',
+          customData: { deviceType: 'downlight', productId: 'prod-dl' },
+        },
+        {
+          id: 'aux-rect',
+          type: 'rectangle',
+          customData: { deviceType: 'downlight', productId: 'prod-dl' },
+        },
+        // NON_POINT_KINDS（底图/区域/文字标号即使 type='image' 且误带 deviceType）-> 剔除
+        {
+          id: 'sh-bg',
+          type: 'image',
+          customData: { kind: 'sheet', deviceType: 'downlight', productId: 'prod-dl' },
+        },
+        {
+          id: 'area-box',
+          type: 'image',
+          customData: { kind: 'area', deviceType: 'downlight', productId: 'prod-dl' },
+        },
+        {
+          id: 'lbl-1',
+          type: 'image',
+          customData: { kind: 'label', deviceType: 'downlight', productId: 'prod-dl' },
+        },
+      ],
+    }
+
+    expect(countScenePoints(pointMap)).toBe(2)
+    const { summary, entries } = summarizePointMapForQuote(pointMap, null, '米家', [dl], 'all')
+    expect(summary.pendingTotal).toBe(0)
+    expect(entries).toHaveLength(1)
+    expect(entries[0]!.row.count).toBe(2)
   })
 })

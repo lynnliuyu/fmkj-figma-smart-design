@@ -1522,6 +1522,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   useEffect(() => {
     if (prevViewDimensionRef.current === viewDimension) return;
     prevViewDimensionRef.current = viewDimension;
+    if (directorLockedRef.current) {
+      blueprintMorphRef.current?.skip(builtRef.current, viewDimension);
+      markNeedsRender(200);
+      return;
+    }
     if (!isStandaloneViewDimensionMorphAllowed(heroExternalProgressRef.current?.current, stateRef.current.heroProgress)) return;
     const morph = blueprintMorphRef.current, camera = cameraRef.current, controls = controlsRef.current;
     if (!morph || !camera || !controls) return;
@@ -1545,7 +1550,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   }, [viewDimension, prepareStandaloneMorph, markNeedsRender, precompileCurrentScene]);
 
   useEffect(() => {
-    if (morphTrigger <= 0 || morphWarmupActiveRef.current) return;
+    if (morphTrigger <= 0 || morphWarmupActiveRef.current || directorLockedRef.current) return;
     const morph = blueprintMorphRef.current, controls = controlsRef.current;
     if (!morph) return;
     prepareStandaloneMorph();
@@ -1717,7 +1722,19 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       },
       ensure3dReady: () => {
         if (ensureDeferredReadyRef.current) { ensureStudioEnvReady(); ensureDeferredReadyRef.current(); }
-        if (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d') blueprintMorphRef.current?.skip(builtRef.current, '3d');
+        if (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d') {
+          blueprintMorphRef.current?.skip(builtRef.current, '3d');
+        }
+        prevViewDimensionRef.current = '3d';
+        viewDimensionRef.current = '3d';
+      },
+      restoreViewDimension: (dim) => {
+        if (blueprintMorphRef.current?.isActive() || viewDimensionRef.current !== dim) {
+          blueprintMorphRef.current?.skip(builtRef.current, dim);
+        }
+        prevViewDimensionRef.current = dim;
+        viewDimensionRef.current = dim;
+        markNeedsRender(400);
       },
       renderFrameNow: (forceShadows = false) => {
         const r = rendererRef.current, s = sceneRef.current, c = cameraRef.current;

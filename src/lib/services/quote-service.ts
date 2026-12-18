@@ -57,33 +57,61 @@ function defaultQuoteTitle(projectName: string | null | undefined, n: number) {
   return `${name}${/智能/.test(name) ? '' : ' 智能家居'}报价${n > 1 ? ` · 第${n}版` : ''}`
 }
 
+const NON_POINT_KINDS = new Set(['sheet', 'sheet-title', 'area', 'area-label', 'label'])
+
+type RawScopedElement = {
+  id?: unknown
+  type?: unknown
+  isDeleted?: boolean
+  customData?: PointCustomData & { kind?: unknown }
+}
+
+/**
+ * 与 `countScenePoints` 及前端 `extractValidPointMapPoints` 保持 100% 同源的有效点位提取：
+ * - 剔除已删除元素、非 image 辅助画布图元（文字/框线/箭头）及 `NON_POINT_KINDS`（底图/区域/标注）；
+ * - 按 `el.id` 去重，避免历史重复粘贴/脏数据导致前后端点位数与同步明细偏差；
+ * - 补齐所属房间上下文（`room`），保证小空间吸顶灯与室内外监控选型口径一致。
+ */
 function scopedPoints(
   pointMap: unknown,
   scope: PointScope,
   byId: Map<string, { id: string; deviceType: string | null; status?: string }>,
 ) {
-  const elements = ((pointMap as { elements?: unknown[] } | null)?.elements ?? []) as {
-    id?: string
-    isDeleted?: boolean
-    customData?: PointCustomData
-  }[]
+  const rawElements = (pointMap as { elements?: unknown[] } | null)?.elements
+  if (!Array.isArray(rawElements) || rawElements.length === 0) return []
+
   // 提取每个点位所属房间上下文（用于小空间/功能间吸顶灯选型护栏，不改变未画区域场景的兼容行为）
   const roomByPointId = new Map<string, RoomContext>()
-  if (elements.length > 0) {
-    const analyzed = analyzeScene(pointMap as Partial<StoredScene> | null)
-    const areaById = new Map(analyzed.areas.map((a) => [a.id, a]))
-    for (const pt of analyzed.points) {
-      const area = pt.areaId ? areaById.get(pt.areaId) : undefined
-      if (area) roomByPointId.set(pt.id, { areaType: area.areaType, name: area.name })
+  const analyzed = analyzeScene(pointMap as Partial<StoredScene> | null)
+  const areaById = new Map(analyzed.areas.map((a) => [a.id, a]))
+  for (const pt of analyzed.points) {
+    const area = pt.areaId ? areaById.get(pt.areaId) : undefined
+    if (area) roomByPointId.set(pt.id, { areaType: area.areaType, name: area.name })
+  }
+
+  const seenIds = new Set<string>()
+  const out: PointCustomData[] = []
+  for (const raw of rawElements) {
+    if (!raw || typeof raw !== 'object') continue
+    const el = raw as RawScopedElement
+    if (el.isDeleted) continue
+    if (typeof el.type === 'string' && el.type && el.type !== 'image') continue
+    if (typeof el.customData?.kind === 'string' && NON_POINT_KINDS.has(el.customData.kind)) {
+      continue
+    }
+    if (!isPointData(el.customData)) continue
+    if (typeof el.id === 'string' && el.id) {
+      if (seenIds.has(el.id)) continue
+      seenIds.add(el.id)
+    }
+    const cd = el.customData!
+    const room = typeof el.id === 'string' ? roomByPointId.get(el.id) : undefined
+    const pointData: PointCustomData = room ? { ...cd, room } : cd
+    if (inPointScope(pointDeviceType(pointData, byId), scope)) {
+      out.push(pointData)
     }
   }
-  return elements
-    .filter((el) => !el?.isDeleted && isPointData(el?.customData))
-    .map((el): PointCustomData => {
-      const room = el.id ? roomByPointId.get(el.id) : undefined
-      return room ? { ...el.customData!, room } : el.customData!
-    })
-    .filter((cd) => inPointScope(pointDeviceType(cd, byId), scope))
+  return out
 }
 
 /** 从项目点位图按范围汇总产品并按设备类型顺序排好（生成报价、同步报价、AI 报价工具共用）。 */
