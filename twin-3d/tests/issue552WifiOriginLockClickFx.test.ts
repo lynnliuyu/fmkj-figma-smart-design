@@ -70,35 +70,35 @@ describe('#552 origin-centred Wi-Fi waves, ghost-lock removal and refined click 
     }
   });
 
-  it('slows concentric Wi-Fi wave emission to 2.5s per ring (7.5s cycle) and synchronizes harmonic LED / field breathing', () => {
-    // 1. Exported cadence constants enforce 2.5s emission interval, 7.5s cycle, and harmonic 5.0s LED / 7.5s field breath
-    expect(WIFI_WAVE_EMIT_PERIOD_SEC).toBeCloseTo(2.5, 6);
-    expect(WIFI_WAVE_CYCLE_SEC).toBeCloseTo(7.5, 6);
-    expect(WIFI_WAVE_CYCLE_SEC / WIFI_WAVE_RING_COUNT).toBeCloseTo(2.5, 6);
-    expect(WIFI_LED_BREATH_PERIOD_SEC).toBeCloseTo(5.0, 6);
+  it('slows concentric Wi-Fi wave emission to 4.0s per ring (12.0s cycle) and synchronizes harmonic LED / field breathing (#752)', () => {
+    // 1. Exported cadence constants enforce 4.0s emission interval (0.25 Hz), 12.0s cycle, and harmonic 8.0s LED / 12.0s field breath
+    expect(WIFI_WAVE_EMIT_PERIOD_SEC).toBeCloseTo(4.0, 6);
+    expect(WIFI_WAVE_CYCLE_SEC).toBeCloseTo(12.0, 6);
+    expect(WIFI_WAVE_CYCLE_SEC / WIFI_WAVE_RING_COUNT).toBeCloseTo(4.0, 6);
+    expect(WIFI_LED_BREATH_PERIOD_SEC).toBeCloseTo(8.0, 6);
     expect(WIFI_LED_BREATH_PERIOD_SEC / WIFI_WAVE_EMIT_PERIOD_SEC).toBeCloseTo(2.0, 6);
-    expect(WIFI_FIELD_BREATH_PERIOD_SEC).toBeCloseTo(7.5, 6);
+    expect(WIFI_FIELD_BREATH_PERIOD_SEC).toBeCloseTo(12.0, 6);
     expect(WIFI_FIELD_BREATH_PERIOD_SEC).toBeCloseTo(WIFI_WAVE_CYCLE_SEC, 6);
 
-    // 2. Time-series verification: ring progress wraps cleanly every 2.5s (emitPhase repeats at t + 2.5s)
+    // 2. Time-series verification: ring progress wraps cleanly every 4.0s (emitPhase repeats at t + 4.0s)
     const t0 = sampleWifiWaveCadence(0.25, 0.13);
-    const t1 = sampleWifiWaveCadence(2.75, 0.13);
+    const t1 = sampleWifiWaveCadence(4.25, 0.13);
     expect(t1.emitPhase).toBeCloseTo(t0.emitPhase, 6);
-    // Explicit t=0 / t=1.25 / t=2.5 cadence consistency: t=0 and t=2.5 share emitPhase=0, while t=1.25 is exact half-beat (0.5)
+    // Explicit t=0 / t=2.0 / t=4.0 cadence consistency: t=0 and t=4.0 share emitPhase=0, while t=2.0 is exact half-beat (0.5)
     const at0 = sampleWifiWaveCadence(0.0, 0);
-    const at125 = sampleWifiWaveCadence(1.25, 0);
-    const at250 = sampleWifiWaveCadence(2.5, 0);
+    const at200 = sampleWifiWaveCadence(2.0, 0);
+    const at400 = sampleWifiWaveCadence(4.0, 0);
     expect(at0.emitPhase).toBeCloseTo(0, 6);
-    expect(at125.emitPhase).toBeCloseTo(0.5, 6);
-    expect(at250.emitPhase).toBeCloseTo(at0.emitPhase, 6);
-    // At t = 0.0 (phase = 0), slot 0 launches at 0.0; at t = 1.25 each ring advances by 1/6 cycle; at t = 2.5/5.0/7.5 slots launch sequentially
+    expect(at200.emitPhase).toBeCloseTo(0.5, 6);
+    expect(at400.emitPhase).toBeCloseTo(at0.emitPhase, 6);
+    // At t = 0.0 (phase = 0), slot 0 launches at 0.0; at t = 2.0 each ring advances by 1/6 cycle; at t = 4.0/8.0/12.0 slots launch sequentially
     expect(at0.ringProgress[0]).toBeCloseTo(0, 6);
-    expect(at125.ringProgress[0]).toBeCloseTo(1 / 6, 6);
-    expect(at125.ringProgress[1]).toBeCloseTo(0.5, 6);
-    expect(at125.ringProgress[2]).toBeCloseTo(5 / 6, 6);
-    expect(at250.ringProgress[2]).toBeCloseTo(0, 6);
-    expect(sampleWifiWaveCadence(5.0, 0).ringProgress[1]).toBeCloseTo(0, 6);
-    expect(sampleWifiWaveCadence(7.5, 0).ringProgress[0]).toBeCloseTo(0, 6);
+    expect(at200.ringProgress[0]).toBeCloseTo(1 / 6, 6);
+    expect(at200.ringProgress[1]).toBeCloseTo(0.5, 6);
+    expect(at200.ringProgress[2]).toBeCloseTo(5 / 6, 6);
+    expect(at400.ringProgress[2]).toBeCloseTo(0, 6);
+    expect(sampleWifiWaveCadence(8.0, 0).ringProgress[1]).toBeCloseTo(0, 6);
+    expect(sampleWifiWaveCadence(12.0, 0).ringProgress[0]).toBeCloseTo(0, 6);
 
     // 3. Live shader material & hardware LED / field opacity cadence on compiled floorplan
     const fx = createSmartEffectsController(reference);
@@ -108,47 +108,59 @@ describe('#552 origin-centred Wi-Fi waves, ghost-lock removal and refined click 
       const wifiGroup = fx.root.getObjectByName('fx_wifi_coverage')!;
       const firstDisc = meshesOf(wifiGroup.children[0])[0];
       const mat = firstDisc.material as THREE.ShaderMaterial;
-      // Removes old faster frequencies (0.85 Hz, 2.3 rad/s, 1.0 Hz) while retaining #552 origin core
-      expect(mat.fragmentShader).not.toContain('uTime*.85');
-      expect(mat.fragmentShader).not.toContain('uTime*2.3');
-      expect(mat.fragmentShader).not.toContain('uTime*1.000000');
-      expect(mat.fragmentShader).toContain('exp(-r*r*240.)');
-      expect(mat.fragmentShader).toContain(`uTime*${(1 / WIFI_WAVE_CYCLE_SEC).toFixed(6)}`);
-      expect(mat.fragmentShader).toContain(`uTime*${(1 / WIFI_WAVE_EMIT_PERIOD_SEC).toFixed(6)}`);
-      expect(mat.fragmentShader).toContain(`uTime*${((Math.PI * 2) / WIFI_LED_BREATH_PERIOD_SEC).toFixed(6)}`);
+      const batchedDisc = fx.root.getObjectByName('fx_wifi_origin_waves_batched') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+      expect(batchedDisc).toBeDefined();
+      for (const shaderSrc of [mat.fragmentShader, batchedDisc.material.fragmentShader]) {
+        // Removes old faster frequencies (0.85 Hz, 2.3 rad/s, 1.0 Hz, old 2.5s=0.400000 Hz) while retaining #552 origin core
+        expect(shaderSrc).not.toContain('uTime*.85');
+        expect(shaderSrc).not.toContain('uTime*2.3');
+        expect(shaderSrc).not.toContain('uTime*1.000000');
+        expect(shaderSrc).not.toContain('uTime*0.400000');
+        expect(shaderSrc).toContain('exp(-r*r*240.)');
+        expect(shaderSrc).toContain(`uTime*${(1 / WIFI_WAVE_CYCLE_SEC).toFixed(6)}`);
+        expect(shaderSrc).toContain(`uTime*${(1 / WIFI_WAVE_EMIT_PERIOD_SEC).toFixed(6)}`);
+        expect(shaderSrc).toContain(`uTime*${((Math.PI * 2) / WIFI_LED_BREATH_PERIOD_SEC).toFixed(6)}`);
+      }
+      expect(batchedDisc.material.fragmentShader).toContain(`uTime*${((Math.PI * 2) / WIFI_FIELD_BREATH_PERIOD_SEC).toFixed(6)}`);
 
-      // Hardware LED opacity repeats every WIFI_LED_BREATH_PERIOD_SEC (5.0s)
+      // Hardware LED opacity repeats every WIFI_LED_BREATH_PERIOD_SEC (8.0s)
       const ledGroup = fx.root.getObjectByName('fx_wifi_hardware_leds')!;
       const ledMesh = meshesOf(ledGroup)[0];
       const ledMat = ledMesh.material as THREE.MeshBasicMaterial;
-      fx.update(state, 0.016, 0.5, 'night', new Set(), undefined, true);
-      const opAt05 = ledMat.opacity;
-      fx.update(state, 0.016, 0.5 + WIFI_LED_BREATH_PERIOD_SEC / 2, 'night', new Set(), undefined, true);
-      const opAtHalf = ledMat.opacity;
-      fx.update(state, 0.016, 0.5 + WIFI_LED_BREATH_PERIOD_SEC, 'night', new Set(), undefined, true);
+      const ledPeakT = WIFI_LED_BREATH_PERIOD_SEC / 4;
+      fx.update(state, 0.016, ledPeakT, 'night', new Set(), undefined, true);
+      const opAtPeak = ledMat.opacity;
+      fx.update(state, 0.016, ledPeakT + WIFI_LED_BREATH_PERIOD_SEC / 2, 'night', new Set(), undefined, true);
+      const opAtTrough = ledMat.opacity;
+      fx.update(state, 0.016, ledPeakT + WIFI_LED_BREATH_PERIOD_SEC, 'night', new Set(), undefined, true);
       const opAtFull = ledMat.opacity;
-      expect(Math.abs(opAtHalf - opAt05)).toBeGreaterThan(0.01);
-      expect(opAtFull).toBeCloseTo(opAt05, 5);
+      expect(Math.abs(opAtTrough - opAtPeak)).toBeGreaterThan(0.01);
+      expect(opAtFull).toBeCloseTo(opAtPeak, 5);
 
-      // Underlying field veil opacity repeats every WIFI_FIELD_BREATH_PERIOD_SEC (7.5s)
-      fx.update(state, 0.016, 0.5, 'night', new Set(), undefined, true);
-      const fieldAt05 = mat.uniforms.uFieldOpacity.value as number;
-      fx.update(state, 0.016, 0.5 + WIFI_FIELD_BREATH_PERIOD_SEC / 2, 'night', new Set(), undefined, true);
-      const fieldAtHalf = mat.uniforms.uFieldOpacity.value as number;
-      fx.update(state, 0.016, 0.5 + WIFI_FIELD_BREATH_PERIOD_SEC, 'night', new Set(), undefined, true);
+      // Underlying field veil opacity repeats every WIFI_FIELD_BREATH_PERIOD_SEC (12.0s)
+      const fieldPeakT = WIFI_FIELD_BREATH_PERIOD_SEC / 4;
+      fx.update(state, 0.016, fieldPeakT, 'night', new Set(), undefined, true);
+      const fieldAtPeak = mat.uniforms.uFieldOpacity.value as number;
+      fx.update(state, 0.016, fieldPeakT + WIFI_FIELD_BREATH_PERIOD_SEC / 2, 'night', new Set(), undefined, true);
+      const fieldAtTrough = mat.uniforms.uFieldOpacity.value as number;
+      fx.update(state, 0.016, fieldPeakT + WIFI_FIELD_BREATH_PERIOD_SEC, 'night', new Set(), undefined, true);
       const fieldAtFull = mat.uniforms.uFieldOpacity.value as number;
-      expect(Math.abs(fieldAtHalf - fieldAt05)).toBeGreaterThan(0.005);
-      expect(fieldAtFull).toBeCloseTo(fieldAt05, 5);
+      expect(Math.abs(fieldAtTrough - fieldAtPeak)).toBeGreaterThan(0.005);
+      expect(fieldAtFull).toBeCloseTo(fieldAtPeak, 5);
     } finally {
       fx.dispose();
     }
   });
 
-  it('wifi optical rings are omnidirectional concentric circles on an almost flat front with an origin core', () => {
+  it('wifi optical rings are omnidirectional concentric circles on an almost flat front with 4.0s (0.25 Hz) origin cadence while keeping smart_speaker acoustic unchanged (#752)', () => {
     const asset = getAssetDefinition('wifi_ac_router')!;
     const parent = new THREE.Group();
     const w = asset.defaultSize.width / 1000, h = asset.defaultSize.height / 1000, d = asset.defaultSize.depth / 1000;
     const optics = buildOpticalFx('wifi_ac_router', parent, { w, h, d, minY: 0, maxY: h, centerY: h / 2, minZ: -d / 2, maxZ: d / 2, centerZ: 0 });
+    const spkAsset = getAssetDefinition('smart_speaker')!;
+    const spkParent = new THREE.Group();
+    const sw = spkAsset.defaultSize.width / 1000, sh = spkAsset.defaultSize.height / 1000, sd = spkAsset.defaultSize.depth / 1000;
+    const spkOptics = buildOpticalFx('smart_speaker', spkParent, { w: sw, h: sh, d: sd, minY: 0, maxY: sh, centerY: sh / 2, minZ: -sd / 2, maxZ: sd / 2, centerZ: 0 });
     try {
       const arcs = parent.getObjectByName('fx_wifi_signal_arcs') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
       expect(arcs).toBeDefined();
@@ -157,10 +169,24 @@ describe('#552 origin-centred Wi-Fi waves, ghost-lock removal and refined click 
       const radius = bb.max.x;
       // Bowed rise is at most ~15% of radius (was 82%: arcs floated on a deep bowl)
       expect(bb.max.z - bb.min.z).toBeLessThan(radius * 0.15);
+      expect(arcs.material.uniforms.uAcoustic.value).toBe(0);
       expect(arcs.material.fragmentShader).not.toContain('cos(a+.25)');
+      expect(arcs.material.fragmentShader).not.toContain('uTime*.85');
+      expect(arcs.material.fragmentShader).not.toContain('uTime*2.3');
+      expect(arcs.material.fragmentShader).toContain('mix(.25,.39,sound)');
+      expect(arcs.material.fragmentShader).toContain('beat=fract(uTime*.25)');
+      expect(arcs.material.fragmentShader).toContain('sin(uTime*1.5707963)');
       expect(arcs.material.fragmentShader).toContain('origin');
+
+      // smart_speaker (uAcoustic == 1) retains exact 0.39 acoustic speed and (1.-sound) excludes origin beat
+      const soundwave = spkParent.getObjectByName('fx_speaker_soundwave') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+      expect(soundwave).toBeDefined();
+      expect(soundwave.material.uniforms.uAcoustic.value).toBe(1);
+      expect(soundwave.material.fragmentShader).toContain('mix(.25,.39,sound)');
+      expect(soundwave.material.fragmentShader).toContain('origin=(1.-sound)*');
     } finally {
       optics.dispose();
+      spkOptics.dispose();
     }
   });
 

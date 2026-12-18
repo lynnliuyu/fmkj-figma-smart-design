@@ -21,12 +21,12 @@ void main(){vec2 p=vUv*2.-1.;vec3 viewDir=normalize(vEye-vPos);float fresnel=pow
 
 export const welcomeRing = `float r=length(p),d=abs(r-.195),wave=abs(r-.2-.78*uWaveProgress);emit(mix(uColorA,vec3(1.),.27),.85*line(d,.012)+.32*exp(-30.*d)+uWaveOpacity*(.84*line(wave,.011)+.24*exp(-22.*wave)));`;
 const switchEdge = `vec2 q=abs(p)-vec2(.916,.916);float d=length(max(q,0.))+min(max(q.x,q.y),0.)-.046,led=length(vec2(max(0.,abs(p.x)-.145),p.y+.60));float halo=.14*exp(-abs(d)*30.)+.32*exp(-led*22.),cut=line(d,.008)*(.18+.36*(1.-vUv.y))+.85*line(led,.016);emit(vec3(1.,.805,.546),halo+cut*(.94+.06*sin(uTime*1.7)));`;
-const field = `float a=atan(p.y,p.x),r=length(p),sound=uAcoustic,phase=uTime*mix(.26,.39,sound);
+const field = `float a=atan(p.y,p.x),r=length(p),sound=uAcoustic,phase=uTime*mix(.25,.39,sound);
 float offset=phase+sound*(.023*sin(5.*a+uTime*2.)+.012*cos(8.*a-uTime*3.)),dist=fract(r*mix(4.5,3.5,sound)-offset+.5)-.5;
 float stroke=line(dist,.013)+.14*exp(-abs(dist)*21.),lobe=mix(1.,.82+.18*sin(4.*a+uTime),sound);
 float env=smoothstep(mix(.1,.16,sound),mix(.22,.31,sound),r)*(1.-smoothstep(mix(.6,.66,sound),.99,r));
-vec3 tint=mix(vec3(.75,.88,.92),vec3(.97,.83,.65),sound);float beat=fract(uTime*.85),pr=mix(.02,.2,beat);
-float origin=(1.-sound)*(exp(-r*r*900.)*.95+.3*exp(-r*22.)*(.82+.18*sin(uTime*2.3))+(line(r-pr,.006)*.7+.2*exp(-abs(r-pr)*60.))*(1.-beat)*smoothstep(0.,.12,beat));
+vec3 tint=mix(vec3(.75,.88,.92),vec3(.97,.83,.65),sound);float beat=fract(uTime*.25),pr=mix(.02,.2,beat);
+float origin=(1.-sound)*(exp(-r*r*900.)*.95+.3*exp(-r*22.)*(.82+.18*sin(uTime*1.5707963))+(line(r-pr,.006)*.7+.2*exp(-abs(r-pr)*60.))*(1.-beat)*smoothstep(0.,.12,beat));
 float rings=env*lobe*mix(.84,1.,sound)*(stroke*(.54+.43*fresnel)+.028*fresnel);
 emit(mix(tint,vec3(.95,.99,1.),clamp(origin,0.,1.)),rings+origin);`;
 
