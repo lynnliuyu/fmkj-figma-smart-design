@@ -94,9 +94,6 @@ export const createCoveBloomTexture = () =>
     [[0, 0], [0.3, 0.09], [0.45, 0.4], [0.5, 0.88], [0.55, 0.4], [0.7, 0.09], [1, 0]],
     [[0, 0], [0.04, 0.64], [0.12, 1], [0.88, 1], [0.96, 0.64], [1, 0]]);
 
-export const createDownlightBeamTexture = () =>
-  makeDualGradTex(16, 128, [[0, 0.45], [0.12, 0.32], [0.3, 0.19], [0.58, 0.074], [0.86, 0.016], [1, 0]]);
-
 /**
  * Architectural high-order cosine/Gaussian floor focal pool (Issue #733):
  * eliminates blown-out "fried egg" white cores while preserving warm 2850K rug/wood grain.

@@ -56,7 +56,6 @@ export interface ArchLightingFxSubsystemDeps {
   radialGlowTex: THREE.Texture | null;
   linearWashTex: THREE.Texture | null;
   coveBloomTex: THREE.Texture | null;
-  downlightBeamTex: THREE.Texture | null;
   spotPoolTex?: THREE.Texture | null;
   wallScallopTex?: THREE.Texture | null;
 }
@@ -89,10 +88,9 @@ const SCALLOP_ROOM_TYPES = new Set<RoomType>(['living', 'living_dining', 'dining
 export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps): ArchLightingFxSubsystem {
   const {
     compiled, heroMode, builders, wallGeoMap, roomMap, roomPolygonIndex, blockingWallSegments,
-    boundsCenter, centralAcBlockedByWall, radialGlowTex, linearWashTex, coveBloomTex, downlightBeamTex,
+    boundsCenter, centralAcBlockedByWall, radialGlowTex, linearWashTex, coveBloomTex,
     spotPoolTex, wallScallopTex,
   } = deps;
-  void downlightBeamTex;
   const { trackGeo, trackMat, fxBasicMat, fxStdMat, invisibleHitMat, makeSmartGroup, fxMesh, computeWallFreeSpans, replaceWithMergedMeshes } = builders;
 
   const archStripsGroup = new THREE.Group();

@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createArchitecturalStudioEnvironment, resolveStudioEnvIntensity } from '../core/studioSoftboxEnv';
 import {
-  createPoweredResidenceFxController, createSceneInteractionFxOverlay, getPoweredFxSpec,
-  type PoweredResidenceFxController, type SceneInteractionFxOverlay, type SceneInteractionHostTarget,
+  createPoweredResidenceFxController, createSceneInteractionFxOverlay,
+  type PoweredResidenceFxController, type SceneInteractionFxOverlay,
 } from '../assets/poweredEffects';
 import { applyBreathingCameraPose, computeCinemaCameraPose } from '../core/cinemaCameras';
 import { createCyclesLightmapController, type CyclesLightmapController } from '../core/cyclesLightmapSystem';
-import { disposeObjectGeometries, mm } from '../core/geometryUtils';
+import { mm } from '../core/geometryUtils';
 import { GLB_ASSET_OVERRIDES, type GlbLoadingProgressSnapshot } from '../core/glbAdapter';
 import { createWhiteModelMaterials } from '../core/materials';
 import { buildThreeFloorPlan, type BuiltThreeFloorPlan, type VehiclePhysicalDoorwayStatus } from '../core/sceneCompiler';
@@ -45,10 +45,14 @@ import {
 import { isAnyTransitionMorphActive, prewarmMorphScene } from './morphPrewarm';
 import { createAnnotationsOverlayController } from './viewportAnnotationsOverlay';
 import {
-  buildDarkMorphState, captureViewportSnapshot, collectItemHostTargets, computeHeroIsoPose, detectSoftwareWebGLRenderer,
+  buildDarkMorphState, captureViewportSnapshot, computeHeroIsoPose, detectSoftwareWebGLRenderer,
   hasStaticSmartFxActive, HERO_ISO_DESKTOP_MAX_HALF_X, HERO_ISO_DESKTOP_MAX_HALF_Y, type HeroIsoPose, type SnapshotCaptureResult,
 } from './viewportHeroFraming';
 import { collectSmartStatePulseTargets, resolvePickTargetMeta, resolveViewportRaycastTarget } from './viewportInteraction';
+import {
+  applyOrbitRotate, buildClosedDoorOverridesMap, clearTimerRef, disposeBuiltRef, disposeSubsystemRef,
+  resolveInitialHeroTranslucentFactor, resolveSelectedTargetHighlight, snapCameraPose,
+} from './viewportSceneHelpers';
 import {
   createAdaptiveDprState, createShadowBakeThrottle, evaluateShadowBakeThrottle, isStandaloneViewDimensionMorphAllowed,
   resolveLiveHeroProgress, resolveRenderQuality, shouldEnableSettledBatch, stepAdaptiveDpr,
@@ -61,41 +65,6 @@ export {
   type DeviceFocusPose, type FocusTargetMm, type HeroIsoPose, type SnapshotCaptureResult,
 };
 export type RenderQualityProfile = ViewportQualityProfile;
-
-function disposeSubsystemRef<T extends { root: THREE.Object3D; dispose: () => void }>(scene: THREE.Scene | null, ref: React.MutableRefObject<T | null>): void {
-  const inst = ref.current;
-  if (!inst) return;
-  scene?.remove(inst.root);
-  inst.dispose();
-  ref.current = null;
-}
-
-function disposeBuiltRef(scene: THREE.Scene | null, ref: React.MutableRefObject<BuiltThreeFloorPlan | null>): void {
-  const built = ref.current;
-  if (!built) return;
-  scene?.remove(built.root);
-  built.disposeDynamicMaterials();
-  disposeObjectGeometries(built.root);
-  ref.current = null;
-}
-
-function clearTimerRef(ref: React.MutableRefObject<number>): void {
-  if (ref.current) { window.clearTimeout(ref.current); ref.current = 0; }
-}
-
-function snapCameraPose(camera: THREE.PerspectiveCamera, controls: OrbitControls, pos: THREE.Vector3, target: THREE.Vector3, fov: number, lookAtNow = false): void {
-  camera.position.copy(pos);
-  controls.target.copy(target);
-  if (Math.abs(camera.fov - fov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); }
-  if (lookAtNow) { camera.lookAt(target); camera.updateMatrixWorld(true); }
-}
-
-function applyOrbitRotate(controls: OrbitControls, allowRot: boolean, directorLocked: boolean, savedState: SavedOrbitControlsInteractionState | null): void {
-  if (!directorLocked) {
-    controls.enableRotate = allowRot;
-    controls.mouseButtons.LEFT = allowRot ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
-  } else if (savedState) savedState.enableRotate = allowRot;
-}
 
 export interface FloorPlanViewportProps {
   compiled: CompiledFloorPlan; smartState: SmartHomeState; theme: StudioTheme; weather?: WeatherType; solarHour?: number;
@@ -230,11 +199,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
 
   const curSolarHourRef = useRef(effectiveSolarHour);
-  const smoothedHeroProgressRef = useRef(heroProgressRef?.current ?? heroProgress ?? 0);
+  const initialLiveHeroP = resolveLiveHeroProgress(heroProgressRef?.current, heroProgress);
+  const smoothedHeroProgressRef = useRef(initialLiveHeroP ?? 0);
   const heroVelocityRef = useRef(0);
-  const curTranslucentFactorRef = useRef(
-    embedHero && (heroProgressRef?.current ?? heroProgress) !== null && (heroProgressRef?.current ?? heroProgress ?? 0) < 0.38 ? 0 : translucentMode ? 1 : 0
-  );
+  const curTranslucentFactorRef = useRef(resolveInitialHeroTranslucentFactor(embedHero, initialLiveHeroP, translucentMode));
   const directorLockedRef = useRef(false);
   const savedDirectorControlsStateRef = useRef<SavedOrbitControlsInteractionState | null>(null);
   const camAnimIsDirectorRef = useRef(false);
@@ -268,7 +236,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   }, []);
   const markShadowsDirty = useCallback(() => { shadowsDirtyRef.current = true; needsRenderRef.current = true; }, []);
   const heroBurstMs = useCallback((activeMs: number) => {
-    const liveP = heroExternalProgressRef.current?.current ?? stateRef.current.heroProgress ?? 0;
+    const liveP = resolveLiveHeroProgress(heroExternalProgressRef.current?.current, stateRef.current.heroProgress) ?? 0;
     return stateRef.current.embedHero && liveP < 0.05 ? 350 : activeMs;
   }, []);
 
@@ -297,7 +265,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const precompileCurrentScene = useCallback((options?: { force?: boolean }) => {
     if (!rendererRef.current || !sceneRef.current || !cameraRef.current) return;
     const cur = stateRef.current;
-    const liveHeroP = heroExternalProgressRef.current?.current ?? cur.heroProgress;
+    const liveHeroP = resolveLiveHeroProgress(heroExternalProgressRef.current?.current, cur.heroProgress);
     const isHeroScrub = cur.embedHero && liveHeroP !== null;
     const morphActive = Boolean(blueprintMorphRef.current?.isActive()) || (isHeroScrub && smoothedHeroProgressRef.current > 0.02 && smoothedHeroProgressRef.current < 0.985);
     const decision = shouldAllowScenePrecompile({ morphActive, warmingUp: morphWarmupActiveRef.current, force: options?.force });
@@ -1120,9 +1088,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         applyPoseNow(true); markShadowsDirty(); markNeedsRender(2600); return;
       }
       if (cmd.action === 'stop') {
+        const preStopOverrides = tour.getLatestPose().doorOverrides;
         const saved = tour.stop(cbs);
+        const closedDoors = buildClosedDoorOverridesMap(preStopOverrides, tour.getLatestPose().doorOverrides);
+        if (closedDoors.size > 0 && builtRef.current) builtRef.current.syncOpeningStates(closedDoors, 1);
         publishGlobalFirstPersonTourState(tour.getTelemetryState(fpCleanRef.current));
-        const restoredHeroP = heroExternalProgressRef.current?.current ?? stateRef.current.heroProgress;
+        const restoredHeroP = resolveLiveHeroProgress(heroExternalProgressRef.current?.current, stateRef.current.heroProgress);
         if (restoredHeroP === null || restoredHeroP >= 0.985) { smoothedHeroProgressRef.current = restoredHeroP ?? 1; heroVelocityRef.current = 0; blueprintMorphRef.current?.skip(builtRef.current, '3d'); }
         if (saved) { cam.near = saved.near; snapCameraPose(cam, ctrl, saved.pos, saved.target, saved.fov, true); ctrl.update(); }
         markShadowsDirty(); markNeedsRender(2600); return;
@@ -1287,7 +1258,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const didMountStateSyncRef = useRef(false);
   useEffect(() => {
     if (!didMountStateSyncRef.current) { didMountStateSyncRef.current = true; markNeedsRender(embedHero ? 260 : 1800); return; }
-    const liveHeroP = heroExternalProgressRef.current?.current ?? heroProgress;
+    const liveHeroP = resolveLiveHeroProgress(heroExternalProgressRef.current?.current, heroProgress);
     if (embedHero && liveHeroP !== null && liveHeroP < 0.05) return;
     if (embedHero && ensureDeferredReadyRef.current) ensureDeferredReadyRef.current();
     markNeedsRender(3500);
@@ -1662,22 +1633,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   useEffect(() => {
     const fx = interactionFxRef.current, built = builtRef.current;
     if (!fx || !built) return;
-    let targetObj: SceneInteractionHostTarget = null, accentColor = 0x38d9ff;
-    if (selectedItemId) {
-      const entry = built.itemGroups.get(selectedItemId);
-      targetObj = collectItemHostTargets(built, selectedItemId);
-      if (entry) accentColor = (entry.resolved.asset.poweredFx ?? getPoweredFxSpec(entry.resolved.asset.id))?.accentColor ?? 0x38d9ff;
-    } else if (selectedSmartDevice && smartEffectsRef.current) {
-      const { kind, entityId, segmentName } = selectedSmartDevice;
-      if (kind === 'garage_door') {
-        targetObj = built.architecture.group.getObjectByName(`opening_pivot_${entityId.replace(/^garage_door_/, '')}`) ?? null;
-        accentColor = 0x22e5a8;
-      } else {
-        targetObj = smartEffectsRef.current.getDeviceObject(kind, entityId, segmentName);
-        accentColor = kind === 'curtain' || kind === 'light_strip' || kind === 'no_main_light' ? 0xf5c77e
-          : kind === 'floor_heating' ? 0xfb923c : kind === 'camera' || kind === 'lock' || kind === 'contact' ? 0x22e5a8 : 0x38d9ff;
-      }
-    }
+    const { targetObj, accentColor } = resolveSelectedTargetHighlight(selectedItemId, selectedSmartDevice, built, smartEffectsRef.current);
     fx.setSelectedTarget(targetObj, accentColor);
     markNeedsRender(targetObj ? 1200 : 600);
   }, [selectedItemId, selectedSmartDevice, compiled, glbSwapSeq, markNeedsRender]);
