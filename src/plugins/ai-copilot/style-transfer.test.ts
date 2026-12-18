@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/payload', () => ({ getPayloadClient: vi.fn() }))
 
+import { getPayloadClient } from '@/lib/payload'
 import { STYLE_TEMPLATES } from '@/lib/style-templates'
 import {
   assertPublicIpv4Records,
@@ -19,6 +20,7 @@ import {
   PUBLIC_DNS_SERVERS,
   resolvePublicIpv4ViaDns,
   type DirectHttpsGetFn,
+  type DirectHttpsPostFn,
   type PublicDnsResolve4Fn,
   StyleTransferError,
 } from '@/plugins/ai-copilot/style-transfer'
@@ -390,7 +392,7 @@ describe('style-transfer downloadImage 公共 DNS 兜底、SSRF 防护与脱敏 
     expect(abortSpies.reqDestroy).toHaveBeenCalledTimes(1)
   })
 
-  it('generateStyledFloorPlan 对上游网络异常与非 2xx 响应体严格脱敏，绝不泄露 URL/IP/密钥', async () => {
+  it('generateStyledFloorPlan 对上游网络异常与非 2xx 响应体严格脱敏，输出 stage+errno，绝不泄露 URL/IP/密钥', async () => {
     vi.stubEnv('AI_APIKEY_FAN_KEY', 'sk-CANARY-SECRET-KEY')
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const rawPixels = randomBytes(64 * 64 * 3)
@@ -401,30 +403,48 @@ describe('style-transfer downloadImage 公共 DNS 兜底、SSRF 防护与脱敏 
 
     const styleId = STYLE_TEMPLATES[0]!.id
 
-    // 上游网络抛错含敏感 URL/密钥
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
+    // 上游网络抛错含敏感 URL/密钥（含公共 DNS 兜底也返回 ENOTFOUND）
+    const fetchFn = vi
+      .fn<typeof fetch>()
       .mockRejectedValueOnce(
         makeErrnoFetchError('ENOTFOUND', 'connect https://10.0.0.9/v1 sk-CANARY-SECRET-KEY'),
       )
+    const resolve4Fn = vi.fn<PublicDnsResolve4Fn>().mockRejectedValueOnce(
+      Object.assign(new Error('dns https://10.0.0.9 sk-CANARY-SECRET-KEY'), {
+        code: 'ENOTFOUND',
+      }),
+    )
     const netErr = await generateStyledFloorPlan({
       sourceImage,
       styleId,
       userId: 'u-1',
+      fetchFn,
+      resolve4Fn,
+      retryBackoffMs: 0,
     }).catch((e) => e)
     expect(netErr).toBeInstanceOf(StyleTransferError)
+    expect((netErr as StyleTransferError).kind).toBe('upstream')
+    expect((netErr as StyleTransferError).status).toBe(503)
     expect(String((netErr as Error).message)).toBe('风格化服务暂时不可用，请稍后重试')
 
-    // 上游非 2xx 响应体含敏感字段
-    fetchSpy.mockResolvedValueOnce(
-      new Response('upstream secret sk-CANARY-SECRET-KEY 10.0.0.9 internal', { status: 502 }),
-    )
+    // 上游 502 响应体含敏感字段（短退避重试 1 次后仍 502）
+    fetchFn
+      .mockResolvedValueOnce(
+        new Response('upstream secret sk-CANARY-SECRET-KEY 10.0.0.9 internal', { status: 502 }),
+      )
+      .mockResolvedValueOnce(
+        new Response('upstream secret sk-CANARY-SECRET-KEY 10.0.0.9 internal', { status: 502 }),
+      )
     const httpErr = await generateStyledFloorPlan({
       sourceImage,
       styleId,
       userId: 'u-1',
+      fetchFn,
+      resolve4Fn,
+      retryBackoffMs: 0,
     }).catch((e) => e)
     expect(httpErr).toBeInstanceOf(StyleTransferError)
+    expect((httpErr as StyleTransferError).kind).toBe('upstream')
     expect((httpErr as StyleTransferError).status).toBe(502)
     expect(String((httpErr as Error).message)).not.toContain('sk-CANARY')
     expect(String((httpErr as Error).message)).not.toContain('10.0.0.9')
@@ -432,5 +452,146 @@ describe('style-transfer downloadImage 公共 DNS 兜底、SSRF 防护与脱敏 
     expect(logged).not.toContain('sk-CANARY')
     expect(logged).not.toContain('10.0.0.9')
     expect(logged).toContain('ENOTFOUND')
+    expect(logged).toContain('edits_dns_fallback')
+    expect(logged).toContain('edits_http')
+  })
+
+  it.each([502, 503, 504] as const)(
+    'downloadImage 遇 HTTP %i 短退避重试 1 次成功，总预算中止时立即停止',
+    async (transientStatus) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const pngBytes = Buffer.from([137, 80, 78, 71, 1, 2, 3])
+      const fetchFn = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response('bad gateway', { status: transientStatus }))
+        .mockResolvedValueOnce(new Response(new Uint8Array(pngBytes), { status: 200 }))
+
+      const buf = await downloadImage('https://media.7659118.xyz/out.png', {
+        fetchFn,
+        retryBackoffMs: 1,
+      })
+      expect(buf.equals(pngBytes)).toBe(true)
+      expect(fetchFn).toHaveBeenCalledTimes(2)
+
+      // 退避期信号中止：不发起第 2 次请求
+      const ac = new AbortController()
+      const abortFetch = vi.fn<typeof fetch>().mockImplementationOnce(async () => {
+        setTimeout(() => ac.abort(new DOMException('Budget exceeded', 'TimeoutError')), 5)
+        return new Response('unavailable', { status: transientStatus })
+      })
+      await expect(
+        downloadImage('https://media.7659118.xyz/out.png', {
+          fetchFn: abortFetch,
+          signal: ac.signal,
+          retryBackoffMs: 2_000,
+        }),
+      ).rejects.toMatchObject({ name: 'TimeoutError' })
+      expect(abortFetch).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('generateStyledFloorPlan 上游 /images/edits 遇 502/ECONNRESET 短退避重试成功，遇 ENOTFOUND 走公共 DNS 兜底并保持 SSRF 守卫', async () => {
+    vi.stubEnv('AI_APIKEY_FAN_KEY', 'sk-CANARY-EDITS-KEY')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.mocked(getPayloadClient).mockResolvedValue({
+      create: vi.fn(async () => ({ id: 'media-styled-1', url: '/api/media/file/styled.png' })),
+    } as never)
+
+    const rawPixels = randomBytes(64 * 64 * 3)
+    const png = await sharp(rawPixels, { raw: { width: 64, height: 64, channels: 3 } })
+      .png()
+      .toBuffer()
+    const sourceImage = `data:image/png;base64,${png.toString('base64')}`
+    const styleId = STYLE_TEMPLATES[0]!.id
+    const okJson = JSON.stringify({ data: [{ b64_json: png.toString('base64') }] })
+
+    // 1. /images/edits 首次 503 → 短退避重试成功
+    const fetch503 = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('overloaded', { status: 503 }))
+      .mockResolvedValueOnce(new Response(okJson, { status: 200 }))
+    const res503 = await generateStyledFloorPlan({
+      sourceImage,
+      styleId,
+      userId: 'u-1',
+      fetchFn: fetch503,
+      retryBackoffMs: 1,
+    })
+    expect(res503.mediaId).toBe('media-styled-1')
+    expect(fetch503).toHaveBeenCalledTimes(2)
+
+    // 2. /images/edits 首次 ECONNRESET → 短退避重试成功
+    const fetchReset = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(makeErrnoFetchError('ECONNRESET', 'socket hang up'))
+      .mockResolvedValueOnce(new Response(okJson, { status: 200 }))
+    const resReset = await generateStyledFloorPlan({
+      sourceImage,
+      styleId,
+      userId: 'u-1',
+      fetchFn: fetchReset,
+      retryBackoffMs: 1,
+    })
+    expect(resReset.mediaId).toBe('media-styled-1')
+    expect(fetchReset).toHaveBeenCalledTimes(2)
+
+    // 3. /images/edits 遇 ENOTFOUND → 公共 DNS 兜底直连 POST（带 TLS SNI + multipart + Bearer），并顺畅下载外链结果
+    const fetchDns = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(makeErrnoFetchError('ENOTFOUND'))
+      .mockResolvedValueOnce(new Response(new Uint8Array(png), { status: 200 }))
+    const resolve4Fn = vi.fn<PublicDnsResolve4Fn>(async () => ['104.20.23.154'])
+    const httpsPostFn = vi.fn<DirectHttpsPostFn>(async ({ ip, url, headers, body }) => {
+      expect(ip).toBe('104.20.23.154')
+      expect(url.pathname).toContain('/images/edits')
+      expect(headers.Authorization).toBe('Bearer sk-CANARY-EDITS-KEY')
+      expect(headers['Content-Type']).toContain('multipart/form-data')
+      expect(body.length).toBeGreaterThan(100)
+      return {
+        status: 200,
+        buffer: Buffer.from(
+          JSON.stringify({ data: [{ url: 'https://media.7659118.xyz/styled.png' }] }),
+        ),
+      }
+    })
+    const resDns = await generateStyledFloorPlan({
+      sourceImage,
+      styleId,
+      userId: 'u-1',
+      fetchFn: fetchDns,
+      resolve4Fn,
+      httpsPostFn,
+      retryBackoffMs: 1,
+    })
+    expect(resDns.mediaId).toBe('media-styled-1')
+    expect(resolve4Fn).toHaveBeenCalledTimes(1)
+    expect(httpsPostFn).toHaveBeenCalledTimes(1)
+
+    // 4. /images/edits 公共 DNS 兜底 SSRF fail-closed：返回内网 IP 时拒绝直连 POST
+    const fetchSsrf = vi.fn<typeof fetch>().mockRejectedValueOnce(makeErrnoFetchError('ENOTFOUND'))
+    const resolveSsrf = vi.fn<PublicDnsResolve4Fn>(async () => ['169.254.169.254'])
+    const postSsrf = vi.fn<DirectHttpsPostFn>()
+    const ssrfErr = await generateStyledFloorPlan({
+      sourceImage,
+      styleId,
+      userId: 'u-1',
+      fetchFn: fetchSsrf,
+      resolve4Fn: resolveSsrf,
+      httpsPostFn: postSsrf,
+      retryBackoffMs: 0,
+    }).catch((e) => e)
+    expect(ssrfErr).toBeInstanceOf(StyleTransferError)
+    expect((ssrfErr as StyleTransferError).kind).toBe('upstream')
+    expect(postSsrf).not.toHaveBeenCalled()
+
+    // 5. 客户端参数错误明确标记 kind: 'client' / status: 400
+    const badFormat = await generateStyledFloorPlan({
+      sourceImage: 'not-a-data-url',
+      styleId,
+      userId: 'u-1',
+    }).catch((e) => e)
+    expect(badFormat).toBeInstanceOf(StyleTransferError)
+    expect((badFormat as StyleTransferError).kind).toBe('client')
+    expect((badFormat as StyleTransferError).status).toBe(400)
   })
 })

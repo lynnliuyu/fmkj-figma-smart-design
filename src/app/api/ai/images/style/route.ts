@@ -33,6 +33,12 @@ export async function GET() {
   })
 }
 
+function resolveStyleTransferHttpStatus(error: StyleTransferError): 400 | 502 | 503 {
+  if (error.kind === 'client') return 400
+  if (error.status === 503 || error.status === 429) return 503
+  return 502
+}
+
 export async function POST(request: Request) {
   const user = await appAuth.getCurrentUser()
   if (!user) return NextResponse.json({ ok: false, error: '请先登录' }, { status: 401 })
@@ -58,13 +64,24 @@ export async function POST(request: Request) {
     )
     return NextResponse.json({ ok: true, ...image, cost: STYLE_TRANSFER_COST, balance })
   } catch (error) {
+    if (error instanceof StyleTransferError) {
+      const httpStatus = resolveStyleTransferHttpStatus(error)
+      if (error.kind === 'upstream') {
+        console.warn('[ai/images/style]', {
+          stage: 'route_upstream',
+          status: httpStatus,
+          ...(typeof error.status === 'number' ? { upstreamStatus: error.status } : {}),
+        })
+      }
+      return fail(error.message, httpStatus)
+    }
     if (isBusinessRejection(error)) {
       return fail(error.message, error.status)
     }
-    if (error instanceof StyleTransferError) {
-      return fail(error.message, 400)
-    }
-    console.warn('[ai/images/style] unexpected error', { errno: extractSanitizedErrno(error) })
+    console.warn('[ai/images/style]', {
+      stage: 'route_unexpected',
+      errno: extractSanitizedErrno(error),
+    })
     return fail('风格化失败，请稍后重试', 500)
   }
 }

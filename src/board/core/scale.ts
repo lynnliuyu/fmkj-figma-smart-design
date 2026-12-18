@@ -251,9 +251,23 @@ export function computePhysicalScaleCorrection(opts: {
     label: string
     floorMult: number
     refMult: number
+    triggerMult: number
     severe: boolean
     critical: boolean
+    soloAllowed?: boolean
   }
+
+  const HABITABLE_ROOM_TYPES = new Set([
+    'living',
+    'dining',
+    'living_dining',
+    'bedroom',
+    'master_bedroom',
+    'kids',
+    'study',
+    'kitchen',
+    'garage',
+  ])
 
   const triggered: AnchorSignal[] = []
   let anchorsChecked = 0
@@ -268,10 +282,12 @@ export function computePhysicalScaleCorrection(opts: {
       if (shortSide < 5200 || longSide < 5400) {
         const floorMult = Math.max(5500 / shortSide, 5500 / longSide)
         const refMult = Math.max(5850 / shortSide, 6000 / longSide)
+        const triggerMult = Math.max(5200 / shortSide, 5400 / longSide)
         triggered.push({
           label: '双车库尺度',
           floorMult,
           refMult,
+          triggerMult,
           severe: shortSide < 4800 || longSide < 4800,
           critical: true,
         })
@@ -279,10 +295,12 @@ export function computePhysicalScaleCorrection(opts: {
     } else if (longSide < 4800 || shortSide < 2700) {
       const floorMult = Math.max(5200 / longSide, 2900 / shortSide)
       const refMult = Math.max(5500 / longSide, 3200 / shortSide)
+      const triggerMult = Math.max(4800 / longSide, 2700 / shortSide)
       triggered.push({
         label: '单车库尺度',
         floorMult,
         refMult,
+        triggerMult,
         severe: longSide < 4300 || shortSide < 2400,
         critical: true,
       })
@@ -303,10 +321,12 @@ export function computePhysicalScaleCorrection(opts: {
     if (shortSide < 2750 || areaM2 < 9.5) {
       const floorMult = Math.max(3000 / shortSide, Math.sqrt(11 / Math.max(0.2, areaM2)))
       const refMult = Math.max(3500 / shortSide, Math.sqrt(15 / Math.max(0.2, areaM2)))
+      const triggerMult = Math.max(2750 / shortSide, Math.sqrt(9.5 / Math.max(0.2, areaM2)))
       triggered.push({
         label: '主卧尺度',
         floorMult,
         refMult,
+        triggerMult,
         severe: shortSide < 2550 || areaM2 < 7.5,
         critical: true,
       })
@@ -329,13 +349,14 @@ export function computePhysicalScaleCorrection(opts: {
         label: '卧室短边',
         floorMult: 2400 / medShort,
         refMult: 2800 / medShort,
+        triggerMult: 2200 / medShort,
         severe: medShort < 1950,
         critical: false,
       })
     }
   }
 
-  // 4. 完整卫生间聚合锚点（中位短边 >= 1.4m，忽略显式半卫）
+  // 4. 完整卫生间聚合锚点（中位短边 >= 1.4m、中位面积 >= 2.5㎡，忽略显式半卫）
   const fullBaths = indoorRooms.filter((r) => {
     const at = (r.areaType ?? '').trim().toLowerCase()
     const nm = (r.name ?? '').trim()
@@ -344,12 +365,26 @@ export function computePhysicalScaleCorrection(opts: {
   if (fullBaths.length > 0) {
     anchorsChecked++
     const medShort = median(fullBaths.map((r) => Math.min(r.widthMm, r.heightMm)))
-    if (medShort < 1250) {
+    const medAreaM2 = median(fullBaths.map((r) => r.areaMm2 / 1_000_000))
+    if (medShort < 1250 || medAreaM2 < 2.1) {
+      const floorMult = Math.max(
+        medShort < 1250 ? 1400 / medShort : 1,
+        medAreaM2 < 2.1 ? Math.sqrt(2.5 / Math.max(0.15, medAreaM2)) : 1,
+      )
+      const refMult = Math.max(
+        medShort < 1250 ? 1600 / medShort : 1,
+        medAreaM2 < 2.1 ? Math.sqrt(3.2 / Math.max(0.15, medAreaM2)) : 1,
+      )
+      const triggerMult = Math.max(
+        medShort < 1250 ? 1250 / medShort : 1,
+        medAreaM2 < 2.1 ? Math.sqrt(2.1 / Math.max(0.15, medAreaM2)) : 1,
+      )
       triggered.push({
-        label: '卫生间短边',
-        floorMult: 1400 / medShort,
-        refMult: 1600 / medShort,
-        severe: medShort < 1050,
+        label: '卫生间尺度',
+        floorMult,
+        refMult,
+        triggerMult,
+        severe: medShort < 1050 || medAreaM2 < 1.35,
         critical: false,
       })
     }
@@ -365,6 +400,7 @@ export function computePhysicalScaleCorrection(opts: {
         label: '室内门洞',
         floorMult: 750 / medDoor,
         refMult: 850 / medDoor,
+        triggerMult: 680 / medDoor,
         severe: medDoor < 600,
         critical: false,
       })
@@ -383,14 +419,18 @@ export function computePhysicalScaleCorrection(opts: {
         label: '双车库门洞',
         floorMult: 4800 / maxDoor,
         refMult: 5200 / maxDoor,
+        triggerMult: 4400 / maxDoor,
         severe: maxDoor < 3900,
         critical: true,
       })
     }
   }
 
-  // 7. 多房独栋/别墅总室内面积合理下限（>= 9 间室内房间）
+  // 7. 多房独栋/别墅与超大平层总室内面积合理下限（>= 9 间室内房间；>= 16 间且含 >= 7 间主要居室的大宅额外校验下限）
   const totalIndoorM2 = indoorRooms.reduce((sum, r) => sum + r.areaMm2, 0) / 1_000_000
+  const habitableCount = indoorRooms.filter((r) =>
+    HABITABLE_ROOM_TYPES.has((r.areaType ?? '').trim().toLowerCase()),
+  ).length
   if (indoorRooms.length >= 9 && totalIndoorM2 > 0) {
     anchorsChecked++
     const avgPerRoom = totalIndoorM2 / indoorRooms.length
@@ -401,16 +441,33 @@ export function computePhysicalScaleCorrection(opts: {
         label: `${indoorRooms.length}房室内总面积`,
         floorMult: Math.sqrt(minExpectedM2 / totalIndoorM2),
         refMult: Math.sqrt(refExpectedM2 / totalIndoorM2),
+        triggerMult: Math.sqrt((indoorRooms.length * 9.5) / totalIndoorM2),
         severe: avgPerRoom < 7.5,
         critical: true,
+      })
+    } else if (indoorRooms.length >= 16 && habitableCount >= 7 && avgPerRoom < 14.5) {
+      const minExpectedM2 = indoorRooms.length * 16.0
+      const refExpectedM2 = indoorRooms.length * 18.2
+      triggered.push({
+        label: `${indoorRooms.length}房大宅室内总面积`,
+        floorMult: Math.sqrt(minExpectedM2 / totalIndoorM2),
+        refMult: Math.sqrt(refExpectedM2 / totalIndoorM2),
+        triggerMult: Math.sqrt((indoorRooms.length * 14.5) / totalIndoorM2),
+        severe: avgPerRoom < 11.5,
+        critical: true,
+        soloAllowed: true,
       })
     }
   }
 
-  const severeCount = triggered.filter((s) => s.severe).length
-  const maxFloorMult = triggered.reduce((m, s) => Math.max(m, s.floorMult), 1)
-  const shouldTrigger = triggered.length >= 2 || (severeCount >= 1 && maxFloorMult >= 1.35)
-  if (!shouldTrigger) {
+  const hasCriticalTriggered = triggered.some((s) => s.critical)
+  const severeCritical = triggered.some((s) => s.critical && s.severe && s.floorMult >= 1.35)
+  const soloAllowed = triggered.some((s) => s.soloAllowed)
+  const shouldTrigger = triggered.length >= 2 || severeCritical || soloAllowed
+  if (
+    !shouldTrigger ||
+    (!hasCriticalTriggered && indoorRooms.length >= 6 && totalIndoorM2 >= indoorRooms.length * 14.5)
+  ) {
     return {
       triggered: false,
       multiplier: 1,
@@ -424,12 +481,23 @@ export function computePhysicalScaleCorrection(opts: {
   const criticalFloor = triggered
     .filter((s) => s.critical)
     .reduce((m, s) => Math.max(m, s.floorMult), 1)
-  let multiplier = Math.max(refMedian, criticalFloor)
-  // 合理上限：防止单一畸形极小房间把总面积吹爆
+  const sortedTriggers = triggered.map((s) => s.triggerMult).sort((a, b) => b - a)
+  const secondTriggerClear = sortedTriggers.length >= 2 ? sortedTriggers[1]! * 1.015 : 1
+  let multiplier = Math.max(refMedian, criticalFloor, secondTriggerClear)
+  // 合理上限：防止单一畸形极小房间把总面积吹爆；若受上限钳制已无需放大则不重复触发（保证幂等）
   if (indoorRooms.length >= 3 && totalIndoorM2 > 0) {
     const maxSaneAreaM2 = Math.max(380, indoorRooms.length * 26)
     const maxByArea = Math.sqrt(maxSaneAreaM2 / totalIndoorM2)
     multiplier = Math.min(multiplier, Math.max(criticalFloor, maxByArea))
+  }
+  if (!Number.isFinite(multiplier) || multiplier <= 1.02) {
+    return {
+      triggered: false,
+      multiplier: 1,
+      reasons: [],
+      anchorsChecked,
+      triggeredCount: triggered.length,
+    }
   }
   multiplier = Math.round(clamp(multiplier, 1.05, 3.2) * 1000) / 1000
 

@@ -134,10 +134,10 @@ export async function loadProjectFloorplanImage(opts: {
 const TWIN3D_VISION_SYSTEM =
   '你是资深住宅建筑 CAD 空间建模工程师与全屋智能设计师。请严格根据真实户型图纸抽取与原图几何一致的建筑墙体、门窗洞口、房间轮廓与纯白模家具，严格只输出一个 JSON 对象，不附带 Markdown 说明，不编造图上不存在的商品价格、SKU 或智能开关点位。'
 
-/** 单次 3D 识图总超时上限（320s，低于路由 maxDuration=360s，保证主候选 170s + 备选 150s 充裕预算）。 */
+/** 单次 3D 识图总超时上限（320s，低于路由 maxDuration=360s，保证主候选 100s + 备选 220s 充裕预算）。 */
 export const TWIN3D_VISION_TIMEOUT_MS = 320_000
-/** 多候选时主模型（候选 0）单次硬超时上限（170s），兼顾 160㎡–350㎡ 大户型重思考完整吐字，同时为备选保留 150s 预算。 */
-export const TWIN3D_VISION_PRIMARY_TIMEOUT_MS = 170_000
+/** 多候选时主模型（候选 0）单次硬超时上限（100s），避免主模型慢/卡死耗尽总预算，为备选模型保留 ~220s 充裕空间。 */
+export const TWIN3D_VISION_PRIMARY_TIMEOUT_MS = 100_000
 /** 切换备用候选模型所需的最小剩余总预算（20s），不足时不再发起注定超时的回退调用。 */
 export const TWIN3D_VISION_MIN_FALLBACK_BUDGET_MS = 20_000
 
@@ -218,7 +218,7 @@ export async function extractTwin3dShellFromFloorplan(opts: {
   let usedFallback = false
   try {
     for (let i = 0; i < candidates.length; i++) {
-      const elapsedMs = Date.now() - startedAt
+      const elapsedMs = i === 0 ? 0 : Date.now() - startedAt
       const remainingMs = totalTimeoutMs - elapsedMs
       const candidate = candidates[i]
       if (i > 0) {
@@ -261,6 +261,7 @@ export async function extractTwin3dShellFromFloorplan(opts: {
 
       const attemptStartedAt = Date.now()
       let response: Awaited<ReturnType<typeof callVision>> = null
+      let callErrorName: string | undefined
       try {
         response = await callVision({
           images: [encoded],
@@ -273,6 +274,9 @@ export async function extractTwin3dShellFromFloorplan(opts: {
           maxAttempts: 1,
           signal: attemptSignal,
         })
+      } catch (err) {
+        response = null
+        callErrorName = err instanceof Error ? err.name : 'Error'
       } finally {
         if (attemptTimer) clearTimeout(attemptTimer)
       }
@@ -296,6 +300,7 @@ export async function extractTwin3dShellFromFloorplan(opts: {
           modelId: candidate.id,
           durationMs: attemptDurationMs,
           primaryTimedOut: Boolean(attemptAbortCtrl?.signal.aborted),
+          ...(callErrorName ? { errorName: callErrorName } : {}),
           willFallback,
         })
         continue
