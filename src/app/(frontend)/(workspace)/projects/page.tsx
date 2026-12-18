@@ -1,6 +1,14 @@
 import Form from 'next/form'
 import Link from 'next/link'
-import { ChevronLeft, ChevronRight, FolderKanban, Plus, Search, Sparkles } from 'lucide-react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  FolderKanban,
+  Plus,
+  Search,
+  Sparkles,
+  Upload,
+} from 'lucide-react'
 import type { Where } from 'payload'
 
 import { EmptyState } from '@/components/empty-state'
@@ -178,6 +186,11 @@ export default async function ProjectsPage({
 
   const canClaimDemo = demoCount.totalDocs === 0
   const showEmptyActions = projects.length === 0 && !keyword && !archived
+  const showFirstPlanOnboarding =
+    !archived &&
+    !keyword &&
+    activeCount.totalDocs + archivedCount.totalDocs <= demoCount.totalDocs &&
+    projects.every((p) => isDemo(p.name))
   const claimButton = canClaimDemo ? (
     <form action={claimDemoProject}>
       <Button type="submit" variant="secondary" icon={<Sparkles />} label="领取示例项目" />
@@ -245,6 +258,44 @@ export default async function ProjectsPage({
           </div>
         </Form>
       </div>
+
+      {showFirstPlanOnboarding ? (
+        <Card
+          padding={0}
+          data-slot="projects-first-plan-onboarding"
+          className="rounded-2xl border-0 bg-card px-5 py-4 text-card-foreground shadow-2xs ring-1 ring-border sm:px-6"
+        >
+          <div className="flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-start gap-3.5 sm:items-center">
+              <span
+                aria-hidden="true"
+                className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"
+              >
+                <Upload className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold tracking-[-0.01em] text-foreground">
+                  上传你的第一张户型图，3 分钟出 2D 点位图 + 自动报价 + 3D 实景展厅
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {projects.length > 0
+                    ? '也可先点下方示例项目体验效果'
+                    : '支持 PNG / JPG 户型图，上传后即可体验智能布点与 3D 实景展厅'}
+                </p>
+              </div>
+            </div>
+            <div className="shrink-0">
+              <Button
+                variant="primary"
+                size="sm"
+                href="/projects/new"
+                icon={<Plus />}
+                label="新建项目并上传户型图"
+              />
+            </div>
+          </div>
+        </Card>
+      ) : null}
 
       {projects.length === 0 ? (
         <EmptyState

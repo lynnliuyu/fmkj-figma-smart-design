@@ -209,6 +209,8 @@ type Props = {
   exportPng: () => Promise<unknown>
   exportJson: () => void
   plugins: PointMapPlugins
+  canPromptTwin3d?: boolean
+  twin3dHref?: string
   openLinkedPage: (href: string) => Promise<void>
   projectId: string
   jsonInput: RefObject<HTMLInputElement | null>
@@ -266,6 +268,8 @@ export const PointMapToolbar = memo(function PointMapToolbar({
   exportPng,
   exportJson,
   plugins,
+  canPromptTwin3d = false,
+  twin3dHref,
   openLinkedPage,
   projectId,
   jsonInput,
@@ -880,15 +884,32 @@ export const PointMapToolbar = memo(function PointMapToolbar({
               label={saving ? '保存中' : dirty ? '保存' : '已保存'}
             />
             {plugins.twin3d ? (
-              <Tooltip placement="below" focusTrigger="never" content="进入 3D 智控空间联动预览">
+              <Tooltip
+                placement="below"
+                focusTrigger="never"
+                content={
+                  canPromptTwin3d
+                    ? '一键基于当前户型与 2D 点位生成可交互 3D 展厅'
+                    : '进入 3D 智控空间联动预览'
+                }
+              >
                 <Button
-                  variant="secondary"
+                  data-slot="point-map-twin3d-btn"
+                  variant={canPromptTwin3d ? 'primary' : 'secondary'}
                   size="sm"
                   className="h-8 shrink-0 gap-1.5 px-2.5 text-xs whitespace-nowrap"
                   isDisabled={saving || syncingQuote}
-                  onClick={() => void openLinkedPage(`/projects/${projectId}/twin-3d`)}
-                  icon={<BoxIcon className="size-3.5" />}
-                  label="3D 空间"
+                  onClick={() =>
+                    void openLinkedPage(twin3dHref ?? `/projects/${projectId}/twin-3d`)
+                  }
+                  icon={
+                    canPromptTwin3d ? (
+                      <Sparkles className="size-3.5" />
+                    ) : (
+                      <BoxIcon className="size-3.5" />
+                    )
+                  }
+                  label={canPromptTwin3d ? '生成 3D 展厅' : '3D 空间'}
                 />
               </Tooltip>
             ) : null}

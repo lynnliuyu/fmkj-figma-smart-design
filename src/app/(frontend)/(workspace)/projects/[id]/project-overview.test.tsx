@@ -140,8 +140,14 @@ function buildSampleScene() {
 describe('Issue #619 项目总览页极简三块布局（overview-summary & ProjectOverview）', () => {
   let dom: ReturnType<typeof fx.createDomHarness>
 
-  beforeEach(() => (dom = fx.createDomHarness()))
-  afterEach(() => dom.unmountAsync())
+  beforeEach(() => {
+    fx.stubBrowserApis('animate')
+    dom = fx.createDomHarness()
+  })
+  afterEach(async () => {
+    await dom.unmountAsync()
+    vi.restoreAllMocks()
+  })
 
   it('sanitizeOverviewSheetUrl 仅放行本项目安全底图并拦截跨项目 mcp-floor-* 私图与非法协议', () => {
     const ownMcp = `/api/media/file/mcp-floor-${PID}-plan.png`
@@ -393,5 +399,56 @@ describe('Issue #619 项目总览页极简三块布局（overview-summary & Proj
     const gift = quoteSummary('p-gift', '赠品项目', quoteRows('g1|0元赠品面板|#1|#0|false'))
     expect(gift).toMatchObject({ totalDisplay: '¥0.00', pendingPriceCount: 0 })
     expect(gift?.previewItems[0]?.subtotalDisplay).toBe('¥0.00')
+  })
+
+  it('Issue #758：已有底图与点位但未生成 3D 时，「3D 空间视图」分段展示轻提示小点并强化 10 秒视频空态说明', async () => {
+    const readyFor3d = overviewOf({ pointMap: buildSampleScene(), twin3d: null })
+    await dom.renderAsync(
+      <ProjectOverview
+        data={baseProjectData}
+        summary={readyFor3d}
+        form={{ id: PID, name: baseProjectData.displayName }}
+        readOnly={false}
+        twin3dEnabled
+      />,
+    )
+    expect(dom.slot('overview-3d-ready-dot')).toBeTruthy()
+    await dom.clickAsync(dom.qa('[data-slot="overview-stage-mode-switcher"] [role="radio"]')[1]!)
+    fx.expectTexts(
+      dom.slot('overview-3d-empty')?.textContent,
+      '自动继承当前 12 个 2D 点位与户型|录 10 秒 3D 视频给业主看|去生成 3D 视图',
+    )
+  })
+
+  it('Issue #758：已生成 3D 的楼层与空白项目均不展示「3D 空间视图」轻提示小点', async () => {
+    const with1f3d = overviewOf({
+      pointMap: buildSampleScene(),
+      twin3d: { version: 2, defaultSheetId: s0.id, sheets: { [s0.id]: sampleShell } },
+    })
+    await dom.renderAsync(
+      <ProjectOverview
+        data={baseProjectData}
+        summary={with1f3d}
+        twinPayloadsBySheetId={{ [s0.id]: sampleTwinPayload }}
+        form={{ id: PID, name: baseProjectData.displayName }}
+        readOnly={false}
+        twin3dEnabled
+      />,
+    )
+    expect(dom.slot('overview-3d-ready-dot')).toBeNull()
+  })
+
+  it('Issue #758：无底图空白项目不展示「3D 空间视图」轻提示小点', async () => {
+    const blank = overviewOf({ projectId: 'p-blank', projectName: '空白项目' })
+    await dom.renderAsync(
+      <ProjectOverview
+        data={makeProjectData({ id: 'p-blank', displayName: '空白项目' })}
+        summary={blank}
+        form={{ id: 'p-blank', name: '空白项目' }}
+        readOnly={false}
+        twin3dEnabled
+      />,
+    )
+    expect(dom.slot('overview-3d-ready-dot')).toBeNull()
   })
 })

@@ -58,6 +58,9 @@ export function OverviewVisualBoard({
   const hasAnyTwin3d =
     summary.twin3d.readyFloors > 0 || Object.keys(twinPayloadsBySheetId).length > 0
   const effectiveMode: OverviewStageMode = summary.twin3d.enabled ? mode : '2d'
+  const canHighlight3dUpgrade = Boolean(
+    summary.twin3d.enabled && !activeTwinPayload && activeFloor?.url && activeFloor.pointCount > 0,
+  )
 
   const { resetForReload } = frameless
   useEffect(() => {
@@ -90,7 +93,19 @@ export function OverviewVisualBoard({
                   onChange={(next) => setMode(next === '3d' ? '3d' : '2d')}
                 >
                   <SegmentedControlItem value="2d" label="2D 平面与点位" />
-                  <SegmentedControlItem value="3d" label="3D 空间视图" />
+                  <SegmentedControlItem
+                    value="3d"
+                    label="3D 空间视图"
+                    icon={
+                      canHighlight3dUpgrade ? (
+                        <span
+                          data-slot="overview-3d-ready-dot"
+                          aria-hidden="true"
+                          className="size-1.5 rounded-full bg-primary"
+                        />
+                      ) : undefined
+                    }
+                  />
                 </SegmentedControl>
               </div>
             ) : (
@@ -250,9 +265,11 @@ export function OverviewVisualBoard({
                 : '当前项目尚未生成 3D 视图'}
             </p>
             <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
-              {activeFloor
-                ? '一键基于户型底图重建可交互 3D 白模空间，实时预览灯光氛围与智能点位。'
-                : '上传户型底图后，即可一键生成可交互 3D 智控空间供方案演示。'}
+              {activeFloor && activeFloor.pointCount > 0
+                ? `自动继承当前 ${activeFloor.pointCount} 个 2D 点位与户型，一键生成可交互 3D 展厅，支持录 10 秒 3D 视频给业主看。`
+                : activeFloor
+                  ? '自动继承当前户型底图，一键生成可交互 3D 展厅，支持实时预览灯光氛围与录 10 秒 3D 视频给业主看。'
+                  : '上传户型底图并布点后，可自动继承 2D 点位一键生成可交互 3D 展厅，支持录 10 秒 3D 视频给业主看。'}
             </p>
             <div className="mt-6">
               <Button
