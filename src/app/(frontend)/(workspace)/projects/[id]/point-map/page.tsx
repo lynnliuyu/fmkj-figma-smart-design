@@ -9,6 +9,7 @@ import { getFloorplanSmartPointsCost } from '@/lib/point-map-smart-vision-core'
 import { parseDefaults } from '@/lib/point-map-items'
 import { isPointScope, type PointScope } from '@/lib/point-scopes'
 import { normalizeScene, type StoredScene } from '@/lib/point-scene'
+import { hasAnyTwin3dShell } from '@/lib/twin3d-store'
 import { getDwgSettings } from '@/plugins/dwg-converter'
 import { getPluginFlags } from '@/plugins/state'
 
@@ -45,6 +46,7 @@ export default async function PointMapPage({
         select: {
           pointMap: true,
           defaultProducts: true,
+          twin3d: true,
           updatedAt: true,
         },
       })
@@ -102,6 +104,7 @@ export default async function PointMapPage({
           action: sp.action === 'standardize' ? 'standardize' : null,
         }}
         readOnly={readOnly}
+        hasTwin3d={hasAnyTwin3dShell(scene.twin3d)}
         plugins={{
           smartSelect: flags['smart-select'],
           dwg: flags['dwg-import'] && Boolean(getDwgSettings(payload.config)),

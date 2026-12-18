@@ -26,6 +26,7 @@ import type { ShowToastFn } from '@astryxdesign/core/Toast'
 import type { SheetBackdropMeta, SheetBackdropMode } from '@/lib/floorplan-backdrop'
 import type { BoardSnapshot, Draft } from './editor-model'
 import { deviceTpl, draftKey } from './editor-model'
+import { PointMapTwin3dNudgeBanner } from './twin3d-nudge-banner'
 
 type Props = {
   doc: BoardDoc
@@ -86,6 +87,9 @@ type Props = {
   snap: BoardSnapshot
   dwgEnabled: boolean
   aiCopilot: boolean
+  canPromptTwin3d?: boolean
+  twin3dBusy?: boolean
+  onLaunchTwin3d?: () => void
   onTriggerUpload?: () => void
 }
 
@@ -148,6 +152,9 @@ export function PointMapCanvasPane({
   snap,
   dwgEnabled,
   aiCopilot,
+  canPromptTwin3d = false,
+  twin3dBusy = false,
+  onLaunchTwin3d,
   onTriggerUpload,
 }: Props) {
   const [originalBannerDismissed, setOriginalBannerDismissed] = useState(false)
@@ -396,6 +403,15 @@ export function PointMapCanvasPane({
                 </div>
               </button>
             </div>
+          ) : null}
+          {onLaunchTwin3d ? (
+            <PointMapTwin3dNudgeBanner
+              projectId={projectId}
+              pointCount={snap.points.length}
+              visible={Boolean(canPromptTwin3d && !isOriginalReferenceView)}
+              disabled={twin3dBusy}
+              onLaunchTwin3d={onLaunchTwin3d}
+            />
           ) : null}
         </div>
       </div>

@@ -33,6 +33,7 @@ import { deviceTypeLabel } from '@/lib/device-types'
 import { FLOORPLAN_STANDARDIZE_DEFAULT_COST } from '@/lib/floorplan-backdrop'
 import { FLOORPLAN_SMART_POINTS_DEFAULT_COST } from '@/lib/point-map-smart-vision-core'
 import { type ProjectDefaults } from '@/lib/point-map-items'
+import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import { inferScopeFromTitle, inPointScope, type PointScope } from '@/lib/point-scopes'
 import { type StoredScene } from '@/lib/point-scene'
 import { sceneDimensionsFromPixels } from '@/lib/sheet-spec'
@@ -80,6 +81,8 @@ type PointMapEditorProps = {
   quotes?: ProjectQuoteSummary[]
   initialFocus?: InitialFocus
   readOnly: boolean
+  /** 项目是否已生成任意楼层 3D 白模壳 */
+  hasTwin3d?: boolean
   plugins: PointMapPlugins
   /** 「AI 对话侧栏（高级）」插件是否开启：决定 AI 精装彩平弹窗是否可用 */
   aiCopilot?: boolean
@@ -111,6 +114,7 @@ function PointMapEditorInner({
   quotes = [],
   initialFocus,
   readOnly,
+  hasTwin3d = false,
   plugins,
   aiCopilot = false,
   standardizeCost = FLOORPLAN_STANDARDIZE_DEFAULT_COST,
@@ -179,6 +183,20 @@ function PointMapEditorInner({
     [snap.points, scope],
   )
   const missingSheets = useMemo(() => snap.sheets.filter((s) => s.missing).length, [snap.sheets])
+  const hasRealFloorplan = useMemo(
+    () =>
+      snap.sheets.some(
+        (s) =>
+          !s.missing &&
+          Boolean(s.url) &&
+          s.url !== BLANK_SHEET_URL &&
+          s.fileId !== BLANK_SHEET_FILE_ID,
+      ),
+    [snap.sheets],
+  )
+  const canPromptTwin3d = Boolean(
+    !readOnly && plugins.twin3d && !hasTwin3d && hasRealFloorplan && snap.points.length >= 1,
+  )
 
   // 画布页默认收起左侧导航；离开时恢复
   const chromeRef = useRef({ sidebarCollapsed, setSidebarCollapsed })
@@ -229,7 +247,7 @@ function PointMapEditorInner({
   })
 
   const { fitSheet, sizeRef, viewportRef, activeSheet } = vp
-  const { uploadImage, saveRef, setStandardizeBannerSheet } = session
+  const { uploadImage, saveRef, setStandardizeBannerSheet, openLinkedPage } = session
   const isOriginalReferenceView = Boolean(
     session.activeBackdrop?.standardizedImageUrl &&
     session.activeBackdrop.activeBackdrop === 'original',
@@ -678,6 +696,14 @@ function PointMapEditorInner({
     () => (vp.activeSheet ? snap.sheets.findIndex((s) => s.id === vp.activeSheet!.sheetId) : -1),
     [vp.activeSheet, snap.sheets],
   )
+  const twin3dHref =
+    snap.sheets.length > 1 && vp.activeSheet?.sheetId
+      ? `/projects/${projectId}/twin-3d?sheetId=${encodeURIComponent(vp.activeSheet.sheetId)}`
+      : `/projects/${projectId}/twin-3d`
+  const launchTwin3d = useCallback(
+    () => void openLinkedPage(twin3dHref),
+    [openLinkedPage, twin3dHref],
+  )
 
   return (
     <div
@@ -750,6 +776,8 @@ function PointMapEditorInner({
         exportPng={exportPng}
         exportJson={exportJson}
         plugins={plugins}
+        canPromptTwin3d={canPromptTwin3d}
+        twin3dHref={twin3dHref}
         openLinkedPage={session.openLinkedPage}
         projectId={projectId}
         jsonInput={jsonInput}
@@ -835,6 +863,9 @@ function PointMapEditorInner({
           snap={snap}
           dwgEnabled={dwgEnabled}
           aiCopilot={aiCopilot}
+          canPromptTwin3d={canPromptTwin3d}
+          twin3dBusy={session.saving || session.syncingQuote}
+          onLaunchTwin3d={launchTwin3d}
           onTriggerUpload={onTriggerUpload}
         />
 
