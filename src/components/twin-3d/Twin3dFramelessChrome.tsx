@@ -3,7 +3,7 @@
 import './twin3d-frameless.css'
 
 import { Theme } from '@astryxdesign/core/theme'
-import { ChevronDown, Footprints, Smartphone } from 'lucide-react'
+import { ChevronDown, Footprints, Smartphone, Video } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -472,6 +472,13 @@ function FramelessSolarTimePicker({
   )
 }
 
+export interface Twin3dFramelessRecordAction {
+  disabled?: boolean
+  recording?: boolean
+  unsupportedReason?: string | null
+  onRecord: () => void
+}
+
 export interface Twin3dFramelessStageProps {
   controller: Twin3dFramelessController
   density?: 'fullscreen' | 'card'
@@ -479,6 +486,7 @@ export interface Twin3dFramelessStageProps {
   className?: string
   startSlot?: ReactNode
   endSlot?: ReactNode
+  recordAction?: Twin3dFramelessRecordAction
   showViewSwitch?: boolean
   showFirstPersonTour?: boolean
   toolsMenuOpen?: boolean
@@ -500,6 +508,7 @@ export function Twin3dFramelessStage({
   className,
   startSlot,
   endSlot,
+  recordAction,
   showViewSwitch = false,
   showFirstPersonTour = false,
   toolsMenuOpen = false,
@@ -532,10 +541,16 @@ export function Twin3dFramelessStage({
   const topbarHidden = firstPersonTourActive || hideChromeForRecording
   const rightRailHidden =
     hideRightRail ||
+    toolsMenuOpen ||
     hideChromeForRecording ||
     smartPanelOpen ||
     viewMode === '2d' ||
     firstPersonTourActive
+  const recordDisabled =
+    !ready ||
+    Boolean(recordAction?.disabled) ||
+    Boolean(recordAction?.recording) ||
+    Boolean(recordAction?.unsupportedReason)
 
   return (
     <Theme theme={themes[defaultThemeSlug]} mode={isDarkChrome ? 'dark' : 'light'}>
@@ -646,7 +661,32 @@ export function Twin3dFramelessStage({
             )}
           </fieldset>
 
-          <div className="t3d-topbar-end">{endSlot}</div>
+          <div className="t3d-topbar-end">
+            {recordAction ? (
+              <button
+                type="button"
+                className="t3d-record-btn"
+                data-slot="twin3d-topbar-record-reel"
+                data-action="record-reel"
+                data-recording={recordAction.recording ? 'true' : 'false'}
+                data-unsupported={recordAction.unsupportedReason ? 'true' : 'false'}
+                disabled={recordDisabled}
+                aria-label={
+                  recordAction.unsupportedReason
+                    ? `录视频不可用：${recordAction.unsupportedReason}`
+                    : recordAction.recording
+                      ? '正在录制 10 秒 3D 漫游视频'
+                      : '录制 10 秒 3D 漫游视频'
+                }
+                title={recordAction.unsupportedReason || '录制 10 秒 3D 漫游视频（10s · MP4）'}
+                onClick={recordAction.onRecord}
+              >
+                <Video aria-hidden className="size-3.5" strokeWidth={1.6} />
+                <strong aria-hidden>{recordAction.recording ? '录制中' : '录视频'}</strong>
+              </button>
+            ) : null}
+            {endSlot}
+          </div>
         </header>
 
         <fieldset

@@ -28,6 +28,7 @@ export interface Twin3dWorkspaceToolsMenuProps {
   capturing: boolean
   onCaptureSnapshot: () => void
   recordingReel: boolean
+  reelUnsupportedReason?: string | null
   onRecordReel: () => void
   generating: boolean
   canRegenerate: boolean
@@ -50,6 +51,7 @@ export function Twin3dWorkspaceToolsMenu({
   capturing,
   onCaptureSnapshot,
   recordingReel,
+  reelUnsupportedReason = null,
   onRecordReel,
   generating,
   canRegenerate,
@@ -157,7 +159,8 @@ export function Twin3dWorkspaceToolsMenu({
             type="button"
             role="menuitem"
             data-slot="twin3d-record-reel"
-            disabled={!iframeReady || recordingReel || capturing}
+            disabled={!iframeReady || recordingReel || capturing || Boolean(reelUnsupportedReason)}
+            title={reelUnsupportedReason || undefined}
             onClick={() => {
               onOpenChange(false)
               onRecordReel()
@@ -172,7 +175,9 @@ export function Twin3dWorkspaceToolsMenu({
               )}
               <span>{recordingReel ? '正在录制漫游视频…' : '录制 10 秒漫游视频'}</span>
             </span>
-            <span className="t3d-tools-meta">10s · MP4</span>
+            <span className="t3d-tools-meta">
+              {reelUnsupportedReason ? '暂不支持' : '10s · MP4'}
+            </span>
           </button>
 
           {!readOnly ? (

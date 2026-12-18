@@ -54,6 +54,8 @@ import {
   syncQuoteFromPointMap,
   type PreservedQuoteRow,
 } from '../actions'
+import { analyzeQuotePointDrift } from '../quote-drift'
+import { QuotePointDriftBanner } from '../quote-point-drift-banner'
 import {
   buildQuoteCatalogIndex,
   EditableNumber,
@@ -225,6 +227,19 @@ export function QuoteEditor({
         scope: initialScope,
       }),
     [projectScene, projectDefaults, projectPlatform, products, initial.items, initialScope],
+  )
+  // 实时比对当前编辑态 `quote.items` 与 2D 点位图有效设备点位总数，捕捉未同步、手工改量及待选型缺口
+  const liveDrift = useMemo(
+    () =>
+      analyzeQuotePointDrift({
+        scene: projectScene,
+        defaults: projectDefaults,
+        platform: projectPlatform,
+        products,
+        items: quote.items,
+        scope: currentScope,
+      }),
+    [projectScene, projectDefaults, projectPlatform, products, quote.items, currentScope],
   )
   const autoSyncKey = syncCheck.hasPoints
     ? `${initial.id}|${initialScope}|${syncCheck.pointMapSignature}`
@@ -711,9 +726,22 @@ export function QuoteEditor({
         projectQuotes={projectQuotes}
         ownerShareToken={ownerShareToken}
         copiedOwnerShare={copiedOwnerShare}
-        pendingPoints={pendingPoints}
+        pendingPoints={liveDrift.hasDrift ? 0 : pendingPoints}
         actions={overviewActions}
       />
+
+      {liveDrift.hasDrift ? (
+        <QuotePointDriftBanner
+          report={liveDrift}
+          projectId={project.id}
+          quoteId={quote.id}
+          readOnly={readOnly}
+          syncing={syncing}
+          disabled={saving}
+          onSync={() => syncFromPointMap(currentScope)}
+          onOpenPointMap={() => switchToPointMap()}
+        />
+      ) : null}
 
       <AstryxCard
         padding={0}
@@ -806,16 +834,27 @@ export function QuoteEditor({
           </div>
           {readOnly ? null : (
             <div className="flex flex-wrap items-center gap-2">
-              {project && (syncing || syncCheck.hasPoints) ? (
+              {project && (syncing || liveDrift.hasPoints) ? (
                 <span
                   data-slot="quote-auto-sync-status"
-                  className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+                  className={cn(
+                    'inline-flex items-center gap-1 text-xs',
+                    !syncing && liveDrift.hasDrift
+                      ? 'text-warning font-medium'
+                      : 'text-muted-foreground',
+                  )}
                 >
                   {syncing ? (
                     <>
                       <Loader2 className="size-3 animate-spin" />
                       <span>同步中…</span>
                     </>
+                  ) : liveDrift.hasDrift ? (
+                    <span className="tabular-nums">
+                      {liveDrift.diffCount > 0
+                        ? `与点位图差 ${liveDrift.diffCount} 个`
+                        : '点位明细待同步'}
+                    </span>
                   ) : (
                     <>
                       <Check className="size-3 text-success" />

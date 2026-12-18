@@ -847,6 +847,12 @@ export function Twin3dWorkspace({
         toolsMenuOpen={toolsMenuOpen}
         hideRightRail={pointsDrawerOpen}
         hideChromeForRecording={reel.isRecording}
+        recordAction={{
+          disabled: capturing,
+          recording: reel.isRecording,
+          unsupportedReason: reel.unsupportedReason,
+          onRecord: reel.startRecording,
+        }}
         startSlot={
           <>
             <Link
@@ -888,6 +894,7 @@ export function Twin3dWorkspace({
             capturing={capturing}
             onCaptureSnapshot={() => void handleCaptureSnapshot()}
             recordingReel={reel.isRecording}
+            reelUnsupportedReason={reel.unsupportedReason}
             onRecordReel={reel.startRecording}
             generating={generating}
             canRegenerate={preview.hasSheet}

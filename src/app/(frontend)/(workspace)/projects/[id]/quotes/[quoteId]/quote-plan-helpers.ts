@@ -1,17 +1,8 @@
-import { DEVICE_TYPE_ORDER } from '@/lib/device-types'
-import {
-  fillDefaultProducts,
-  isPointData,
-  parseDefaults,
-  pointDeviceType,
-  summarizePoints,
-  type PointCustomData,
-} from '@/lib/point-map-items'
 import { analyzeScene, normalizeScene, type StoredScene } from '@/lib/point-scene'
-import { inPointScope, type PointScope } from '@/lib/point-scopes'
+import type { PointScope } from '@/lib/point-scopes'
 import { buildQuoteFloorGroups, type QuoteFloorGroup, type QuoteLineRef } from '@/lib/quote-areas'
-import { requiresManualQuotePrice } from '@/lib/quotes'
 
+import { analyzeQuotePointDrift } from '../quote-drift'
 import type { PreservedQuoteRow } from '../sync-merge'
 import type { ProductOption, QuoteEditorLine } from './quote-items-table'
 
@@ -95,97 +86,18 @@ export function evaluateQuotePointMapSync({
   items: QuoteEditorLine[]
   scope: PointScope
 }): QuotePointMapSyncCheck {
-  const rawElements = (scene?.elements ?? []) as {
-    isDeleted?: boolean
-    customData?: PointCustomData
-  }[]
-  const allLivePoints = rawElements
-    .filter((el) => !el?.isDeleted && isPointData(el?.customData))
-    .map((el) => el.customData!)
-
-  if (allLivePoints.length === 0) {
-    return { hasPoints: false, needsSync: false, pointMapSignature: '' }
-  }
-
-  const byId = new Map(products.map((p) => [p.id, p]))
-  const scoped = allLivePoints.filter((cd) => inPointScope(pointDeviceType(cd, byId), scope))
-  const resolvedDefaults = fillDefaultProducts(parseDefaults(defaults), products, platform)
-  const summary = summarizePoints(scoped, byId, resolvedDefaults)
-  const entries = [...summary.products.entries()]
-    .map(([id, row]) => ({ p: byId.get(id)!, row }))
-    .filter((entry) => Boolean(entry.p))
-    .sort(
-      (a, b) =>
-        DEVICE_TYPE_ORDER.indexOf(a.p.deviceType ?? a.row.deviceType) -
-        DEVICE_TYPE_ORDER.indexOf(b.p.deviceType ?? b.row.deviceType),
-    )
-
-  const pointMapSignature = entries
-    .map(({ p, row }) => `${p.id}:${p.deviceType ?? row.deviceType}:${row.count}`)
-    .join('|')
-
-  const byProductId = new Map<string, QuoteEditorLine>()
-  const unmatchedByType = new Map<string, QuoteEditorLine | null>()
-  const currentNonManual: QuoteEditorLine[] = []
-
-  for (const row of items) {
-    const pid = row.product
-    if (pid && requiresManualQuotePrice(byId.get(pid))) continue
-    currentNonManual.push(row)
-    if (pid && !byProductId.has(pid)) byProductId.set(pid, row)
-    const type = row.deviceType ?? (pid ? byId.get(pid)?.deviceType : null)
-    if (type && (!pid || !summary.products.has(pid))) {
-      unmatchedByType.set(type, unmatchedByType.has(type) ? null : row)
-    }
-  }
-
-  const unmatchedProductsPerType = new Map<string, number>()
-  for (const [id, row] of summary.products) {
-    if (byProductId.has(id)) continue
-    unmatchedProductsPerType.set(
-      row.deviceType,
-      (unmatchedProductsPerType.get(row.deviceType) ?? 0) + 1,
-    )
-  }
-
-  const consumed = new Set<QuoteEditorLine>()
-  let needsSync = false
-
-  for (const { p, row } of entries) {
-    const keep =
-      byProductId.get(p.id) ??
-      (unmatchedProductsPerType.get(row.deviceType) === 1
-        ? unmatchedByType.get(row.deviceType)
-        : null)
-    if (!keep) {
-      needsSync = true
-      break
-    }
-    consumed.add(keep)
-    if (keep.quantity !== row.count) {
-      needsSync = true
-      break
-    }
-  }
-
-  if (!needsSync) {
-    // 仅当未匹配行明确不属于当前同步范围（例如切到「不含灯具」后仍残留灯具）才需要同步；
-    // 属于当前范围的手工目录增项（如通过「+ 添加产品」加入的普通目录商品）原样保留，绝不触发误删。
-    for (const row of currentNonManual) {
-      if (consumed.has(row)) continue
-      const rowType =
-        row.deviceType ?? (row.product ? (byId.get(row.product)?.deviceType ?? null) : null)
-      if (rowType && !inPointScope(rowType, scope)) {
-        needsSync = true
-        break
-      }
-    }
-  }
-
+  const report = analyzeQuotePointDrift({
+    scene,
+    defaults,
+    platform,
+    products,
+    items,
+    scope,
+  })
   return {
-    hasPoints: true,
-    needsSync,
-    pointMapSignature,
+    hasPoints: report.hasPoints,
+    needsSync: report.needsSync,
+    pointMapSignature: report.pointMapSignature,
   }
 }
 

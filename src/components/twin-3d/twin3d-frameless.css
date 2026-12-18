@@ -147,7 +147,8 @@
 .t3d-tab-btn,
 .t3d-select-btn,
 .t3d-weather-btn,
-.t3d-tour-btn {
+.t3d-tour-btn,
+.t3d-record-btn {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -261,7 +262,8 @@
 
 .t3d-select-btn,
 .t3d-weather-btn,
-.t3d-tour-btn {
+.t3d-tour-btn,
+.t3d-record-btn {
   color: var(--color-text-primary);
 }
 
@@ -276,11 +278,12 @@
 .t3d-select-btn > svg:first-of-type,
 .t3d-weather-btn > svg,
 .t3d-tour-btn > svg,
+.t3d-record-btn > svg,
 .t3d-rail-trigger > svg:first-of-type {
   color: var(--color-icon-accent);
 }
 
-:is(.t3d-select-btn, .t3d-weather-btn, .t3d-tour-btn, .t3d-rail-trigger) strong {
+:is(.t3d-select-btn, .t3d-weather-btn, .t3d-tour-btn, .t3d-record-btn, .t3d-rail-trigger) strong {
   font-weight: 500;
   letter-spacing: 0.02em;
 }
@@ -306,8 +309,14 @@
 .t3d-select-btn:is(:hover, [aria-expanded='true']) strong,
 .t3d-weather-btn:hover strong,
 .t3d-tour-btn:is(:hover, [aria-pressed='true']),
+.t3d-record-btn:not(:disabled):is(:hover, [data-recording='true']),
 .t3d-rail-trigger:is(:hover, [aria-expanded='true'], [aria-pressed='true']) strong {
   color: var(--color-text-accent);
+}
+
+.t3d-record-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .t3d-weather-btn > svg {
@@ -354,6 +363,7 @@
     [data-smart-panel-open='true'],
     [data-view-mode='2d'],
     [data-first-person-tour='true'],
+    [data-tools-open='true'],
     [data-drawer-open='true']
   )
   .t3d-right-rail {

@@ -14,6 +14,21 @@ import type {
 
 export const REEL_DEFAULT_DURATION_SEC = 10
 const REEL_SAFETY_TIMEOUT_EXTRA_MS = 8_000
+export const REEL_UNSUPPORTED_FALLBACK_MESSAGE =
+  '当前浏览器暂不支持本地视频录制，建议使用 Eevee 桌面客户端或新版 Chrome / Edge'
+
+/** 探测真实浏览器是否支持离屏画布视频录制；SSR 与非浏览器测试环境返回 null（交由运行时回传判定）。 */
+export function getBrowserReelUnsupportedReason(): string | null {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return null
+  const ua = navigator.userAgent ?? ''
+  if (!ua || /HappyDOM|jsdom/i.test(ua)) return null
+  const hasMediaRecorder = typeof window.MediaRecorder !== 'undefined'
+  const hasCaptureStream =
+    typeof HTMLCanvasElement !== 'undefined' &&
+    typeof HTMLCanvasElement.prototype.captureStream === 'function'
+  if (!hasMediaRecorder || !hasCaptureStream) return REEL_UNSUPPORTED_FALLBACK_MESSAGE
+  return null
+}
 
 export interface WorkspaceReelProgressState {
   requestId: string
@@ -65,10 +80,16 @@ export function useWorkspaceReelRecorder(opts: {
   showToast: (toast: { body: string; type?: 'info' | 'error' }) => void
 }) {
   const [recording, setRecording] = useState<WorkspaceReelProgressState | null>(null)
+  const [unsupportedReason, setUnsupportedReason] = useState<string | null>(null)
   const activeReqIdRef = useRef<string | null>(null)
   const safetyTimerRef = useRef<number | null>(null)
   const latestRef = useRef(opts)
   latestRef.current = opts
+
+  useEffect(() => {
+    const reason = getBrowserReelUnsupportedReason()
+    if (reason) setUnsupportedReason(reason)
+  }, [])
 
   const clearSafetyTimer = useCallback(() => {
     if (safetyTimerRef.current !== null) {
@@ -93,6 +114,10 @@ export function useWorkspaceReelRecorder(opts: {
   const startRecording = useCallback(() => {
     if (activeReqIdRef.current) return
     const cur = latestRef.current
+    if (unsupportedReason) {
+      cur.showToast({ body: unsupportedReason, type: 'error' })
+      return
+    }
     cur.onBeforeStart()
     const reqId = cur.hostRef.current?.startReelRecording?.({
       durationSec: REEL_DEFAULT_DURATION_SEC,
@@ -123,7 +148,7 @@ export function useWorkspaceReelRecorder(opts: {
       },
       REEL_DEFAULT_DURATION_SEC * 1000 + REEL_SAFETY_TIMEOUT_EXTRA_MS,
     )
-  }, [clearRecordingState, clearSafetyTimer])
+  }, [clearRecordingState, clearSafetyTimer, unsupportedReason])
 
   const handleReelProgress = useCallback((msg: Twin3dOutboundReelProgress) => {
     if (activeReqIdRef.current !== msg.requestId) return
@@ -153,6 +178,12 @@ export function useWorkspaceReelRecorder(opts: {
     (msg: Twin3dOutboundReelError) => {
       if (activeReqIdRef.current !== msg.requestId) return
       clearRecordingState()
+      if (msg.code === 'unsupported') {
+        const reason = msg.error || REEL_UNSUPPORTED_FALLBACK_MESSAGE
+        setUnsupportedReason(reason)
+        latestRef.current.showToast({ body: reason, type: 'error' })
+        return
+      }
       if (msg.code !== 'cancelled') {
         latestRef.current.showToast({
           body: msg.error || '录制 3D 漫游视频失败，请稍后重试',
@@ -189,6 +220,7 @@ export function useWorkspaceReelRecorder(opts: {
   return {
     recording,
     isRecording: recording !== null,
+    unsupportedReason,
     startRecording,
     cancelRecording,
     handleReelProgress,
