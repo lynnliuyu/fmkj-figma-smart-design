@@ -1,3 +1,4 @@
+import type { ScaleSource } from '@/board/core/scale'
 import { relId } from '@/lib/access'
 import { resolveFinalQuote } from '@/lib/deliverables'
 import { coverageOverrides } from '@/lib/device-coverage'
@@ -11,6 +12,7 @@ import {
   type StoredScene,
 } from '@/lib/point-scene'
 import { projectDisplayName } from '@/lib/project-name'
+import { calibrateTwin3dShellOnRead } from '@/lib/twin3d-scale-guard'
 import {
   isFinNum,
   isNonNegNum,
@@ -218,22 +220,34 @@ export function buildEeveeProjectTwinPayload(opts: {
     redactForShare: redact,
     fallbackBackdropSizes,
   })
-  const baseShell = resolvedFloor.shell
-  if (!baseShell) return null
+  const rawBaseShell = resolvedFloor.shell
+  if (!rawBaseShell) return null
 
   const requestedId = typeof opts.sheetId === 'string' ? opts.sheetId.trim() : ''
   const targetSheet =
     (resolvedFloor.sheetId ? sheets.find((s) => s.id === resolvedFloor.sheetId) : null) ??
     (requestedId ? (sheets.find((s) => s.id === requestedId) ?? null) : primarySheet)
 
+  const rawSheetEl = targetSheet ? elById.get(targetSheet.elementId) : undefined
+  const rawScaleSource = rawSheetEl?.customData?.scaleSource
+  const sheetScaleSource: ScaleSource | null =
+    rawScaleSource === 'manual' ? 'manual' : rawScaleSource === 'auto' ? 'auto' : null
+  const calibrated = calibrateTwin3dShellOnRead(rawBaseShell, {
+    scaleSource: sheetScaleSource,
+  })
+  const baseShell = calibrated.shell
+
   let sheetPayload: EeveeSheetPayload | null = null
   if (targetSheet) {
-    const rawSheetEl = elById.get(targetSheet.elementId)
     const rawMmPerUnit = rawSheetEl?.customData?.mmPerUnit
-    const mmPerUnit =
+    const rawValidMmPerUnit =
       typeof rawMmPerUnit === 'number' && Number.isFinite(rawMmPerUnit) && rawMmPerUnit > 0
         ? rawMmPerUnit
         : null
+    const mmPerUnit =
+      rawValidMmPerUnit !== null && calibrated.adjusted && !baseShell.backdrop2d?.wallBoundsPx
+        ? Math.round(rawValidMmPerUnit * calibrated.multiplier * 1000) / 1000
+        : rawValidMmPerUnit
     const safeUrl = safePublicImageUrl(targetSheet.url)
     const cb = targetSheet.contentBox
     const validContentBox =

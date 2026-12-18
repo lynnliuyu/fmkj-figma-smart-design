@@ -767,9 +767,9 @@ describe('twin3d-credits & twin3d-vision', () => {
     warnSpy.mockRestore()
   })
 
-  it('Issue #669 / #691: 主模型挂起满 170s 时由独立 attemptAbortCtrl 硬切棒到 gpt-6.3-astra 并给足约 150s 剩余预算', async () => {
+  it('Issue #669 / #691 / #754: 主模型挂起满 100s 时由独立 attemptAbortCtrl 硬切棒到 gpt-6.3-astra 并给足约 220s 剩余预算', async () => {
     expect(TWIN3D_VISION_TIMEOUT_MS).toBe(320_000)
-    expect(TWIN3D_VISION_PRIMARY_TIMEOUT_MS).toBe(170_000)
+    expect(TWIN3D_VISION_PRIMARY_TIMEOUT_MS).toBe(100_000)
     expect(TWIN3D_VISION_MIN_FALLBACK_BUDGET_MS).toBe(20_000)
 
     const inspected = inspectProjectFloorplan(makeRealFloorplanScene())
@@ -803,7 +803,7 @@ describe('twin3d-credits & twin3d-vision', () => {
 
       const task = extractBase(inspected.sheet!, { models: twoCandidates })
 
-      await vi.advanceTimersByTimeAsync(169_999)
+      await vi.advanceTimersByTimeAsync(99_999)
       expect(callVisionMock).toHaveBeenCalledTimes(1)
       expect(primarySignal?.aborted).toBe(false)
 
@@ -815,20 +815,20 @@ describe('twin3d-credits & twin3d-vision', () => {
       expect(callVisionMock).toHaveBeenCalledTimes(2)
       expect(callVisionMock.mock.calls[0]?.[0]).toMatchObject({
         models: [twoCandidates[0]],
-        timeoutMs: 170_000,
+        timeoutMs: 100_000,
         maxTokens: 32_768,
         maxAttempts: 1,
       })
       expect(callVisionMock.mock.calls[1]?.[0]).toMatchObject({
         models: [twoCandidates[1]],
-        timeoutMs: 150_000,
+        timeoutMs: 220_000,
         maxTokens: 32_768,
         maxAttempts: 1,
       })
       expect(res.modelId).toBe('gpt-6.3-astra')
       expect(res.usedFallback).toBe(true)
       expect(res.attempts).toEqual([
-        { modelId: 'gemini-4-neon', durationMs: 170_000, ok: false },
+        { modelId: 'gemini-4-neon', durationMs: 100_000, ok: false },
         { modelId: 'gpt-6.3-astra', durationMs: 6_200, ok: true },
       ])
       expect(res.shell.walls).toHaveLength(4)
@@ -838,7 +838,7 @@ describe('twin3d-credits & twin3d-vision', () => {
         attempt: 1,
         totalCandidates: 2,
         modelId: 'gemini-4-neon',
-        durationMs: 170_000,
+        durationMs: 100_000,
         primaryTimedOut: true,
         willFallback: true,
       })
@@ -846,7 +846,7 @@ describe('twin3d-credits & twin3d-vision', () => {
         fromModelId: 'gemini-4-neon',
         toModelId: 'gpt-6.3-astra',
         attempt: 2,
-        remainingMs: 150_000,
+        remainingMs: 220_000,
         usedFallback: true,
       })
       expect(infoSpy).toHaveBeenCalledWith(
@@ -856,7 +856,7 @@ describe('twin3d-credits & twin3d-vision', () => {
           durationMs: 6_200,
           usedFallback: true,
           attempts: [
-            { modelId: 'gemini-4-neon', durationMs: 170_000, ok: false },
+            { modelId: 'gemini-4-neon', durationMs: 100_000, ok: false },
             { modelId: 'gpt-6.3-astra', durationMs: 6_200, ok: true },
           ],
         }),
