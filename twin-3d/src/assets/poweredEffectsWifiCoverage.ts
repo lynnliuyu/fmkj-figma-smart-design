@@ -28,11 +28,11 @@ const signalRanges: Record<WifiDeviceKind, { min: number; max: number; fallback:
 };
 
 export const WIFI_PANEL_HALF_ANGLE = THREE.MathUtils.degToRad(89);
-export const WIFI_WAVE_EMIT_PERIOD_SEC = 2.5;
+export const WIFI_WAVE_EMIT_PERIOD_SEC = 4.0;
 export const WIFI_WAVE_RING_COUNT = 3;
 export const WIFI_WAVE_CYCLE_SEC = WIFI_WAVE_EMIT_PERIOD_SEC * WIFI_WAVE_RING_COUNT;
-export const WIFI_LED_BREATH_PERIOD_SEC = 5.0;
-export const WIFI_FIELD_BREATH_PERIOD_SEC = 7.5;
+export const WIFI_LED_BREATH_PERIOD_SEC = 8.0;
+export const WIFI_FIELD_BREATH_PERIOD_SEC = 12.0;
 
 const WIFI_WAVE_CYCLE_HZ = 1 / WIFI_WAVE_CYCLE_SEC;
 const WIFI_WAVE_EMIT_HZ = 1 / WIFI_WAVE_EMIT_PERIOD_SEC;
