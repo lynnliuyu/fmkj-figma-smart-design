@@ -2,10 +2,20 @@ import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import {
+  buildAreaElements,
+  buildPointElements,
+  buildSheetElements,
+  compactScene,
+  markerFile,
+} from '@/lib/point-scene'
+
 const listMocks = vi.hoisted(() => ({
   user: { id: 'u-1', name: '测试设计师' },
   quotesFindArgs: null as Record<string, unknown> | null,
   quotesDocs: [] as Array<Record<string, unknown>>,
+  projectPointMap: null as unknown,
+  catalog: [] as Array<Record<string, unknown>>,
 }))
 
 vi.mock('next/link', () => ({
@@ -41,9 +51,31 @@ vi.mock('./client-feedback-list', () => ({
   ClientFeedbackList: () => null,
 }))
 
+vi.mock('@/lib/cached-data', () => ({
+  getCatalog: vi.fn(async () => listMocks.catalog),
+}))
+
+vi.mock('./quote-point-drift-banner', () => ({
+  QuotePointDriftBanner: ({
+    report,
+    readOnly,
+  }: {
+    report: { pointCount: number; quoteDeviceCount: number; diffCount: number; needsSync: boolean }
+    readOnly?: boolean
+  }) =>
+    React.createElement(
+      'aside',
+      {
+        'data-slot': 'quote-point-drift-banner',
+        'data-readonly': readOnly ? 'true' : 'false',
+      },
+      `2D 点位 ${report.pointCount} 个 · 报价单 ${report.quoteDeviceCount} 个（差 ${report.diffCount} 个）${report.needsSync && !readOnly ? ' · 一键同步点位' : ''}`,
+    ),
+}))
+
 vi.mock('@/lib/payload', () => ({
   getPayloadClient: vi.fn(async () => ({
-    findByID: vi.fn(async ({ collection }: { collection: string }) => {
+    findByID: vi.fn(async ({ collection, id }: { collection: string; id?: string }) => {
       if (collection === 'projects') {
         return {
           id: 'p-quotes-list',
@@ -54,7 +86,11 @@ vi.mock('@/lib/payload', () => ({
           pointCount: 4,
           updatedAt: '2026-12-12T03:00:00.000Z',
           finalQuote: null,
+          ...(listMocks.projectPointMap ? { pointMap: listMocks.projectPointMap } : {}),
         }
+      }
+      if (collection === 'quotes' && id) {
+        return listMocks.quotesDocs.find((d) => String(d.id) === String(id)) ?? null
       }
       return null
     }),
@@ -81,6 +117,8 @@ import ProjectQuotesPage from './page'
 
 beforeEach(() => {
   listMocks.quotesFindArgs = null
+  listMocks.projectPointMap = null
+  listMocks.catalog = []
   listMocks.quotesDocs = [
     {
       id: 'q-blank',
@@ -171,5 +209,132 @@ describe('ProjectQuotesPage (/projects/[id]/quotes) 报价列表金额展示 (#4
 
     expect(giftRow).toContain('¥0.00')
     expect(giftRow).not.toContain('>—<')
+  })
+
+  it('Issue #755：当项目 2D 点位图与主报价设备总数存在真实差额时，列表页顶部展示差额提醒与一键同步入口；同步一致后自动消失', async () => {
+    const sheet = buildSheetElements({
+      index: 0,
+      name: '一层',
+      fileId: 'sh-f1',
+      sheetId: 'sh-1',
+      width: 1200,
+      height: 800,
+    })
+    const sx = sheet[0]!.x
+    const sy = sheet[0]!.y
+    const area = buildAreaElements({
+      name: '客厅',
+      areaType: 'living',
+      x: sx + 80,
+      y: sy + 80,
+      width: 600,
+      height: 400,
+    })
+    const points = [
+      ...Array.from({ length: 6 }, (_, i) =>
+        buildPointElements({
+          deviceType: 'downlight',
+          cx: sx + 120 + i * 50,
+          cy: sy + 180,
+          code: `L${i + 1}`,
+          productId: 'prod-dl',
+        }),
+      ).flat(),
+      ...Array.from({ length: 4 }, (_, i) =>
+        buildPointElements({
+          deviceType: 'switch-2',
+          cx: sx + 120 + i * 50,
+          cy: sy + 280,
+          code: `K${i + 1}`,
+          productId: 'prod-sw2',
+        }),
+      ).flat(),
+    ]
+    listMocks.projectPointMap = compactScene([...sheet, ...area, ...points], {
+      'sh-f1': { id: 'sh-f1', dataURL: '/demo-plans/gy-1f-light.png', mimeType: 'image/png' },
+      'mk2-downlight': markerFile('downlight'),
+      'mk2-switch-2': markerFile('switch-2'),
+    })
+    listMocks.catalog = [
+      {
+        id: 'prod-dl',
+        name: '易来深防眩筒灯',
+        sku: 'DL-1',
+        price: 129,
+        status: 'active',
+        deviceType: 'downlight',
+        platforms: ['米家'],
+        brand: { name: '易来' },
+        image: null,
+      },
+      {
+        id: 'prod-sw2',
+        name: '领普双开开关',
+        sku: 'SW-2',
+        price: 169,
+        status: 'active',
+        deviceType: 'switch-2',
+        platforms: ['米家'],
+        brand: { name: '领普' },
+        image: null,
+      },
+    ]
+
+    // 1. 报价单少算 4 个设备（2D 10 个 vs 报价 6 个）→ 顶部展示醒目提示条与一键同步按钮 + 列表行差额标签
+    listMocks.quotesDocs = [
+      {
+        id: 'q-drift',
+        title: '全屋智能家居报价',
+        status: 'draft',
+        total: 1000,
+        productTotal: 1000,
+        feeTotal: 0,
+        discount: 0,
+        items: [
+          { id: 'i-1', product: 'prod-dl', deviceType: 'downlight', name: '筒灯', quantity: 4 },
+          { id: 'i-2', product: 'prod-sw2', deviceType: 'switch-2', name: '双开', quantity: 2 },
+        ],
+        fees: [],
+        updatedAt: '2026-12-18T03:00:00.000Z',
+      },
+    ]
+    const driftedHtml = renderToStaticMarkup(
+      await ProjectQuotesPage({
+        params: Promise.resolve({ id: 'p-quotes-list' }),
+        searchParams: Promise.resolve({}),
+      }),
+    )
+    expect(driftedHtml).toContain('data-slot="quote-point-drift-banner"')
+    expect(driftedHtml).toContain('2D 点位 10 个 · 报价单 6 个（差 4 个）')
+    expect(driftedHtml).toContain('一键同步点位')
+    expect(driftedHtml).toContain('与点位图差 4 个')
+
+    // 2. 同步完成后（报价单补齐为 10 个）→ 提示条与差额标签自动消失
+    listMocks.quotesDocs = [
+      {
+        id: 'q-synced',
+        title: '全屋智能家居报价',
+        status: 'draft',
+        total: 1450,
+        productTotal: 1450,
+        feeTotal: 0,
+        discount: 0,
+        items: [
+          { id: 'i-1', product: 'prod-dl', deviceType: 'downlight', name: '筒灯', quantity: 6 },
+          { id: 'i-2', product: 'prod-sw2', deviceType: 'switch-2', name: '双开', quantity: 4 },
+        ],
+        fees: [],
+        updatedAt: '2026-12-18T03:05:00.000Z',
+      },
+    ]
+    const syncedHtml = renderToStaticMarkup(
+      await ProjectQuotesPage({
+        params: Promise.resolve({ id: 'p-quotes-list' }),
+        searchParams: Promise.resolve({}),
+      }),
+    )
+    expect(syncedHtml).not.toContain('data-slot="quote-point-drift-banner"')
+    expect(syncedHtml).not.toContain('与点位图差')
+    expect(syncedHtml).toContain('共 10 件')
   })
 })

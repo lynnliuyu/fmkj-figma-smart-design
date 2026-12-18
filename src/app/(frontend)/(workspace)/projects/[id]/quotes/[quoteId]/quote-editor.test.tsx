@@ -642,4 +642,52 @@ describe('Issue #564：点位图铺满画布默认产品图、自动同步可选
     ) as { product: string; price: number }[]
     expect(stashed.find((r) => r.product === 'prod-dl')?.price).toBe(43.25)
   })
+
+  it('Issue #755：报价编辑页实时捕捉点位数量差额，顶部展示「2D 点位 X 个 · 报价单 Y 个（差 Z 个）」+「一键同步点位」，点击先保存手工改价再同步且不破坏改价', async () => {
+    quoteMocks.saveQuote.mockResolvedValueOnce({ ok: true, total: 500 })
+    const scene = makeTestScene({ downlightCount: 3, portrait: false })
+    // 初始已锁定/只读或初始同步，先以 3 个筒灯完全同步渲染，再模拟用户删掉或只读滞后场景
+    await renderSceneEditor(
+      {
+        id: 'q-755-drift',
+        items: [
+          lineFrom(prodSw, 'k-sw', 'r-sw', { price: 150, quantity: 1 }),
+          lineFrom(prodDl, 'k-dl', 'r-dl', { price: 129, quantity: 2 }),
+          lineFrom(prodLs, 'k-ls', 'r-ls', { unit: '套', quantity: 1 }),
+        ],
+      },
+      scene,
+    )
+
+    // 2D 共 5 个点位（1 双开 + 3 筒灯 + 1 灯带），当前报价 4 个 → 顶部立即展示差额提醒条与「一键同步点位」
+    const banner = dom.slot('quote-point-drift-banner')
+    expect(banner).not.toBeNull()
+    expect(dom.slotText('quote-drift-headline')).toContain('2D 点位 5 个 · 报价单 4 个（差 1 个）')
+    expect(banner?.textContent).toContain('筒灯少 1 个')
+    expect(dom.slotText('quote-auto-sync-status')).toContain('与点位图差 1 个')
+
+    // 修改双开单价为 ¥142 后点击「一键同步点位」→ 先保存 ¥142 再调用同步，且传入 preservedRows 保护改价
+    const swPriceInput = dom.q<HTMLInputElement>('input[aria-label="客厅 领普双开开关 单价"]')
+    expect(swPriceInput).not.toBeNull()
+    await setInputValue(swPriceInput!, '142', { blur: true })
+    quoteMocks.syncQuoteFromPointMap.mockClear()
+
+    const syncBtn = dom.slot<HTMLButtonElement>('quote-drift-sync-button')
+    expect(syncBtn?.textContent).toContain('一键同步点位')
+    await dom.clickAsync(syncBtn, 3)
+
+    expect(quoteMocks.saveQuote).toHaveBeenCalledWith(
+      'q-755-drift',
+      expect.objectContaining({
+        items: expect.arrayContaining([
+          expect.objectContaining({ product: 'prod-sw', price: 142 }),
+        ]),
+      }),
+    )
+    expect(quoteMocks.syncQuoteFromPointMap).toHaveBeenCalledWith(
+      'q-755-drift',
+      'all',
+      expect.arrayContaining([expect.objectContaining({ product: 'prod-sw', price: 142 })]),
+    )
+  })
 })

@@ -227,5 +227,65 @@ describe('Issue #750 · 客户端 3D「一键录制 10 秒漫游视频」菜单�
         body: expect.stringContaining('暂不支持本地视频录制'),
       }),
     )
+    // 不支持录制后，顶栏「录视频」与「更多」菜单项状态保持一致，均优雅禁用并附带可读提示
+    const topbarRec = dom.slot<HTMLButtonElement>('twin3d-topbar-record-reel')
+    expect(topbarRec?.disabled).toBe(true)
+    expect(topbarRec?.getAttribute('data-unsupported')).toBe('true')
+    expect(topbarRec?.title).toContain('暂不支持本地视频录制')
+    dom.clickSlot('twin3d-tools-menu-trigger')
+    const menuRec = dom.slot<HTMLButtonElement>('twin3d-record-reel')
+    expect(menuRec?.disabled).toBe(true)
+    expect(menuRec?.textContent).toContain('暂不支持')
+  })
+
+  it('Issue #755：无框顶栏右侧直出「录视频」按钮（位于「··· 更多」左侧），一键直录且展开「更多」时自动隐让「全屋 智控」零重叠', () => {
+    dom.renderSync(
+      <Twin3dWorkspace
+        {...makeTwin3dWorkspaceProps({
+          projectId: 'proj-reel-755',
+          projectName: '云境顶栏录屏',
+          initialPayload: SAMPLE_SHELL,
+          sheetPreview: makeSheetPreview({
+            sheetName: '一层',
+            imageUrl: '/demo-plans/gy-1f-light.png',
+          }),
+        })}
+      />,
+    )
+
+    // 1. 顶栏右侧 .t3d-topbar-end 内直出无框「录视频」按钮，且紧邻「更多」按钮左侧
+    const endSlot = dom.q('.t3d-topbar-end')!
+    const topbarRecBtn = dom.slot<HTMLButtonElement>('twin3d-topbar-record-reel')!
+    const moreBtn = dom.slot<HTMLButtonElement>('twin3d-tools-menu-trigger')!
+    expect(endSlot.contains(topbarRecBtn)).toBe(true)
+    expect(endSlot.contains(moreBtn)).toBe(true)
+    expect(topbarRecBtn.textContent).toBe('录视频')
+    expect(topbarRecBtn.compareDocumentPosition(moreBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+
+    // 2. 展开「更多」下拉菜单时，「全屋 智控」右侧栏自动隐让（零重叠）；收起后恢复显示
+    expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('false')
+    dom.click(moreBtn)
+    expect(dom.q('.t3d-stage')?.getAttribute('data-tools-open')).toBe('true')
+    expect(dom.slot('twin3d-tools-menu')).not.toBeNull()
+    expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('true')
+    expect(dom.slot('twin3d-right-rail')?.getAttribute('aria-hidden')).toBe('true')
+    dom.click(moreBtn)
+    expect(dom.slot('twin3d-tools-menu')).toBeNull()
+    expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('false')
+
+    // 3. 直接点击顶栏「录视频」一键触发 10s 录制：隐让整条顶栏与右侧栏，仅留底部进度胶囊
+    dom.click(topbarRecBtn)
+    expect(startReelRecordingMock).toHaveBeenCalledWith({ durationSec: 10, fps: 30 })
+    expect(dom.q('.t3d-stage')?.getAttribute('data-reel-recording')).toBe('true')
+    expect(dom.slot('twin3d-frameless-topbar')?.getAttribute('aria-hidden')).toBe('true')
+    expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('true')
+    expect(dom.slot('twin3d-reel-progress-pill')).not.toBeNull()
+
+    // 取消后恢复顶栏「录视频」与「全屋 智控」
+    dom.clickSlot('twin3d-reel-cancel-button')
+    expect(dom.slot('twin3d-frameless-topbar')?.getAttribute('aria-hidden')).toBeNull()
+    expect(dom.slot('twin3d-right-rail')?.getAttribute('data-hidden')).toBe('false')
   })
 })

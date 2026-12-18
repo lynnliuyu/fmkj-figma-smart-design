@@ -6,7 +6,10 @@ import { EmptyState } from '@/components/empty-state'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { relId } from '@/lib/access'
+import { getCatalog } from '@/lib/cached-data'
 import { resolveFinalQuote } from '@/lib/deliverables'
+import type { StoredScene } from '@/lib/point-scene'
+import { inferScopeFromTitle } from '@/lib/point-scopes'
 import { fmtDate } from '@/lib/projects'
 import { formatQuoteTotalDisplay, quoteStatusLabel, quoteStatusVariant } from '@/lib/quotes'
 import { loadProjectFeedback } from '@/lib/services/client-feedback-service'
@@ -14,6 +17,8 @@ import { loadProjectFeedback } from '@/lib/services/client-feedback-service'
 import { getProject, getProjectDeals } from '../project-data'
 import { ClientFeedbackList, type FeedbackItem } from './client-feedback-list'
 import { DeleteQuoteButton, GenerateQuoteForm } from './quote-controls'
+import { analyzeQuotePointDrift, type QuotePointDriftReport } from './quote-drift'
+import { QuotePointDriftBanner } from './quote-point-drift-banner'
 import { SetFinalQuoteButton } from './set-final-button'
 import { quoteShortTitle } from '@/lib/project-name'
 import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
@@ -28,7 +33,7 @@ export default async function ProjectQuotesPage({
 }) {
   const { id } = await params
   const { error } = await searchParams
-  const [{ user, project, readOnly, role }, { quotes, contract }] = await Promise.all([
+  const [{ user, payload, project, readOnly, role }, { quotes, contract }] = await Promise.all([
     getProject(id),
     getProjectDeals(id),
   ])
@@ -53,6 +58,70 @@ export default async function ProjectQuotesPage({
     finalQuoteId: relId(project.finalQuote),
   })
   const finalId = final.quote ? String(final.quote.id) : null
+  const finalLocked =
+    readOnly || (Boolean(finalId) && finalId === contractQuoteId && contract?.status === 'signed')
+
+  // 实时比对项目点位图有效设备点位 vs 当前报价单设备总数，暴露漏算/多算差额并支持一键同步
+  const quoteDriftById = new Map<string, QuotePointDriftReport>()
+  let finalDrift: QuotePointDriftReport | null = null
+  if (quotes.length > 0 && finalId && points > 0) {
+    const projectPointDoc = (await payload
+      .findByID({
+        collection: 'projects',
+        id: pid,
+        depth: 0,
+        user,
+        overrideAccess: false,
+        select: { pointMap: true, defaultProducts: true },
+      })
+      .catch(() => null)) as { pointMap?: unknown; defaultProducts?: unknown } | null
+    if (projectPointDoc?.pointMap) {
+      const [catalog, quoteDocs] = await Promise.all([
+        getCatalog().catch(() => []),
+        Promise.all(
+          quotes.slice(0, 10).map((q) =>
+            payload
+              .findByID({
+                collection: 'quotes',
+                id: String(q.id),
+                depth: 0,
+                user,
+                overrideAccess: false,
+                select: {
+                  title: true,
+                  items: { product: true, deviceType: true, name: true, quantity: true },
+                },
+              })
+              .catch(() => null),
+          ),
+        ),
+      ])
+      for (const doc of quoteDocs) {
+        if (!doc) continue
+        const qid = String(doc.id)
+        const rawItems = Array.isArray(doc.items) ? doc.items : []
+        const items = rawItems.map((row) => ({
+          product: relId(row.product),
+          deviceType: row.deviceType ?? null,
+          name: row.name,
+          quantity: row.quantity,
+        }))
+        quoteDriftById.set(
+          qid,
+          analyzeQuotePointDrift({
+            scene: projectPointDoc.pointMap as Partial<StoredScene>,
+            defaults: projectPointDoc.defaultProducts,
+            platform: project.platform ?? null,
+            products: catalog,
+            items,
+            scope: inferScopeFromTitle(doc.title),
+          }),
+        )
+      }
+      finalDrift = quoteDriftById.get(finalId) ?? null
+    }
+  }
+  const effectivePoints = finalDrift?.hasPoints ? finalDrift.allValidPointCount : points
 
   return (
     <div className={WORKBENCH_PAGE_CLASS}>
@@ -60,7 +129,9 @@ export default async function ProjectQuotesPage({
         <div className="space-y-1">
           <h2 className={WORKBENCH_SECTION_HEADING_CLASS}>报价</h2>
           <p className="text-sm text-muted-foreground">
-            {points ? `已关联点位图 ${points} 个点位` : '未布置点位，可新建空白报价'}
+            {effectivePoints
+              ? `已关联点位图 ${effectivePoints} 个点位`
+              : '未布置点位，可新建空白报价'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -85,6 +156,18 @@ export default async function ProjectQuotesPage({
           <AlertCircle className="size-4 shrink-0" />
           {error}
         </div>
+      ) : null}
+
+      {finalDrift?.hasDrift && final.quote && finalId ? (
+        <QuotePointDriftBanner
+          report={finalDrift}
+          projectId={pid}
+          quoteId={finalId}
+          quoteTitle={
+            quotes.length > 1 ? quoteShortTitle(final.quote.title, project.name) : undefined
+          }
+          readOnly={finalLocked}
+        />
       ) : null}
 
       {feedback.length ? (
@@ -122,6 +205,7 @@ export default async function ProjectQuotesPage({
               const qid = String(q.id)
               const usedByContract = qid === contractQuoteId
               const isFinal = qid === finalId
+              const rowDrift = quoteDriftById.get(qid) ?? null
               return (
                 <li
                   key={qid}
@@ -142,6 +226,19 @@ export default async function ProjectQuotesPage({
                         variant={quoteStatusVariant(q.status)}
                         label={quoteStatusLabel(q.status)}
                       />
+                      {rowDrift ? (
+                        <span className="tabular-nums">共 {rowDrift.quoteDeviceCount} 件</span>
+                      ) : null}
+                      {rowDrift?.hasDrift ? (
+                        <span
+                          data-slot="quote-row-drift-tag"
+                          className="font-medium text-warning tabular-nums"
+                        >
+                          {rowDrift.diffCount > 0
+                            ? `与点位图差 ${rowDrift.diffCount} 个`
+                            : '与点位图品类有差异'}
+                        </span>
+                      ) : null}
                       <span className="tabular-nums">更新于 {fmtDate(q.updatedAt)}</span>
                     </div>
                   </div>
