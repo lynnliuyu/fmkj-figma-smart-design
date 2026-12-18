@@ -315,6 +315,7 @@ export async function generateStyledFloorPlan(opts: {
     buildForm,
     signal: budgetSignal,
     fetchFn: opts.fetchFn,
+    systemResolve4Fn: opts.systemResolve4Fn,
     resolve4Fn: opts.resolve4Fn,
     httpsPostFn: opts.httpsPostFn,
     retryBackoffMs: opts.retryBackoffMs,

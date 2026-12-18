@@ -764,7 +764,69 @@ describe('style-transfer downloadImage 公共 DNS 兜底、SSRF 防护与脱敏 
     })
     expect(reqSpy).toHaveBeenCalledTimes(1)
 
-    // 3. 付费 POST 走公共 DNS 直连且响应超 50MB → 确定性拒绝、严禁二次重发 POST（不误报 503）
+    // 3. 付费 POST 生产主路径（未注入 mock fetchFn）：先校验并固定公网 IPv4，拒绝私网/重绑定 IP 且 0 次建连，遇系统 ENOTFOUND 回退公共 DNS
+    const postSystemOk = vi.fn<PublicDnsResolve4Fn>(async () => ['104.20.23.154'])
+    const postPublicUnused = vi.fn<PublicDnsResolve4Fn>(async () => ['104.20.23.155'])
+    const postHttpsOk = vi.fn<DirectHttpsPostFn>(async ({ ip, url, headers }) => {
+      expect(ip).toBe('104.20.23.154')
+      expect(url.hostname).toBe('api.apikey.fan')
+      expect(headers.Authorization).toBe('Bearer sk-prod-pinned')
+      expect(headers['Content-Type']).toContain('multipart/form-data')
+      return { status: 200, buffer: Buffer.from('{"data":[]}') }
+    })
+    const pinnedPostText = await postStyleEditsWithFallback({
+      url: 'https://api.apikey.fan/v1/images/edits',
+      apiKey: 'sk-prod-pinned',
+      buildForm: () => new FormData(),
+      signal: new AbortController().signal,
+      systemResolve4Fn: postSystemOk,
+      resolve4Fn: postPublicUnused,
+      httpsPostFn: postHttpsOk,
+      retryBackoffMs: 0,
+    })
+    expect(pinnedPostText).toBe('{"data":[]}')
+    expect(postSystemOk).toHaveBeenCalledTimes(1)
+    expect(postPublicUnused).not.toHaveBeenCalled()
+    expect(postHttpsOk).toHaveBeenCalledTimes(1)
+
+    // 付费 POST 主路径系统 DNS 返回私网或混合重绑定 IP → fail-closed 拦截且 0 次调用 HTTPS POST
+    for (const badIps of [['169.254.169.254'], ['104.20.23.154', '127.0.0.1']]) {
+      const postHttpsBlocked = vi.fn<DirectHttpsPostFn>()
+      await expect(
+        postStyleEditsWithFallback({
+          url: 'https://api.apikey.fan/v1/images/edits',
+          apiKey: 'sk-prod-pinned',
+          buildForm: () => new FormData(),
+          signal: new AbortController().signal,
+          systemResolve4Fn: vi.fn(async () => badIps),
+          httpsPostFn: postHttpsBlocked,
+          retryBackoffMs: 0,
+        }),
+      ).rejects.toMatchObject({ name: 'StyleTransferError', kind: 'upstream' })
+      expect(postHttpsBlocked).not.toHaveBeenCalled()
+    }
+
+    // 付费 POST 主路径系统 DNS ENOTFOUND → 自动回退公共 DNS（223.5.5.5/223.6.6.6）校验公网 IPv4 并直连成功
+    const postHttpsFallback = vi.fn<DirectHttpsPostFn>(async ({ ip }) => {
+      expect(ip).toBe('104.20.23.154')
+      return { status: 200, buffer: Buffer.from('{"ok":true}') }
+    })
+    const fallbackPostText = await postStyleEditsWithFallback({
+      url: 'https://api.apikey.fan/v1/images/edits',
+      apiKey: 'sk-prod-pinned',
+      buildForm: () => new FormData(),
+      signal: new AbortController().signal,
+      systemResolve4Fn: vi.fn(async () => {
+        throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' })
+      }),
+      resolve4Fn: vi.fn(async () => ['104.20.23.154']),
+      httpsPostFn: postHttpsFallback,
+      retryBackoffMs: 0,
+    })
+    expect(fallbackPostText).toBe('{"ok":true}')
+    expect(postHttpsFallback).toHaveBeenCalledTimes(1)
+
+    // 4. 付费 POST 走公共 DNS 直连且响应超 50MB → 确定性拒绝、严禁二次重发 POST（不误报 503）
     reqSpy.mockClear()
     mockSyncAbortHttps({ emitStream: true })
     const postErr = await postStyleEditsWithFallback({
@@ -772,8 +834,7 @@ describe('style-transfer downloadImage 公共 DNS 兜底、SSRF 防护与脱敏 
       apiKey: 'sk-test',
       buildForm: () => new FormData(),
       signal: new AbortController().signal,
-      fetchFn: vi.fn<typeof fetch>().mockRejectedValue(makeErrnoFetchError('ENOTFOUND')),
-      resolve4Fn: vi.fn(async () => ['104.20.23.154']),
+      systemResolve4Fn: vi.fn(async () => ['104.20.23.154']),
       httpsPostFn: directHttpsPost,
       retryBackoffMs: 0,
     }).catch((e) => e)

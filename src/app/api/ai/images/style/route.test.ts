@@ -1,4 +1,7 @@
 import { randomBytes } from 'node:crypto'
+import dnsPromises from 'node:dns/promises'
+import { EventEmitter } from 'node:events'
+import https from 'node:https'
 
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -155,33 +158,69 @@ describe('POST /api/ai/images/style 错误分类、全额退款与脱敏日志',
     })
     expect(ledgerCalls.map((c) => c.delta)).toEqual([-STYLE_TRANSFER_COST, STYLE_TRANSFER_COST])
 
-    // 2. 有效图片但上游返回合法 JSON `null` / `[]` / `123` / `{"data":[null]}` → 严格归类为上游 502（绝不逃逸 500）+ 全额退积分
+    // 2. 有效图片走真实生产固定 IPv4 直连链路：上游返回合法 JSON `null` / `[]` / `123` / `{"data":[null]}` → 严格归类为上游 502（绝不逃逸 500）+ 全额退积分
     const validPngBuf = await sharp(randomBytes(64 * 64 * 3), {
       raw: { width: 64, height: 64, channels: 3 },
     })
       .png()
       .toBuffer()
     const validSource = `data:image/png;base64,${validPngBuf.toString('base64')}`
-    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const lookupSpy = vi
+      .spyOn(dnsPromises, 'lookup')
+      .mockResolvedValue([{ address: '104.20.23.154', family: 4 }] as never)
+    const httpsSpy = vi.spyOn(https, 'request')
+    const mockPinnedPostResponse = (statusCode: number, bodyText: string) => {
+      httpsSpy.mockImplementationOnce(((
+        options: Record<string, unknown>,
+        cb?: (res: unknown) => void,
+      ) => {
+        expect(options.host).toBe('104.20.23.154')
+        expect(options.servername).toBe('api.apikey.fan')
+        expect(options.rejectUnauthorized).toBe(true)
+        const req = Object.assign(new EventEmitter(), {
+          end: () => {
+            const res = Object.assign(new EventEmitter(), {
+              statusCode,
+              headers: {},
+              complete: true,
+              destroy: vi.fn(),
+            })
+            cb?.(res)
+            if (statusCode >= 200 && statusCode < 300) {
+              res.emit('data', Buffer.from(bodyText))
+              res.emit('end')
+            }
+          },
+          destroy: vi.fn(),
+        })
+        return req as never
+      }) as never)
+    }
 
     for (const badBody of ['null', '[]', '123', '{"data":[null]}']) {
       ledgerCalls.length = 0
-      fetchSpy.mockResolvedValueOnce(new Response(badBody, { status: 200 }))
+      mockPinnedPostResponse(200, badBody)
       const res = await POST(makeRequest({ sourceImage: validSource, styleId }))
       expect(res.status).toBe(502)
       expect(ledgerCalls.map((c) => c.delta)).toEqual([-STYLE_TRANSFER_COST, STYLE_TRANSFER_COST])
     }
 
-    // 3. 上游返回 307 重定向 → 真实链路拒绝跟随且不重试，归类 502 + 全额退积分
+    // 3. 生产主路径上游返回 307 重定向 → 直连层拒绝跟随且不重试，归类 502 + 全额退积分
     ledgerCalls.length = 0
-    fetchSpy.mockClear()
-    fetchSpy.mockResolvedValueOnce(
-      new Response(null, { status: 307, headers: { location: 'https://evil.example/replay' } }),
-    )
+    httpsSpy.mockClear()
+    mockPinnedPostResponse(307, '')
     const redirRes = await POST(makeRequest({ sourceImage: validSource, styleId }))
     expect(redirRes.status).toBe(502)
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
-    expect(fetchSpy.mock.calls[0]?.[1]).toMatchObject({ redirect: 'manual' })
+    expect(httpsSpy).toHaveBeenCalledTimes(1)
+    expect(ledgerCalls.map((c) => c.delta)).toEqual([-STYLE_TRANSFER_COST, STYLE_TRANSFER_COST])
+
+    // 4. 生产主路径系统 DNS 被重绑定至内网 IP（169.254.169.254）→ 0 次 HTTPS 建连、归类 502 + 全额退积分
+    ledgerCalls.length = 0
+    httpsSpy.mockClear()
+    lookupSpy.mockResolvedValueOnce([{ address: '169.254.169.254', family: 4 }] as never)
+    const rebindRes = await POST(makeRequest({ sourceImage: validSource, styleId }))
+    expect(rebindRes.status).toBe(502)
+    expect(httpsSpy).not.toHaveBeenCalled()
     expect(ledgerCalls.map((c) => c.delta)).toEqual([-STYLE_TRANSFER_COST, STYLE_TRANSFER_COST])
   })
 })

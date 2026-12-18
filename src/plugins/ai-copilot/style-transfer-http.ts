@@ -5,7 +5,7 @@
  * - 统一可中止短退避重试（ECONNRESET / UND_ERR_SOCKET / HTTP 502 / 503 / 504）；
  * - 所有诊断日志严格仅含 stage + 白名单 errno + 数字 HTTP status（0 URL / 密钥 / IP 泄露）。
  */
-import { lookup as dnsLookup, Resolver } from 'node:dns/promises'
+import dnsPromises, { Resolver } from 'node:dns/promises'
 import https from 'node:https'
 import { isIP } from 'node:net'
 
@@ -164,9 +164,9 @@ export async function resolveSystemIpv4ViaDns(
     onAbort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
     signal.addEventListener('abort', onAbort, { once: true })
   })
-  const lookupPromise = dnsLookup(hostname, { family: 4, all: true }).then((entries) =>
-    entries.map((entry) => entry.address),
-  )
+  const lookupPromise = dnsPromises
+    .lookup(hostname, { family: 4, all: true })
+    .then((entries) => entries.map((entry) => entry.address))
   lookupPromise.catch(() => undefined)
   abortPromise.catch(() => undefined)
   try {
@@ -642,11 +642,11 @@ export async function postStyleEditsWithFallback(opts: {
   buildForm: () => FormData
   signal: AbortSignal
   fetchFn?: typeof fetch
+  systemResolve4Fn?: PublicDnsResolve4Fn
   resolve4Fn?: PublicDnsResolve4Fn
   httpsPostFn?: DirectHttpsPostFn
   retryBackoffMs?: number
 }): Promise<string> {
-  const fetchImpl = opts.fetchFn ?? fetch
   const backoffMs = Math.max(0, opts.retryBackoffMs ?? DOWNLOAD_SOCKET_RETRY_BACKOFF_MS)
   const { url, apiKey, buildForm, signal } = opts
 
@@ -655,6 +655,13 @@ export async function postStyleEditsWithFallback(opts: {
   if (!parsed) {
     throw new StyleTransferError('风格化服务目标地址不合法，已拒绝连接', undefined, 'upstream')
   }
+
+  const publicResolve4 = opts.resolve4Fn ?? resolvePublicIpv4ViaDns
+  const systemResolve4 = opts.systemResolve4Fn ?? resolveSystemIpv4ViaDns
+  const httpsPost = opts.httpsPostFn ?? directHttpsPost
+  const useCustomFetch = Boolean(
+    opts.fetchFn && opts.fetchFn !== DEFAULT_GLOBAL_FETCH && !opts.systemResolve4Fn,
+  )
 
   const sleepBackoff = async (stage: 'edits_http' | 'edits_fetch' | 'edits_dns_fallback') => {
     try {
@@ -679,6 +686,143 @@ export async function postStyleEditsWithFallback(opts: {
     return { contentType, body }
   }
 
+  const directPostByResolver = async (
+    resolver: PublicDnsResolve4Fn,
+    origErr?: unknown,
+  ): Promise<string> => {
+    let rawAddresses: string[]
+    try {
+      rawAddresses = await resolver(parsed.hostname, signal)
+    } catch (dnsErr) {
+      if (signal.aborted || dnsErr instanceof StyleTransferError) throw dnsErr
+      if (extractSanitizedErrno(dnsErr)) throw dnsErr
+      throw origErr ?? dnsErr
+    }
+    const publicIps = assertPublicIpv4Records(rawAddresses)
+    const { contentType, body } = await serializeMultipart()
+    const directRes = await httpsPost({
+      ip: publicIps[0]!,
+      url: parsed,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': contentType,
+      },
+      body,
+      signal,
+    })
+    if (directRes.status < 200 || directRes.status >= 300) {
+      throw new StyleTransferError(
+        `风格化服务返回异常（HTTP ${directRes.status}），请稍后重试`,
+        directRes.status,
+        'upstream',
+      )
+    }
+    if (signal.aborted) {
+      throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+    }
+    return directRes.buffer.toString('utf8')
+  }
+
+  let useDnsFallback = false
+  let lastDnsOrigErr: unknown = null
+  let lastDnsOrigErrno: string | undefined
+
+  const handleDirectPostError = async (
+    err: unknown,
+    stage: 'edits_fetch' | 'edits_dns_fallback',
+    attempt: number,
+    canRetry: boolean,
+  ): Promise<'retry'> => {
+    if (signal.aborted) {
+      console.warn('[style-transfer]', {
+        stage,
+        errno: extractSanitizedErrno(err) ?? 'ABORT_ERR',
+        attempt: attempt + 1,
+        aborted: true,
+      })
+      throw new StyleTransferError('风格化请求超时', 504, 'upstream')
+    }
+    const errErrno = extractSanitizedErrno(err)
+    const retryableHttp =
+      err instanceof StyleTransferError &&
+      typeof err.status === 'number' &&
+      TRANSIENT_HTTP_STATUSES.has(err.status)
+    const retryableSocket = Boolean(errErrno && SOCKET_RETRY_ERRNO_CODES.has(errErrno))
+    if (canRetry && (retryableHttp || retryableSocket)) {
+      console.warn('[style-transfer]', {
+        stage: retryableHttp && stage === 'edits_fetch' ? 'edits_http' : stage,
+        ...(errErrno ? { errno: errErrno } : {}),
+        ...(err instanceof StyleTransferError && typeof err.status === 'number'
+          ? { status: err.status }
+          : {}),
+        attempt: attempt + 1,
+        retrying: true,
+      })
+      await sleepBackoff(retryableHttp && stage === 'edits_fetch' ? 'edits_http' : stage)
+      return 'retry'
+    }
+    if (err instanceof StyleTransferError) {
+      console.warn('[style-transfer]', {
+        stage: stage === 'edits_fetch' && typeof err.status === 'number' ? 'edits_http' : stage,
+        ...(typeof err.status === 'number' ? { status: err.status } : {}),
+        attempt: attempt + 1,
+        retrying: false,
+      })
+      throw err
+    }
+    console.warn('[style-transfer]', {
+      stage,
+      errno: errErrno ?? (stage === 'edits_dns_fallback' ? lastDnsOrigErrno : undefined),
+      attempt: attempt + 1,
+      retrying: false,
+    })
+    throw new StyleTransferError('风格化服务暂时不可用，请稍后重试', 503, 'upstream')
+  }
+
+  // 生产主路径：先解析并校验全部公网 IPv4，再直连固定公网 IP 发送 POST（防 DNS 重绑定、禁 3xx 重定向、50MB 上限）
+  if (!useCustomFetch) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const canRetry = attempt === 0 && !signal.aborted
+      if (useDnsFallback) {
+        try {
+          return await directPostByResolver(publicResolve4, lastDnsOrigErr)
+        } catch (dnsErr) {
+          await handleDirectPostError(dnsErr, 'edits_dns_fallback', attempt, canRetry)
+          continue
+        }
+      }
+      try {
+        return await directPostByResolver(systemResolve4)
+      } catch (err) {
+        if (signal.aborted) {
+          await handleDirectPostError(err, 'edits_fetch', attempt, false)
+        }
+        const errno = extractSanitizedErrno(err)
+        if (errno && DNS_FALLBACK_ERRNO_CODES.has(errno)) {
+          useDnsFallback = true
+          lastDnsOrigErr = err
+          lastDnsOrigErrno = errno
+          console.warn('[style-transfer]', {
+            stage: 'edits_dns_fallback',
+            errno,
+            attempt: attempt + 1,
+          })
+          try {
+            return await directPostByResolver(publicResolve4, err)
+          } catch (dnsErr) {
+            await handleDirectPostError(dnsErr, 'edits_dns_fallback', attempt, canRetry)
+            continue
+          }
+        }
+        await handleDirectPostError(err, 'edits_fetch', attempt, canRetry)
+        continue
+      }
+    }
+    throw new StyleTransferError('风格化服务暂时不可用，请稍后重试', 503, 'upstream')
+  }
+
+  // 注入自定义 fetchFn（测试或自定义适配层）：前置 URL 校验 + redirect: 'manual' 禁 3xx + 公共 DNS 兜底
+  const fetchImpl = opts.fetchFn!
   const fetchOnce = async (): Promise<string> => {
     const res = await fetchImpl(url, {
       method: 'POST',
@@ -711,104 +855,13 @@ export async function postStyleEditsWithFallback(opts: {
     return buf.toString('utf8')
   }
 
-  const dnsFallbackOnce = async (origErr: unknown): Promise<string> => {
-    const resolve4 = opts.resolve4Fn ?? resolvePublicIpv4ViaDns
-    const httpsPost = opts.httpsPostFn ?? directHttpsPost
-    let rawAddresses: string[]
-    try {
-      rawAddresses = await resolve4(parsed.hostname, signal)
-    } catch (dnsErr) {
-      if (signal.aborted || dnsErr instanceof StyleTransferError) throw dnsErr
-      if (extractSanitizedErrno(dnsErr)) throw dnsErr
-      throw origErr
-    }
-    const publicIps = assertPublicIpv4Records(rawAddresses)
-    const { contentType, body } = await serializeMultipart()
-    const fallbackRes = await httpsPost({
-      ip: publicIps[0]!,
-      url: parsed,
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': contentType,
-      },
-      body,
-      signal,
-    })
-    if (fallbackRes.status < 200 || fallbackRes.status >= 300) {
-      throw new StyleTransferError(
-        `风格化服务返回异常（HTTP ${fallbackRes.status}），请稍后重试`,
-        fallbackRes.status,
-        'upstream',
-      )
-    }
-    if (signal.aborted) {
-      throw signal.reason ?? new DOMException('Aborted', 'AbortError')
-    }
-    return fallbackRes.buffer.toString('utf8')
-  }
-
-  let useDnsFallback = false
-  let lastDnsOrigErr: unknown = null
-  let lastDnsOrigErrno: string | undefined
-
-  const handleDnsFallbackError = async (
-    dnsErr: unknown,
-    attempt: number,
-    canRetry: boolean,
-  ): Promise<'retry'> => {
-    if (signal.aborted) {
-      console.warn('[style-transfer]', {
-        stage: 'edits_dns_fallback',
-        errno: extractSanitizedErrno(dnsErr) ?? 'ABORT_ERR',
-        attempt: attempt + 1,
-        aborted: true,
-      })
-      throw new StyleTransferError('风格化请求超时', 504, 'upstream')
-    }
-    const dnsErrno = extractSanitizedErrno(dnsErr)
-    const retryableHttp =
-      dnsErr instanceof StyleTransferError &&
-      typeof dnsErr.status === 'number' &&
-      TRANSIENT_HTTP_STATUSES.has(dnsErr.status)
-    const retryableSocket = Boolean(dnsErrno && SOCKET_RETRY_ERRNO_CODES.has(dnsErrno))
-    if (canRetry && (retryableHttp || retryableSocket)) {
-      console.warn('[style-transfer]', {
-        stage: 'edits_dns_fallback',
-        ...(dnsErrno ? { errno: dnsErrno } : {}),
-        ...(dnsErr instanceof StyleTransferError && typeof dnsErr.status === 'number'
-          ? { status: dnsErr.status }
-          : {}),
-        attempt: attempt + 1,
-        retrying: true,
-      })
-      await sleepBackoff('edits_dns_fallback')
-      return 'retry'
-    }
-    if (dnsErr instanceof StyleTransferError) {
-      console.warn('[style-transfer]', {
-        stage: 'edits_dns_fallback',
-        ...(typeof dnsErr.status === 'number' ? { status: dnsErr.status } : {}),
-        attempt: attempt + 1,
-        retrying: false,
-      })
-      throw dnsErr
-    }
-    console.warn('[style-transfer]', {
-      stage: 'edits_dns_fallback',
-      errno: dnsErrno ?? lastDnsOrigErrno,
-      attempt: attempt + 1,
-      retrying: false,
-    })
-    throw new StyleTransferError('风格化服务暂时不可用，请稍后重试', 503, 'upstream')
-  }
-
   for (let attempt = 0; attempt < 2; attempt++) {
     const canRetry = attempt === 0 && !signal.aborted
     if (useDnsFallback) {
       try {
-        return await dnsFallbackOnce(lastDnsOrigErr)
+        return await directPostByResolver(publicResolve4, lastDnsOrigErr)
       } catch (dnsErr) {
-        await handleDnsFallbackError(dnsErr, attempt, canRetry)
+        await handleDirectPostError(dnsErr, 'edits_dns_fallback', attempt, canRetry)
         continue
       }
     }
@@ -816,36 +869,8 @@ export async function postStyleEditsWithFallback(opts: {
       return await fetchOnce()
     } catch (err) {
       if (signal.aborted) {
-        const errno = extractSanitizedErrno(err)
-        console.warn('[style-transfer]', {
-          stage: 'edits_fetch',
-          errno: errno ?? 'ABORT_ERR',
-          attempt: attempt + 1,
-          aborted: true,
-        })
-        throw new StyleTransferError('风格化请求超时', 504, 'upstream')
+        await handleDirectPostError(err, 'edits_fetch', attempt, false)
       }
-
-      if (err instanceof StyleTransferError) {
-        if (canRetry && typeof err.status === 'number' && TRANSIENT_HTTP_STATUSES.has(err.status)) {
-          console.warn('[style-transfer]', {
-            stage: 'edits_http',
-            status: err.status,
-            attempt: attempt + 1,
-            retrying: true,
-          })
-          await sleepBackoff('edits_http')
-          continue
-        }
-        console.warn('[style-transfer]', {
-          stage: 'edits_http',
-          ...(typeof err.status === 'number' ? { status: err.status } : {}),
-          attempt: attempt + 1,
-          retrying: false,
-        })
-        throw err
-      }
-
       const errno = extractSanitizedErrno(err)
       if (errno && DNS_FALLBACK_ERRNO_CODES.has(errno)) {
         useDnsFallback = true
@@ -857,31 +882,14 @@ export async function postStyleEditsWithFallback(opts: {
           attempt: attempt + 1,
         })
         try {
-          return await dnsFallbackOnce(err)
+          return await directPostByResolver(publicResolve4, err)
         } catch (dnsErr) {
-          await handleDnsFallbackError(dnsErr, attempt, canRetry)
+          await handleDirectPostError(dnsErr, 'edits_dns_fallback', attempt, canRetry)
           continue
         }
       }
-
-      if (canRetry && errno && SOCKET_RETRY_ERRNO_CODES.has(errno)) {
-        console.warn('[style-transfer]', {
-          stage: 'edits_fetch',
-          errno,
-          attempt: attempt + 1,
-          retrying: true,
-        })
-        await sleepBackoff('edits_fetch')
-        continue
-      }
-
-      console.warn('[style-transfer]', {
-        stage: 'edits_fetch',
-        ...(errno ? { errno } : {}),
-        attempt: attempt + 1,
-        retrying: false,
-      })
-      throw new StyleTransferError('风格化服务暂时不可用，请稍后重试', 503, 'upstream')
+      await handleDirectPostError(err, 'edits_fetch', attempt, canRetry)
+      continue
     }
   }
 
