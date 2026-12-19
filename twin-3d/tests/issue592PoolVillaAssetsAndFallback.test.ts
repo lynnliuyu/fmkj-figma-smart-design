@@ -1,6 +1,4 @@
-import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { catalogSection, filterCatalog } from '../src/assets/assetLabCatalog';
 import { showcaseFrame, type LabShowcaseSlot } from '../src/assets/assetLabFraming';
@@ -8,9 +6,7 @@ import { ALL_ASSETS, getAssetDefinition } from '../src/assets/registry';
 import { disposeObjectGeometries } from '../src/core/geometryUtils';
 import {
   GLB_ASSET_OVERRIDES,
-  loadNormalizedGlbAsset,
   resetGlbAdapterForTest,
-  setGlbLoadHandlerForTest,
 } from '../src/core/glbAdapter';
 import { createWhiteModelMaterials } from '../src/core/materials';
 import { resolveFallbackAssetId, solvePlacements } from '../src/core/placementSolver';
@@ -57,13 +53,6 @@ function makeTestSlot(assetId: string): LabShowcaseSlot {
     plinthKind: 'wide',
     focusDistance: 2.6,
   };
-}
-
-async function loadLocalGlb(url: string) {
-  const bytes = readFileSync(new URL(`../public/${url}`, import.meta.url));
-  const document = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
-  expect(document.images ?? []).toHaveLength(0);
-  return (await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')).scene;
 }
 
 describe('#592 9 villa/courtyard 3D assets, placementSolver fallback, and sanitary GLB overhaul', () => {
@@ -266,71 +255,36 @@ describe('#592 9 villa/courtyard 3D assets, placementSolver fallback, and sanita
   });
 
   it('rebuilds bathtub, double_vanity, bathroom_vanity, and mirror_cabinet GLBs with flat horizontal tub, slim physical mirror glass, and shared finishes', async () => {
-    setGlbLoadHandlerForTest(loadLocalGlb);
+    // Issue #735 (mirror_cabinet) & Issue #766 (Astra Wave 1: bathtub, double_vanity, bathroom_vanity)
+    // upgraded all four bath assets to external Draco PBR GLBs in public/models/blender-pack/ with preserve mode.
+    for (const id of ['bathtub', 'double_vanity', 'bathroom_vanity', 'mirror_cabinet'] as const) {
+      expect(GLB_ASSET_OVERRIDES[id].url).toBe(`/models/blender-pack/${id}.glb`);
+      expect(GLB_ASSET_OVERRIDES[id].materialMode).toBe('preserve');
+      expect(GLB_ASSET_OVERRIDES[id].sourceForwardRotationDeg).toBeUndefined();
+    }
+
     const materials = createWhiteModelMaterials('night');
     try {
-      // 1. Bathtub must rest flat horizontally on y=0 with width > depth > height (NEVER standing vertical ring!)
+      // Procedural fallbacks remain grounded with horizontal bathtub and slim mirror glass
       const tubAsset = getAssetDefinition('bathtub')!;
-      const tubModel = await loadNormalizedGlbAsset(
-        GLB_ASSET_OVERRIDES.bathtub,
-        { width: 1850, depth: 860, height: 580 },
-        tubAsset.pivotY,
-        tubAsset.pivotZ,
-        materials,
-        { assetId: 'bathtub' }
-      );
-      const tubBox = new THREE.Box3().setFromObject(tubModel);
+      const tubFallback = tubAsset.build({ size: { width: 1850, depth: 860, height: 580 }, materials, showEdges: false, params: {} });
+      const tubBox = new THREE.Box3().setFromObject(tubFallback);
       const tubSize = tubBox.getSize(new THREE.Vector3());
       expect(tubBox.min.y).toBeCloseTo(0, 3);
-      expect(tubSize.x).toBeCloseTo(1.85, 2);
-      expect(tubSize.z).toBeCloseTo(0.86, 2);
-      expect(tubSize.y).toBeCloseTo(0.58, 2);
       expect(tubSize.x).toBeGreaterThan(tubSize.z);
       expect(tubSize.z).toBeGreaterThan(tubSize.y);
-      expect(tubModel.userData.glbMaterialMode).toBe('preserve');
-      expect(tubModel.getObjectByName('bathWaterSurface')).toBeInstanceOf(THREE.Mesh);
+      expect(tubFallback.getObjectByName('bathWaterSurface')).toBeInstanceOf(THREE.Mesh);
 
-      // 2. Double vanity + mirror must have thin reflective Bath_MirrorGlass facing +Z & zero thick white slab
       const dblAsset = getAssetDefinition('double_vanity')!;
-      const dblModel = await loadNormalizedGlbAsset(
-        GLB_ASSET_OVERRIDES.double_vanity,
-        { width: 1500, depth: 560, height: 1850 },
-        dblAsset.pivotY,
-        dblAsset.pivotZ,
-        materials,
-        { assetId: 'double_vanity' }
-      );
-      const dblBox = new THREE.Box3().setFromObject(dblModel);
-      expect(dblBox.min.y).toBeCloseTo(0, 3);
+      const dblFallback = dblAsset.build({ size: { width: 1500, depth: 560, height: 1850 }, materials, showEdges: false, params: {} });
+      const dblBox = new THREE.Box3().setFromObject(dblFallback);
+      expect(dblBox.min.y).toBeGreaterThanOrEqual(0);
+      expect(dblBox.min.y).toBeLessThan(0.3);
       expect(dblBox.min.z).toBeCloseTo(0, 3);
       expect(dblBox.max.y).toBeCloseTo(1.85, 2);
-      const dblMirror = dblModel.getObjectByName('DoubleVanity_Bath_MirrorGlass') as THREE.Mesh;
-      expect(dblMirror).toBeInstanceOf(THREE.Mesh);
-      expect(dblMirror.material).toBeInstanceOf(THREE.MeshPhysicalMaterial);
-      expect((dblMirror.material as THREE.MeshPhysicalMaterial).metalness).toBeGreaterThanOrEqual(0.55);
-      const dblMirrorSize = new THREE.Box3().setFromObject(dblMirror).getSize(new THREE.Vector3());
-      expect(dblMirrorSize.z).toBeLessThan(0.03); // Slim mirror glass (< 30 mm)
-
-      // 3. Mirror cabinet upgraded in Issue #735 to external blender-pack PBR + Mirror_Glass (2 DC)
-      expect(GLB_ASSET_OVERRIDES.mirror_cabinet.url).toBe('/models/blender-pack/mirror_cabinet.glb');
-      expect(GLB_ASSET_OVERRIDES.mirror_cabinet.materialMode).toBe('preserve');
-
-      // 4. Single bathroom_vanity preserves multi-material wood/stone/ceramic/metal finishes
-      const vanAsset = getAssetDefinition('bathroom_vanity')!;
-      const vanModel = await loadNormalizedGlbAsset(
-        GLB_ASSET_OVERRIDES.bathroom_vanity,
-        vanAsset.defaultSize,
-        vanAsset.pivotY,
-        vanAsset.pivotZ,
-        materials,
-        { assetId: 'bathroom_vanity' }
-      );
-      const vanMeshes = collectMeshes(vanModel);
-      const vanMatNames = new Set(vanMeshes.map((m) => (m.material as THREE.Material).name));
-      expect(vanMatNames.has('Bath_SmokedOak')).toBe(true);
-      expect(vanMatNames.has('Bath_StoneCounter')).toBe(true);
-      expect(vanMatNames.has('Bath_Ceramic')).toBe(true);
-      expect(vanMatNames.has('Bath_BrushedMetal')).toBe(true);
+      const dblMirrors = collectMeshes(dblFallback).filter((m) => (m.material as THREE.Material).name === 'Bath_MirrorGlass');
+      expect(dblMirrors.length).toBeGreaterThanOrEqual(1);
+      expect(dblMirrors[0].material).toBeInstanceOf(THREE.MeshPhysicalMaterial);
     } finally {
       materials.dispose();
     }

@@ -60,8 +60,6 @@ const glbCache = new Map<string, Promise<THREE.Group>>();
 const loadedGlbUrlSet = new Set<string>();
 const failedGlbUrlSet = new Set<string>();
 const luxuryDarkSlotCache = new Map<string, THREE.MeshStandardMaterial>();
-const wardrobeFinishes = new Map<string, THREE.MeshStandardMaterial>();
-const sanitaryFinishes = new Map<string, THREE.Material>();
 const preserveMaterialCache = new WeakMap<THREE.Material, Map<string, THREE.Material>>();
 const tunedPreservedMaterialCache = new WeakMap<THREE.Material, Map<GlbMaterialSlot, THREE.Material>>();
 
@@ -77,12 +75,8 @@ const NO_CAST_SHADOW_GLB_IDS = new Set<string>([
 
 const SKIP_PROTO_MERGE_URLS = new Set<string>([
   './models/car_sedan.glb', `${EXTERNAL_BLENDER_PACK_URL_PREFIX}ev_charger_wallbox.glb`,
-  './models/bathtub.glb', './models/wardrobe.glb', './models/wardrobe_l_corner.glb',
-  './models/double_vanity.glb', './models/bathroom_vanity.glb',
   `${EXTERNAL_BLENDER_PACK_URL_PREFIX}coffee_table_rect.glb`,
 ]);
-
-const SANITARY_PRESERVE_IDS = new Set(['bathtub', 'double_vanity', 'bathroom_vanity']);
 
 export function getSharedGlbLoader(): GLTFLoader {
   if (!sharedLoader) {
@@ -239,31 +233,6 @@ function tunePreservedPbrMaterial(sourceMat: THREE.Material, slot: GlbMaterialSl
   return cloned;
 }
 
-function getOrCreateSanitaryFinish(source: THREE.MeshStandardMaterial): THREE.Material {
-  let finish = sanitaryFinishes.get(source.name);
-  if (finish) return finish;
-  if (source.name === 'Bath_MirrorGlass') {
-    finish = new THREE.MeshPhysicalMaterial({
-      name: source.name, color: 0xdce6f0, emissive: 0x58697a, emissiveIntensity: 0.36,
-      metalness: 0.62, roughness: 0.08, clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 1.85,
-    });
-  } else if (source.name === 'Bath_Water') {
-    finish = new THREE.MeshStandardMaterial({
-      name: source.name, color: 0x7ad0df, roughness: 0.08, metalness: 0.08,
-      envMapIntensity: 1.45, transparent: true, opacity: 0.46, depthWrite: false,
-    });
-  } else if (source.name === 'Bath_Ceramic') {
-    finish = new THREE.MeshStandardMaterial({
-      name: source.name, color: 0xf3f0ea, roughness: 0.16, metalness: 0.04, envMapIntensity: 0.78,
-    });
-  } else {
-    finish = source.clone();
-  }
-  finish.userData.glbPreservedMultiMaterial = true;
-  sanitaryFinishes.set(source.name, finish);
-  return finish;
-}
-
 function tuneAutomotiveMaterial(
   rawMat: THREE.Material,
   preserveCacheKey: string,
@@ -283,7 +252,7 @@ function tuneAutomotiveMaterial(
     glowClone.transparent = false;
     glowClone.opacity = 1.0;
     glowClone.depthWrite = true;
-    glowClone.emissiveIntensity = Math.max(glowClone.emissiveIntensity ?? 1.4, 1.4);
+    glowClone.emissiveIntensity = Math.min(Math.max(glowClone.emissiveIntensity ?? 1.4, 1.4), 2.4);
     glowClone.envMapIntensity = Math.max(glowClone.envMapIntensity ?? 0.65, 0.65);
     glowClone.userData.dynamicEmissive = true;
     glowClone.userData.isWarmGlowDiffuser = true;
@@ -379,42 +348,6 @@ export function applyGlbMaterialMode(
   let preservedPbrMeshCount = 0;
   let slotAssignedMeshCount = 0;
   const ownedMaterials: THREE.Material[] = [];
-
-  if (mode === 'preserve' && assetId && SANITARY_PRESERVE_IDS.has(assetId)) {
-    clone.traverse((child) => {
-      if (!(child instanceof THREE.Mesh)) return;
-      const source = child.material;
-      if (source instanceof THREE.MeshStandardMaterial && source.name) child.material = getOrCreateSanitaryFinish(source);
-      const isTransparentOrGlow = source instanceof THREE.MeshStandardMaterial && (source.transparent || source.name === 'Bath_Water' || source.name === 'Bath_WarmLed');
-      child.castShadow = castShadow && !isTransparentOrGlow;
-      child.receiveShadow = !isTransparentOrGlow;
-      preservedPbrMeshCount += 1;
-    });
-    return { preservedPbrMeshCount, slotAssignedMeshCount, mode, ownedMaterials };
-  }
-
-  if (mode === 'preserve' && (assetId === 'wardrobe' || assetId === 'wardrobe_l_corner')) {
-    const mirrored = assetId === 'wardrobe_l_corner' && itemParams?.wingSide === 'left';
-    if (mirrored) clone.scale.x *= -1;
-    clone.traverse((child) => {
-      if (!(child instanceof THREE.Mesh)) return;
-      const source = child.material;
-      if (source instanceof THREE.MeshStandardMaterial && source.name) {
-        let finish = wardrobeFinishes.get(source.name);
-        if (!finish) {
-          finish = source.clone();
-          finish.userData.glbPreservedMultiMaterial = true;
-          wardrobeFinishes.set(source.name, finish);
-        }
-        child.material = finish;
-      }
-      if (mirrored) { child.userData.keepUnmerged = true; child.userData.allowSettledBatch = true; }
-      child.castShadow = castShadow && !source.transparent;
-      child.receiveShadow = !source.transparent;
-      preservedPbrMeshCount += 1;
-    });
-    return { preservedPbrMeshCount, slotAssignedMeshCount, mode, ownedMaterials };
-  }
 
   if (mode === 'preserve') {
     const bodyColorParam = typeof itemParams?.bodyColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(itemParams.bodyColor) ? itemParams.bodyColor : null;
@@ -602,7 +535,10 @@ export async function loadNormalizedGlbAsset(
 
   const clone = (await cached).clone(true);
   const ownedGeometries: THREE.BufferGeometry[] = [];
-  if (options?.assetId === 'sofa_l_shape' && options?.itemParams?.chaiseSide === 'left') {
+  if (
+    (options?.assetId === 'sofa_l_shape' && options?.itemParams?.chaiseSide === 'left') ||
+    (options?.assetId === 'wardrobe_l_corner' && options?.itemParams?.wingSide === 'left')
+  ) {
     mirrorObjectGeometryX(clone, ownedGeometries);
   }
   if (mapping.sourceForwardRotationDeg) {
@@ -852,10 +788,8 @@ export function resetGlbAdapterForTest(): void {
   glbCache.clear();
   loadedGlbUrlSet.clear();
   failedGlbUrlSet.clear();
-  for (const map of [luxuryDarkSlotCache, wardrobeFinishes, sanitaryFinishes]) {
-    for (const mat of map.values()) mat.dispose();
-    map.clear();
-  }
+  for (const mat of luxuryDarkSlotCache.values()) mat.dispose();
+  luxuryDarkSlotCache.clear();
 }
 
 const FINAL_APPLIANCE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
@@ -866,8 +800,6 @@ const FINAL_APPLIANCE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fr
 
 const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
   glbSpec('car_sedan', undefined, true, true, { materialMode: 'preserve', doubleSided: false }),
-  ...(['bathtub', 'bathroom_vanity', 'double_vanity'] as const).map((id) => glbSpec(id, 'ceramic', false, true, { materialMode: 'preserve' })),
-  ...(['wardrobe', 'wardrobe_l_corner'] as const).map((id) => glbSpec(id, undefined, false, true, { materialMode: 'preserve' })),
 ]);
 
 const BLENDER_5_FURNITURE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
@@ -952,6 +884,12 @@ export const BLENDER_PACK_EXTERNAL_GLB_OVERRIDES: Record<string, GlbAssetMapping
   externalBlenderPackGlbSpec('ev_charger_wallbox', true, false),
   externalBlenderPackGlbSpec('wall_boiler', true, false),
   externalBlenderPackGlbSpec('art_pedestal', true, false),
+  // Issue #766: Astra Wave 1 五款卫浴与衣柜展厅级精模（外置按需加载，preserve 完整 PBR+AO+Warm_Glow，+Z 正向，y=0 贴地）
+  externalBlenderPackGlbSpec('bathroom_vanity', false, true),
+  externalBlenderPackGlbSpec('double_vanity', false, true),
+  externalBlenderPackGlbSpec('bathtub', false, true),
+  externalBlenderPackGlbSpec('wardrobe', false, true),
+  externalBlenderPackGlbSpec('wardrobe_l_corner', false, true),
 ]);
 
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {

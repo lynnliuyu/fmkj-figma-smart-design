@@ -24,9 +24,9 @@ All 35 Draco-compressed `.glb` assets added in Issue #439 (expanding `twin-3d/pu
 | `bed_single.glb` | **CC-BY-3.0** | SirOccor & Emmanuel Puybaret — SweetHome3D `blendswap-cc-by/juniorBed` |
 | `sofa_l_shape.glb` | **CC-BY-4.0** | Amazon Berkeley Objects (Stone & Beam) — `ABO:B07B4NW6J9` |
 | `sofa_3seat.glb` | **CC-BY-4.0** | Amazon Berkeley Objects (Rivet) — `ABO:B082QCW3NJ` |
-| `bathtub.glb` | **CC-BY-3.0** | Scopia — SweetHome3D `scopia/islandBath` |
-| `bathroom_vanity.glb` | **CC-BY-3.0** | Ola-Kristian Hoff — SweetHome3D `contributions/bathroom_sink` |
-| `double_vanity.glb` | **CC-BY-3.0** | Scopia — SweetHome3D `scopia/double_vanity` |
+| `bathtub.glb` | **Proprietary / In-house** | Upgraded in Issue #766 (Astra Wave 1 Blender 5.2.3 Cycles OptiX showroom model, moved to `public/models/blender-pack/bathtub.glb`; replaces legacy Scopia `scopia/islandBath`) |
+| `bathroom_vanity.glb` | **Proprietary / In-house** | Upgraded in Issue #766 (Astra Wave 1 Blender 5.2.3 Cycles OptiX showroom model, moved to `public/models/blender-pack/bathroom_vanity.glb`; replaces legacy `contributions/bathroom_sink`) |
+| `double_vanity.glb` | **Proprietary / In-house** | Upgraded in Issue #766 (Astra Wave 1 Blender 5.2.3 Cycles OptiX showroom model, moved to `public/models/blender-pack/double_vanity.glb`; replaces legacy Scopia `scopia/double_vanity`) |
 | `dining_table.glb` | **CC-BY-4.0** | Amazon Berkeley Objects (Rivet) — `ABO:B075YPTG8S` |
 | `dining_table_round.glb` | **CC-BY-4.0** | Amazon Berkeley Objects (Rivet) — `ABO:B075YV7SKC` |
 | `coffee_table_rect.glb` | **CC-BY-4.0** | Amazon Berkeley Objects (Alkove) — `ABO:B07SK9M5T4` |
@@ -38,8 +38,8 @@ All 35 Draco-compressed `.glb` assets added in Issue #439 (expanding `twin-3d/pu
 | `outdoor_table_round.glb` | **CC0-1.0** | Poly Haven — `coffee_table_round_01` |
 | `patio_lounge_chair.glb` | **CC-BY-4.0** | Amazon Berkeley Objects (AmazonBasics) — `ABO:B07YNFQCWM` |
 | `courtyard_tree.glb` | **CC0-1.0 / CC-BY-3.0** | Poly Haven `tree_small_02` / Scopia `ficusTree` |
-| `wardrobe.glb` | **CC-BY-4.0** | Amazon Berkeley Objects (Movian) — `ABO:B07GFFPKFV` |
-| `wardrobe_l_corner.glb` | **CC0-1.0** | Normalized L-corner wardrobe unit built/compressed in Blender 5.2.3 LTS |
+| `wardrobe.glb` | **Proprietary / In-house** | Upgraded in Issue #766 (Astra Wave 1 Blender 5.2.3 Cycles OptiX showroom model, moved to `public/models/blender-pack/wardrobe.glb`; replaces legacy `ABO:B07GFFPKFV`) |
+| `wardrobe_l_corner.glb` | **Proprietary / In-house** | Upgraded in Issue #766 (Astra Wave 1 Blender 5.2.3 Cycles OptiX showroom model, moved to `public/models/blender-pack/wardrobe_l_corner.glb`) |
 | `dressing_table.glb` | **CC-BY-4.0** | Amazon Berkeley Objects (Vida Designs) — `ABO:B079Z9DJSY` |
 | `bed_bench.glb` | **CC-BY-4.0** | Amazon Berkeley Objects (Rivet) — `ABO:B075QDV39B` |
 | `shoe_bench.glb` | **CC-BY-4.0** | Amazon Berkeley Objects (AmazonBasics) — `ABO:B07P652THV` |
