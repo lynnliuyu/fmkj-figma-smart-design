@@ -30,15 +30,20 @@ export type DeliveryDoc = {
     | 'proposal'
     | 'contract'
     | 'construction'
+    | 'cad-dxf'
     | 'wiring'
     | 'procurement'
     | 'survey'
     | 'handover'
     | 'after-sales'
+  /** 文档类型：默认 pdf（通过打印页渲染合并），dxf 为二进制矢量 CAD 图纸（仅 ZIP 打包） */
+  kind?: 'pdf' | 'dxf'
   title: string
   note: string
-  /** 打印页地址；null = 还不能生成（例如没有点位、没有合同） */
+  /** 打印页或下载接口地址；null = 还不能生成（例如没有点位、没有合同） */
   url: string | null
+  /** 可选行内「预览/打开」链接（未提供时默认使用 url） */
+  previewUrl?: string | null
   defaultOn: boolean
 }
 
@@ -132,29 +137,62 @@ export function DeliveryPackage({
 
   async function build(mode: 'zip' | 'pdf') {
     if (!chosen.length || busy) return
-    const results: { doc: DeliveryDoc; pages: PageJpeg[] }[] = []
+    const pdfDocs = chosen.filter((d) => d.kind !== 'dxf')
+    const dxfDocs = chosen.filter((d) => d.kind === 'dxf')
+
+    if (mode === 'pdf' && pdfDocs.length === 0) {
+      showToast({
+        body: '施工 CAD（.dxf）为矢量图纸，不能合并进 PDF，请点击「下载 ZIP」打包获取',
+      })
+      return
+    }
+
+    const activeDocs = mode === 'pdf' ? pdfDocs : chosen
+    const pdfResults: { doc: DeliveryDoc; pages: PageJpeg[] }[] = []
+    const dxfResults: { doc: DeliveryDoc; data: Uint8Array }[] = []
     try {
-      for (const [i, doc] of chosen.entries()) {
-        setProgress({ done: i, total: chosen.length + 1, label: `正在生成「${doc.title}」` })
-        results.push({ doc, pages: await collectDoc(doc.url!, `${doc.key}-${Date.now()}`) })
+      for (const [i, doc] of activeDocs.entries()) {
+        setProgress({ done: i, total: activeDocs.length + 1, label: `正在生成「${doc.title}」` })
+        if (doc.kind === 'dxf') {
+          const res = await fetch(doc.url!, { credentials: 'same-origin' })
+          if (!res.ok) throw new Error(`「${doc.title}」导出失败（HTTP ${res.status}）`)
+          dxfResults.push({ doc, data: new Uint8Array(await res.arrayBuffer()) })
+        } else {
+          pdfResults.push({
+            doc,
+            pages: await collectDoc(doc.url!, `${doc.key}-${Date.now()}`),
+          })
+        }
       }
       // 封面与目录：合并 PDF 时写页码范围，ZIP 时写文件名
-      setProgress({ done: chosen.length, total: chosen.length + 1, label: '正在生成封面与目录' })
+      setProgress({
+        done: activeDocs.length,
+        total: activeDocs.length + 1,
+        label: '正在生成封面与目录',
+      })
       let page = 2
-      setToc(
-        results.map(({ doc, pages }, i) => {
-          const range =
-            pages.length > 1 ? `第 ${page}–${page + pages.length - 1} 页` : `第 ${page} 页`
-          page += pages.length
-          return {
+      const tocRows: { title: string; pages: string }[] = pdfResults.map(({ doc, pages }, i) => {
+        const range =
+          pages.length > 1 ? `第 ${page}–${page + pages.length - 1} 页` : `第 ${page} 页`
+        page += pages.length
+        return {
+          title: doc.title,
+          pages:
+            mode === 'pdf'
+              ? range
+              : `${String(i + 1).padStart(2, '0')}-${doc.title}.pdf · ${pages.length} 页`,
+        }
+      })
+      if (mode === 'zip') {
+        dxfResults.forEach(({ doc }, idx) => {
+          const seq = String(pdfResults.length + idx + 1).padStart(2, '0')
+          tocRows.push({
             title: doc.title,
-            pages:
-              mode === 'pdf'
-                ? range
-                : `${String(i + 1).padStart(2, '0')}-${doc.title}.pdf · ${pages.length} 页`,
-          }
-        }),
-      )
+            pages: `${seq}-强弱电施工图.dxf · 8 图层 UTF-8 CAD`,
+          })
+        })
+      }
+      setToc(tocRows)
       await nextFrame()
       const coverPages = coverRef.current
         ? (await renderPagesToJpegs([coverRef.current])).slice(0, 1)
@@ -162,30 +200,37 @@ export function DeliveryPackage({
       const base = `${projectName}-交付资料包`
       if (mode === 'pdf') {
         downloadBlob(
-          buildPdfFromJpegs([...coverPages, ...results.flatMap((r) => r.pages)]),
+          buildPdfFromJpegs([...coverPages, ...pdfResults.flatMap((r) => r.pages)]),
           `${base}.pdf`,
         )
       } else {
-        const files = [
+        const pdfFiles = [
           ...(coverPages.length ? [{ name: '00-封面与目录.pdf', pages: coverPages }] : []),
-          ...results.map((r, i) => ({
+          ...pdfResults.map((r, i) => ({
             name: `${String(i + 1).padStart(2, '0')}-${r.doc.title}.pdf`,
             pages: r.pages,
           })),
         ]
-        const entries = await Promise.all(
-          files.map(async (f) => ({
+        const pdfEntries = await Promise.all(
+          pdfFiles.map(async (f) => ({
             name: f.name,
             data: new Uint8Array(await buildPdfFromJpegs(f.pages).arrayBuffer()),
           })),
         )
-        downloadBlob(zipFiles(entries), `${base}.zip`)
+        const dxfEntries = dxfResults.map((r, idx) => ({
+          name: `${String(pdfResults.length + idx + 1).padStart(2, '0')}-强弱电施工图.dxf`,
+          data: r.data,
+        }))
+        downloadBlob(zipFiles([...pdfEntries, ...dxfEntries]), `${base}.zip`)
       }
+      const totalExported = pdfResults.length + (mode === 'zip' ? dxfResults.length : 0)
       showToast({
         body:
           mode === 'pdf'
-            ? `已生成交付资料包 PDF（${results.length} 份资料）`
-            : `已生成交付资料包 ZIP（${results.length} 份资料）`,
+            ? dxfDocs.length > 0
+              ? `已生成交付资料包 PDF（${totalExported} 份资料；已自动跳过 .dxf 矢量图纸，如需包含请点「下载 ZIP」）`
+              : `已生成交付资料包 PDF（${totalExported} 份资料）`
+            : `已生成交付资料包 ZIP（${totalExported} 份资料）`,
       })
     } catch (e) {
       showToast({ body: e instanceof Error ? e.message : '生成失败，请稍后重试', type: 'error' })
@@ -301,10 +346,10 @@ export function DeliveryPackage({
                 variant="ghost"
                 size="sm"
                 className="text-muted-foreground"
-                href={d.url}
+                href={d.previewUrl ?? d.url}
                 as={Link}
                 icon={<ExternalLink />}
-                label="预览"
+                label={d.kind === 'dxf' ? '打开 CAD' : '预览'}
               />
             ) : null}
           </li>

@@ -7,6 +7,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileCode2,
   FileJson,
   FilePlus2,
   FileUp,
@@ -210,6 +211,8 @@ type Props = {
   setSelection: Dispatch<SetStateAction<Set<string>>>
   exportPng: () => Promise<unknown>
   exportJson: () => void
+  exportDxf?: () => void
+  openCadPreview?: () => void
   plugins: PointMapPlugins
   canPromptTwin3d?: boolean
   twin3dHref?: string
@@ -270,6 +273,8 @@ export const PointMapToolbar = memo(function PointMapToolbar({
   setSelection,
   exportPng,
   exportJson,
+  exportDxf,
+  openCadPreview,
   plugins,
   canPromptTwin3d = false,
   twin3dHref,
@@ -727,11 +732,12 @@ export const PointMapToolbar = memo(function PointMapToolbar({
           <DropdownMenu
             placement="below"
             alignment="start"
-            menuWidth="13.5rem"
+            menuWidth="15rem"
             renderTrigger={(triggerProps) => (
               <Tooltip content="导出 / 导入" placement="below" focusTrigger="never">
                 <IconButton
                   {...triggerProps}
+                  data-slot="point-map-export-menu-trigger"
                   variant="ghost"
                   className="shrink-0 text-muted-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
                   label="导出 / 导入"
@@ -741,6 +747,27 @@ export const PointMapToolbar = memo(function PointMapToolbar({
               </Tooltip>
             )}
             items={[
+              {
+                id: 'dxf',
+                label: (
+                  <span data-slot="point-map-export-dxf" className="flex items-center gap-2">
+                    <FileCode2 className="size-4" />
+                    导出施工 CAD（.dxf）
+                  </span>
+                ),
+                onClick: () => exportDxf?.(),
+              },
+              {
+                id: 'dxf-preview',
+                label: (
+                  <span data-slot="point-map-preview-dxf" className="flex items-center gap-2">
+                    <Layers className="size-4" />
+                    在线预览施工 CAD 图层
+                  </span>
+                ),
+                onClick: () => openCadPreview?.(),
+              },
+              { type: 'divider' as const },
               {
                 id: 'png',
                 label: (

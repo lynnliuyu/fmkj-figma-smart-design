@@ -17,16 +17,24 @@ import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
 import { IconButton } from '@astryxdesign/core/IconButton'
+import { Selector } from '@astryxdesign/core/Selector'
 import { isSupportedCadFile } from '@/lib/cad-formats'
 import { registerLeaveGuard } from '@/lib/leave-guard'
 import { cn } from '@/lib/utils'
 
-/** CAD 本地 DXF 编辑预览（issue #178）：浏览器本地解析与渲染，不上传，字体/worker 全同源；DWG 暂不启用。 */
+/** CAD 本地 DXF 编辑预览（issue #178 / #770）：浏览器本地解析与渲染，支持加载当前用户授权项目施工 CAD；字体/worker 全同源；DWG 暂不启用。 */
+export type CadProjectOption = {
+  id: string
+  name: string
+  pointCount: number
+}
+
 type ViewerModule = typeof import('@mlightcad/cad-simple-viewer')
 type CadState = {
   status: 'idle' | 'loading' | 'ready' | 'error'
   fileName: string | null
   layers: number | null
+  layerNames: string[]
   dirty: boolean
   error: string | null
 }
@@ -34,10 +42,12 @@ type CadState = {
 const CAD_DATA_BASE = '/cad-data/'
 const SAMPLE_URL = `${CAD_DATA_BASE}samples/demo-plan.dxf`
 const WORKER_URL = '/workers/mtext-renderer-worker.js'
+const NONE_PROJECT = '__none'
 const INITIAL_STATE: CadState = {
   status: 'idle',
   fileName: null,
   layers: null,
+  layerNames: [],
   dirty: false,
   error: null,
 }
@@ -64,12 +74,27 @@ const TOOLBAR_GROUPS = [
   action?: string
 }[])[]
 
-export function CadEditor() {
+export function CadEditor({
+  projects = [],
+  initialProjectId = null,
+}: {
+  projects?: CadProjectOption[]
+  initialProjectId?: string | null
+} = {}) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const modRef = useRef<ViewerModule | null>(null)
   const managerRef = useRef<import('@mlightcad/cad-simple-viewer').AcApDocManager | null>(null)
   const dirtyRef = useRef(false)
+  const autoLoadedProjectRef = useRef(false)
+  const loadSeqRef = useRef(0)
+  const loadAbortRef = useRef<AbortController | null>(null)
+  const [viewerReady, setViewerReady] = useState(false)
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(
+    initialProjectId && projects.some((p) => p.id === initialProjectId)
+      ? initialProjectId
+      : NONE_PROJECT,
+  )
   const [state, setState] = useState<CadState>(INITIAL_STATE)
   const [initError, setInitError] = useState<string | null>(null)
 
@@ -98,29 +123,81 @@ export function CadEditor() {
       // 背景切换失败不影响打开
     }
     let layers: number | null = null
+    let layerNames: string[] = []
     try {
-      layers = manager.curDocument?.layerService?.getLayerSummaries?.().length ?? null
+      const summaries = manager.curDocument?.layerService?.getLayerSummaries?.() ?? []
+      layers = summaries.length
+      layerNames = summaries.map((s) => s.name)
     } catch {
       // 图层服务未就绪时不阻断
     }
     dirtyRef.current = false
-    setState({ status: 'ready', fileName, layers, dirty: false, error: null })
+    setState({ status: 'ready', fileName, layers, layerNames, dirty: false, error: null })
   }, [])
 
   const loadSample = useCallback(async () => {
+    loadAbortRef.current?.abort()
+    const controller = new AbortController()
+    loadAbortRef.current = controller
+    const seq = ++loadSeqRef.current
     try {
-      const res = await fetch(SAMPLE_URL)
+      const res = await fetch(SAMPLE_URL, { signal: controller.signal })
       if (!res.ok) throw new Error(`样例加载失败（HTTP ${res.status}）`)
-      await openBytes('demo-plan.dxf', await res.arrayBuffer())
+      const buf = await res.arrayBuffer()
+      if (seq !== loadSeqRef.current) return
+      setSelectedProjectId(NONE_PROJECT)
+      await openBytes('demo-plan.dxf', buf)
     } catch (e) {
+      if (controller.signal.aborted || seq !== loadSeqRef.current) return
       setLoadError(e)
     }
   }, [openBytes, setLoadError])
+
+  const loadProjectDxf = useCallback(
+    async (projectId: string) => {
+      if (!projectId || projectId === NONE_PROJECT) return
+      loadAbortRef.current?.abort()
+      const controller = new AbortController()
+      loadAbortRef.current = controller
+      const seq = ++loadSeqRef.current
+      setSelectedProjectId(projectId)
+      try {
+        setState((s) => ({ ...s, status: 'loading', error: null }))
+        const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/cad-dxf`, {
+          credentials: 'same-origin',
+          signal: controller.signal,
+        })
+        if (!res.ok) {
+          const err = (await res.json().catch(() => null)) as { error?: string } | null
+          throw new Error(err?.error ?? `项目图纸加载失败（HTTP ${res.status}）`)
+        }
+        const buf = await res.arrayBuffer()
+        if (seq !== loadSeqRef.current) return
+        const match = projects.find((p) => p.id === projectId)
+        const baseName = (match?.name || `project-${projectId}`).replace(/[\\/:*?"<>|]/g, '_')
+        await openBytes(`${baseName}-强弱电施工图.dxf`, buf)
+      } catch (e) {
+        if (controller.signal.aborted || seq !== loadSeqRef.current) return
+        setLoadError(e)
+      }
+    },
+    [openBytes, projects, setLoadError],
+  )
 
   useEffect(() => {
     let cancelled = false
     const host = hostRef.current
     if (!host) return
+    let boundMod: ViewerModule | null = null
+    const onEditCommitted = () => {
+      if (cancelled) return
+      dirtyRef.current = true
+      setState((s) => ({ ...s, dirty: true }))
+    }
+    const onFailedToOpen = (e: { errorMessage?: string }) => {
+      if (cancelled) return
+      setState((s) => ({ ...s, status: 'error', error: e?.errorMessage || '文件解析失败' }))
+    }
     ;(async () => {
       try {
         const mod = await import('@mlightcad/cad-simple-viewer')
@@ -129,6 +206,7 @@ export function CadEditor() {
         mod.AcApI18n.setCurrentLocale('zh')
         mod.acedApplyUiTheme('light', host)
         await mod.AcApDocManager.tryGetInstance()?.destroy()
+        if (cancelled) return
         const manager = mod.AcApDocManager.createInstance({
           container: host,
           autoResize: true,
@@ -138,29 +216,44 @@ export function CadEditor() {
           notificationCenter: false,
         })
         if (!manager) throw new Error('CAD 引擎初始化失败')
+        if (cancelled) {
+          void manager.destroy().catch(() => {})
+          return
+        }
         managerRef.current = manager
         if (process.env.NODE_ENV !== 'production') {
           ;(window as unknown as { __cad?: unknown }).__cad = { manager, module: mod }
         }
         setState((s) => ({ ...s, status: 'idle' }))
-        mod.eventBus.on('session-db-edit-committed', () => {
-          dirtyRef.current = true
-          setState((s) => ({ ...s, dirty: true }))
-        })
-        mod.eventBus.on('failed-to-open-file', (e: { errorMessage?: string }) => {
-          setState((s) => ({ ...s, status: 'error', error: e?.errorMessage || '文件解析失败' }))
-        })
+        setViewerReady(true)
+        boundMod = mod
+        mod.eventBus.on('session-db-edit-committed', onEditCommitted)
+        mod.eventBus.on('failed-to-open-file', onFailedToOpen)
       } catch (e) {
         if (!cancelled) setInitError(e instanceof Error ? e.message : String(e))
       }
     })()
     return () => {
       cancelled = true
+      loadAbortRef.current?.abort()
+      loadAbortRef.current = null
+      loadSeqRef.current += 1
+      setViewerReady(false)
+      if (boundMod) {
+        boundMod.eventBus.off('session-db-edit-committed', onEditCommitted)
+        boundMod.eventBus.off('failed-to-open-file', onFailedToOpen)
+      }
       const manager = managerRef.current
       managerRef.current = null
       if (manager) void manager.destroy().catch(() => {})
     }
   }, [])
+
+  useEffect(() => {
+    if (!viewerReady || !initialProjectId || autoLoadedProjectRef.current) return
+    autoLoadedProjectRef.current = true
+    void loadProjectDxf(initialProjectId)
+  }, [viewerReady, initialProjectId, loadProjectDxf])
 
   useEffect(() => {
     if (!state.dirty) return
@@ -216,6 +309,25 @@ export function CadEditor() {
             onClick={() => fileInputRef.current?.click()}
             data-action="open-file"
           />
+          {projects.length > 0 ? (
+            <div data-slot="cad-project-loader" className="min-w-48">
+              <Selector
+                label="从项目加载"
+                isLabelHidden
+                size="sm"
+                value={selectedProjectId}
+                isDisabled={!viewerReady || state.status === 'loading'}
+                onChange={(v) => void loadProjectDxf(v)}
+                options={[
+                  { value: NONE_PROJECT, label: '从项目加载施工 CAD…' },
+                  ...projects.map((p) => ({
+                    value: p.id,
+                    label: `${p.name}（${p.pointCount} 点位）`,
+                  })),
+                ]}
+              />
+            </div>
+          ) : null}
           <input
             ref={fileInputRef}
             type="file"
@@ -271,6 +383,18 @@ export function CadEditor() {
           <span data-slot="cad-dirty" className={cn(state.dirty && 'text-warning-foreground')}>
             {state.dirty ? '有未保存修改' : '已同步'}
           </span>
+          {state.layerNames.length > 0 ? (
+            <span
+              data-slot="cad-layer-names"
+              className="hidden truncate font-mono text-[11px] opacity-80 xl:inline"
+              title={state.layerNames.join(' · ')}
+            >
+              {state.layerNames
+                .filter((n) => n !== '0')
+                .slice(0, 8)
+                .join(' · ')}
+            </span>
+          ) : null}
           <span className="ml-auto">输入格式：DXF（可编辑）· 输出：DXF 副本</span>
         </div>
 

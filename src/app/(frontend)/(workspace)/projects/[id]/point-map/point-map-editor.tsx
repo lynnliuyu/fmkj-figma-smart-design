@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
 import { useWorkspaceChrome } from '@/components/workspace-chrome'
 import { type CanvasContext } from '@/board/canvas/board-canvas'
-import { download, exportSheetPng } from '@/board/canvas/export'
 import { useViewSettings, type ViewSettingsPatch } from '@/board/canvas/use-view-settings'
 import { fromDeg } from '@/board/core/geometry'
 import { useBoardHistory } from '@/board/core/history'
@@ -13,12 +12,7 @@ import { areasOf, removeObjects, rotateSymbols, sheetAt, sheetsOf } from '@/boar
 import type { BoardFile, BoardTool, Box, SheetObj, SymbolTemplate, Vec } from '@/board/core/types'
 import { toScene } from '@/board/core/viewport'
 import { smartHomePack } from '@/board/packs/smart-home'
-import {
-  analyzeDoc,
-  decodeScene,
-  exportBoardJson,
-  parseBoardJson,
-} from '@/board/packs/smart-home/codec'
+import { analyzeDoc, decodeScene } from '@/board/packs/smart-home/codec'
 import {
   changePointType,
   cloneObjects,
@@ -55,6 +49,7 @@ import { PointMapToolbar } from './editor-toolbar'
 import { PointMapToastViewport, usePointMapToast } from './point-map-toast'
 import { SheetCropper } from './sheet-cropper'
 import { usePointMapAudit } from './use-point-map-audit'
+import { usePointMapIo } from './use-point-map-io'
 import { usePointMapSession } from './use-point-map-session'
 import {
   usePointMapShortcuts,
@@ -562,59 +557,22 @@ function PointMapEditorInner({
 
   /* ---------------- 导入导出与画布事件 ---------------- */
 
-  const exportPng = useCallback(async () => {
-    const sheet = activeSheet
-    if (!sheet) return showToast({ body: '还没有图纸', type: 'error' })
-    const dismissLoading = showToast({ body: '正在生成图片…', isAutoHide: false })
-    try {
-      const { blob, scale } = await exportSheetPng({
-        doc: board.current.current.doc,
-        files: filesRef.current,
-        sheet,
-        pack,
-        view,
-        hidden,
-        project: projectName,
-        productImage,
-        defaults,
-      })
-      download(blob, `${projectName}-${sheet.name}-点位图.png`)
-      showToast({
-        body: scale
-          ? `已导出（${pack.paper} · 1:${scale}，打印选「实际大小」）`
-          : '已导出（图纸未标定，按纸张铺满）',
-      })
-    } catch (error) {
-      showToast({ body: error instanceof Error ? error.message : '导出失败', type: 'error' })
-    } finally {
-      dismissLoading()
-    }
-  }, [activeSheet, board, view, hidden, projectName, showToast, productImage, defaults])
-
-  const exportJson = useCallback(() => {
-    download(
-      new Blob([exportBoardJson(board.current.current.doc, filesRef.current, projectName)], {
-        type: 'application/json',
-      }),
-      `${projectName}-画板.json`,
-    )
-  }, [board, projectName])
-
-  const importJson = useCallback(
-    async (file: File) => {
-      try {
-        const r = parseBoardJson(await file.text())
-        setFiles((f) => ({ ...f, ...r.files }))
-        commit(r.doc)
-        setSelection(new Set())
-        setTimeout(() => fitSheet(sheetsOf(r.doc)[0]?.sheetId ?? null), 60)
-        showToast({ body: '已导入，可按 Ctrl/⌘ + Z 撤销；确认无误后保存' })
-      } catch (error) {
-        showToast({ body: error instanceof Error ? error.message : '导入失败', type: 'error' })
-      }
-    },
-    [commit, fitSheet, showToast],
-  )
+  const io = usePointMapIo({
+    board,
+    filesRef,
+    setFiles,
+    commit,
+    setSelection,
+    fitSheet,
+    activeSheet,
+    view,
+    hidden,
+    projectName,
+    platform,
+    productImage,
+    defaults,
+    showToast,
+  })
 
   const onContextMenu = useCallback(
     ({ hit, scene, local, wrap }: CanvasContext) => {
@@ -736,7 +694,7 @@ function PointMapEditorInner({
         [
           [fileInput, 'image/png,image/jpeg,image/webp', setCropFile],
           [dwgInput, '.dwg', (f: File) => void importDwg(f)],
-          [jsonInput, '.json,.excalidraw,application/json', (f: File) => void importJson(f)],
+          [jsonInput, '.json,.excalidraw,application/json', (f: File) => void io.importJson(f)],
         ] as const
       ).map(([ref, accept, onPick]) => (
         <input
@@ -786,8 +744,10 @@ function PointMapEditorInner({
         scope={scope}
         setScope={setScope}
         setSelection={setSelection}
-        exportPng={exportPng}
-        exportJson={exportJson}
+        exportPng={io.exportPng}
+        exportJson={io.exportJson}
+        exportDxf={io.exportDxf}
+        openCadPreview={io.openCadPreview}
         plugins={plugins}
         canPromptTwin3d={canPromptTwin3d}
         twin3dHref={twin3dHref}
@@ -992,6 +952,9 @@ function PointMapEditorInner({
         setAiStyleOpen={session.setAiStyleOpen}
         aiStyleSource={session.aiStyleSource}
         aiCopilot={aiCopilot}
+        cadPreview={io.cadPreview}
+        onCloseCadPreview={io.closeCadPreview}
+        onDownloadCadDxf={io.downloadPreviewDxf}
       />
     </div>
   )

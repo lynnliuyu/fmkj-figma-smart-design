@@ -261,6 +261,15 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
           },
         ]
       : []),
+    {
+      key: 'cad-dxf',
+      kind: 'dxf',
+      title: '施工 CAD 图纸（.dxf）',
+      note: points ? '8 图层 UTF-8 · 仅 ZIP 附带' : '未布置点位',
+      url: points ? `/api/projects/${pid}/cad-dxf` : null,
+      previewUrl: points ? `/capabilities/cad?project=${encodeURIComponent(pid)}` : null,
+      defaultOn: false,
+    },
     ...(flags['after-sales']
       ? [
           {

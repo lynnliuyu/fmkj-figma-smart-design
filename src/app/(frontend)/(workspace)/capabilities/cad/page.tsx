@@ -1,23 +1,52 @@
 import { PageHeader } from '@/components/page-header'
-import { CadEditor } from '@/components/cad/cad-editor'
+import { CadEditor, type CadProjectOption } from '@/components/cad/cad-editor'
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
 import { redirectToLogin } from '@/lib/login-redirect'
+import { getPayloadClient } from '@/lib/payload'
+import { projectDisplayName } from '@/lib/project-name'
 
 export const metadata = { title: pageTitle('CAD 编辑（预览）') }
 
-/** CAD 编辑预览：独立的本地编辑界面，不接项目点位图流程（issue #178）。 */
-export default async function CadEditorPage() {
+/** CAD 编辑预览：支持打开本地 DXF，也可一键加载当前用户有权限项目的 8 图层施工 CAD（.dxf）。 */
+export default async function CadEditorPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ project?: string }>
+}) {
   const user = await appAuth.getCurrentUser()
   if (!user) return redirectToLogin()
+
+  const sp = await searchParams
+  const payload = await getPayloadClient()
+  const found = await payload
+    .find({
+      collection: 'projects',
+      user,
+      overrideAccess: false,
+      depth: 0,
+      limit: 50,
+      sort: '-updatedAt',
+      where: { status: { not_equals: 'archived' } },
+      select: { name: true, pointCount: true },
+    })
+    .catch(() => null)
+
+  const projects: CadProjectOption[] = (found?.docs ?? []).map((doc) => ({
+    id: String(doc.id),
+    name: projectDisplayName(doc.name),
+    pointCount: doc.pointCount ?? 0,
+  }))
+  const initialProjectId =
+    typeof sp.project === 'string' && sp.project.trim() ? sp.project.trim() : null
 
   return (
     <section className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <PageHeader
         title="CAD 编辑（预览）"
-        description="在浏览器里打开 DXF、查看图层、编辑几何并保存可编辑副本。图纸不上传，也不会外发。"
+        description="在浏览器里打开本地 DXF 或直接加载项目 8 图层施工 CAD 图纸，查看图层、编辑几何并保存可编辑副本。"
       />
-      <CadEditor />
+      <CadEditor projects={projects} initialProjectId={initialProjectId} />
     </section>
   )
 }
