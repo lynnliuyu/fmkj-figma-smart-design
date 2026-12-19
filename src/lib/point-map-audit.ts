@@ -8,8 +8,20 @@
  *   1) `3d_geometry`：存在 3D 白模壳体（墙体/平开门弧线/房间/家具/空调）时，执行精确几何碰撞 + 工程规范双校验；
  *   2) `2d_fallback`：仅有 2D 底图与点位/房间分区时，自动平滑降级为 2D 间距/墙距/规范/回路完整性体检，零报错。
  */
-import { extractValidPointMapPoints } from '@/app/(frontend)/(workspace)/projects/[id]/quotes/quote-drift'
-import { categoryOfType, deviceTypeOf, isDeviceType, isWifiApAlias } from '@/lib/device-types'
+import {
+  AP_COVERAGE_TYPES,
+  ESTIMATED_MM_PER_UNIT,
+  HABITABLE_ROOM_TYPES,
+  mountSurfaceOf,
+  normalizeDeviceType,
+  SOCKET_TYPES,
+  SPOT_DOWNLIGHT_TYPES,
+  SWITCH_TYPES,
+  WALL_BOX_86_TYPES,
+  WEAK_HUB_TYPES,
+} from '@/lib/device-groups'
+import { categoryOfType, deviceTypeOf } from '@/lib/device-types'
+import { iterateValidPointElements, scopeSceneToSheet } from '@/lib/point-filter'
 import {
   buildWallFrame,
   createShellProjector,
@@ -22,40 +34,47 @@ import {
   type WallFrame,
 } from '@/lib/point-map-audit-geometry'
 import { runSpatialConflictRules, type SpatialAuditPoint } from '@/lib/point-map-audit-spatial'
-import { isPointData, type PointCustomData } from '@/lib/point-map-items'
 import {
   analyzeScene,
   areaOutline,
   type AreaInfo,
   type PointInfo,
-  type SceneEl,
   type SheetInfo,
   type StoredScene,
 } from '@/lib/point-scene'
-import { SHEET } from '@/lib/sheet-spec'
 import { pointInPolygonWithMargin } from '@/lib/twin3d-furniture-fit'
 import { polygonAreaMm2 } from '@/lib/twin3d-geometry'
 import { resolveTwin3dShellForSheet } from '@/lib/twin3d-store'
-import type { EeveeProjectTwinPayload, Twin3dShell, Twin3dVec2Mm } from '@/lib/twin3d-types'
+import type {
+  EeveeProjectTwinPayload,
+  Twin3dRoomSpec,
+  Twin3dShell,
+  Twin3dVec2Mm,
+} from '@/lib/twin3d-types'
 
-const ESTIMATED_MM_PER_UNIT = 14_000 / (SHEET.width * (1 - 2 * SHEET.padding))
-const NON_POINT_KINDS = new Set(['sheet', 'sheet-title', 'area', 'area-label', 'label'])
-const SWITCH_TYPES = new Set(['switch-1', 'switch-2', 'switch-3', 'switch-4'])
-const SOCKET_TYPES = new Set(['socket', 'socket-double', 'socket-usb'])
-const AP_TYPES = new Set(['ap-node', 'ceiling-ap', 'ac-router'])
-const INFRA_BOX_TYPES = new Set(['ac-router', 'gateway'])
-const SPOT_DOWNLIGHT_TYPES = new Set(['spotlight', 'downlight'])
-const HABITABLE_ROOM_TYPES = new Set([
-  'living',
-  'dining',
-  'living_dining',
-  'bedroom',
-  'master_bedroom',
-  'study',
-  'kids',
-  'theater',
-  'leisure',
-])
+/** 按 twin3d 对象引用缓存壳体解析结果，避免多楼层场景 O(S²) 重复规范化（Y7）。 */
+const shellResolveCache = new WeakMap<object, Map<string, Twin3dShell | null>>()
+
+function cachedResolveTwin3dShell(
+  twin3d: unknown,
+  opts: {
+    requestedSheetId?: string | null
+    availableSheetIds: readonly string[]
+    primarySheetId?: string | null
+  },
+): Twin3dShell | null {
+  if (!twin3d || typeof twin3d !== 'object') return null
+  const cacheKey = `${opts.requestedSheetId ?? ''}|${opts.primarySheetId ?? ''}|${opts.availableSheetIds.join(',')}`
+  let byKey = shellResolveCache.get(twin3d)
+  if (byKey?.has(cacheKey)) return byKey.get(cacheKey) ?? null
+  const resolved = resolveTwin3dShellForSheet(twin3d, opts).shell
+  if (!byKey) {
+    byKey = new Map()
+    shellResolveCache.set(twin3d, byKey)
+  }
+  byKey.set(cacheKey, resolved)
+  return resolved
+}
 
 export type PointMapAuditSeverity = 'error' | 'warning'
 export type PointMapAuditMode = '3d_geometry' | '2d_fallback'
@@ -93,6 +112,8 @@ export type PointMapAuditFinding = {
 
 export type PointMapAuditReport = {
   mode: PointMapAuditMode
+  /** 本次体检涉及的图纸是否均具备有效比例或 3D 真实毫米壳体（R2） */
+  calibrated: boolean
   validPointCount: number
   findings: PointMapAuditFinding[]
   errorCount: number
@@ -115,24 +136,12 @@ export type FilteredAuditResult = {
   summaryText: string
 }
 
-type AuditPoint = {
-  id: string
-  code: string
-  deviceType: string
-  label: string
+type AuditPoint = SpatialAuditPoint & {
   categorySlug: string | null
-  sheetId: string | null
-  areaId: string | null
-  roomName: string | null
   roomType: string | null
-  cx: number
-  cy: number
+  room3d: Twin3dRoomSpec | null
   rx: number | null
   ry: number | null
-  angle: number
-  xMm: number
-  yMm: number
-  hasCoords: boolean
   customData: Record<string, unknown>
 }
 
@@ -189,35 +198,18 @@ export function filterAuditFindings(
   }
 }
 
-function normalizedDeviceType(cd: PointCustomData): string {
-  if (isDeviceType(cd.deviceType)) return cd.deviceType
-  if (isWifiApAlias(cd.deviceType)) return 'ap-node'
-  return 'other'
-}
-
 function resolveSheetPoints(
   scene: Partial<StoredScene>,
   analyzed: ReturnType<typeof analyzeScene>,
-  validCustomData: PointCustomData[],
   targetSheetId: string | null,
 ) {
-  const rawElements = (scene.elements ?? []) as Array<
-    SceneEl & { customData?: PointCustomData & { kind?: unknown } }
-  >
+  const validEntries = iterateValidPointElements(scene)
   const validIds = new Set<string>()
   const customDataById = new Map<string, Record<string, unknown>>()
-  let matched = 0
-  for (const el of rawElements) {
-    if (!el || typeof el !== 'object' || el.isDeleted) continue
-    if (typeof el.type === 'string' && el.type && el.type !== 'image') continue
-    if (typeof el.customData?.kind === 'string' && NON_POINT_KINDS.has(el.customData.kind)) continue
-    if (!isPointData(el.customData)) continue
-    if (typeof el.id === 'string' && el.id) {
-      if (validIds.has(el.id)) continue
-      validIds.add(el.id)
-      customDataById.set(el.id, (el.customData ?? {}) as Record<string, unknown>)
-    }
-    matched++
+  for (const { id, customData } of validEntries) {
+    if (!id) continue
+    validIds.add(id)
+    customDataById.set(id, customData as Record<string, unknown>)
   }
 
   const seenAnalyzedIds = new Set<string>()
@@ -227,21 +219,10 @@ function resolveSheetPoints(
     seenAnalyzedIds.add(pt.id)
     allValidPoints.push(pt)
   }
-  const primarySheet = analyzed.sheets[0] ?? null
-  const scopedSheet = targetSheetId
-    ? (analyzed.sheets.find((s) => s.id === targetSheetId) ?? null)
-    : null
-  const isPrimaryTarget = !scopedSheet || !primarySheet || scopedSheet.id === primarySheet.id
 
-  const sheets = scopedSheet ? [scopedSheet] : analyzed.sheets
-  const areas = scopedSheet
-    ? analyzed.areas.filter((a) => a.sheetId === scopedSheet.id || (isPrimaryTarget && !a.sheetId))
-    : analyzed.areas
-  const points = scopedSheet
-    ? allValidPoints.filter((p) => p.sheetId === scopedSheet.id || (isPrimaryTarget && !p.sheetId))
-    : allValidPoints
-  const validCount = scopedSheet ? points.length : Math.min(validCustomData.length, matched)
-  return { sheets, areas, points, customDataById, validCount }
+  const scoped = scopeSceneToSheet(analyzed, allValidPoints, targetSheetId)
+  const validCount = scoped.scopedSheet ? scoped.points.length : validEntries.length
+  return { ...scoped, customDataById, validCount }
 }
 
 function runSheetAudit(opts: {
@@ -251,13 +232,17 @@ function runSheetAudit(opts: {
   points: PointInfo[]
   customDataById: Map<string, Record<string, unknown>>
   shell: Twin3dShell | null
-}): { findings: PointMapAuditFinding[]; used3d: boolean } {
+}): { findings: PointMapAuditFinding[]; used3d: boolean; calibrated: boolean } {
   const { sheet, sheetKey, areas, points, customDataById, shell } = opts
-  if (points.length === 0) return { findings: [], used3d: false }
+  if (points.length === 0) return { findings: [], used3d: false, calibrated: true }
 
   const has3dShell = Boolean(shell && Array.isArray(shell.walls) && shell.walls.length > 0)
-  const mmPerUnit =
-    sheet?.mmPerUnit && sheet.mmPerUnit > 0 ? sheet.mmPerUnit : ESTIMATED_MM_PER_UNIT
+  const sheetCalibrated = Boolean(
+    sheet?.mmPerUnit && Number.isFinite(sheet.mmPerUnit) && sheet.mmPerUnit > 0,
+  )
+  const calibrated = has3dShell || sheetCalibrated
+  const allowMillimeterRules = calibrated
+  const mmPerUnit = sheetCalibrated ? sheet!.mmPerUnit! : ESTIMATED_MM_PER_UNIT
   const projector = has3dShell && shell ? createShellProjector(sheet, shell) : null
 
   const areaById = new Map(areas.map((a) => [a.id, a]))
@@ -268,7 +253,7 @@ function runSheetAudit(opts: {
 
   const auditPoints: AuditPoint[] = points.map((pt) => {
     const cd = customDataById.get(pt.id) ?? {}
-    const dt = normalizedDeviceType({ ...cd, deviceType: pt.deviceType })
+    const dt = normalizeDeviceType(pt.deviceType ?? cd.deviceType)
     const label = deviceTypeOf(dt)?.name ?? '智能设备'
     const [xMm, yMm] = projector
       ? pt.rx !== null && pt.ry !== null
@@ -285,10 +270,10 @@ function runSheetAudit(opts: {
     const hasCoords = cd._syntheticNoCoords !== true
     const room3d =
       has3dShell && hasCoords
-        ? rooms3d.find(
+        ? (rooms3d.find(
             (r) => r.polygon.length >= 3 && pointInPolygonWithMargin(xMm, yMm, r.polygon),
-          )
-        : undefined
+          ) ?? null)
+        : null
     return {
       id: pt.id,
       code: pt.code || label,
@@ -299,6 +284,7 @@ function runSheetAudit(opts: {
       areaId,
       roomName: area?.name ?? room3d?.name ?? null,
       roomType: area?.areaType ?? room3d?.type ?? null,
+      room3d,
       cx: Math.round(pt.cx),
       cy: Math.round(pt.cy),
       rx: pt.rx,
@@ -335,17 +321,36 @@ function runSheetAudit(opts: {
       coordsMm: [pt.xMm, pt.yMm],
     })
 
+  // R2：未标定 2D 图纸且无 3D 壳体时给出明确非阻塞提示，跳过全部毫米阈值 error 规则
+  if (!allowMillimeterRules) {
+    pushForPoint(auditPoints[0]!, {
+      id: `uncalibrated-scale:${sheetKey}`,
+      ruleId: 'uncalibrated-scale',
+      category: 'power_infrastructure',
+      severity: 'warning',
+      title: '未标定比例，以下仅作参考',
+      reason:
+        '当前图纸尚未标定比例尺且无 3D 几何壳体，为避免猜测比例导致误差误报，已自动跳过毫米级间距与贴墙阻塞规则，仅保留无尺度施工规范提醒。',
+      suggestion: '点击顶部工具栏「标定比例」量取一段已知门宽或墙长，即可启用完整精准体检。',
+    })
+  }
+
   const wallFrames: WallFrame[] =
     has3dShell && shell
       ? shell.walls.map(buildWallFrame).filter((w): w is WallFrame => w !== null)
       : []
   const wallFrameById = new Map(wallFrames.map((w) => [w.wall.id, w]))
   const furnitureList = has3dShell && shell ? resolveShellFurniture(shell) : []
+  const positionedCurtains = auditPoints.filter(
+    (p) => p.hasCoords && p.deviceType === 'curtain-track',
+  )
 
   /* ---- 规则 1–3：平开门弧线/门后盲区、高柜重叠遮挡、电动窗帘与风管机包梁净空 ---- */
   runSpatialConflictRules({
     auditPoints,
+    positionedCurtains,
     has3dShell,
+    allowMillimeterRules,
     shell,
     mmPerUnit,
     areaById,
@@ -357,9 +362,6 @@ function runSheetAudit(opts: {
   })
 
   /* ---- 规则 4：零火智能开关/中控屏/电动窗帘供电底盒规范提醒、缺强弱电箱基准点 ---- */
-  const positionedCurtains = auditPoints.filter(
-    (p) => p.hasCoords && p.deviceType === 'curtain-track',
-  )
   const switches = auditPoints.filter((p) => SWITCH_TYPES.has(p.deviceType))
   const panels = auditPoints.filter((p) => p.deviceType === 'touch-panel')
   const needsZeroFire = [...panels, ...switches].filter(
@@ -383,24 +385,26 @@ function runSheetAudit(opts: {
     })
   }
 
-  const sockets = auditPoints.filter((p) => p.hasCoords && SOCKET_TYPES.has(p.deviceType))
-  for (const cur of positionedCurtains) {
-    if (!sockets.some((s) => dist2D(cur.xMm, cur.yMm, s.xMm, s.yMm) <= 1200)) {
-      pushForPoint(cur, {
-        id: `power-curtain-outlet:${cur.id}`,
-        ruleId: 'power-curtain-outlet',
-        category: 'power_infrastructure',
-        severity: 'warning',
-        title: `${cur.code} 电动窗帘缺配套供电插座`,
-        reason: `电动窗帘(${cur.code})周边 1.2m 内未布置供电插座，电机需在窗帘盒端头预留 220V 电源。`,
-        suggestion: `在 ${cur.code} 窗帘盒电机侧（距顶 200mm 或窗侧墙）补留 1 个 220V 五孔/三孔插座。`,
-      })
+  if (allowMillimeterRules) {
+    const sockets = auditPoints.filter((p) => p.hasCoords && SOCKET_TYPES.has(p.deviceType))
+    for (const cur of positionedCurtains) {
+      if (!sockets.some((s) => dist2D(cur.xMm, cur.yMm, s.xMm, s.yMm) <= 1200)) {
+        pushForPoint(cur, {
+          id: `power-curtain-outlet:${cur.id}`,
+          ruleId: 'power-curtain-outlet',
+          category: 'power_infrastructure',
+          severity: 'warning',
+          title: `${cur.code} 电动窗帘缺配套供电插座`,
+          reason: `电动窗帘(${cur.code})周边 1.2m 内未布置供电插座，电机需在窗帘盒端头预留 220V 电源。`,
+          suggestion: `在 ${cur.code} 窗帘盒电机侧（距顶 200mm 或窗侧墙）补留 1 个 220V 五孔/三孔插座。`,
+        })
+      }
     }
   }
 
   const hasInfraBox = auditPoints.some(
     (p) =>
-      INFRA_BOX_TYPES.has(p.deviceType) ||
+      WEAK_HUB_TYPES.has(p.deviceType) ||
       /弱电箱|强电箱|配电箱|电箱/.test(`${p.code} ${String(p.customData.name ?? '')}`),
   )
   if (auditPoints.length >= 3 && !hasInfraBox) {
@@ -415,64 +419,99 @@ function runSheetAudit(opts: {
     })
   }
 
-  /* ---- 规则 5：筒射灯贴墙过近 (<150mm) 或过远 (>600mm)、开关回路孤立未绑灯具 ---- */
-  const spotDownlights = auditPoints.filter(
-    (p) => p.hasCoords && SPOT_DOWNLIGHT_TYPES.has(p.deviceType),
-  )
-  for (const light of spotDownlights) {
-    let wallDistMm: number | null = null
-    let roomAreaSqm: number | null = null
-    if (has3dShell && wallFrames.length > 0) {
-      let best = Infinity
-      for (const wf of wallFrames) {
-        const d =
-          pointToSegmentDist(
-            light.xMm,
-            light.yMm,
-            wf.wall.start[0],
-            wf.wall.start[1],
-            wf.wall.end[0],
-            wf.wall.end[1],
-          ).dist - wf.halfT
-        if (d < best) best = d
+  /* ---- 规则 5：筒射灯贴墙过近 (<150mm)、射灯离墙偏远按房间聚合（Y2）、开关孤立降级为 warning（Y1） ---- */
+  if (allowMillimeterRules) {
+    const spotDownlights = auditPoints.filter(
+      (p) => p.hasCoords && SPOT_DOWNLIGHT_TYPES.has(p.deviceType),
+    )
+    const farSpotlightsByRoom = new Map<
+      string,
+      { roomName: string; items: Array<{ pt: AuditPoint; wallDistMm: number }> }
+    >()
+
+    for (const light of spotDownlights) {
+      let wallDistMm: number | null = null
+      let roomAreaSqm: number | null = null
+      let roomKey: string | null = null
+      let roomLabel: string | null = null
+      if (has3dShell && wallFrames.length > 0) {
+        let best = Infinity
+        for (const wf of wallFrames) {
+          const d =
+            pointToSegmentDist(
+              light.xMm,
+              light.yMm,
+              wf.wall.start[0],
+              wf.wall.start[1],
+              wf.wall.end[0],
+              wf.wall.end[1],
+            ).dist - wf.halfT
+          if (d < best) best = d
+        }
+        wallDistMm = Math.max(0, best)
+        const room = light.room3d
+        if (room && room.polygon.length >= 3) {
+          roomAreaSqm = polygonAreaMm2(room.polygon) / 1_000_000
+          roomKey = room.id
+          roomLabel = room.name
+        }
+      } else if (light.areaId) {
+        const area = areaById.get(light.areaId)
+        if (area) {
+          const outline = areaOutline(area)
+          wallDistMm = pointToPolygonEdgeDist(light.cx, light.cy, outline) * mmPerUnit
+          roomAreaSqm = (polygonAreaMm2(outline) * mmPerUnit * mmPerUnit) / 1_000_000
+          roomKey = area.id
+          roomLabel = area.name
+        }
       }
-      wallDistMm = Math.max(0, best)
-      const room = rooms3d.find((r) => pointInPolygonWithMargin(light.xMm, light.yMm, r.polygon))
-      if (room && room.polygon.length >= 3) roomAreaSqm = polygonAreaMm2(room.polygon) / 1_000_000
-    } else if (light.areaId) {
-      const area = areaById.get(light.areaId)
-      if (area) {
-        const outline = areaOutline(area)
-        wallDistMm = pointToPolygonEdgeDist(light.cx, light.cy, outline) * mmPerUnit
-        roomAreaSqm = (polygonAreaMm2(outline) * mmPerUnit * mmPerUnit) / 1_000_000
+
+      if (wallDistMm !== null && Number.isFinite(wallDistMm)) {
+        if (wallDistMm < 150) {
+          pushForPoint(light, {
+            id: `light-wall-close:${light.id}`,
+            ruleId: 'downlight-wall-too-close',
+            category: 'lighting_circuit',
+            severity: 'error',
+            title: `${light.code} 贴墙过近（约 ${Math.round(wallDistMm)}mm）`,
+            reason: `${light.label}(${light.code})距最近墙面仅约 ${Math.round(wallDistMm)}mm（规范下限 150mm），开孔易撞吊顶边龙骨并产生刺眼切墙光斑。`,
+            suggestion: `将 ${light.code} 向室内侧挪至距墙 250–350mm 处，避开边龙骨并呈现柔和光弧。`,
+          })
+        } else if (
+          // Y2：普通居中基础照明 downlight 不再触发离墙偏远；仅对房间内 spotlight 按房间聚合 1 条
+          light.deviceType === 'spotlight' &&
+          wallDistMm > 600 &&
+          roomKey !== null &&
+          roomAreaSqm !== null &&
+          roomAreaSqm >= 6
+        ) {
+          const bucket = farSpotlightsByRoom.get(roomKey) ?? {
+            roomName: roomLabel ?? light.roomName ?? '房间',
+            items: [],
+          }
+          bucket.items.push({ pt: light, wallDistMm })
+          farSpotlightsByRoom.set(roomKey, bucket)
+        }
       }
     }
 
-    if (wallDistMm !== null && Number.isFinite(wallDistMm)) {
-      if (wallDistMm < 150) {
-        pushForPoint(light, {
-          id: `light-wall-close:${light.id}`,
-          ruleId: 'downlight-wall-too-close',
-          category: 'lighting_circuit',
-          severity: 'error',
-          title: `${light.code} 贴墙过近（约 ${Math.round(wallDistMm)}mm）`,
-          reason: `${light.label}(${light.code})距最近墙面仅约 ${Math.round(wallDistMm)}mm（规范下限 150mm），开孔易撞吊顶边龙骨并产生刺眼切墙光斑。`,
-          suggestion: `将 ${light.code} 向室内侧挪至距墙 250–350mm 处，避开边龙骨并呈现柔和光弧。`,
-        })
-      } else if (
-        wallDistMm > 600 &&
-        (light.deviceType === 'spotlight' || roomAreaSqm === null || roomAreaSqm >= 6)
-      ) {
-        pushForPoint(light, {
-          id: `light-wall-far:${light.id}`,
-          ruleId: 'downlight-wall-too-far',
-          category: 'lighting_circuit',
-          severity: 'warning',
-          title: `${light.code} 离墙偏远（约 ${Math.round(wallDistMm)}mm）`,
-          reason: `${light.label}(${light.code})距最近墙面约 ${Math.round(wallDistMm)}mm（洗墙建议 250–600mm），离墙过远会丢失洗墙层次感或直射沙发/床头眩光。`,
-          suggestion: `如为洗墙照明请移至距墙 300–450mm；若有意居中做基础照明可忽略此条。`,
-        })
-      }
+    for (const [roomKey, bucket] of farSpotlightsByRoom) {
+      const primary = bucket.items[0]!
+      const codes = bucket.items.map((it) => it.pt.code).join('、')
+      pushForPoint(primary.pt, {
+        id: `light-wall-far:${sheetKey}:${roomKey}`,
+        ruleId: 'downlight-wall-too-far',
+        category: 'lighting_circuit',
+        severity: 'warning',
+        title:
+          bucket.items.length === 1
+            ? `${primary.pt.code} 射灯离墙偏远（约 ${Math.round(primary.wallDistMm)}mm）`
+            : `${bucket.roomName} ${bucket.items.length} 盏射灯离墙偏远`,
+        reason: `${bucket.roomName}内射灯（${codes}）距最近墙面超过 600mm（洗墙建议 250–600mm），可能丢失洗墙层次感或直射沙发/床头。`,
+        suggestion: `如作洗墙照明建议调整至距墙 300–450mm；若有意居中做重点照明可忽略此条。`,
+        relatedPointIds: bucket.items.map((it) => it.pt.id),
+        roomName: bucket.roomName,
+      })
     }
   }
 
@@ -489,156 +528,159 @@ function runSheetAudit(opts: {
     )
     if (sameRoom) continue
     const nearby =
+      allowMillimeterRules &&
       sw.hasCoords &&
       allLights.some((l) => l.hasCoords && dist2D(sw.xMm, sw.yMm, l.xMm, l.yMm) <= 3500)
     if (nearby) continue
 
+    // Y1：跨房双控/无线场景开关属常见设计，统一降级为 warning 提醒，不以 error 阻塞用户
     pushForPoint(sw, {
       id: `orphan-switch:${sw.id}`,
       ruleId: 'orphan-switch-circuit',
       category: 'lighting_circuit',
-      severity: allLights.length > 0 ? 'error' : 'warning',
-      title: `${sw.code} 开关回路孤立未绑灯具`,
-      reason: `${sw.label}(${sw.code})${sw.roomName ? `（${sw.roomName}）` : ''}所在区域及周边 3.5m 内未见受控灯具，存在空开回路或漏布照明风险。`,
-      suggestion: `在${sw.roomName || '周边区域'}补齐对应灯具点位，或确认其仅作无线场景开关使用。`,
+      severity: 'warning',
+      title: `${sw.code} 开关所在区未见受控灯具`,
+      reason: `${sw.label}(${sw.code})${sw.roomName ? `（${sw.roomName}）` : ''}同房间未见受控灯具，请确认是否漏布灯具，或系跨房双控/无线场景开关。`,
+      suggestion: `在${sw.roomName || '周边区域'}补齐对应灯具点位，如作跨房双控或场景开关可忽略此条。`,
     })
   }
 
-  /* ---- 规则 6：设备误重叠（间距 <300mm）与大房间缺雷达/AP 覆盖提示 ---- */
-  const positionedPoints = auditPoints.filter((p) => p.hasCoords)
-  for (let i = 0; i < positionedPoints.length; i++) {
-    for (let j = i + 1; j < positionedPoints.length; j++) {
-      const a = positionedPoints[i]!
-      const b = positionedPoints[j]!
-      const dMm = dist2D(a.xMm, a.yMm, b.xMm, b.yMm)
-      if (dMm >= 300) continue
-      const [first, second] = a.id < b.id ? [a, b] : [b, a]
-      const severe = dMm < 120
-      pushForPoint(first, {
-        id: `overlap:${first.id}:${second.id}`,
-        ruleId: 'device-overlap',
-        category: 'spacing_coverage',
-        severity: severe ? 'error' : 'warning',
-        title: `${first.code} 与 ${second.code} 间距过近（${Math.round(dMm)}mm）`,
-        reason: `${first.label}(${first.code})与${second.label}(${second.code})中心间距仅约 ${Math.round(dMm)}mm（小于 300mm 最小间距），疑似重复误贴或底盒/灯孔打架。`,
-        suggestion: severe
-          ? `核对是否重复放置并删除多余点位，或至少拉开至 300mm 以上。`
-          : `建议拉开间距至 ≥300mm，如系联排 86 底盒安装可忽略此条。`,
-        relatedPointIds: [first.id, second.id],
-        roomName: first.roomName ?? second.roomName,
-      })
+  /* ---- 规则 6：按安装面分组的设备重叠（Y4）与大房间缺雷达/AP 覆盖（Y5 / G16） ---- */
+  if (allowMillimeterRules) {
+    const positionedPoints = auditPoints.filter((p) => p.hasCoords)
+    for (let i = 0; i < positionedPoints.length; i++) {
+      for (let j = i + 1; j < positionedPoints.length; j++) {
+        const a = positionedPoints[i]!
+        const b = positionedPoints[j]!
+        // Y4：吸顶 / 墙面 / 地面不同高度安装面互不冲突
+        if (mountSurfaceOf(a.deviceType) !== mountSurfaceOf(b.deviceType)) continue
+        const dMm = dist2D(a.xMm, a.yMm, b.xMm, b.yMm)
+        const bothWallBox =
+          WALL_BOX_86_TYPES.has(a.deviceType) && WALL_BOX_86_TYPES.has(b.deviceType)
+        // Y4：86 型底盒实宽 86mm，并排墙面底盒（75–450mm）属合法联排安装不误报，仅 <75mm 判为重复误贴
+        if (bothWallBox) {
+          if (dMm >= 75) continue
+        } else if (dMm >= 300) {
+          continue
+        }
+        const [first, second] = a.id < b.id ? [a, b] : [b, a]
+        const severe = dMm < 120
+        pushForPoint(first, {
+          id: `overlap:${first.id}:${second.id}`,
+          ruleId: 'device-overlap',
+          category: 'spacing_coverage',
+          severity: severe ? 'error' : 'warning',
+          title: `${first.code} 与 ${second.code} 间距过近（${Math.round(dMm)}mm）`,
+          reason: `${first.label}(${first.code})与${second.label}(${second.code})同安装面中心间距仅约 ${Math.round(dMm)}mm，疑似重复误贴或底盒/灯孔打架。`,
+          suggestion: severe
+            ? `核对是否重复放置并删除多余点位，或拉开至合理安装间距。`
+            : `建议同安装面拉开间距至 ≥300mm，避免开孔或面盖干涉。`,
+          relatedPointIds: [first.id, second.id],
+          roomName: first.roomName ?? second.roomName,
+        })
+      }
     }
-  }
 
-  const radars = auditPoints.filter((p) => p.deviceType === 'motion-sensor')
-  const aps = auditPoints.filter((p) => AP_TYPES.has(p.deviceType))
-  const coverageRooms: Array<{
-    key: string
-    name: string
-    areaSqm: number
-    centroidMm: Twin3dVec2Mm
-    centroidScene: [number, number]
-    inRoomPoints: AuditPoint[]
-  }> = []
+    const coverageRooms: Array<{
+      key: string
+      name: string
+      areaSqm: number
+      centroidMm: Twin3dVec2Mm
+      centroidScene: [number, number]
+      inRoomPoints: AuditPoint[]
+    }> = []
 
-  if (has3dShell && rooms3d.length > 0 && projector) {
-    for (const r of rooms3d) {
-      if (r.polygon.length < 3 || !HABITABLE_ROOM_TYPES.has(r.type)) continue
-      const areaSqm = polygonAreaMm2(r.polygon) / 1_000_000
-      if (areaSqm < 16) continue
-      const cMm = polygonCentroid(r.polygon)
-      const inRoom = auditPoints.filter(
-        (p) => p.hasCoords && pointInPolygonWithMargin(p.xMm, p.yMm, r.polygon),
-      )
-      coverageRooms.push({
-        key: r.id,
-        name: r.name,
-        areaSqm,
-        centroidMm: cMm,
-        centroidScene:
-          inRoom.length > 0
-            ? [inRoom[0]!.cx, inRoom[0]!.cy]
-            : projector.unprojectMmToScene(cMm[0], cMm[1]),
-        inRoomPoints: inRoom,
-      })
+    if (has3dShell && rooms3d.length > 0 && projector) {
+      for (const r of rooms3d) {
+        if (r.polygon.length < 3 || !HABITABLE_ROOM_TYPES.has(r.type)) continue
+        const areaSqm = polygonAreaMm2(r.polygon) / 1_000_000
+        if (areaSqm < 16) continue
+        const cMm = polygonCentroid(r.polygon)
+        const inRoom = auditPoints.filter((p) => p.hasCoords && p.room3d?.id === r.id)
+        coverageRooms.push({
+          key: r.id,
+          name: r.name,
+          areaSqm,
+          centroidMm: cMm,
+          centroidScene:
+            inRoom.length > 0
+              ? [inRoom[0]!.cx, inRoom[0]!.cy]
+              : projector.unprojectMmToScene(cMm[0], cMm[1]),
+          inRoomPoints: inRoom,
+        })
+      }
+    } else {
+      for (const a of areas) {
+        if (!HABITABLE_ROOM_TYPES.has(a.areaType)) continue
+        const outline = areaOutline(a)
+        const areaSqm = (polygonAreaMm2(outline) * mmPerUnit * mmPerUnit) / 1_000_000
+        if (areaSqm < 16) continue
+        const cScene = polygonCentroid(outline)
+        coverageRooms.push({
+          key: a.id,
+          name: a.name,
+          areaSqm,
+          centroidMm: [
+            Math.round((cScene[0] - (sheet?.x ?? 0)) * mmPerUnit),
+            Math.round((cScene[1] - (sheet?.y ?? 0)) * mmPerUnit),
+          ],
+          centroidScene: [Math.round(cScene[0]), Math.round(cScene[1])],
+          inRoomPoints: auditPoints.filter((p) => p.areaId === a.id),
+        })
+      }
     }
-  } else {
-    for (const a of areas) {
-      if (!HABITABLE_ROOM_TYPES.has(a.areaType)) continue
-      const outline = areaOutline(a)
-      const areaSqm = (polygonAreaMm2(outline) * mmPerUnit * mmPerUnit) / 1_000_000
-      if (areaSqm < 16) continue
-      const cScene = polygonCentroid(outline)
-      coverageRooms.push({
-        key: a.id,
-        name: a.name,
-        areaSqm,
-        centroidMm: [
-          Math.round((cScene[0] - (sheet?.x ?? 0)) * mmPerUnit),
-          Math.round((cScene[1] - (sheet?.y ?? 0)) * mmPerUnit),
-        ],
-        centroidScene: [Math.round(cScene[0]), Math.round(cScene[1])],
-        inRoomPoints: auditPoints.filter((p) => p.areaId === a.id),
-      })
-    }
-  }
 
-  for (const room of coverageRooms) {
-    const rep = room.inRoomPoints[0] ?? null
-    const base = {
-      pointId: rep?.id ?? null,
-      pointCode: rep?.code ?? null,
-      sheetId: sheet?.id ?? null,
-      roomName: room.name,
-      coords: rep ? ([rep.cx, rep.cy] as [number, number]) : room.centroidScene,
-      coordsMm: rep ? ([rep.xMm, rep.yMm] as [number, number]) : room.centroidMm,
-    }
-    const hasRadar =
-      room.inRoomPoints.some((p) => p.deviceType === 'motion-sensor') ||
-      radars.some(
-        (r) => r.hasCoords && dist2D(r.xMm, r.yMm, room.centroidMm[0], room.centroidMm[1]) <= 2500,
-      )
-    if (!hasRadar) {
-      push({
-        ...base,
-        id: `coverage-radar:${room.key}`,
-        ruleId: 'large-room-missing-radar',
-        category: 'spacing_coverage',
-        severity: 'warning',
-        title: `${room.name}（约 ${Math.round(room.areaSqm)}㎡）缺人体雷达`,
-        reason: `${room.name}面积约 ${room.areaSqm.toFixed(1)}㎡ 且周边未布置人体/存在传感器，难以实现人来灯亮、久坐不误关等无感联动。`,
-        suggestion: `建议在${room.name}吊顶或斜对活动区补配 1 个毫米波人体存在雷达。`,
-      })
-    }
-    if (room.areaSqm >= 22) {
-      const hasAp =
-        room.inRoomPoints.some((p) => AP_TYPES.has(p.deviceType)) ||
-        aps.some(
-          (ap) =>
-            ap.hasCoords && dist2D(ap.xMm, ap.yMm, room.centroidMm[0], room.centroidMm[1]) <= 6000,
-        )
-      if (!hasAp) {
+    for (const room of coverageRooms) {
+      const rep = room.inRoomPoints[0] ?? null
+      const base = {
+        pointId: rep?.id ?? null,
+        pointCode: rep?.code ?? null,
+        sheetId: sheet?.id ?? null,
+        roomName: room.name,
+        coords: rep ? ([rep.cx, rep.cy] as [number, number]) : room.centroidScene,
+        coordsMm: rep ? ([rep.xMm, rep.yMm] as [number, number]) : room.centroidMm,
+      }
+      // G16：只按本房间内点位校验雷达与 AP 覆盖（不跨墙借隔壁点位，且弱电箱 AC 路由不计入房间 WiFi 覆盖）
+      const hasRadar = room.inRoomPoints.some((p) => p.deviceType === 'motion-sensor')
+      if (!hasRadar) {
         push({
           ...base,
-          id: `coverage-ap:${room.key}`,
-          ruleId: 'large-room-missing-ap',
+          // Y5：带 ${sheetKey}: 前缀，防止多楼层同名/同 ID 房间覆盖告警撞车
+          id: `coverage-radar:${sheetKey}:${room.key}`,
+          ruleId: 'large-room-missing-radar',
           category: 'spacing_coverage',
           severity: 'warning',
-          title: `${room.name}（约 ${Math.round(room.areaSqm)}㎡）缺 WiFi AP`,
-          reason: `${room.name}面积约 ${room.areaSqm.toFixed(1)}㎡ 且 6m 范围内无 AP/路由节点，穿墙后 5GHz 信号易掉速或漫游断流。`,
-          suggestion: `建议在${room.name}中心吊顶补配 1 个吸顶 AP 或靠墙增设面板 AP。`,
+          title: `${room.name}（约 ${Math.round(room.areaSqm)}㎡）缺人体雷达`,
+          reason: `${room.name}面积约 ${room.areaSqm.toFixed(1)}㎡ 且室内未布置人体/存在传感器，难以实现人来灯亮、久坐不误关等无感联动。`,
+          suggestion: `建议在${room.name}吊顶或斜对活动区补配 1 个毫米波人体存在雷达。`,
         })
+      }
+      if (room.areaSqm >= 22) {
+        const hasAp = room.inRoomPoints.some((p) => AP_COVERAGE_TYPES.has(p.deviceType))
+        if (!hasAp) {
+          push({
+            ...base,
+            id: `coverage-ap:${sheetKey}:${room.key}`,
+            ruleId: 'large-room-missing-ap',
+            category: 'spacing_coverage',
+            severity: 'warning',
+            title: `${room.name}（约 ${Math.round(room.areaSqm)}㎡）缺 WiFi AP`,
+            reason: `${room.name}面积约 ${room.areaSqm.toFixed(1)}㎡ 且室内未配置吸顶/面板 AP 节点，穿墙后 5GHz 信号易掉速或漫游断流。`,
+            suggestion: `建议在${room.name}中心吊顶补配 1 个吸顶 AP 或靠墙增设面板 AP。`,
+          })
+        }
       }
     }
   }
 
-  return { findings, used3d: has3dShell }
+  return { findings, used3d: has3dShell, calibrated }
 }
 
 /** 统一入口：对项目 2D 点位图（及可选 3D 白模壳体）运行毫秒级避坑体检，空/脏数据静默返回空结论。 */
 export function auditPointMap(input: PointMapAuditInput | null | undefined): PointMapAuditReport {
   const empty: PointMapAuditReport = {
     mode: '2d_fallback',
+    calibrated: true,
     validPointCount: 0,
     findings: [],
     errorCount: 0,
@@ -654,27 +696,21 @@ export function auditPointMap(input: PointMapAuditInput | null | undefined): Poi
       : null
   if (!effectiveScene) return empty
 
-  const validCustomData = extractValidPointMapPoints(effectiveScene)
-  if (validCustomData.length === 0) return empty
-
+  // G4：全流程仅执行一次 analyzeScene，避免重复扫描
   const analyzed = analyzeScene(effectiveScene)
   const targetSheetId =
     typeof input.sheetId === 'string' && input.sheetId.trim()
       ? input.sheetId.trim()
       : (input.twinPayload?.sheet?.id ?? null)
 
-  const { sheets, areas, points, customDataById, validCount } = resolveSheetPoints(
-    effectiveScene,
-    analyzed,
-    validCustomData,
-    targetSheetId,
-  )
+  const { availableSheetIds, primarySheetId, sheets, areas, points, customDataById, validCount } =
+    resolveSheetPoints(effectiveScene, analyzed, targetSheetId)
   if (validCount === 0 || points.length === 0) return empty
 
-  const availableSheetIds = sheets.map((s) => s.id)
-  const primarySheetId = sheets[0]?.id ?? null
+  // R1：availableSheetIds 与 primarySheetId 必须来自未收窄的 analyzed.sheets，防止 v1 1F 壳体串层套用到 2F
   const allFindings: PointMapAuditFinding[] = []
   let any3d = false
+  let allCalibrated = true
 
   if (sheets.length > 0) {
     for (const sheet of sheets) {
@@ -686,11 +722,11 @@ export function auditPointMap(input: PointMapAuditInput | null | undefined): Poi
         input.twinPayload?.shell &&
         (!input.twinPayload.sheet?.id || input.twinPayload.sheet.id === sheet.id)
           ? input.twinPayload.shell
-          : resolveTwin3dShellForSheet(input.twin3d, {
+          : cachedResolveTwin3dShell(input.twin3d, {
               requestedSheetId: sheet.id,
               availableSheetIds,
               primarySheetId,
-            }).shell
+            })
       const res = runSheetAudit({
         sheet,
         sheetKey: sheet.id,
@@ -700,16 +736,17 @@ export function auditPointMap(input: PointMapAuditInput | null | undefined): Poi
         shell,
       })
       if (res.used3d) any3d = true
+      if (!res.calibrated) allCalibrated = false
       allFindings.push(...res.findings)
     }
   } else {
     const shell =
       input.twinPayload?.shell ??
-      resolveTwin3dShellForSheet(input.twin3d, {
+      cachedResolveTwin3dShell(input.twin3d, {
         requestedSheetId: targetSheetId,
         availableSheetIds,
         primarySheetId,
-      }).shell
+      })
     const res = runSheetAudit({
       sheet: null,
       sheetKey: targetSheetId ?? 'default',
@@ -719,6 +756,7 @@ export function auditPointMap(input: PointMapAuditInput | null | undefined): Poi
       shell,
     })
     if (res.used3d) any3d = true
+    if (!res.calibrated) allCalibrated = false
     allFindings.push(...res.findings)
   }
 
@@ -739,6 +777,7 @@ export function auditPointMap(input: PointMapAuditInput | null | undefined): Poi
 
   return {
     mode: any3d ? '3d_geometry' : '2d_fallback',
+    calibrated: allCalibrated,
     validPointCount: validCount,
     findings: allFindings,
     errorCount,

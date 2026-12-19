@@ -15,6 +15,14 @@ import type {
   Twin3dWallSpec,
 } from '@/lib/twin3d-types'
 
+/** 需在其背后或侧上方预留专用插座的大型家电（插座紧邻不判重叠阻塞，见 Y3）。 */
+export const APPLIANCE_SOCKET_EXEMPT_ASSETS: ReadonlySet<string> = new Set([
+  'fridge_double',
+  'washer_dryer',
+  'oven_tall_cabinet',
+  'laundry_sink_cabinet',
+])
+
 const TALL_OCCLUDING_ASSETS = new Set([
   'wardrobe',
   'wardrobe_l_corner',
@@ -210,14 +218,32 @@ export function createShellProjector(sheet: SheetInfo | null, shell: Twin3dShell
   const spanXMm = Math.max(500, wallBoundsMm.maxX - wallBoundsMm.minX)
   const spanYMm = Math.max(500, wallBoundsMm.maxY - wallBoundsMm.minY)
 
+  const hasBackdropBounds = Boolean(
+    backdrop?.wallBoundsPx &&
+    backdrop.wallBoundsPx.east > backdrop.wallBoundsPx.west &&
+    backdrop.wallBoundsPx.south > backdrop.wallBoundsPx.north &&
+    backdrop.sourceWidth > 0 &&
+    backdrop.sourceHeight > 0,
+  )
+  const contentBoxNorm =
+    !hasBackdropBounds &&
+    sheet?.contentBox &&
+    sheet.contentBox.width > 0 &&
+    sheet.contentBox.height > 0 &&
+    sheet.sourceWidth &&
+    sheet.sourceWidth > 0 &&
+    sheet.sourceHeight &&
+    sheet.sourceHeight > 0
+      ? {
+          x: sheet.contentBox.x / sheet.sourceWidth,
+          y: sheet.contentBox.y / sheet.sourceHeight,
+          w: sheet.contentBox.width / sheet.sourceWidth,
+          h: sheet.contentBox.height / sheet.sourceHeight,
+        }
+      : null
+
   const projectRelativeXY = (rx: number, ry: number): Twin3dVec2Mm => {
-    if (
-      backdrop?.wallBoundsPx &&
-      backdrop.wallBoundsPx.east > backdrop.wallBoundsPx.west &&
-      backdrop.wallBoundsPx.south > backdrop.wallBoundsPx.north &&
-      backdrop.sourceWidth > 0 &&
-      backdrop.sourceHeight > 0
-    ) {
+    if (hasBackdropBounds && backdrop?.wallBoundsPx) {
       const cropL = backdrop.cropPx?.left ?? 0
       const cropR = backdrop.cropPx?.right ?? backdrop.sourceWidth
       const cropT = backdrop.cropPx?.top ?? 0
@@ -233,6 +259,14 @@ export function createShellProjector(sheet: SheetInfo | null, shell: Twin3dShell
         ),
       ]
     }
+    if (contentBoxNorm) {
+      const nRx = (rx - contentBoxNorm.x) / Math.max(1e-4, contentBoxNorm.w)
+      const nRy = (ry - contentBoxNorm.y) / Math.max(1e-4, contentBoxNorm.h)
+      return [
+        Math.round(wallBoundsMm.minX + nRx * spanXMm),
+        Math.round(wallBoundsMm.minY + nRy * spanYMm),
+      ]
+    }
     return [
       Math.round(wallBoundsMm.minX + rx * spanXMm),
       Math.round(wallBoundsMm.minY + ry * spanYMm),
@@ -240,21 +274,23 @@ export function createShellProjector(sheet: SheetInfo | null, shell: Twin3dShell
   }
 
   const projectSceneXY = (cx: number, cy: number): Twin3dVec2Mm =>
-    sheet?.mmPerUnit && sheet.mmPerUnit > 0 && !backdrop?.wallBoundsPx
-      ? [
-          Math.round(wallBoundsMm.minX + (cx - sheetX) * sheet.mmPerUnit),
-          Math.round(wallBoundsMm.minY + (cy - sheetY) * sheet.mmPerUnit),
-        ]
-      : projectRelativeXY((cx - sheetX) / sheetW, (cy - sheetY) / sheetH)
+    projectRelativeXY((cx - sheetX) / sheetW, (cy - sheetY) / sheetH)
 
   const unprojectMmToScene = (xMm: number, yMm: number): [number, number] => {
     const wbMm = backdrop?.wallBoundsMm ?? wallBoundsMm
-    const rx = (xMm - wbMm.minX) / Math.max(1, wbMm.maxX - wbMm.minX)
-    const ry = (yMm - wbMm.minY) / Math.max(1, wbMm.maxY - wbMm.minY)
+    const rxRaw = (xMm - wbMm.minX) / Math.max(1, wbMm.maxX - wbMm.minX)
+    const ryRaw = (yMm - wbMm.minY) / Math.max(1, wbMm.maxY - wbMm.minY)
+    const rx = contentBoxNorm ? contentBoxNorm.x + rxRaw * contentBoxNorm.w : rxRaw
+    const ry = contentBoxNorm ? contentBoxNorm.y + ryRaw * contentBoxNorm.h : ryRaw
     return [Math.round(sheetX + rx * sheetW), Math.round(sheetY + ry * sheetH)]
   }
 
-  return { projectRelativeXY, projectSceneXY, unprojectMmToScene }
+  return {
+    aligned: hasBackdropBounds || contentBoxNorm !== null,
+    projectRelativeXY,
+    projectSceneXY,
+    unprojectMmToScene,
+  }
 }
 
 function defaultFurnitureHeightMm(assetId: string): number {
@@ -408,49 +444,61 @@ export function resolveShellFurniture(shell: Twin3dShell): ResolvedFurniture[] {
     else resolveNonRelative(spec)
   }
 
-  for (const spec of pending) {
-    if (spec.placement.mode !== 'relative_to') continue
-    const target = resolvedMap.get(spec.placement.targetItemId)
-    if (!target) continue
-    const fp = getDefaultFurnitureFootprint(spec.assetId)
-    const width = spec.size?.width ?? fp.width
-    const depth = spec.size?.depth ?? fp.depth
-    const height = spec.size?.height ?? defaultFurnitureHeightMm(spec.assetId)
-    const rad = (target.rotDeg * Math.PI) / 180
-    const rightX = Math.cos(rad)
-    const rightY = -Math.sin(rad)
-    const fwdX = Math.sin(rad)
-    const fwdY = Math.cos(rad)
-    const gap = spec.placement.gap ?? 40
-    const lat = spec.placement.lateralOffset ?? 0
-    let cx = target.cx
-    let cy = target.cy
-    if (spec.placement.relation === 'front') {
-      const d = target.depth * 0.5 + depth * 0.5 + gap
-      cx += fwdX * d + rightX * lat
-      cy += fwdY * d + rightY * lat
-    } else if (spec.placement.relation === 'back') {
-      const d = target.depth * 0.5 + depth * 0.5 + gap
-      cx -= fwdX * d - rightX * lat
-      cy -= fwdY * d - rightY * lat
-    } else if (spec.placement.relation === 'left') {
-      const d = target.width * 0.5 + width * 0.5 + gap
-      cx -= rightX * d - fwdX * lat
-      cy -= rightY * d - fwdY * lat
-    } else if (spec.placement.relation === 'right') {
-      const d = target.width * 0.5 + width * 0.5 + gap
-      cx += rightX * d + fwdX * lat
-      cy += rightY * d + fwdY * lat
+  // 多遍拓扑解析 relative_to（G12：避免目标家具位于数组后方或链式依赖时被静默丢弃）
+  let remaining = pending
+  let progressed = true
+  while (remaining.length > 0 && progressed) {
+    progressed = false
+    const nextPending: Twin3dFurnitureSpec[] = []
+    for (const spec of remaining) {
+      if (spec.placement.mode !== 'relative_to') continue
+      const target = resolvedMap.get(spec.placement.targetItemId)
+      if (!target) {
+        nextPending.push(spec)
+        continue
+      }
+      const fp = getDefaultFurnitureFootprint(spec.assetId)
+      const width = spec.size?.width ?? fp.width
+      const depth = spec.size?.depth ?? fp.depth
+      const height = spec.size?.height ?? defaultFurnitureHeightMm(spec.assetId)
+      const rad = (target.rotDeg * Math.PI) / 180
+      const rightX = Math.cos(rad)
+      const rightY = -Math.sin(rad)
+      const fwdX = Math.sin(rad)
+      const fwdY = Math.cos(rad)
+      const gap = spec.placement.gap ?? 40
+      const lat = spec.placement.lateralOffset ?? 0
+      let cx = target.cx
+      let cy = target.cy
+      if (spec.placement.relation === 'front') {
+        const d = target.depth * 0.5 + depth * 0.5 + gap
+        cx += fwdX * d + rightX * lat
+        cy += fwdY * d + rightY * lat
+      } else if (spec.placement.relation === 'back') {
+        const d = target.depth * 0.5 + depth * 0.5 + gap
+        cx -= fwdX * d - rightX * lat
+        cy -= fwdY * d - rightY * lat
+      } else if (spec.placement.relation === 'left') {
+        const d = target.width * 0.5 + width * 0.5 + gap
+        cx -= rightX * d - fwdX * lat
+        cy -= rightY * d - fwdY * lat
+      } else if (spec.placement.relation === 'right') {
+        const d = target.width * 0.5 + width * 0.5 + gap
+        cx += rightX * d + fwdX * lat
+        cy += rightY * d + fwdY * lat
+      }
+      finalize(
+        spec,
+        cx,
+        cy,
+        width,
+        depth,
+        height,
+        target.rotDeg + (spec.placement.rotationOffsetDeg ?? 0),
+      )
+      progressed = true
     }
-    finalize(
-      spec,
-      cx,
-      cy,
-      width,
-      depth,
-      height,
-      target.rotDeg + (spec.placement.rotationOffsetDeg ?? 0),
-    )
+    remaining = nextPending
   }
 
   return [...resolvedMap.values()]

@@ -1,12 +1,12 @@
 import { DEVICE_TYPE_ORDER, deviceTypeLabel, deviceTypeOf } from '@/lib/device-types'
 import {
   fillDefaultProducts,
-  isPointData,
   parseDefaults,
   pointDeviceType,
   summarizePoints,
   type PointCustomData,
 } from '@/lib/point-map-items'
+import { iterateValidPointElements } from '@/lib/point-filter'
 import { analyzeScene, type StoredScene } from '@/lib/point-scene'
 import { inPointScope, type PointScope } from '@/lib/point-scopes'
 import { requiresManualQuotePrice } from '@/lib/quotes'
@@ -15,8 +15,6 @@ import {
   type RoomContext,
   type SelectableProduct,
 } from '@/plugins/smart-select/auto-select'
-
-const NON_POINT_KINDS = new Set(['sheet', 'sheet-title', 'area', 'area-label', 'label'])
 
 export type DriftProductLike = SelectableProduct & {
   tags?: string[] | null
@@ -67,24 +65,16 @@ export type QuotePointDriftReport = {
   pointMapSignature: string
 }
 
-type RawSceneElement = {
-  id?: unknown
-  type?: unknown
-  isDeleted?: boolean
-  customData?: PointCustomData & { kind?: unknown }
-}
-
 /**
  * 与 `countScenePoints` 及服务端 `scopedPoints` 保持 100% 同源的有效点位提取：
- * - 剔除已删除元素、非 image 辅助画布图形（文字/箭头/框线）与 `NON_POINT_KINDS`（底图/区域/编号文字）；
- * - 按 `id` 去重，避免重复粘贴/脏数据导致的虚高点位；
+ * - 统一复用 `iterateValidPointElements` 清洗脏图元与重复 ID；
  * - 补齐所属房间上下文（`room`），保证小空间吸顶灯与室内外监控选型口径与服务端同步完全一致。
  */
 export function extractValidPointMapPoints(
   scene: Partial<StoredScene> | null | undefined,
 ): PointCustomData[] {
-  const rawElements = (scene?.elements ?? []) as RawSceneElement[]
-  if (!Array.isArray(rawElements) || rawElements.length === 0) return []
+  const entries = iterateValidPointElements(scene)
+  if (entries.length === 0) return []
 
   const roomByPointId = new Map<string, RoomContext>()
   const analyzed = analyzeScene(scene)
@@ -94,23 +84,10 @@ export function extractValidPointMapPoints(
     if (area) roomByPointId.set(pt.id, { areaType: area.areaType, name: area.name })
   }
 
-  const seenIds = new Set<string>()
-  const out: PointCustomData[] = []
-  for (const el of rawElements) {
-    if (!el || typeof el !== 'object' || el.isDeleted) continue
-    if (typeof el.type === 'string' && el.type && el.type !== 'image') continue
-    if (typeof el.customData?.kind === 'string' && NON_POINT_KINDS.has(el.customData.kind)) {
-      continue
-    }
-    if (!isPointData(el.customData)) continue
-    if (typeof el.id === 'string' && el.id) {
-      if (seenIds.has(el.id)) continue
-      seenIds.add(el.id)
-    }
-    const room = typeof el.id === 'string' ? roomByPointId.get(el.id) : undefined
-    out.push(room ? { ...el.customData!, room } : el.customData!)
-  }
-  return out
+  return entries.map(({ id, customData }) => {
+    const room = id ? roomByPointId.get(id) : undefined
+    return room ? { ...customData, room } : customData
+  })
 }
 
 function shortTypeName(deviceType: string): string {

@@ -66,6 +66,9 @@ export type DxfR2010SkeletonHandles = {
   plotStyleDict: string
   plotStylePlaceholder: string
   layoutDict: string
+  mlineStyleDict: string
+  mleaderStyleDict: string
+  tableStyleDict: string
   modelLayout: string
   paperLayout: string
 }
@@ -101,6 +104,9 @@ export function allocateR2010SkeletonHandles(alloc: DxfHandleAllocator): DxfR201
     plotStyleDict: alloc.next(),
     plotStylePlaceholder: alloc.next(),
     layoutDict: alloc.next(),
+    mlineStyleDict: alloc.next(),
+    mleaderStyleDict: alloc.next(),
+    tableStyleDict: alloc.next(),
     modelLayout: alloc.next(),
     paperLayout: alloc.next(),
   }
@@ -180,13 +186,20 @@ function pushLayerRecord(
 
 function pushSpaceBlock(
   out: string[],
-  opts: { beginHandle: string; endHandle: string; owner: string; name: string },
+  opts: {
+    beginHandle: string
+    endHandle: string
+    owner: string
+    name: string
+    paperSpace?: boolean
+  },
 ) {
   pushPairs(out, [
     [0, 'BLOCK'],
     [5, opts.beginHandle],
     [330, opts.owner],
     [100, 'AcDbEntity'],
+    ...(opts.paperSpace ? ([[67, 1]] as const) : []),
     [8, '0'],
     [100, 'AcDbBlockBegin'],
     [2, opts.name],
@@ -200,6 +213,7 @@ function pushSpaceBlock(
     [5, opts.endHandle],
     [330, opts.owner],
     [100, 'AcDbEntity'],
+    ...(opts.paperSpace ? ([[67, 1]] as const) : []),
     [8, '0'],
     [100, 'AcDbBlockEnd'],
   ])
@@ -314,7 +328,7 @@ export function serializeR2010DxfDocument(opts: {
     [9, '$ACADVER'],
     [1, 'AC1024'],
     [9, '$ACADMAINTVER'],
-    [70, 0],
+    [70, 6],
     [9, '$DWGCODEPAGE'],
     [3, 'ANSI_936'],
     [9, '$HANDSEED'],
@@ -357,6 +371,37 @@ export function serializeR2010DxfDocument(opts: {
     [10, maxX],
     [20, maxY],
     [30, 0],
+    [0, 'ENDSEC'],
+  ])
+
+  // ==================== CLASSES（Y8：声明 OBJECTS 段用到的标准对象类） ====================
+  pushPairs(out, [
+    [0, 'SECTION'],
+    [2, 'CLASSES'],
+    [0, 'CLASS'],
+    [1, 'ACDBDICTIONARYWDFLT'],
+    [2, 'AcDbDictionaryWithDefault'],
+    [3, 'ObjectDBX Classes'],
+    [90, 0],
+    [91, 1],
+    [280, 0],
+    [281, 0],
+    [0, 'CLASS'],
+    [1, 'ACDBPLACEHOLDER'],
+    [2, 'AcDbPlaceHolder'],
+    [3, 'ObjectDBX Classes'],
+    [90, 0],
+    [91, 1],
+    [280, 0],
+    [281, 0],
+    [0, 'CLASS'],
+    [1, 'LAYOUT'],
+    [2, 'AcDbLayout'],
+    [3, 'ObjectDBX Classes'],
+    [90, 0],
+    [91, 2],
+    [280, 0],
+    [281, 0],
     [0, 'ENDSEC'],
   ])
 
@@ -592,6 +637,7 @@ export function serializeR2010DxfDocument(opts: {
     endHandle: h.paperBlockEnd,
     owner: h.paperBlockRecord,
     name: '*Paper_Space',
+    paperSpace: true,
   })
   pushPairs(out, [
     [0, 'ENDSEC'],
@@ -615,11 +661,33 @@ export function serializeR2010DxfDocument(opts: {
     [350, h.groupDict],
     [3, 'ACAD_LAYOUT'],
     [350, h.layoutDict],
+    [3, 'ACAD_MLEADERSTYLE'],
+    [350, h.mleaderStyleDict],
+    [3, 'ACAD_MLINESTYLE'],
+    [350, h.mlineStyleDict],
     [3, 'ACAD_PLOTSTYLENAME'],
     [350, h.plotStyleDict],
+    [3, 'ACAD_TABLESTYLE'],
+    [350, h.tableStyleDict],
     // ACAD_GROUP
     [0, 'DICTIONARY'],
     [5, h.groupDict],
+    [330, h.rootDict],
+    [100, 'AcDbDictionary'],
+    [281, 1],
+    // ACAD_MLEADERSTYLE / ACAD_MLINESTYLE / ACAD_TABLESTYLE（空标准字典，Y8）
+    [0, 'DICTIONARY'],
+    [5, h.mleaderStyleDict],
+    [330, h.rootDict],
+    [100, 'AcDbDictionary'],
+    [281, 1],
+    [0, 'DICTIONARY'],
+    [5, h.mlineStyleDict],
+    [330, h.rootDict],
+    [100, 'AcDbDictionary'],
+    [281, 1],
+    [0, 'DICTIONARY'],
+    [5, h.tableStyleDict],
     [330, h.rootDict],
     [100, 'AcDbDictionary'],
     [281, 1],

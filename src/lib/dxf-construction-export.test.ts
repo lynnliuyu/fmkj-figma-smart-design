@@ -4,10 +4,17 @@ import { describe, expect, it } from 'vitest'
 import { AcDbDatabase, AcDbFileType } from '@mlightcad/data-model'
 
 import {
+  EXPLICIT_BATTERY_DEVICE_TYPES,
+  WIRING_SPEC_DEVICE_TYPES,
+  wiringSpecOf,
+} from '@/app/(frontend)/print/_components/wiring-spec'
+import { DEVICE_TYPES } from '@/lib/device-types'
+import {
   buildConstructionDxf,
   computeWiringBom,
   CONSTRUCTION_CAD_LAYERS,
   constructionLayerForDevice,
+  DxfExportLimitError,
 } from '@/lib/dxf-construction-export'
 import { markerFileId } from '@/lib/point-markers'
 import * as ps from '@/lib/point-scene'
@@ -82,17 +89,22 @@ function makeScene(opts?: {
 }
 
 describe('dxf-construction-export · 8 图层施工 CAD 导出与强弱电 BOM (#770)', () => {
-  it('严格纯 TS 零耦合：严禁引入 React / DOM / Three / Next，且直接复用 extractValidPointMapPoints 与 wiringSpecOf', () => {
+  it('严格纯 TS 零耦合：严禁引入 React / DOM / Three / Next，且同源复用 point-filter 与 wiringSpecOf', () => {
     for (const rel of [
       'src/lib/dxf-construction-export.ts',
       'src/lib/dxf-construction-bom.ts',
       'src/lib/dxf-r2010-skeleton.ts',
+      'src/lib/point-filter.ts',
+      'src/lib/device-groups.ts',
     ]) {
       const src = readFileSync(path.resolve(process.cwd(), rel), 'utf8')
       expect(src, rel).not.toMatch(/from\s+['"](react|react-dom|three|next\/|next)['"]/)
       expect(src, rel).not.toMatch(/\b(window|document)\b/)
-      if (rel !== 'src/lib/dxf-r2010-skeleton.ts') {
-        expect(src, rel).toContain('extractValidPointMapPoints')
+      if (rel === 'src/lib/dxf-construction-bom.ts') {
+        expect(src, rel).toContain('iterateValidPointElements')
+        expect(src, rel).toContain('wiringSpecOf')
+      }
+      if (rel === 'src/lib/dxf-construction-export.ts') {
         expect(src, rel).toContain('wiringSpecOf')
       }
     }
@@ -249,8 +261,8 @@ describe('dxf-construction-export · 8 图层施工 CAD 导出与强弱电 BOM (
         // 2 盏灯具
         { id: 'l1', deviceType: 'spotlight', cx: 350, cy: 200, code: 'L1' },
         { id: 'l2', deviceType: 'ceiling-light', cx: 850, cy: 280, code: 'L2' },
-        // 2 个免布线无线点位
-        { id: 's1', deviceType: 'motion-sensor', cx: 420, cy: 380, code: 'S1' },
+        // 2 个显式免布线电池点位（门磁 + 智能门锁）
+        { id: 's1', deviceType: 'contact-sensor', cx: 420, cy: 380, code: 'S1' },
         { id: 'd1', deviceType: 'smart-lock', cx: 80, cy: 260, code: 'D1' },
       ],
       extraElements: [
@@ -294,9 +306,9 @@ describe('dxf-construction-export · 8 图层施工 CAD 导出与强弱电 BOM (
     expect(bom.cat6aDropCount).toBe(2) // n2 + v1 (n1 is ac-router hub)
     expect(bom.cat6aEstimatedMeters).toBeGreaterThan(15)
     expect(bom.bv25EstimatedMeters).toBeGreaterThan(25)
-    expect(bom.bv15EstimatedMeters).toBeGreaterThan(10)
+    expect(bom.bv15EstimatedMeters).toBeGreaterThan(8)
     expect(bom.pvcConduitPipes).toBeGreaterThan(5)
-    expect(bom.wirelessPointCount).toBe(2) // s1 + d1
+    expect(bom.wirelessPointCount).toBe(2) // contact-sensor + smart-lock
     expect(bom.rooms).toHaveLength(2)
     expect(bom.estimationNote).toContain('工程估算口径')
 
@@ -405,6 +417,11 @@ describe('dxf-construction-export · 8 图层施工 CAD 导出与强弱电 BOM (
       ).toBe(true)
     }
     for (const required of [
+      'SECTION\r\n2\r\nCLASSES',
+      '1\r\nACDBDICTIONARYWDFLT',
+      '1\r\nACDBPLACEHOLDER',
+      '1\r\nLAYOUT',
+      '$ACADMAINTVER\r\n70\r\n6',
       'SECTION\r\n2\r\nBLOCKS',
       'SECTION\r\n2\r\nOBJECTS',
       '0\r\nLTYPE\r\n5\r\n',
@@ -414,8 +431,12 @@ describe('dxf-construction-export · 8 图层施工 CAD 导出与强弱电 BOM (
       '2\r\nACAD',
       '2\r\n*Model_Space',
       '2\r\n*Paper_Space',
+      '67\r\n1',
       '0\r\nACDBPLACEHOLDER',
       '3\r\nACAD_GROUP',
+      '3\r\nACAD_MLINESTYLE',
+      '3\r\nACAD_MLEADERSTYLE',
+      '3\r\nACAD_TABLESTYLE',
       '0\r\nEOF',
     ]) {
       expect(res.dxf, `missing ${required}`).toContain(required)
@@ -491,5 +512,159 @@ describe('dxf-construction-export · 8 图层施工 CAD 导出与强弱电 BOM (
       const db = new AcDbDatabase()
       await db.read(dxfRes.bytes.buffer as ArrayBuffer, { readOnly: true }, AcDbFileType.DXF)
     }
+  })
+
+  it('R4 强制护栏：DEVICE_TYPES 每一项必须显式登记在布线表或电池白名单，充电桩/车库门控不计入无线免布线', () => {
+    for (const def of DEVICE_TYPES) {
+      const inWired = WIRING_SPEC_DEVICE_TYPES.has(def.value)
+      const inBattery = EXPLICIT_BATTERY_DEVICE_TYPES.has(def.value)
+      expect(
+        inWired || inBattery,
+        `设备类型 ${def.value} (${def.name}) 既未在 SPEC_TABLE 登记布线规范，也不在 EXPLICIT_BATTERY_DEVICE_TYPES 白名单中`,
+      ).toBe(true)
+      expect(inWired && inBattery, `设备类型 ${def.value} 不应同时属于有线和电池白名单`).toBe(false)
+    }
+    expect(wiringSpecOf('ev-charger').category).toBe('power-220v')
+    expect(wiringSpecOf('ev-charger').cable).toContain('6mm²')
+    expect(wiringSpecOf('garage-door-ctrl').category).toBe('power-220v')
+    expect(wiringSpecOf('motion-sensor').category).toBe('power-220v')
+
+    const evScene = makeScene({
+      points: [
+        { id: 'ev1', deviceType: 'ev-charger', cx: 200, cy: 200, code: 'EV1' },
+        { id: 'gd1', deviceType: 'garage-door-ctrl', cx: 300, cy: 200, code: 'Q1' },
+        { id: 'ms1', deviceType: 'motion-sensor', cx: 400, cy: 200, code: 'S1' },
+      ],
+    })
+    const bom = computeWiringBom({ scene: evScene })
+    expect(bom.wirelessPointCount).toBe(0)
+    expect(bom.evDedicatedCircuitCount).toBe(1)
+    expect(bom.bv25EstimatedMeters).toBeGreaterThan(0)
+    expect(bom.estimationNote).toContain('6mm²')
+  })
+
+  it('R3 / Y9 / Y10 / Y11 / Y12 / G10 综合回归：超大图纸拒爆、混合标定实话实说、%% 转义、房间灯光串联防高估', () => {
+    // 1. R3：大比例（mmPerUnit=150 => 180m 宽）触发网格上限（<=60 条/轴）不爆实体；异常超大比例/尺寸抛 DxfExportLimitError (422)
+    const largeScaleScene = makeScene({
+      mmPerUnit: 150,
+      points: [{ id: 'k1', deviceType: 'switch-2', cx: 200, cy: 200, code: 'K1' }],
+    })
+    const boundedRes = buildConstructionDxf({
+      projectName: '大比例网格上限测试',
+      scene: largeScaleScene,
+    })
+    expect(boundedRes.entityCount).toBeLessThan(300)
+
+    const hugeScaleScene = makeScene({
+      mmPerUnit: 1e6,
+      points: [{ id: 'k1', deviceType: 'switch-2', cx: 200, cy: 200, code: 'K1' }],
+    })
+    expect(() =>
+      buildConstructionDxf({ projectName: '极端比例测试', scene: hugeScaleScene }),
+    ).toThrow(DxfExportLimitError)
+
+    const hugeSheetScene: ps.StoredScene = {
+      elements: [
+        {
+          id: 'huge-sheet',
+          type: 'image',
+          x: 0,
+          y: 0,
+          width: 1e7,
+          height: 1e7,
+          customData: { kind: 'sheet', sheetId: 'huge', name: '超大异常图', mmPerUnit: 10 },
+        },
+      ],
+      files: {},
+    }
+    expect(() =>
+      buildConstructionDxf({ projectName: '超大尺寸测试', scene: hugeSheetScene }),
+    ).toThrow(DxfExportLimitError)
+
+    // 2. Y10：多楼层混合标定（1F 标定 + 2F 未标定）=> partial，不误报已标定
+    const sh1 = ps.buildSheetElements({ index: 0, name: '一层', fileId: 'f1', sheetId: 's1' })
+    const sh2 = ps.buildSheetElements({ index: 1, name: '二层', fileId: 'f2', sheetId: 's2' })
+    sh1[0]!.customData = { ...sh1[0]!.customData, mmPerUnit: 10, scaleSource: 'manual' }
+    const p1 = ps.buildPointElements({
+      deviceType: 'switch-1',
+      cx: 200,
+      cy: 200,
+      code: 'K1',
+      productId: null,
+    })
+    const p2 = ps.buildPointElements({
+      deviceType: 'switch-1',
+      cx: sh2[0]!.x + 200,
+      cy: sh2[0]!.y + 200,
+      code: 'K2',
+      productId: null,
+    })
+    const mixedRes = buildConstructionDxf({
+      projectName: '超长项目名称%%c测试静安府一期二期三期全屋智能灯光暖通弱电一体化设计方案',
+      address: '上海市静安区大宁国际社区 888 号 18 栋 3201 室全景复式豪宅',
+      scene: {
+        elements: [...sh1, ...sh2, ...p1, ...p2],
+        files: {
+          f1: { id: 'f1', dataURL: '/a.png', mimeType: 'image/png' },
+          f2: { id: 'f2', dataURL: '/b.png', mimeType: 'image/png' },
+          [markerFileId('switch-1')]: ps.markerFile('switch-1'),
+        },
+      },
+    })
+    expect(mixedRes.calibrated).toBe(false)
+    expect(mixedRes.calibrationStatus).toBe('partial')
+    expect(mixedRes.scaleLabel).toContain('部分楼层未标定')
+    // G10：%% 控制码被安全转义，不透传原始 %%c
+    expect(mixedRes.dxf).not.toContain('%%c')
+    // Y12：图层 01 使用参考网格且不画假结构轴线圆圈
+    expect(CONSTRUCTION_CAD_LAYERS[0]?.name).toBe('01_参考网格（非结构轴线）')
+    expect(mixedRes.dxf).toContain('参考网格非结构轴线')
+
+    // 3. Y11：客厅 8 盏筒灯按房间开关→首灯→灯间串联 MST，显著低于星型高估（< 30m）
+    const chainScene = makeScene({
+      areas: [
+        { id: 'a1', name: '客厅', areaType: 'living', x: 100, y: 100, width: 600, height: 400 },
+      ],
+      points: [
+        { id: 'sw1', deviceType: 'switch-2', cx: 120, cy: 150, code: 'K1' },
+        { id: 'l1', deviceType: 'downlight', cx: 200, cy: 180, code: 'L1' },
+        { id: 'l2', deviceType: 'downlight', cx: 320, cy: 180, code: 'L2' },
+        { id: 'l3', deviceType: 'downlight', cx: 440, cy: 180, code: 'L3' },
+        { id: 'l4', deviceType: 'downlight', cx: 560, cy: 180, code: 'L4' },
+        { id: 'l5', deviceType: 'downlight', cx: 200, cy: 320, code: 'L5' },
+        { id: 'l6', deviceType: 'downlight', cx: 320, cy: 320, code: 'L6' },
+        { id: 'l7', deviceType: 'downlight', cx: 440, cy: 320, code: 'L7' },
+        { id: 'l8', deviceType: 'downlight', cx: 560, cy: 320, code: 'L8' },
+      ],
+    })
+    const chainBom = computeWiringBom({ scene: chainScene })
+    expect(chainBom.bv15EstimatedMeters).toBeGreaterThan(10)
+    expect(chainBom.bv15EstimatedMeters).toBeLessThan(30)
+
+    // 4. Y9：间距 180mm 的联排开关与中控屏自动左右分侧避让，文字互不压盖符号
+    const pairScene = makeScene({
+      areas: [
+        { id: 'a1', name: '客厅', areaType: 'living', x: 80, y: 80, width: 540, height: 420 },
+      ],
+      points: [
+        { id: 'k1', deviceType: 'switch-3', cx: 200, cy: 200, code: 'K1' },
+        { id: 'g1', deviceType: 'touch-panel', cx: 218, cy: 200, code: 'G1' },
+      ],
+    })
+    const pairRes = buildConstructionDxf({ projectName: '联排避让测试', scene: pairScene })
+    const pairLines = pairRes.dxf.split('\n')
+    const findTextX = (needle: string): number => {
+      const idx = pairLines.findIndex((l) => l.trim().startsWith(needle))
+      expect(idx).toBeGreaterThan(0)
+      for (let i = idx - 1; i >= Math.max(0, idx - 14); i--) {
+        if (pairLines[i]?.trim() === '10') return Number(pairLines[i + 1]?.trim())
+      }
+      return NaN
+    }
+    const k1x = findTextX('K1 ')
+    const g1x = findTextX('G1 ')
+    // K1 在左（符号 x=2000mm），标签向西避让；G1 在右（符号 x=2180mm），标签向东避让
+    expect(k1x).toBeLessThan(2000)
+    expect(g1x).toBeGreaterThan(2180)
   })
 })

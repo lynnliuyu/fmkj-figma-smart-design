@@ -150,19 +150,28 @@ export function DeliveryPackage({
     const activeDocs = mode === 'pdf' ? pdfDocs : chosen
     const pdfResults: { doc: DeliveryDoc; pages: PageJpeg[] }[] = []
     const dxfResults: { doc: DeliveryDoc; data: Uint8Array }[] = []
+    const failedTitles: string[] = []
     try {
+      // Y15：单份资料异常时逐项降级并汇总报告失败项，避免单个文件失败拖垮整套交付包
       for (const [i, doc] of activeDocs.entries()) {
         setProgress({ done: i, total: activeDocs.length + 1, label: `正在生成「${doc.title}」` })
-        if (doc.kind === 'dxf') {
-          const res = await fetch(doc.url!, { credentials: 'same-origin' })
-          if (!res.ok) throw new Error(`「${doc.title}」导出失败（HTTP ${res.status}）`)
-          dxfResults.push({ doc, data: new Uint8Array(await res.arrayBuffer()) })
-        } else {
-          pdfResults.push({
-            doc,
-            pages: await collectDoc(doc.url!, `${doc.key}-${Date.now()}`),
-          })
+        try {
+          if (doc.kind === 'dxf') {
+            const res = await fetch(doc.url!, { credentials: 'same-origin' })
+            if (!res.ok) throw new Error(`HTTP ${res.status}`)
+            dxfResults.push({ doc, data: new Uint8Array(await res.arrayBuffer()) })
+          } else {
+            pdfResults.push({
+              doc,
+              pages: await collectDoc(doc.url!, `${doc.key}-${Date.now()}`),
+            })
+          }
+        } catch {
+          failedTitles.push(doc.title)
         }
+      }
+      if (pdfResults.length === 0 && dxfResults.length === 0) {
+        throw new Error(`所选资料均生成失败（${failedTitles.join('、')}），请单独打开预览导出`)
       }
       // 封面与目录：合并 PDF 时写页码范围，ZIP 时写文件名
       setProgress({
@@ -224,13 +233,17 @@ export function DeliveryPackage({
         downloadBlob(zipFiles([...pdfEntries, ...dxfEntries]), `${base}.zip`)
       }
       const totalExported = pdfResults.length + (mode === 'zip' ? dxfResults.length : 0)
+      const failSuffix =
+        failedTitles.length > 0
+          ? `；以下 ${failedTitles.length} 份跳过：${failedTitles.join('、')}`
+          : ''
       showToast({
         body:
           mode === 'pdf'
             ? dxfDocs.length > 0
-              ? `已生成交付资料包 PDF（${totalExported} 份资料；已自动跳过 .dxf 矢量图纸，如需包含请点「下载 ZIP」）`
-              : `已生成交付资料包 PDF（${totalExported} 份资料）`
-            : `已生成交付资料包 ZIP（${totalExported} 份资料）`,
+              ? `已生成交付资料包 PDF（${totalExported} 份资料；已自动跳过 .dxf 矢量图纸，如需包含请点「下载 ZIP」${failSuffix}）`
+              : `已生成交付资料包 PDF（${totalExported} 份资料${failSuffix}）`
+            : `已生成交付资料包 ZIP（${totalExported} 份资料${failSuffix}）`,
       })
     } catch (e) {
       showToast({ body: e instanceof Error ? e.message : '生成失败，请稍后重试', type: 'error' })
