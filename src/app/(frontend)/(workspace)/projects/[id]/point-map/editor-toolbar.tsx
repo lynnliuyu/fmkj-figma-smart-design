@@ -41,7 +41,9 @@ import type { BoardTool, SheetObj, SymbolTemplate, ViewSettings } from '@/board/
 import type { SheetBackdropMeta, SheetBackdropMode } from '@/lib/floorplan-backdrop'
 import { inPointScope, POINT_SCOPES, type PointScope } from '@/lib/point-scopes'
 import { cn } from '@/lib/utils'
+import { PointMapAuditBadge } from './audit-badge'
 import { BOARD_TOOLS, BoardViewPopover } from './board-toolbar'
+import type { PointMapAuditController } from './use-point-map-audit'
 import { smartHomePack as pack } from '@/board/packs/smart-home'
 import type { Dispatch, SetStateAction, RefObject } from 'react'
 import type { PointInfo } from '@/lib/point-scene'
@@ -211,6 +213,7 @@ type Props = {
   plugins: PointMapPlugins
   canPromptTwin3d?: boolean
   twin3dHref?: string
+  audit?: PointMapAuditController
   openLinkedPage: (href: string) => Promise<void>
   projectId: string
   jsonInput: RefObject<HTMLInputElement | null>
@@ -270,6 +273,7 @@ export const PointMapToolbar = memo(function PointMapToolbar({
   plugins,
   canPromptTwin3d = false,
   twin3dHref,
+  audit,
   openLinkedPage,
   projectId,
   jsonInput,
@@ -671,6 +675,7 @@ export const PointMapToolbar = memo(function PointMapToolbar({
               label={view.layers.area ? '区域框' : '区域框已隐藏'}
             />
           </Tooltip>
+          <PointMapAuditBadge audit={audit} />
           {/* 显示设置与显示范围（移除不生效的「显示方案」，2x2 清晰网格） */}
           <BoardViewPopover
             view={view}

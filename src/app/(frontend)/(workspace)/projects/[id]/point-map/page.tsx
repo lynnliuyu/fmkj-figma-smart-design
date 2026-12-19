@@ -105,6 +105,7 @@ export default async function PointMapPage({
         }}
         readOnly={readOnly}
         hasTwin3d={hasAnyTwin3dShell(scene.twin3d)}
+        twin3d={scene.twin3d ?? null}
         plugins={{
           smartSelect: flags['smart-select'],
           dwg: flags['dwg-import'] && Boolean(getDwgSettings(payload.config)),
