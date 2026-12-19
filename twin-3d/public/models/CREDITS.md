@@ -52,3 +52,10 @@ All 35 Draco-compressed `.glb` assets added in Issue #439 (expanding `twin-3d/pu
 | `kitchen_island.glb` | **CC-BY-3.0** | Jay-Artist — SweetHome3D `blendswap-cc-by/kitchenIsland` |
 | `pendant_light.glb` | **CC0-1.0** | Poly Haven — `modern_ceiling_lamp_01` |
 | `smart_camera.glb` | **CC-BY-3.0** | Scopia — SweetHome3D `scopia/CCTV` |
+
+## 3. External Blender Pack Refinements (Issue #772 · Wave 2A)
+
+| Asset File | License | Provenance & Refinement |
+|---|---|---|
+| `public/models/blender-pack/oven_tall_cabinet.glb` | **Proprietary / In-house** | Refined in Issue #772 (Wave 2A Blender 5.2.3 Draco cleanup: 1,104 → 0 degenerate triangles, `TEXCOORD_0/1` AO intact, `85,644 B`) |
+| `public/models/blender-pack/smart_rail_socket.glb` | **Proprietary / In-house** | Refined in Issue #772 (Wave 2A Blender 5.2.3 Draco cleanup: 528 → 0 degenerate triangles, `minY=-0.043` center-Y & `TEXCOORD_0/1` AO intact, `78,472 B`) |

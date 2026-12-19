@@ -111,7 +111,7 @@ export const BLENDER_HARDWARE_GLBS: readonly BlenderHardwareAsset[] = [
     'Blender 原生 PBR：深空灰 CNC 铝合金窄框、2.5D 光学玻璃自发光 24°C 暖通交互界面与状态灯',
     angle(-20, 10, 1.08), angle(-32, 7, 0.56)),
   extHw('smart_rail_socket', '1 米极简枪灰阳极铝电力轨道插座', '1m Gunmetal Anodized Aluminum Power Rail Socket', 'FM-PW-R100 · v1', 'power_audio', '电力轨道插座',
-    [1000, 86, 22], 79, ['拉丝枪灰阳极铝', '3 只旋转五孔/USB-C 适配器', '冰蓝微光安全环', '外置按需 Draco'],
+    [1000, 86, 22], 77, ['拉丝枪灰阳极铝', '3 只旋转五孔/USB-C 适配器', '冰蓝微光安全环', '外置按需 Draco'],
     'Blender 原生 PBR：拉丝枪灰铝轨道、深色绝缘槽腔、3 只缎面银旋转适配器与冰蓝 LED 环',
     angle(20, 10, 1.08), angle(28, 8, 0.5)),
   extHw('ceiling_bgm_speaker', '无边框磁吸全屋背景音乐吸顶喇叭', 'Frameless Magnetic Ceiling BGM Speaker', 'FM-AU-C200 · v1', 'power_audio', '全屋背景音乐',

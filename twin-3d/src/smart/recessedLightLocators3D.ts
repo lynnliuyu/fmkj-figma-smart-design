@@ -158,7 +158,6 @@ export function createRecessedLightLocatorsSubsystem(deps: {
     ringMat.opacity = isLightBg ? 0.84 : 0.72;
     coreMat.blending = isLightBg ? THREE.NormalBlending : THREE.AdditiveBlending;
     coreMat.opacity = isLightBg ? 0.32 : 0.44;
-    coreMat.needsUpdate = false;
 
     const baseCol = isLightBg ? colNormalLightBg : colNormal;
     const selCol = isLightBg ? colSelectedLightBg : colSelected;
@@ -200,6 +199,8 @@ export function createRecessedLightLocatorsSubsystem(deps: {
     update,
     getActiveLocatorCount: () => activeCount,
     dispose() {
+      ringMesh.dispose();
+      coreMesh.dispose();
       ringGeo.dispose();
       ringMat.dispose();
       coreGeo.dispose();
