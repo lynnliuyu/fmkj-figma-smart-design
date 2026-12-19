@@ -291,6 +291,22 @@ export function usePointMapViewport({
     [board, focusBox, setSelection],
   )
 
+  const focusCoords = useCallback(
+    (x: number, y: number, opts?: { selectIds?: string[]; rightInset?: number }) => {
+      if (opts?.selectIds && opts.selectIds.length > 0) {
+        setSelection(new Set(opts.selectIds))
+      }
+      if (!sizeRef.current.w) return
+      const box: Box = { x: x - 110, y: y - 80, w: 220, h: 160 }
+      const targetInsets =
+        opts?.rightInset && sizeRef.current.w > opts.rightInset + 220
+          ? { ...insets, right: insets.right + opts.rightInset }
+          : insets
+      animateTo(fitBox(box, sizeRef.current, 0.85, targetInsets))
+    },
+    [animateTo, insets, setSelection],
+  )
+
   return {
     viewport,
     viewportRef,
@@ -308,6 +324,7 @@ export function usePointMapViewport({
     focusArea,
     closeSelectedArea,
     focusTargets,
+    focusCoords,
   }
 }
 

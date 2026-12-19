@@ -26,7 +26,9 @@ import type { ShowToastFn } from '@astryxdesign/core/Toast'
 import type { SheetBackdropMeta, SheetBackdropMode } from '@/lib/floorplan-backdrop'
 import type { BoardSnapshot, Draft } from './editor-model'
 import { deviceTpl, draftKey } from './editor-model'
+import { PointMapAuditDrawer, PointMapAuditPulse } from './audit-drawer'
 import { PointMapTwin3dNudgeBanner } from './twin3d-nudge-banner'
+import type { PointMapAuditController } from './use-point-map-audit'
 
 type Props = {
   doc: BoardDoc
@@ -90,6 +92,7 @@ type Props = {
   canPromptTwin3d?: boolean
   twin3dBusy?: boolean
   onLaunchTwin3d?: () => void
+  audit?: PointMapAuditController
   onTriggerUpload?: () => void
 }
 
@@ -155,6 +158,7 @@ export function PointMapCanvasPane({
   canPromptTwin3d = false,
   twin3dBusy = false,
   onLaunchTwin3d,
+  audit,
   onTriggerUpload,
 }: Props) {
   const [originalBannerDismissed, setOriginalBannerDismissed] = useState(false)
@@ -211,6 +215,8 @@ export function PointMapCanvasPane({
             productImage={productImage}
             defaults={defaults}
           />
+          <PointMapAuditPulse pulse={audit?.pulse ?? null} viewport={viewport} />
+          <PointMapAuditDrawer audit={audit} />
           {isOriginalReferenceView ? (
             originalBannerDismissed ? null : (
               <div

@@ -54,6 +54,7 @@ import { PointMapStatusBar } from './editor-status-bar'
 import { PointMapToolbar } from './editor-toolbar'
 import { PointMapToastViewport, usePointMapToast } from './point-map-toast'
 import { SheetCropper } from './sheet-cropper'
+import { usePointMapAudit } from './use-point-map-audit'
 import { usePointMapSession } from './use-point-map-session'
 import {
   usePointMapShortcuts,
@@ -83,6 +84,8 @@ type PointMapEditorProps = {
   readOnly: boolean
   /** 项目是否已生成任意楼层 3D 白模壳 */
   hasTwin3d?: boolean
+  /** 可选：项目已有 3D 白模壳（启用 3D 几何 + 规范双模式点位体检） */
+  twin3d?: unknown
   plugins: PointMapPlugins
   /** 「AI 对话侧栏（高级）」插件是否开启：决定 AI 精装彩平弹窗是否可用 */
   aiCopilot?: boolean
@@ -115,6 +118,7 @@ function PointMapEditorInner({
   initialFocus,
   readOnly,
   hasTwin3d = false,
+  twin3d = null,
   plugins,
   aiCopilot = false,
   standardizeCost = FLOORPLAN_STANDARDIZE_DEFAULT_COST,
@@ -704,6 +708,15 @@ function PointMapEditorInner({
     () => void openLinkedPage(twin3dHref),
     [openLinkedPage, twin3dHref],
   )
+  const audit = usePointMapAudit({
+    projectId,
+    doc,
+    files,
+    twin3d,
+    activeSheetId: vp.activeSheetId,
+    isOriginalReferenceView,
+    focusCoords: vp.focusCoords,
+  })
 
   return (
     <div
@@ -778,6 +791,7 @@ function PointMapEditorInner({
         plugins={plugins}
         canPromptTwin3d={canPromptTwin3d}
         twin3dHref={twin3dHref}
+        audit={audit}
         openLinkedPage={session.openLinkedPage}
         projectId={projectId}
         jsonInput={jsonInput}
@@ -866,6 +880,7 @@ function PointMapEditorInner({
           canPromptTwin3d={canPromptTwin3d}
           twin3dBusy={session.saving || session.syncingQuote}
           onLaunchTwin3d={launchTwin3d}
+          audit={audit}
           onTriggerUpload={onTriggerUpload}
         />
 

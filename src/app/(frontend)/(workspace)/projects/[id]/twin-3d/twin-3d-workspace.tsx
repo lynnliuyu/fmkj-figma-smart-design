@@ -989,6 +989,7 @@ export function Twin3dWorkspace({
             floorName={floorList.length > 1 ? (payload.sheet?.name ?? preview.sheetName) : null}
             isFinalized={Boolean(payload.quoteContext?.isFinalized)}
             defaultQuoteId={payload.quoteContext?.quoteId}
+            payload={payload}
             points={points}
             areaNameById={areaNameById}
             selectedPointId={selectedPointId}

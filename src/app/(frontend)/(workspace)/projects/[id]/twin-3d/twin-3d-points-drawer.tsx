@@ -5,14 +5,17 @@ import { Box, ExternalLink, X } from 'lucide-react'
 
 import { Button } from '@astryxdesign/core/Button'
 import { deviceTypeOf } from '@/lib/device-types'
-import type { EeveePointPayload } from '@/lib/twin3d-payload'
+import type { EeveePointPayload, EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
+
+import { Twin3dPointsAuditSummary } from './twin-3d-points-audit-summary'
 
 export function Twin3dPointsDrawer({
   projectId,
   floorName,
   isFinalized,
   defaultQuoteId,
+  payload,
   points,
   areaNameById,
   selectedPointId,
@@ -24,6 +27,7 @@ export function Twin3dPointsDrawer({
   floorName?: string | null
   isFinalized: boolean
   defaultQuoteId?: string | null
+  payload?: EeveeProjectTwinPayload | null
   points: readonly EeveePointPayload[]
   areaNameById: ReadonlyMap<string, string>
   selectedPointId: string | null
@@ -59,6 +63,13 @@ export function Twin3dPointsDrawer({
           <X className="size-4" />
         </button>
       </div>
+
+      <Twin3dPointsAuditSummary
+        projectId={projectId}
+        payload={payload}
+        selectedPointId={selectedPointId}
+        onSelectPoint={onSelectPoint}
+      />
 
       {selectedPoint ? (
         <div
