@@ -8,6 +8,18 @@ const OUTDOOR_ROOM_TYPES = new Set<RoomType>(['terrace', 'porch', 'pool']);
 const WET_CEILING_ROOM_TYPES = new Set<RoomType>(['bathroom', 'kitchen', 'laundry', 'utility']);
 
 /**
+ * 嵌入式无主灯筒射灯（深杯暗装，俯视开顶模式隐藏悬空黑散热杯，第一人称真实吊顶开孔模式完整现身）。
+ */
+export const RECESSED_CEILING_LIGHT_ASSET_IDS: ReadonlySet<string> = new Set([
+  'downlight_fixture',
+  'spotlight_fixture',
+]);
+
+export function isRecessedCeilingLightAsset(assetId: string): boolean {
+  return RECESSED_CEILING_LIGHT_ASSET_IDS.has(assetId);
+}
+
+/**
  * 全部吸顶贴顶类 MEP / 灯具资产集合。
  * 注意：wall_attach 吸顶设备（如贴墙顶安装的 `smart_camera` / `garage_cam_1`）默认随墙顶与第一人称吊顶联动贴顶；
  * 仅当用户显式指定低于吊顶的墙腰标高（`elevation < FIRST_PERSON_CEILING_UNDERSIDE_MM`）时才保持原壁挂标高。

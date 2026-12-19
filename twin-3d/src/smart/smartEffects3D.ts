@@ -516,7 +516,7 @@ export function createSmartEffectsController(
     boundsCenter, centralAcBlockedByWall, radialGlowTex, linearWashTex, coveBloomTex,
     spotPoolTex, wallScallopTex,
   });
-  root.add(archLightingFx.archStripsGroup, archLightingFx.accentLightsGroup, archLightingFx.noMainLightingGroup, archLightingFx.wallScallopsGroup);
+  root.add(archLightingFx.archStripsGroup, archLightingFx.accentLightsGroup, archLightingFx.noMainLightingGroup, archLightingFx.wallScallopsGroup, archLightingFx.recessedLocatorsGroup);
 
   const floorHeatingFx = createFloorHeatingFxSubsystem({ compiled, roomMap, invisibleHitMat, manifoldBodyMat: acSplitBodyMat, findBestWallMount: findBestAcWallMount });
   root.add(floorHeatingFx.root);
@@ -574,7 +574,7 @@ export function createSmartEffectsController(
   const baseboardTrack = createScalarEaseTrack(0, LIGHT_TRANSITION_DURATION_SEC);
   const visualOnlyGroups: THREE.Object3D[] = [
     baseboardGroup, curtainsGroup, acGroup, securityFx.securityGroup, modelSpecialsFx.deviceSpecialsGroup,
-    solarBeamsGroup, archLightingFx.archStripsGroup, archLightingFx.noMainLightingGroup, archLightingFx.wallScallopsGroup, floorHeatingFx.root,
+    solarBeamsGroup, archLightingFx.archStripsGroup, archLightingFx.noMainLightingGroup, archLightingFx.wallScallopsGroup, archLightingFx.recessedLocatorsGroup, floorHeatingFx.root,
     wifiCoverageFx.hardwareLedGroup, wifiCoverageFx.hardwareHaloGroup, wifiCoverageFx.coverageGroup,
     wifiCoverageFx.batchedRenderGroup, smartUnifiedBatcher.root,
   ];
@@ -670,8 +670,9 @@ export function createSmartEffectsController(
 
     const cyclesLmBlend = clamp(morphOpts?.cyclesLightmapBlend ?? 0, 0, 1);
     archLightingFx.update({
-      state, dtSec, theme, cutWallIds, cutHeightMm, lerpSmooth, isFirstFrame, isNoMainMode,
+      state, dtSec, elapsedSec: safeElapsed, theme, cutWallIds, cutHeightMm, lerpSmooth, isFirstFrame, isNoMainMode,
       isCentralAc, roomAcStateMap, roomLightStats, cyclesLightmapBlend: cyclesLmBlend,
+      mepHighlight: Boolean(morphOpts?.mepHighlight), selectedItemId: morphOpts?.selectedItemId ?? null, mepLayerVisible: morphOpts?.mepLayerVisible ?? true,
     });
 
     const lightThemeFactor = (isNight ? 2.48 : isSunset ? 1.08 : isMist ? 0.34 : 0.18) * (1 - cyclesLmBlend * 0.28);

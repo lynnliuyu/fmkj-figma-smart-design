@@ -75,6 +75,15 @@ describe('#534 architectural hardware', () => {
       const light = state.lights[0];
       Object.assign(light, { on: true, brightness: 55, kelvin: 2700 });
       const update = (first: boolean) => fx.update(state, 0.4, 1, 'night', new Set(), 0, 1, 1, first);
+      // 方案 A：俯视开顶模式下隐藏嵌入式筒/射灯裸 COB 光点，保留轨道灯与平板灯发光口
+      update(true);
+      for (const id of fixtures) {
+        const group = fx.deviceSpecialsGroup.getObjectByName('fx_aperture_' + id)!;
+        const isRecessed = id === 'downlight_fixture' || id === 'spotlight_fixture';
+        expect(group.visible).toBe(!isRecessed);
+      }
+      // 进入第一人称真实吊顶模式：全部 4 类灯具（含深杯筒/射灯）发光口按亮度与色温点亮
+      fx.setFirstPersonCeilingMode(true);
       update(true);
       for (const id of fixtures) {
         const group = fx.deviceSpecialsGroup.getObjectByName('fx_aperture_' + id)!;

@@ -245,14 +245,15 @@ describe('Issue #705 · 真实项目 MEP 智能硬件全量实装 DeepSeek 精�
     expect(stats.failedUrls).toBe(0);
     expect(stats.uniqueUrlsRequested).toBe(12);
     expect(stats.uniqueUrlsLoaded).toBe(12);
-    expect(stats.activeVisibleInstances).toBe(64);
+    // 方案 A：俯视开顶模式隐藏 28 盏嵌入式筒射灯黑壳，其余 36 台明装/墙装/吸顶智能硬件正常显示
+    expect(stats.activeVisibleInstances).toBe(36);
 
     // 每个唯一 GLB URL 只拉取 1 次
     for (const [url, count] of loadCounts.entries()) {
       expect(count, `GLB prototype loaded more than once: ${url}`).toBe(1);
     }
 
-    // 校验 GPU InstancedMesh 共享：28 盏筒射灯复用同一组 2 个 InstancedMesh，12 只 D1 开关复用同一组 2 个 InstancedMesh
+    // 校验 GPU InstancedMesh 共享：28 盏筒射灯复用同一组 2 个 InstancedMesh（俯视隐藏 count=0，第一人称完整现身 count=28）
     const instancedRoot = built.root.getObjectByName('mep_glb_instanced_root')!;
     expect(instancedRoot).toBeDefined();
     const instancedMeshes: THREE.InstancedMesh[] = [];
@@ -263,7 +264,17 @@ describe('Issue #705 · 真实项目 MEP 智能硬件全量实装 DeepSeek 精�
 
     const spotMeshes = instancedMeshes.filter((m) => String(m.userData.mepGlbUrl).includes('recessed_anti_glare_spotlight'));
     expect(spotMeshes.length).toBe(2);
-    expect(spotMeshes.every((m) => m.count === 28)).toBe(true);
+    expect(spotMeshes.every((m) => m.count === 0 && !m.visible)).toBe(true);
+
+    // 切换第一人称真实吊顶模式：全部 28 盏深杯筒射灯立即完整现身（总可见实例恢复 64）
+    built.setFirstPersonCeilingMode!(true);
+    expect(built.getMepInstancingStats!().activeVisibleInstances).toBe(64);
+    expect(spotMeshes.every((m) => m.count === 28 && m.visible)).toBe(true);
+
+    // 退出第一人称模式：28 盏嵌入式黑壳立即隐回
+    built.setFirstPersonCeilingMode!(false);
+    expect(built.getMepInstancingStats!().activeVisibleInstances).toBe(36);
+    expect(spotMeshes.every((m) => m.count === 0 && !m.visible)).toBe(true);
 
     const d1Meshes = instancedMeshes.filter((m) => String(m.userData.mepGlbUrl).includes('aqara_switch_d1_2g'));
     expect(d1Meshes.length).toBe(2);

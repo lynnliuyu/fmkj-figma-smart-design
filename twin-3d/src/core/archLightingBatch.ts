@@ -123,7 +123,7 @@ export function createNoMainLightingBatcher(deps: {
       const roomLenses: THREE.Mesh[] = [];
       const roomSlots: THREE.Mesh[] = [];
       rig.group.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh)) return;
+        if (!(obj instanceof THREE.Mesh) || obj.userData?.recessedOverviewHidden === true) return;
         if (obj.material === rig.lensMat) roomLenses.push(obj);
         else if (obj.material === rig.slotMat) roomSlots.push(obj);
       });

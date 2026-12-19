@@ -15,8 +15,9 @@ export function resolveViewportRaycastTarget(params: {
   clientX: number; clientY: number; domElement: HTMLCanvasElement; camera: THREE.PerspectiveCamera;
   raycaster: THREE.Raycaster; pointerNdc: THREE.Vector2; pickablesBuf: THREE.Object3D[];
   built: BuiltThreeFloorPlan | null; smartFx: SmartEffectsController | null; poweredResFx: PoweredResidenceFxController | null; smartState: SmartHomeState;
+  mepHighlight?: boolean; selectedItemId?: string | null;
 }): RaycastPickTarget | null {
-  const { clientX, clientY, domElement, camera, raycaster, pointerNdc, pickablesBuf, built, smartFx, poweredResFx, smartState } = params;
+  const { clientX, clientY, domElement, camera, raycaster, pointerNdc, pickablesBuf, built, smartFx, poweredResFx, smartState, mepHighlight = false, selectedItemId = null } = params;
   const rect = domElement.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return null;
 
@@ -27,6 +28,7 @@ export function resolveViewportRaycastTarget(params: {
   if (built) {
     for (const o of built.getOpeningPickables()) pickablesBuf.push(o);
     for (const { group, resolved } of built.itemGroups.values()) {
+      if (group.userData?.hideRecessedCanInOverview === true && !mepHighlight && selectedItemId !== resolved.spec.id) continue;
       const isLinkedVeh = resolved.asset.id === 'car_sedan' && smartState.vehicles.some((v) => v.itemId === resolved.spec.id);
       if (group.visible && (group.userData?.interactiveDevice === true || isLinkedVeh)) pickablesBuf.push(group);
     }
