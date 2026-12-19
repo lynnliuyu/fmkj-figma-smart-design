@@ -83,12 +83,18 @@ function makeScene(opts?: {
 
 describe('dxf-construction-export · 8 图层施工 CAD 导出与强弱电 BOM (#770)', () => {
   it('严格纯 TS 零耦合：严禁引入 React / DOM / Three / Next，且直接复用 extractValidPointMapPoints 与 wiringSpecOf', () => {
-    for (const rel of ['src/lib/dxf-construction-export.ts', 'src/lib/dxf-construction-bom.ts']) {
+    for (const rel of [
+      'src/lib/dxf-construction-export.ts',
+      'src/lib/dxf-construction-bom.ts',
+      'src/lib/dxf-r2010-skeleton.ts',
+    ]) {
       const src = readFileSync(path.resolve(process.cwd(), rel), 'utf8')
       expect(src, rel).not.toMatch(/from\s+['"](react|react-dom|three|next\/|next)['"]/)
       expect(src, rel).not.toMatch(/\b(window|document)\b/)
-      expect(src, rel).toContain('extractValidPointMapPoints')
-      expect(src, rel).toContain('wiringSpecOf')
+      if (rel !== 'src/lib/dxf-r2010-skeleton.ts') {
+        expect(src, rel).toContain('extractValidPointMapPoints')
+        expect(src, rel).toContain('wiringSpecOf')
+      }
     }
   })
 
@@ -302,5 +308,188 @@ describe('dxf-construction-export · 8 图层施工 CAD 导出与强弱电 BOM (
     expect(constructionLayerForDevice('spotlight')).toBe('05_受控照明点位')
     expect(constructionLayerForDevice('ceiling-ap')).toBe('06_弱电AP传感安防')
     expect(constructionLayerForDevice('motion-sensor')).toBe('06_弱电AP传感安防')
+  })
+
+  it('严格符合 AutoCAD R2010 (AC1024) 结构：ANSI_936、唯一十六进制句柄与 $HANDSEED、100 子类标记、BLOCKS 与 OBJECTS', async () => {
+    const scene = makeScene({
+      areas: [
+        { id: 'a1', name: '客厅', areaType: 'living', x: 80, y: 80, width: 480, height: 360 },
+      ],
+      points: [
+        { id: 'k1', deviceType: 'switch-2', cx: 140, cy: 160, code: 'K1' },
+        { id: 'l1', deviceType: 'spotlight', cx: 300, cy: 220, code: 'D1' },
+        { id: 'n1', deviceType: 'ceiling-ap', cx: 420, cy: 260, code: 'AP1' },
+      ],
+    })
+    const res = buildConstructionDxf({ projectName: '合标校验项目', scene })
+    const rawLines = res.dxf.split('\r\n')
+    const pairs: Array<[number, string]> = []
+    for (let i = 0; i + 1 < rawLines.length; i += 2) {
+      const codeStr = rawLines[i]!.trim()
+      if (!codeStr) continue
+      pairs.push([Number(codeStr), rawLines[i + 1]!])
+    }
+
+    // 1. HEADER: AC1024 + ANSI_936 + $HANDSEED
+    expect(res.dxf).toContain('$ACADVER\r\n1\r\nAC1024')
+    expect(res.dxf).toContain('$DWGCODEPAGE\r\n3\r\nANSI_936')
+    expect(res.dxf).not.toContain('$DWGCODEPAGE\r\n3\r\nUTF-8')
+    const handseedIdx = pairs.findIndex(([c, v]) => c === 9 && v === '$HANDSEED')
+    expect(handseedIdx).toBeGreaterThan(-1)
+    const handseedHex = pairs[handseedIdx + 1]?.[1] ?? ''
+    expect(handseedHex).toMatch(/^[0-9A-F]+$/)
+    const handseedNum = parseInt(handseedHex, 16)
+
+    // 2. 收集 HEADER 之后全部 5 / 105 句柄并断言严格唯一且 < $HANDSEED
+    const handles: string[] = []
+    let inHeader = false
+    let currentEntity = ''
+    let textSubclassCount = 0
+    const textEntitySubclassCounts: number[] = []
+    const flushText = () => {
+      if (currentEntity === 'TEXT') textEntitySubclassCounts.push(textSubclassCount)
+    }
+
+    for (let i = 0; i < pairs.length; i++) {
+      const [c, v] = pairs[i]!
+      if (c === 2 && i > 0 && pairs[i - 1]?.[0] === 0 && pairs[i - 1]?.[1] === 'SECTION') {
+        inHeader = v === 'HEADER'
+      }
+      if (c === 0) {
+        flushText()
+        currentEntity = v
+        textSubclassCount = 0
+      }
+      if (currentEntity === 'TEXT' && c === 100 && v === 'AcDbText') {
+        textSubclassCount++
+      }
+      if (!inHeader && (c === 5 || (c === 105 && currentEntity === 'DIMSTYLE'))) {
+        expect(v).toMatch(/^[0-9A-F]+$/)
+        handles.push(v)
+      }
+    }
+    flushText()
+
+    expect(handles.length).toBeGreaterThan(30)
+    expect(new Set(handles).size).toBe(handles.length)
+    for (const h of handles) {
+      expect(parseInt(h, 16)).toBeLessThan(handseedNum)
+    }
+
+    // 3. 强制表、段与 100 子类标记完备性（含双 AcDbText）
+    expect(textEntitySubclassCounts.length).toBeGreaterThan(5)
+    for (const count of textEntitySubclassCounts) {
+      expect(count).toBe(2)
+    }
+    for (const marker of [
+      'AcDbSymbolTable',
+      'AcDbSymbolTableRecord',
+      'AcDbLayerTableRecord',
+      'AcDbLinetypeTableRecord',
+      'AcDbTextStyleTableRecord',
+      'AcDbRegAppTableRecord',
+      'AcDbDimStyleTableRecord',
+      'AcDbBlockTableRecord',
+      'AcDbEntity',
+      'AcDbLine',
+      'AcDbCircle',
+      'AcDbPolyline',
+      'AcDbText',
+      'AcDbDictionary',
+      'AcDbPlotSettings',
+      'AcDbLayout',
+    ]) {
+      expect(
+        pairs.some(([c, v]) => c === 100 && v === marker),
+        `missing 100/${marker}`,
+      ).toBe(true)
+    }
+    for (const required of [
+      'SECTION\r\n2\r\nBLOCKS',
+      'SECTION\r\n2\r\nOBJECTS',
+      '0\r\nLTYPE\r\n5\r\n',
+      '2\r\nByBlock',
+      '2\r\nByLayer',
+      '2\r\n0\r\n70\r\n0\r\n62\r\n7',
+      '2\r\nACAD',
+      '2\r\n*Model_Space',
+      '2\r\n*Paper_Space',
+      '0\r\nACDBPLACEHOLDER',
+      '3\r\nACAD_GROUP',
+      '0\r\nEOF',
+    ]) {
+      expect(res.dxf, `missing ${required}`).toContain(required)
+    }
+
+    // 4. @mlightcad/data-model 0 报错解析，且图层 0 + 8 个中文施工图层完好
+    const db = new AcDbDatabase()
+    await db.read(res.bytes.buffer as ArrayBuffer, { readOnly: true }, AcDbFileType.DXF)
+    const names = new Set([...db.tables.layerTable.newIterator()].map((r) => r.name))
+    expect(names.has('0')).toBe(true)
+    for (const l of CONSTRUCTION_CAD_LAYERS) expect(names.has(l.name)).toBe(true)
+  })
+
+  it('脏坐标（NaN / undefined / Infinity）与非法比例下，BOM 绝不输出 NaN 且 DXF 绝不含 NaN / Infinity', async () => {
+    const dirtyScene: ps.StoredScene = {
+      elements: [
+        {
+          id: 'dirty-sw',
+          type: 'image',
+          x: Number.NaN,
+          y: undefined as unknown as number,
+          width: 36,
+          height: 36,
+          customData: { deviceType: 'switch-2', pointCode: 'K1' },
+        },
+        {
+          id: 'dirty-ap',
+          type: 'image',
+          x: Number.POSITIVE_INFINITY,
+          y: Number.NEGATIVE_INFINITY,
+          width: 36,
+          height: 36,
+          customData: { deviceType: 'ceiling-ap', pointCode: 'AP1' },
+        },
+        {
+          id: 'ok-light',
+          type: 'image',
+          x: 240,
+          y: 220,
+          width: 36,
+          height: 36,
+          customData: { deviceType: 'spotlight', pointCode: 'D1' },
+        },
+      ],
+      files: {},
+    }
+
+    for (const badScale of [undefined, 0, -10, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const bom = computeWiringBom({ scene: dirtyScene, scalePxPerMeter: badScale })
+      for (const val of [
+        bom.validPointCount,
+        bom.deepBox86Count,
+        bom.multiGangBoxGroupCount,
+        bom.standardBox86Count,
+        bom.cat6aDropCount,
+        bom.cat6aEstimatedMeters,
+        bom.bv25EstimatedMeters,
+        bom.bv15EstimatedMeters,
+        bom.pvcConduitPipes,
+        bom.wirelessPointCount,
+      ]) {
+        expect(Number.isFinite(val)).toBe(true)
+        expect(val).toBeGreaterThanOrEqual(0)
+      }
+
+      const dxfRes = buildConstructionDxf({
+        projectName: '脏坐标回归测试',
+        scene: dirtyScene,
+        scalePxPerMeter: badScale,
+      })
+      expect(dxfRes.dxf).not.toContain('NaN')
+      expect(dxfRes.dxf).not.toContain('Infinity')
+      const db = new AcDbDatabase()
+      await db.read(dxfRes.bytes.buffer as ArrayBuffer, { readOnly: true }, AcDbFileType.DXF)
+    }
   })
 })

@@ -86,6 +86,7 @@ function CadPreviewBody({
         mod.AcApI18n.setCurrentLocale('zh')
         mod.acedApplyUiTheme(initialDark ? 'dark' : 'light', host)
         await mod.AcApDocManager.tryGetInstance()?.destroy()
+        if (cancelled) return
         const manager = mod.AcApDocManager.createInstance({
           container: host,
           autoResize: true,
@@ -95,6 +96,10 @@ function CadPreviewBody({
           notificationCenter: false,
         })
         if (!manager) throw new Error('在线 CAD 视图引擎初始化失败')
+        if (cancelled) {
+          void manager.destroy().catch(() => {})
+          return
+        }
         managerRef.current = manager
 
         const copy = new Uint8Array(result.bytes.byteLength)

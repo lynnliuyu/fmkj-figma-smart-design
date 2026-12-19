@@ -87,6 +87,8 @@ export function CadEditor({
   const managerRef = useRef<import('@mlightcad/cad-simple-viewer').AcApDocManager | null>(null)
   const dirtyRef = useRef(false)
   const autoLoadedProjectRef = useRef(false)
+  const loadSeqRef = useRef(0)
+  const loadAbortRef = useRef<AbortController | null>(null)
   const [viewerReady, setViewerReady] = useState(false)
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
     initialProjectId && projects.some((p) => p.id === initialProjectId)
@@ -134,12 +136,19 @@ export function CadEditor({
   }, [])
 
   const loadSample = useCallback(async () => {
+    loadAbortRef.current?.abort()
+    const controller = new AbortController()
+    loadAbortRef.current = controller
+    const seq = ++loadSeqRef.current
     try {
-      const res = await fetch(SAMPLE_URL)
+      const res = await fetch(SAMPLE_URL, { signal: controller.signal })
       if (!res.ok) throw new Error(`样例加载失败（HTTP ${res.status}）`)
+      const buf = await res.arrayBuffer()
+      if (seq !== loadSeqRef.current) return
       setSelectedProjectId(NONE_PROJECT)
-      await openBytes('demo-plan.dxf', await res.arrayBuffer())
+      await openBytes('demo-plan.dxf', buf)
     } catch (e) {
+      if (controller.signal.aborted || seq !== loadSeqRef.current) return
       setLoadError(e)
     }
   }, [openBytes, setLoadError])
@@ -147,20 +156,28 @@ export function CadEditor({
   const loadProjectDxf = useCallback(
     async (projectId: string) => {
       if (!projectId || projectId === NONE_PROJECT) return
+      loadAbortRef.current?.abort()
+      const controller = new AbortController()
+      loadAbortRef.current = controller
+      const seq = ++loadSeqRef.current
       setSelectedProjectId(projectId)
       try {
         setState((s) => ({ ...s, status: 'loading', error: null }))
         const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/cad-dxf`, {
           credentials: 'same-origin',
+          signal: controller.signal,
         })
         if (!res.ok) {
           const err = (await res.json().catch(() => null)) as { error?: string } | null
           throw new Error(err?.error ?? `项目图纸加载失败（HTTP ${res.status}）`)
         }
+        const buf = await res.arrayBuffer()
+        if (seq !== loadSeqRef.current) return
         const match = projects.find((p) => p.id === projectId)
         const baseName = (match?.name || `project-${projectId}`).replace(/[\\/:*?"<>|]/g, '_')
-        await openBytes(`${baseName}-强弱电施工图.dxf`, await res.arrayBuffer())
+        await openBytes(`${baseName}-强弱电施工图.dxf`, buf)
       } catch (e) {
+        if (controller.signal.aborted || seq !== loadSeqRef.current) return
         setLoadError(e)
       }
     },
@@ -171,6 +188,16 @@ export function CadEditor({
     let cancelled = false
     const host = hostRef.current
     if (!host) return
+    let boundMod: ViewerModule | null = null
+    const onEditCommitted = () => {
+      if (cancelled) return
+      dirtyRef.current = true
+      setState((s) => ({ ...s, dirty: true }))
+    }
+    const onFailedToOpen = (e: { errorMessage?: string }) => {
+      if (cancelled) return
+      setState((s) => ({ ...s, status: 'error', error: e?.errorMessage || '文件解析失败' }))
+    }
     ;(async () => {
       try {
         const mod = await import('@mlightcad/cad-simple-viewer')
@@ -179,6 +206,7 @@ export function CadEditor({
         mod.AcApI18n.setCurrentLocale('zh')
         mod.acedApplyUiTheme('light', host)
         await mod.AcApDocManager.tryGetInstance()?.destroy()
+        if (cancelled) return
         const manager = mod.AcApDocManager.createInstance({
           container: host,
           autoResize: true,
@@ -188,26 +216,33 @@ export function CadEditor({
           notificationCenter: false,
         })
         if (!manager) throw new Error('CAD 引擎初始化失败')
+        if (cancelled) {
+          void manager.destroy().catch(() => {})
+          return
+        }
         managerRef.current = manager
         if (process.env.NODE_ENV !== 'production') {
           ;(window as unknown as { __cad?: unknown }).__cad = { manager, module: mod }
         }
         setState((s) => ({ ...s, status: 'idle' }))
         setViewerReady(true)
-        mod.eventBus.on('session-db-edit-committed', () => {
-          dirtyRef.current = true
-          setState((s) => ({ ...s, dirty: true }))
-        })
-        mod.eventBus.on('failed-to-open-file', (e: { errorMessage?: string }) => {
-          setState((s) => ({ ...s, status: 'error', error: e?.errorMessage || '文件解析失败' }))
-        })
+        boundMod = mod
+        mod.eventBus.on('session-db-edit-committed', onEditCommitted)
+        mod.eventBus.on('failed-to-open-file', onFailedToOpen)
       } catch (e) {
         if (!cancelled) setInitError(e instanceof Error ? e.message : String(e))
       }
     })()
     return () => {
       cancelled = true
+      loadAbortRef.current?.abort()
+      loadAbortRef.current = null
+      loadSeqRef.current += 1
       setViewerReady(false)
+      if (boundMod) {
+        boundMod.eventBus.off('session-db-edit-committed', onEditCommitted)
+        boundMod.eventBus.off('failed-to-open-file', onFailedToOpen)
+      }
       const manager = managerRef.current
       managerRef.current = null
       if (manager) void manager.destroy().catch(() => {})

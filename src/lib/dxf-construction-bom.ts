@@ -177,6 +177,10 @@ function normalizedType(dt: string): string {
   return 'other'
 }
 
+function isFiniteXY(x: number, y: number): boolean {
+  return Number.isFinite(x) && Number.isFinite(y)
+}
+
 function manhattanMeters(
   ax: number,
   ay: number,
@@ -184,7 +188,22 @@ function manhattanMeters(
   by: number,
   mmPerUnit: number,
 ): number {
-  return ((Math.abs(ax - bx) + Math.abs(ay - by)) * mmPerUnit) / 1000
+  if (
+    !Number.isFinite(ax) ||
+    !Number.isFinite(ay) ||
+    !Number.isFinite(bx) ||
+    !Number.isFinite(by) ||
+    !Number.isFinite(mmPerUnit) ||
+    mmPerUnit <= 0
+  ) {
+    return 0
+  }
+  const meters = ((Math.abs(ax - bx) + Math.abs(ay - by)) * mmPerUnit) / 1000
+  return Number.isFinite(meters) && meters >= 0 ? meters : 0
+}
+
+function safeCeilNonNeg(v: number): number {
+  return Number.isFinite(v) && v > 0 ? Math.ceil(v) : 0
 }
 
 /**
@@ -193,7 +212,7 @@ function manhattanMeters(
  */
 export function computeWiringBom(input: WiringBomInput | null | undefined): WiringBomSummary {
   const emptyNote =
-    '工程估算口径：按点位曼哈顿路径 + 3.5m 竖向引下余量 + 15% 工艺损耗估算（Φ20 PVC 管按 4m/根计），实际采购以现场水电实测放线为准。'
+    '工程估算口径：按单程曼哈顿敷设路径 + 3.5m 竖向引下余量 + 15% 工艺损耗估算（BV2.5 强电采购请按三线、BV1.5 照明按双线增配；Φ20 PVC 管按 4m/根计），实际采购以现场水电实测放线为准。'
   if (!input?.scene) {
     return {
       validPointCount: 0,
@@ -277,10 +296,11 @@ export function computeWiringBom(input: WiringBomInput | null | undefined): Wiri
     return row
   }
 
-  // 按图纸查找弱电汇聚基准点（AC 路由 / 网关）与强电汇聚起点
+  // 按图纸查找弱电汇聚基准点（AC 路由 / 网关）与强电汇聚起点（仅接受有限坐标点位）
   const hubsBySheet = new Map<string, PointInfo>()
   const switchesBySheet = new Map<string, PointInfo[]>()
   for (const pt of points) {
+    if (!isFiniteXY(pt.cx, pt.cy)) continue
     const dt = normalizedType(pt.deviceType)
     const sk = pt.sheetId ?? '__default__'
     if (WEAK_HUB_TYPES.has(dt) && !hubsBySheet.has(sk)) {
@@ -302,13 +322,31 @@ export function computeWiringBom(input: WiringBomInput | null | undefined): Wiri
     const sk = pt.sheetId ?? '__default__'
     const sheet = pt.sheetId ? sheetById.get(pt.sheetId) : primarySheet
     const hub = hubsBySheet.get(sk) ?? null
-    const originX = hub ? hub.cx : sheet ? sheet.x + sheet.width * 0.12 : pt.cx
-    const originY = hub ? hub.cy : sheet ? sheet.y + sheet.height * 0.12 : pt.cy
+    const sheetOriginValid =
+      sheet &&
+      Number.isFinite(sheet.x) &&
+      Number.isFinite(sheet.y) &&
+      Number.isFinite(sheet.width) &&
+      Number.isFinite(sheet.height)
+    const originX = hub
+      ? hub.cx
+      : sheetOriginValid
+        ? sheet.x + sheet.width * 0.12
+        : Number.isFinite(pt.cx)
+          ? pt.cx
+          : 0
+    const originY = hub
+      ? hub.cy
+      : sheetOriginValid
+        ? sheet.y + sheet.height * 0.12
+        : Number.isFinite(pt.cy)
+          ? pt.cy
+          : 0
 
     const room = ensureRoom(pt)
     room.totalPoints++
 
-    if (WALL_BOX_86_TYPES.has(dt)) {
+    if (WALL_BOX_86_TYPES.has(dt) && isFiniteXY(pt.cx, pt.cy)) {
       const list = wallBoxPointsBySheet.get(sk) ?? []
       list.push({ pt, mmPerUnit })
       wallBoxPointsBySheet.set(sk, list)
@@ -381,7 +419,7 @@ export function computeWiringBom(input: WiringBomInput | null | undefined): Wiri
           if (visited.has(j)) continue
           const b = entries[j]!
           const distMm = Math.hypot(a.pt.cx - b.pt.cx, a.pt.cy - b.pt.cy) * a.mmPerUnit
-          if (distMm <= 450) {
+          if (Number.isFinite(distMm) && distMm <= 450) {
             visited.add(j)
             queue.push(j)
           }
@@ -391,12 +429,12 @@ export function computeWiringBom(input: WiringBomInput | null | undefined): Wiri
     }
   }
 
-  const cat6aEstimatedMeters = Math.ceil(cat6aMetersRaw)
-  const bv25EstimatedMeters = Math.ceil(bv25MetersRaw)
-  const bv15EstimatedMeters = Math.ceil(bv15MetersRaw)
+  const cat6aEstimatedMeters = safeCeilNonNeg(cat6aMetersRaw)
+  const bv25EstimatedMeters = safeCeilNonNeg(bv25MetersRaw)
+  const bv15EstimatedMeters = safeCeilNonNeg(bv15MetersRaw)
   const totalConduitMeters =
     cat6aEstimatedMeters * 0.85 + bv25EstimatedMeters * 0.75 + bv15EstimatedMeters * 0.75
-  const pvcConduitPipes = totalConduitMeters > 0 ? Math.ceil(totalConduitMeters / 4) : 0
+  const pvcConduitPipes = safeCeilNonNeg(totalConduitMeters / 4)
 
   const rooms = [...roomMap.values()].sort(
     (a, b) =>
@@ -406,8 +444,8 @@ export function computeWiringBom(input: WiringBomInput | null | undefined): Wiri
   )
 
   const estimationNote = anyCalibrated
-    ? '工程估算口径：基于已标定比例按点位曼哈顿路径 + 3.5m 竖向引下余量 + 15% 工艺损耗估算（Φ20 PVC 管按 4m/根计），实际采购以现场实测放线为准。'
-    : '工程估算口径：当前图纸未标定比例，暂按标准户型尺寸估算曼哈顿路径 + 3.5m 竖向余量 + 15% 损耗（Φ20 PVC 管按 4m/根计），标定比例后可获更精准米数。'
+    ? '工程估算口径：基于已标定比例按单程曼哈顿路径 + 3.5m 竖向引下余量 + 15% 工艺损耗估算（BV2.5 强电采购请按三线、BV1.5 照明按双线增配；Φ20 PVC 管按 4m/根计），实际采购以现场实测放线为准。'
+    : '工程估算口径：当前图纸未标定比例，暂按标准户型尺寸估算单程曼哈顿路径 + 3.5m 竖向余量 + 15% 损耗（BV2.5 强电采购请按三线、BV1.5 照明按双线增配；Φ20 PVC 管按 4m/根计），标定比例后可获更精准米数。'
 
   return {
     validPointCount: validCount,

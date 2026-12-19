@@ -13,6 +13,7 @@ import { wiringSpecOf } from '@/app/(frontend)/print/_components/wiring-spec'
 import { categoryOfType, deviceTypeOf, isDeviceType, isWifiApAlias } from '@/lib/device-types'
 import {
   areaOutline,
+  areaSize,
   type AreaInfo,
   type PointInfo,
   type SheetInfo,
@@ -28,6 +29,12 @@ import {
   type WiringBomInput,
   type WiringBomSummary,
 } from './dxf-construction-bom'
+import {
+  allocateR2010SkeletonHandles,
+  DxfHandleAllocator,
+  serializeR2010DxfDocument,
+  type DxfR2010SkeletonHandles,
+} from './dxf-r2010-skeleton'
 
 export { computeWiringBom, type RoomWiringBom, type WiringBomInput, type WiringBomSummary }
 
@@ -177,8 +184,10 @@ function fmtNum(n: number): string {
   return Object.is(rounded, -0) ? '0' : String(rounded)
 }
 
-/** 轻量 DXF 实体累积器：同步维护图纸外接框以写入准确的 $EXTMIN / $EXTMAX。 */
+/** 轻量 R2010 DXF 实体累积器：分配唯一句柄、写入完整 `100` 子类标记，并维护外接框。 */
 class DxfEntityBuilder {
+  readonly alloc = new DxfHandleAllocator()
+  readonly handles: DxfR2010SkeletonHandles = allocateR2010SkeletonHandles(this.alloc)
   readonly lines: string[] = []
   entityCount = 0
   minX = Infinity
@@ -200,6 +209,23 @@ class DxfEntityBuilder {
     }
   }
 
+  private beginEntity(
+    entityType: 'LINE' | 'CIRCLE' | 'LWPOLYLINE' | 'TEXT',
+    layer: ConstructionCadLayerName,
+    linetype?: 'CONTINUOUS' | 'DASHED',
+  ) {
+    this.entityCount++
+    const ltName = linetype === 'DASHED' ? 'DASHED' : linetype === 'CONTINUOUS' ? 'Continuous' : ''
+    this.pushPairs([
+      [0, entityType],
+      [5, this.alloc.next()],
+      [330, this.handles.modelBlockRecord],
+      [100, 'AcDbEntity'],
+      [8, layer],
+      ...(ltName ? ([[6, ltName]] as const) : []),
+    ])
+  }
+
   addLine(
     layer: ConstructionCadLayerName,
     x1: number,
@@ -208,13 +234,12 @@ class DxfEntityBuilder {
     y2: number,
     linetype?: 'CONTINUOUS' | 'DASHED',
   ) {
+    if (![x1, y1, x2, y2].every(Number.isFinite)) return
     this.track(x1, y1)
     this.track(x2, y2)
-    this.entityCount++
+    this.beginEntity('LINE', layer, linetype)
     this.pushPairs([
-      [0, 'LINE'],
-      [8, layer],
-      ...(linetype ? ([[6, linetype]] as const) : []),
+      [100, 'AcDbLine'],
       [10, x1],
       [20, y1],
       [30, 0],
@@ -225,13 +250,13 @@ class DxfEntityBuilder {
   }
 
   addCircle(layer: ConstructionCadLayerName, cx: number, cy: number, radius: number) {
+    if (![cx, cy, radius].every(Number.isFinite)) return
     const r = Math.max(10, radius)
     this.track(cx - r, cy - r)
     this.track(cx + r, cy + r)
-    this.entityCount++
+    this.beginEntity('CIRCLE', layer)
     this.pushPairs([
-      [0, 'CIRCLE'],
-      [8, layer],
+      [100, 'AcDbCircle'],
       [10, cx],
       [20, cy],
       [30, 0],
@@ -245,17 +270,17 @@ class DxfEntityBuilder {
     closed: boolean,
     linetype?: 'CONTINUOUS' | 'DASHED',
   ) {
-    if (pts.length < 2) return
-    for (const [x, y] of pts) this.track(x, y)
-    this.entityCount++
+    const validPts = pts.filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y))
+    if (validPts.length < 2) return
+    for (const [x, y] of validPts) this.track(x, y)
+    this.beginEntity('LWPOLYLINE', layer, linetype)
     this.pushPairs([
-      [0, 'LWPOLYLINE'],
-      [8, layer],
-      ...(linetype ? ([[6, linetype]] as const) : []),
-      [90, pts.length],
+      [100, 'AcDbPolyline'],
+      [90, validPts.length],
       [70, closed ? 1 : 0],
+      [43, 0],
     ])
-    for (const [x, y] of pts) {
+    for (const [x, y] of validPts) {
       this.pushPairs([
         [10, x],
         [20, y],
@@ -271,6 +296,7 @@ class DxfEntityBuilder {
     h: number,
     linetype?: 'CONTINUOUS' | 'DASHED',
   ) {
+    if (![x, y, w, h].every(Number.isFinite)) return
     this.addPolyline(
       layer,
       [
@@ -285,21 +311,23 @@ class DxfEntityBuilder {
   }
 
   addText(layer: ConstructionCadLayerName, x: number, y: number, height: number, text: string) {
+    if (![x, y, height].every(Number.isFinite)) return
     const safe = sanitizeDxfText(text)
     if (!safe) return
     const h = Math.max(40, height)
     this.track(x, y)
     this.track(x + safe.length * h * 0.75, y + h)
-    this.entityCount++
+    this.beginEntity('TEXT', layer)
+    // AutoCAD R2000+/R2010 规范要求 TEXT 实体尾部附第二条 AcDbText 子类标记
     this.pushPairs([
-      [0, 'TEXT'],
-      [8, layer],
-      [7, 'Standard'],
+      [100, 'AcDbText'],
       [10, x],
       [20, y],
       [30, 0],
       [40, h],
       [1, safe],
+      [7, 'Standard'],
+      [100, 'AcDbText'],
     ])
   }
 }
@@ -413,11 +441,17 @@ function drawFloorSheet(opts: {
 
   // Layer 02：房间分区多段线与名称面积标注
   for (const area of areas) {
-    const polyMm = areaOutline(area).map(([x, y]) => [toCadX(x), toCadY(y)] as const)
+    if (![area.x, area.y, area.width, area.height].every(Number.isFinite)) continue
+    const polyMm = areaOutline(area)
+      .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y))
+      .map(([x, y]) => [toCadX(x), toCadY(y)] as const)
+    if (polyMm.length < 2) continue
     b.addPolyline('02_房间分区标注', polyMm, true)
     const cx = toCadX(area.x + area.width * 0.5)
     const cy = toCadY(area.y + area.height * 0.5)
-    const areaSqm = (area.width * area.height * mmPerUnit * mmPerUnit) / 1_000_000
+    const rawArea = areaSize(area)
+    const areaSqm =
+      Number.isFinite(rawArea) && rawArea > 0 ? (rawArea * mmPerUnit * mmPerUnit) / 1_000_000 : 0
     const label = areaSqm >= 1 ? `${area.name} (${areaSqm.toFixed(1)}㎡)` : area.name
     b.addText('02_房间分区标注', cx - Math.min(800, label.length * 70), cy, 180, label)
   }
@@ -432,15 +466,19 @@ function drawFloorSheet(opts: {
   let weakHub: PointInfo | null = null
 
   for (const pt of points) {
+    if (!Number.isFinite(pt.cx) || !Number.isFinite(pt.cy)) continue
     const dt = normalizeType(pt.deviceType)
     const layer = constructionLayerForDevice(dt)
     const cx = toCadX(pt.cx)
     const cy = toCadY(pt.cy)
+    if (!Number.isFinite(cx) || !Number.isFinite(cy)) continue
     cadCoords.set(pt.id, [cx, cy])
 
     const stripMm =
       dt === 'light-strip' && pt.stripPath && pt.stripPath.length >= 2
-        ? pt.stripPath.map(([rx, ry]) => [toCadX(sx0 + rx * sw), toCadY(sy0 + ry * sh)] as const)
+        ? pt.stripPath
+            .filter(([rx, ry]) => Number.isFinite(rx) && Number.isFinite(ry))
+            .map(([rx, ry]) => [toCadX(sx0 + rx * sw), toCadY(sy0 + ry * sh)] as const)
         : undefined
     drawDeviceSymbol(b, layer, dt, cx, cy, symbolRadius, stripMm)
     const typeName = deviceTypeOf(dt)?.name ?? '设备'
@@ -582,138 +620,16 @@ function drawTitleBlockAndLegend(opts: {
 }
 
 function serializeAc1024Dxf(b: DxfEntityBuilder): string {
-  const minX = Number.isFinite(b.minX) ? b.minX : 0
-  const minY = Number.isFinite(b.minY) ? b.minY : 0
-  const maxX = Number.isFinite(b.maxX) ? b.maxX : 12000
-  const maxY = Number.isFinite(b.maxY) ? b.maxY : 8000
-
-  const out: string[] = [
-    '0',
-    'SECTION',
-    '2',
-    'HEADER',
-    '9',
-    '$ACADVER',
-    '1',
-    'AC1024',
-    '9',
-    '$DWGCODEPAGE',
-    '3',
-    'UTF-8',
-    '9',
-    '$INSUNITS',
-    '70',
-    '4',
-    '9',
-    '$MEASUREMENT',
-    '70',
-    '1',
-    '9',
-    '$EXTMIN',
-    '10',
-    fmtNum(minX),
-    '20',
-    fmtNum(minY),
-    '30',
-    '0',
-    '9',
-    '$EXTMAX',
-    '10',
-    fmtNum(maxX),
-    '20',
-    fmtNum(maxY),
-    '30',
-    '0',
-    '0',
-    'ENDSEC',
-    '0',
-    'SECTION',
-    '2',
-    'TABLES',
-    '0',
-    'TABLE',
-    '2',
-    'LTYPE',
-    '70',
-    '2',
-    '0',
-    'LTYPE',
-    '2',
-    'CONTINUOUS',
-    '70',
-    '0',
-    '3',
-    'Solid line',
-    '72',
-    '65',
-    '73',
-    '0',
-    '40',
-    '0',
-    '0',
-    'LTYPE',
-    '2',
-    'DASHED',
-    '70',
-    '0',
-    '3',
-    'Dashed __ __',
-    '72',
-    '65',
-    '73',
-    '2',
-    '40',
-    '240',
-    '49',
-    '160',
-    '49',
-    '-80',
-    '0',
-    'ENDTAB',
-    '0',
-    'TABLE',
-    '2',
-    'STYLE',
-    '70',
-    '1',
-    '0',
-    'STYLE',
-    '2',
-    'Standard',
-    '70',
-    '0',
-    '40',
-    '0',
-    '41',
-    '1',
-    '50',
-    '0',
-    '71',
-    '0',
-    '42',
-    '200',
-    '3',
-    'simsun.ttf',
-    '4',
-    '',
-    '0',
-    'ENDTAB',
-    '0',
-    'TABLE',
-    '2',
-    'LAYER',
-    '70',
-    String(CONSTRUCTION_CAD_LAYERS.length),
-  ]
-
-  for (const layer of CONSTRUCTION_CAD_LAYERS) {
-    out.push('0', 'LAYER', '2', layer.name, '70', '0', '62', String(layer.aci), '6', layer.linetype)
-  }
-
-  out.push('0', 'ENDTAB', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES')
-  out.push(...b.lines)
-  out.push('0', 'ENDSEC', '0', 'EOF', '')
-  return out.join('\r\n')
+  return serializeR2010DxfDocument({
+    alloc: b.alloc,
+    handles: b.handles,
+    layers: CONSTRUCTION_CAD_LAYERS,
+    entityLines: b.lines,
+    minX: b.minX,
+    minY: b.minY,
+    maxX: b.maxX,
+    maxY: b.maxY,
+  })
 }
 
 /**
