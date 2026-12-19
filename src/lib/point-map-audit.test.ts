@@ -837,4 +837,108 @@ describe('point-map-audit · 智能家居点位避坑体检纯 TS 核心引擎 (
       ),
     ).toBeTruthy()
   })
+
+  it('3D 壳体无 rooms 且 2D 图纸未标定时，不退回未标定 2D 区域框伪造超大面积告警', () => {
+    const basePayload = {
+      projectId: 'proj-3d-clean',
+      projectName: '3D 洁净校验',
+      sheet: { id: 'sh-1', name: '一层', width: SHEET.width, height: SHEET.height, x: 0, y: 0 },
+      areas: [
+        {
+          id: 'a1',
+          name: '客厅',
+          areaType: 'living' as const,
+          x: 0,
+          y: 0,
+          width: SHEET.width,
+          height: SHEET.height,
+        },
+      ],
+      points: [
+        {
+          id: 'pt-ac',
+          code: 'N1',
+          deviceType: 'ac-router',
+          rx: 5000 / 10000,
+          ry: 4000 / 8000,
+          areaId: 'a1',
+        },
+        {
+          id: 'pt-radar',
+          code: 'S1',
+          deviceType: 'motion-sensor',
+          rx: 6000 / 10000,
+          ry: 4000 / 8000,
+          areaId: 'a1',
+        },
+      ],
+      shell: {
+        walls: [
+          {
+            id: 'w-n',
+            start: [0, 0] as [number, number],
+            end: [10000, 0] as [number, number],
+            thickness: 200,
+            type: 'exterior' as const,
+          },
+          {
+            id: 'w-e',
+            start: [10000, 0] as [number, number],
+            end: [10000, 8000] as [number, number],
+            thickness: 200,
+            type: 'exterior' as const,
+          },
+          {
+            id: 'w-s',
+            start: [10000, 8000] as [number, number],
+            end: [0, 8000] as [number, number],
+            thickness: 200,
+            type: 'exterior' as const,
+          },
+          {
+            id: 'w-w',
+            start: [0, 8000] as [number, number],
+            end: [0, 0] as [number, number],
+            thickness: 200,
+            type: 'exterior' as const,
+          },
+        ],
+        openings: [],
+        rooms: [],
+        furniture: [],
+      },
+    }
+
+    const cleanReport = auditPointMap({ twinPayload: basePayload })
+    expect(cleanReport.mode).toBe('3d_geometry')
+    expect(cleanReport.calibrated).toBe(true)
+    expect(cleanReport.findings).toHaveLength(0)
+
+    // 一旦 3D 壳体包含真实 80㎡ 客厅多边形，则仍准确按真实 3D 面积报缺 WiFi AP（G16：ac-router 不算房间 AP）
+    const withRoomReport = auditPointMap({
+      twinPayload: {
+        ...basePayload,
+        shell: {
+          ...basePayload.shell,
+          rooms: [
+            {
+              id: 'r1',
+              name: '客厅',
+              type: 'living',
+              polygon: [
+                [0, 0],
+                [10000, 0],
+                [10000, 8000],
+                [0, 8000],
+              ],
+            },
+          ],
+        },
+      },
+    })
+    expect(withRoomReport.findings.some((f) => f.id === 'coverage-ap:sh-1:r1')).toBe(true)
+    expect(withRoomReport.findings.find((f) => f.id === 'coverage-ap:sh-1:r1')?.title).toContain(
+      '80㎡',
+    )
+  })
 })

@@ -65,6 +65,7 @@ export function runSpatialConflictRules(ctx: {
   auditPoints: readonly SpatialAuditPoint[]
   positionedCurtains: readonly SpatialAuditPoint[]
   has3dShell: boolean
+  sheetCalibrated: boolean
   allowMillimeterRules: boolean
   shell: Twin3dShell | null
   mmPerUnit: number
@@ -79,6 +80,7 @@ export function runSpatialConflictRules(ctx: {
     auditPoints,
     positionedCurtains,
     has3dShell,
+    sheetCalibrated,
     allowMillimeterRules,
     shell,
     mmPerUnit,
@@ -290,8 +292,8 @@ export function runSpatialConflictRules(ctx: {
         }
       }
     }
-  } else {
-    // G14：墙角顶装是摄像头/毫米波雷达的标准安装位，2D 墙角遮挡仅对 WiFi AP 生效
+  } else if (!has3dShell && sheetCalibrated) {
+    // G14：墙角顶装是摄像头/毫米波雷达的标准安装位，2D 墙角遮挡仅在已标定 2D 模式下对 WiFi AP 生效
     for (const pt of occludablePoints) {
       if (!OCCLUDABLE_RF_TYPES.has(pt.deviceType)) continue
       const area = pt.areaId ? areaById.get(pt.areaId) : undefined
@@ -339,7 +341,7 @@ export function runSpatialConflictRules(ctx: {
         }
       }
     }
-  } else {
+  } else if (!has3dShell && sheetCalibrated) {
     for (const cur of positionedCurtains) {
       const area = cur.areaId ? areaById.get(cur.areaId) : undefined
       if (!area) continue

@@ -188,11 +188,13 @@ export function usePointMapAudit({
     if (!visible && open) setOpen(false)
   }, [visible, open])
 
-  // G13：打开抽屉时按当前报告清理已删除点位遗留的过期忽略键
+  // G13 / N2：打开抽屉时按全楼层报告清理已删点位遗留的过期忽略键，避免在 2F 打开抽屉误删 1F 忽略记录
   useEffect(() => {
-    if (!open || report.validPointCount === 0) return
-    pruneIgnored(new Set(report.findings.map((f) => f.id)))
-  }, [open, report, pruneIgnored])
+    if (!open || report.validPointCount === 0 || ignoredIds.length === 0) return
+    const fullReport = activeSheetId ? auditPointMap({ scene: encodedScene, twin3d }) : report
+    if (fullReport.validPointCount === 0) return
+    pruneIgnored(new Set(fullReport.findings.map((f) => f.id)))
+  }, [open, activeSheetId, encodedScene, twin3d, report, ignoredIds.length, pruneIgnored])
 
   useEffect(() => {
     return () => {

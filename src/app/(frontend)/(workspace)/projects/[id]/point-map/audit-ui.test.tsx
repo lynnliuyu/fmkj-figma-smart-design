@@ -33,8 +33,16 @@ vi.mock('../quotes/actions', () => ({
   syncQuoteFromPointMap: vi.fn(async () => mockSyncQuoteOk()),
 }))
 
-import { auditIgnoreStorageKey } from '@/lib/point-map-audit'
-import { compactScene, type StoredScene } from '@/lib/point-scene'
+import { decodeScene } from '@/board/packs/smart-home/codec'
+import { auditIgnoreStorageKey, auditPointMap } from '@/lib/point-map-audit'
+import { markerFileId } from '@/lib/point-markers'
+import {
+  buildPointElements,
+  buildSheetElements,
+  compactScene,
+  markerFile,
+  type StoredScene,
+} from '@/lib/point-scene'
 import { stubBrowserApis } from '@/test-utils/ui-fixtures'
 import {
   buildPointMapScene,
@@ -46,6 +54,7 @@ import {
 } from '@/test-utils/pointmap-fixtures'
 
 import { PointMapEditor } from './point-map-editor'
+import { usePointMapAudit } from './use-point-map-audit'
 
 const dom = createDomHarness()
 
@@ -152,5 +161,64 @@ describe('Issue #768 · 2D 点位避坑体检徽章、右侧紧凑抽屉、脉�
     const badgeAfter = dom.q<HTMLButtonElement>('[data-slot="point-map-audit-badge"]')!
     await dom.click(badgeAfter)
     expect(dom.q(`[data-slot="point-map-audit-item"][data-finding-id="${firstId}"]`)).toBeNull()
+  })
+
+  it('N2 双楼层回归：在 2F 打开体检抽屉清理陈旧忽略项时，保留 1F 仍有效的忽略记录并仅清除已删条目', async () => {
+    const sh1 = buildSheetElements({ index: 0, name: '一层', fileId: 'f1', sheetId: 'sheet-1f' })
+    const sh2 = buildSheetElements({ index: 1, name: '二层', fileId: 'f2', sheetId: 'sheet-2f' })
+    sh1[0]!.customData = { ...sh1[0]!.customData, mmPerUnit: 10, scaleSource: 'manual' }
+    sh2[0]!.customData = { ...sh2[0]!.customData, mmPerUnit: 10, scaleSource: 'manual' }
+    const sw1 = buildPointElements({
+      deviceType: 'switch-2',
+      cx: 200,
+      cy: 200,
+      code: 'K1',
+      productId: null,
+    })
+    const sw2 = buildPointElements({
+      deviceType: 'switch-2',
+      cx: sh2[0]!.x + 200,
+      cy: sh2[0]!.y + 200,
+      code: 'K2',
+      productId: null,
+    })
+    const twoFloorScene = compactScene([...sh1, ...sh2, ...sw1, ...sw2], {
+      f1: { id: 'f1', dataURL: '/f1.png', mimeType: 'image/png' },
+      f2: { id: 'f2', dataURL: '/f2.png', mimeType: 'image/png' },
+      [markerFileId('switch-2')]: markerFile('switch-2'),
+    })
+    const f1FindingId = auditPointMap({ scene: twoFloorScene, sheetId: 'sheet-1f' }).findings[0]!.id
+    const staleFindingId = 'overlap:deleted-pt-a:deleted-pt-b'
+    window.localStorage.setItem(
+      auditIgnoreStorageKey('proj-2f-prune'),
+      JSON.stringify([f1FindingId, staleFindingId]),
+    )
+
+    const doc = decodeScene(twoFloorScene)
+    const files = twoFloorScene.files ?? {}
+    function Harness() {
+      const audit = usePointMapAudit({
+        projectId: 'proj-2f-prune',
+        doc,
+        files,
+        activeSheetId: 'sheet-2f',
+        isOriginalReferenceView: false,
+        focusCoords: vi.fn(),
+      })
+      return (
+        <button type="button" data-slot="open-2f-audit" onClick={() => audit.setOpen(true)}>
+          open
+        </button>
+      )
+    }
+
+    await dom.mount(<Harness />)
+    await dom.click(dom.q<HTMLButtonElement>('[data-slot="open-2f-audit"]')!)
+
+    const saved = JSON.parse(
+      window.localStorage.getItem(auditIgnoreStorageKey('proj-2f-prune')) || '[]',
+    ) as string[]
+    expect(saved).toContain(f1FindingId)
+    expect(saved).not.toContain(staleFindingId)
   })
 })

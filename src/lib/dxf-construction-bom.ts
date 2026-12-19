@@ -242,26 +242,36 @@ function estimateRoomLightingChainMeters(
     // 开关竖向引上 1.8m + 水平至首灯
     pathMeters += entryRunM + 1.8
 
-    // 2. Prim 最小生成树串联房间内其余灯具（每灯另加 0.6m 吊顶穿线/接线余量）
-    const inTree = new Set<number>([rootIdx])
-    while (inTree.size < finiteLights.length) {
+    // 2. Prim 最小生成树（标准 distToTree[] O(n²)）串联房间内其余灯具（每灯另加 0.6m 吊顶穿线/接线余量）
+    const n = finiteLights.length
+    const visited = new Uint8Array(n)
+    const distToTree = new Float64Array(n).fill(Infinity)
+    visited[rootIdx] = 1
+    const rootPt = finiteLights[rootIdx]!
+    for (let v = 0; v < n; v++) {
+      if (v === rootIdx) continue
+      const pv = finiteLights[v]!
+      distToTree[v] = manhattanMeters(rootPt.cx, rootPt.cy, pv.cx, pv.cy, mmPerUnit)
+    }
+    for (let step = 1; step < n; step++) {
       let bestNext = -1
       let bestEdge = Infinity
-      for (const u of inTree) {
-        const pu = finiteLights[u]!
-        for (let v = 0; v < finiteLights.length; v++) {
-          if (inTree.has(v)) continue
-          const pv = finiteLights[v]!
-          const d = manhattanMeters(pu.cx, pu.cy, pv.cx, pv.cy, mmPerUnit)
-          if (d < bestEdge) {
-            bestEdge = d
-            bestNext = v
-          }
+      for (let v = 0; v < n; v++) {
+        if (!visited[v] && distToTree[v]! < bestEdge) {
+          bestEdge = distToTree[v]!
+          bestNext = v
         }
       }
-      if (bestNext < 0) break
-      inTree.add(bestNext)
+      if (bestNext < 0 || !Number.isFinite(bestEdge)) break
+      visited[bestNext] = 1
       pathMeters += Math.max(0.8, bestEdge) + 0.6
+      const pNew = finiteLights[bestNext]!
+      for (let v = 0; v < n; v++) {
+        if (visited[v]) continue
+        const pv = finiteLights[v]!
+        const d = manhattanMeters(pNew.cx, pNew.cy, pv.cx, pv.cy, mmPerUnit)
+        if (d < distToTree[v]!) distToTree[v] = d
+      }
     }
   }
   if (nonFiniteCount > 0) {

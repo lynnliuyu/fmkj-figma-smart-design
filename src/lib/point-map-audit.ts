@@ -350,6 +350,7 @@ function runSheetAudit(opts: {
     auditPoints,
     positionedCurtains,
     has3dShell,
+    sheetCalibrated,
     allowMillimeterRules,
     shell,
     mmPerUnit,
@@ -609,7 +610,8 @@ function runSheetAudit(opts: {
           inRoomPoints: inRoom,
         })
       }
-    } else {
+    } else if (sheetCalibrated) {
+      // 仅在 2D 图纸具备真实标定比例时才按 2D 区域框估算房间面积，避免 3D 壳体无 rooms 时退回未标定 12.5mm/u 伪造超大面积
       for (const a of areas) {
         if (!HABITABLE_ROOM_TYPES.has(a.areaType)) continue
         const outline = areaOutline(a)
