@@ -89,7 +89,7 @@ describe('GET /api/projects/[id]/cad-dxf (#770)', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('application/dxf')
     expect(res.headers.get('cache-control')).toBe('private, no-store')
-    expect(res.headers.get('x-cad-scale-mode')).toBe('calibrated')
+    expect(res.headers.get('x-cad-scale-mode')).toBe('all')
     expect(res.headers.get('x-cad-point-count')).toBe('3')
 
     const buf = await res.arrayBuffer()
@@ -101,5 +101,53 @@ describe('GET /api/projects/[id]/cad-dxf (#770)', () => {
     for (const expected of CONSTRUCTION_CAD_LAYERS) {
       expect(layerNames.has(expected.name)).toBe(true)
     }
+  })
+
+  it('R3 / Y15：超大图纸触发安全上限返回 422；数据库故障返回 500；项目名含单引号时 Content-Disposition 合规转义', async () => {
+    getCurrentUserMock.mockResolvedValue({ id: 'u-limit' })
+    findByIDMock.mockResolvedValue({
+      id: 'p-huge',
+      name: "O'Connor's 豪宅(A)",
+      platform: 'Aqara Home',
+      owner: 'u-limit',
+      collaborators: [],
+      pointMap: {
+        elements: [
+          {
+            id: 'huge',
+            type: 'image',
+            x: 0,
+            y: 0,
+            width: 1e7,
+            height: 1e7,
+            customData: { kind: 'sheet', sheetId: 'huge', name: '巨图', mmPerUnit: 10 },
+          },
+        ],
+        files: {},
+      },
+    })
+    const res422 = await GET(req(), ctx('p-huge'))
+    expect(res422.status).toBe(422)
+
+    findByIDMock.mockRejectedValueOnce(new Error('DB connection lost'))
+    const res500 = await GET(req(), ctx('p-err'))
+    expect(res500.status).toBe(500)
+
+    findByIDMock.mockResolvedValueOnce({
+      id: 'p-quote',
+      name: "O'Connor's 豪宅",
+      platform: 'Aqara Home',
+      owner: 'u-limit',
+      collaborators: [],
+      pointMap: { elements: [], files: {} },
+    })
+    const res200 = await GET(req(), ctx('p-quote'))
+    expect(res200.status).toBe(200)
+    const cd = res200.headers.get('content-disposition') ?? ''
+    const extVal = cd.split("UTF-8''")[1] ?? ''
+    expect(extVal.length).toBeGreaterThan(0)
+    expect(extVal).not.toContain("'")
+    expect(extVal).not.toContain('(')
+    expect(extVal).not.toContain(')')
   })
 })

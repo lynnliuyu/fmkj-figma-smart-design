@@ -2,11 +2,13 @@
  * 点位避坑体检空间冲突规则（规则 1–3：平开门弧线/门后盲区、高柜遮挡重叠、电动窗帘与风管机包梁净空）。
  * 严禁引入 DOM / React / Three.js。
  */
+import { HABITABLE_ROOM_TYPES, SOCKET_TYPES, WALL_CONTROL_TYPES } from '@/lib/device-groups'
 import { areaOutline, type AreaInfo } from '@/lib/point-scene'
 import { pointInPolygonWithMargin } from '@/lib/twin3d-furniture-fit'
 import type { Twin3dRoomSpec, Twin3dShell, Twin3dVec2Mm } from '@/lib/twin3d-types'
 
 import {
+  APPLIANCE_SOCKET_EXEMPT_ASSETS,
   dist2D,
   isCurtainConflictFurniture,
   isHvacFurniture,
@@ -20,8 +22,6 @@ import {
 } from './point-map-audit-geometry'
 import type { PointMapAuditFinding } from './point-map-audit'
 
-const SWITCH_TYPES = new Set(['switch-1', 'switch-2', 'switch-3', 'switch-4'])
-const WALL_CONTROL_TYPES = new Set([...SWITCH_TYPES, 'touch-panel'])
 const OCCLUDABLE_SENSOR_TYPES = new Set(['motion-sensor', 'camera'])
 const OCCLUDABLE_RF_TYPES = new Set(['ap-node', 'ceiling-ap'])
 const OCCLUDABLE_WALL_TYPES = new Set([
@@ -35,17 +35,6 @@ const OCCLUDABLE_WALL_TYPES = new Set([
   'network-panel',
 ])
 const TRACK_SPOT_TYPES = new Set(['track-light', 'spotlight'])
-const HABITABLE_ROOM_TYPES = new Set([
-  'living',
-  'dining',
-  'living_dining',
-  'bedroom',
-  'master_bedroom',
-  'study',
-  'kids',
-  'theater',
-  'leisure',
-])
 
 export type SpatialAuditPoint = {
   id: string
@@ -55,6 +44,7 @@ export type SpatialAuditPoint = {
   sheetId: string | null
   areaId: string | null
   roomName: string | null
+  room3d?: Twin3dRoomSpec | null
   cx: number
   cy: number
   angle: number
@@ -73,7 +63,10 @@ export type PushForPointFn = (
 
 export function runSpatialConflictRules(ctx: {
   auditPoints: readonly SpatialAuditPoint[]
+  positionedCurtains: readonly SpatialAuditPoint[]
   has3dShell: boolean
+  sheetCalibrated: boolean
+  allowMillimeterRules: boolean
   shell: Twin3dShell | null
   mmPerUnit: number
   areaById: ReadonlyMap<string, AreaInfo>
@@ -85,7 +78,10 @@ export function runSpatialConflictRules(ctx: {
 }) {
   const {
     auditPoints,
+    positionedCurtains,
     has3dShell,
+    sheetCalibrated,
+    allowMillimeterRules,
     shell,
     mmPerUnit,
     areaById,
@@ -95,6 +91,9 @@ export function runSpatialConflictRules(ctx: {
     furnitureList,
     pushForPoint,
   } = ctx
+
+  // 未标定 2D 图纸且无 3D 壳体时，跳过高精度毫米空间冲突规则（R2）
+  if (!allowMillimeterRules) return
 
   /* ---- 规则 1：开关/中控屏落入平开门开启弧线或门后盲区 ---- */
   const wallControls = auditPoints.filter(
@@ -221,6 +220,10 @@ export function runSpatialConflictRules(ctx: {
       let overlapped = false
       for (const furn of tallObstacles) {
         if (pointToObbDistMm(pt.xMm, pt.yMm, furn) <= 80) {
+          // Y3：冰箱/洗烘塔/蒸烤箱/洗衣柜等大型家电背后或侧上方的专用插座属于正常预留，豁免重叠报错
+          if (SOCKET_TYPES.has(pt.deviceType) && APPLIANCE_SOCKET_EXEMPT_ASSETS.has(furn.assetId)) {
+            continue
+          }
           const isCeilingAp = pt.deviceType === 'ceiling-ap'
           if (isCeilingAp && furn.height < 2100) continue
           overlapped = true
@@ -238,7 +241,7 @@ export function runSpatialConflictRules(ctx: {
       if (overlapped) continue
 
       if (OCCLUDABLE_SENSOR_TYPES.has(pt.deviceType)) {
-        const room = rooms3d.find((r) => pointInPolygonWithMargin(pt.xMm, pt.yMm, r.polygon))
+        const room = pt.room3d ?? null
         const target = room ? roomCentroids3d.get(room.id) : undefined
         let dirX = Math.cos(pt.angle)
         let dirY = Math.sin(pt.angle)
@@ -289,10 +292,10 @@ export function runSpatialConflictRules(ctx: {
         }
       }
     }
-  } else {
+  } else if (!has3dShell && sheetCalibrated) {
+    // G14：墙角顶装是摄像头/毫米波雷达的标准安装位，2D 墙角遮挡仅在已标定 2D 模式下对 WiFi AP 生效
     for (const pt of occludablePoints) {
-      if (!OCCLUDABLE_SENSOR_TYPES.has(pt.deviceType) && !OCCLUDABLE_RF_TYPES.has(pt.deviceType))
-        continue
+      if (!OCCLUDABLE_RF_TYPES.has(pt.deviceType)) continue
       const area = pt.areaId ? areaById.get(pt.areaId) : undefined
       if (!area) continue
       const poly = areaOutline(area)
@@ -309,7 +312,7 @@ export function runSpatialConflictRules(ctx: {
           category: 'furniture_occlusion',
           severity: 'warning',
           title: `${pt.code} 紧贴墙角易被高柜遮挡`,
-          reason: `${pt.label}(${pt.code})位于${area.name}墙角死角内（距双边墙体均不足 120mm），装修落柜后极易遮挡雷达或 WiFi 覆盖。`,
+          reason: `${pt.label}(${pt.code})位于${area.name}墙角死角内（距双边墙体均不足 120mm），装修落柜后极易衰减 5GHz WiFi 信号。`,
           suggestion: `将 ${pt.code} 向房间开阔区域挪出 ≥300mm，避开衣柜/高柜常驻角落。`,
         })
       }
@@ -317,10 +320,6 @@ export function runSpatialConflictRules(ctx: {
   }
 
   /* ---- 规则 3：电动窗帘盒净空撞床头/书桌/家电 & 磁吸轨道/射灯过近风管机包梁 ---- */
-  const positionedCurtains = auditPoints.filter(
-    (p) => p.hasCoords && p.deviceType === 'curtain-track',
-  )
-  const hvacAnchors = auditPoints.filter((p) => p.hasCoords && p.deviceType === 'vrf-controller')
   const trackAndSpots = auditPoints.filter((p) => p.hasCoords && TRACK_SPOT_TYPES.has(p.deviceType))
 
   if (has3dShell && furnitureList.length > 0) {
@@ -342,7 +341,7 @@ export function runSpatialConflictRules(ctx: {
         }
       }
     }
-  } else {
+  } else if (!has3dShell && sheetCalibrated) {
     for (const cur of positionedCurtains) {
       const area = cur.areaId ? areaById.get(cur.areaId) : undefined
       if (!area) continue
@@ -380,32 +379,10 @@ export function runSpatialConflictRules(ctx: {
         break
       }
     }
-    if (hitHvac) continue
-
-    for (const vrf of hvacAnchors) {
-      const d = dist2D(light.xMm, light.yMm, vrf.xMm, vrf.yMm)
-      if (d < 500) {
-        hitHvac = true
-        pushForPoint(light, {
-          id: `hvac-vrf:${light.id}:${vrf.id}`,
-          ruleId: 'hvac-beam-clearance',
-          category: 'curtain_hvac_clearance',
-          severity: 'warning',
-          title: `${light.code} 过近空调/风管机区域`,
-          reason: `${light.label}(${light.code})距空调控制位 ${vrf.code} 仅约 ${Math.round(d)}mm，吊顶开槽易与风管机包梁/检修口打架。`,
-          suggestion: `核对风管机吊顶包梁边线，将 ${light.code} 退让至距包梁 ≥500mm。`,
-          relatedPointIds: [light.id, vrf.id],
-        })
-        break
-      }
-    }
+    // G15：无 3D 壳体时，墙面 vrf-controller 温控面板不代表吊顶风管机包梁位置，不再误报 hvac-vrf
     if (hitHvac || !has3dShell || shell?.acDesignMode !== 'central') continue
 
-    const room = rooms3d.find(
-      (r) =>
-        HABITABLE_ROOM_TYPES.has(r.type) &&
-        pointInPolygonWithMargin(light.xMm, light.yMm, r.polygon),
-    )
+    const room = light.room3d && HABITABLE_ROOM_TYPES.has(light.room3d.type) ? light.room3d : null
     if (!room) continue
     for (const op of shell.openings) {
       if (op.type !== 'interior_door' && op.type !== 'entry_door') continue

@@ -18,6 +18,9 @@ export default async function CadEditorPage({
   if (!user) return redirectToLogin()
 
   const sp = await searchParams
+  const initialProjectId =
+    typeof sp.project === 'string' && sp.project.trim() ? sp.project.trim() : null
+
   const payload = await getPayloadClient()
   const found = await payload
     .find({
@@ -37,14 +40,33 @@ export default async function CadEditorPage({
     name: projectDisplayName(doc.name),
     pointCount: doc.pointCount ?? 0,
   }))
-  const initialProjectId =
-    typeof sp.project === 'string' && sp.project.trim() ? sp.project.trim() : null
+
+  // G17：从归档页跳转或超出前 50 条的项目，单独按权限补查并前置进下拉，确保回显项目名与文件名一致
+  if (initialProjectId && !projects.some((p) => p.id === initialProjectId)) {
+    const extra = await payload
+      .findByID({
+        collection: 'projects',
+        id: initialProjectId,
+        user,
+        overrideAccess: false,
+        depth: 0,
+        select: { name: true, pointCount: true },
+      })
+      .catch(() => null)
+    if (extra) {
+      projects.unshift({
+        id: String(extra.id),
+        name: projectDisplayName(extra.name),
+        pointCount: extra.pointCount ?? 0,
+      })
+    }
+  }
 
   return (
     <section className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <PageHeader
         title="CAD 编辑（预览）"
-        description="在浏览器里打开本地 DXF 或直接加载项目 8 图层施工 CAD 图纸，查看图层、编辑几何并保存可编辑副本。"
+        description="在浏览器里打开本地 DXF 或直接加载项目 8 图层施工 CAD 图纸（支持 AutoCAD 2010+ / 浩辰 2020+），查看图层、编辑几何并保存可编辑副本。"
       />
       <CadEditor projects={projects} initialProjectId={initialProjectId} />
     </section>

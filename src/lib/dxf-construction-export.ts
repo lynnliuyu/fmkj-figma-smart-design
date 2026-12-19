@@ -8,9 +8,10 @@
  *   房间多段线、矢量设备符号与代号文字、开关→灯具回路示意线、比例尺与图框图例，
  *   可被 `@mlightcad/cad-simple-viewer` 与主流 CAD 软件 0 报错直接解析。
  */
-import { extractValidPointMapPoints } from '@/app/(frontend)/(workspace)/projects/[id]/quotes/quote-drift'
 import { wiringSpecOf } from '@/app/(frontend)/print/_components/wiring-spec'
-import { categoryOfType, deviceTypeOf, isDeviceType, isWifiApAlias } from '@/lib/device-types'
+import { normalizeDeviceType, SWITCH_TYPES, WEAK_HUB_TYPES } from '@/lib/device-groups'
+import { categoryOfType, deviceTypeOf } from '@/lib/device-types'
+import { polygonCentroid } from '@/lib/point-map-audit-geometry'
 import {
   areaOutline,
   areaSize,
@@ -25,6 +26,7 @@ import {
   computeWiringBom,
   extractValidSceneData,
   resolveSheetMmPerUnit,
+  type CalibrationStatus,
   type RoomWiringBom,
   type WiringBomInput,
   type WiringBomSummary,
@@ -36,10 +38,29 @@ import {
   type DxfR2010SkeletonHandles,
 } from './dxf-r2010-skeleton'
 
-export { computeWiringBom, type RoomWiringBom, type WiringBomInput, type WiringBomSummary }
+export {
+  computeWiringBom,
+  type CalibrationStatus,
+  type RoomWiringBom,
+  type WiringBomInput,
+  type WiringBomSummary,
+}
+
+/** R3 资源安全上限：防恶意/异常图纸比例或海量实体拖死单线程。 */
+export const MAX_DXF_SHEET_DIM_MM = 200_000
+export const MAX_DXF_GRID_LINES_PER_AXIS = 60
+export const MAX_DXF_ENTITIES = 50_000
+
+export class DxfExportLimitError extends Error {
+  readonly status = 422
+  constructor(message: string) {
+    super(message)
+    this.name = 'DxfExportLimitError'
+  }
+}
 
 export type ConstructionCadLayerName =
-  | '01_建筑底图轴网'
+  | '01_参考网格（非结构轴线）'
   | '02_房间分区标注'
   | '03_智能开关中控'
   | '04_强电插座窗帘'
@@ -58,11 +79,11 @@ export type ConstructionCadLayerSpec = {
 
 export const CONSTRUCTION_CAD_LAYERS: readonly ConstructionCadLayerSpec[] = [
   {
-    name: '01_建筑底图轴网',
+    name: '01_参考网格（非结构轴线）',
     aci: 8,
     hex: '#808080',
     linetype: 'CONTINUOUS',
-    description: '建筑图纸边界与参考轴网',
+    description: '图纸范围框与等距参考网格（非建筑结构轴线）',
   },
   {
     name: '02_房间分区标注',
@@ -137,45 +158,89 @@ export type ConstructionDxfResult = {
   entityCount: number
   validPointCount: number
   calibrated: boolean
+  calibrationStatus: CalibrationStatus
   scaleLabel: string
   bom: WiringBomSummary
 }
 
-const SWITCH_TYPES = new Set(['switch-1', 'switch-2', 'switch-3', 'switch-4'])
-const WEAK_HUB_TYPES = new Set(['ac-router', 'gateway'])
-
-function normalizeType(dt: string): string {
-  if (isDeviceType(dt)) return dt
-  if (isWifiApAlias(dt)) return 'ap-node'
-  return 'other'
-}
-
 /** 结合 `wiringSpecOf` 与设备品类将点位映射到对应的专业施工 CAD 图层。 */
 export function constructionLayerForDevice(deviceType: string): ConstructionCadLayerName {
-  const dt = normalizeType(deviceType)
+  const dt = normalizeDeviceType(deviceType)
   const spec = wiringSpecOf(dt)
+  const cat = categoryOfType(dt)?.slug
   if (spec.category === 'zero-live') return '03_智能开关中控'
   if (spec.category === 'lighting') return '05_受控照明点位'
-  if (spec.category === 'network') return '06_弱电AP传感安防'
-  if (spec.category === 'power-220v') return '04_强电插座窗帘'
-  const cat = categoryOfType(dt)?.slug
-  if (cat === 'sensor' || cat === 'lock' || cat === 'security' || cat === 'gateway') {
+  if (spec.category === 'network' || cat === 'sensor' || cat === 'lock' || cat === 'security') {
     return '06_弱电AP传感安防'
   }
+  if (spec.category === 'power-220v') return '04_强电插座窗帘'
+  if (cat === 'gateway') return '06_弱电AP传感安防'
   return '04_强电插座窗帘'
 }
 
-function sanitizeDxfText(raw: string): string {
-  return raw.replace(/[\r\n\t]+/g, ' ').trim()
+/** G10：清洗控制字符、转义 AutoCAD `%%` 控制码并限制 255 字符上限。 */
+function sanitizeDxfText(raw: string, maxLen = 255): string {
+  const clean = raw
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/%%/g, '% %')
+    .trim()
+  return clean.length > maxLen ? `${clean.slice(0, Math.max(1, maxLen - 1))}…` : clean
 }
 
 function sanitizeFileName(raw: string): string {
   const cleaned = raw
-    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/[\\/:*?"<>|'()]/g, '_')
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^[-_.]+|[-_.]+$/g, '')
   return cleaned || '智能家居施工图'
+}
+
+function shanghaiTodayLabel(): string {
+  try {
+    return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+  } catch {
+    return new Date().toISOString().slice(0, 10)
+  }
+}
+
+/** Y9：按 CJK=1.0h、ASCII=0.58h 估算 CAD 文本真实渲染宽度，防 $EXTMAX 与居中裁切。 */
+function estimateDxfTextWidth(text: string, height: number): number {
+  let units = 0
+  for (const ch of text) {
+    units += ch.charCodeAt(0) > 0x7f ? 1.0 : 0.58
+  }
+  return units * height
+}
+
+/** Y9：将过长标题/地址按栏宽自动折行（最多 maxLines 行，末行超长加省略号）。 */
+function wrapDxfText(text: string, height: number, maxWidthMm: number, maxLines = 2): string[] {
+  const safe = sanitizeDxfText(text)
+  if (!safe) return []
+  if (estimateDxfTextWidth(safe, height) <= maxWidthMm) return [safe]
+  const lines: string[] = []
+  let current = ''
+  let currentW = 0
+  const chars = [...safe]
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i]!
+    const cw = (ch.charCodeAt(0) > 0x7f ? 1.0 : 0.58) * height
+    if (currentW + cw > maxWidthMm && current.length > 0) {
+      if (lines.length === maxLines - 1) {
+        const trimmed = current.length > 1 ? current.slice(0, -1) : current
+        lines.push(`${trimmed}…`)
+        return lines
+      }
+      lines.push(current)
+      current = ch
+      currentW = cw
+    } else {
+      current += ch
+      currentW += cw
+    }
+  }
+  if (current) lines.push(current)
+  return lines
 }
 
 function fmtNum(n: number): string {
@@ -214,6 +279,11 @@ class DxfEntityBuilder {
     layer: ConstructionCadLayerName,
     linetype?: 'CONTINUOUS' | 'DASHED',
   ) {
+    if (this.entityCount >= MAX_DXF_ENTITIES) {
+      throw new DxfExportLimitError(
+        `施工 CAD 实体数量超过安全上限（${MAX_DXF_ENTITIES}），请拆分楼层或检查异常图纸尺寸`,
+      )
+    }
     this.entityCount++
     const ltName = linetype === 'DASHED' ? 'DASHED' : linetype === 'CONTINUOUS' ? 'Continuous' : ''
     this.pushPairs([
@@ -316,7 +386,7 @@ class DxfEntityBuilder {
     if (!safe) return
     const h = Math.max(40, height)
     this.track(x, y)
-    this.track(x + safe.length * h * 0.75, y + h)
+    this.track(x + estimateDxfTextWidth(safe, h), y + h)
     this.beginEntity('TEXT', layer)
     // AutoCAD R2000+/R2010 规范要求 TEXT 实体尾部附第二条 AcDbText 子类标记
     this.pushPairs([
@@ -396,70 +466,74 @@ function drawFloorSheet(opts: {
   const { b, sheet, sheetIndex, offsetXMm, areas, points, mmPerUnit } = opts
   const sx0 = sheet?.x ?? 0
   const sy0 = sheet?.y ?? 0
-  const sw = sheet?.width && sheet.width > 0 ? sheet.width : SHEET.width
-  const sh = sheet?.height && sheet.height > 0 ? sheet.height : SHEET.height
-  const widthMm = Math.round(sw * mmPerUnit)
-  const heightMm = Math.round(sh * mmPerUnit)
+  const sw =
+    sheet?.width && Number.isFinite(sheet.width) && sheet.width > 0 ? sheet.width : SHEET.width
+  const sh =
+    sheet?.height && Number.isFinite(sheet.height) && sheet.height > 0 ? sheet.height : SHEET.height
+  const rawWidthMm = Math.round(sw * mmPerUnit)
+  const rawHeightMm = Math.round(sh * mmPerUnit)
+  if (rawWidthMm > MAX_DXF_SHEET_DIM_MM || rawHeightMm > MAX_DXF_SHEET_DIM_MM) {
+    throw new DxfExportLimitError(
+      `图纸换算尺寸（${rawWidthMm}×${rawHeightMm}mm）超出安全上限（${MAX_DXF_SHEET_DIM_MM}mm），请重新核对比例尺`,
+    )
+  }
+  const widthMm = Math.max(1000, rawWidthMm)
+  const heightMm = Math.max(1000, rawHeightMm)
 
   // 2D 像素坐标 -> CAD 毫米坐标（数学向上 +Y）
   const toCadX = (x: number) => offsetXMm + (x - sx0) * mmPerUnit
   const toCadY = (y: number) => (sy0 + sh - y) * mmPerUnit
 
-  // Layer 01：建筑图纸外框与 2m 参考轴网
-  b.addRect('01_建筑底图轴网', offsetXMm, 0, widthMm, heightMm)
-  const gridStep = widthMm >= 16000 ? 3000 : 2000
-  let colIdx = 1
-  for (let gx = gridStep; gx < widthMm; gx += gridStep) {
-    b.addLine('01_建筑底图轴网', offsetXMm + gx, 0, offsetXMm + gx, heightMm, 'DASHED')
-    b.addCircle('01_建筑底图轴网', offsetXMm + gx, heightMm + 320, 180)
-    b.addText('01_建筑底图轴网', offsetXMm + gx - 65, heightMm + 250, 150, String(colIdx))
-    colIdx++
+  // Layer 01（Y12 / R3）：图纸外框与受上限保护的等距参考网格（不画假结构轴号圈，避免施工误引）
+  b.addRect('01_参考网格（非结构轴线）', offsetXMm, 0, widthMm, heightMm)
+  const baseGridStep = widthMm >= 16000 ? 3000 : 2000
+  const gridStepX = Math.max(baseGridStep, Math.ceil(widthMm / MAX_DXF_GRID_LINES_PER_AXIS))
+  const gridStepY = Math.max(baseGridStep, Math.ceil(heightMm / MAX_DXF_GRID_LINES_PER_AXIS))
+  for (let gx = gridStepX; gx < widthMm; gx += gridStepX) {
+    b.addLine('01_参考网格（非结构轴线）', offsetXMm + gx, 0, offsetXMm + gx, heightMm, 'DASHED')
   }
-  const rowLetters = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
-  let rowIdx = 0
-  for (let gy = gridStep; gy < heightMm; gy += gridStep) {
-    b.addLine('01_建筑底图轴网', offsetXMm, gy, offsetXMm + widthMm, gy, 'DASHED')
-    b.addCircle('01_建筑底图轴网', offsetXMm - 320, gy, 180)
-    b.addText(
-      '01_建筑底图轴网',
-      offsetXMm - 385,
-      gy - 70,
-      150,
-      rowLetters[rowIdx % rowLetters.length] ?? 'A',
-    )
-    rowIdx++
+  for (let gy = gridStepY; gy < heightMm; gy += gridStepY) {
+    b.addLine('01_参考网格（非结构轴线）', offsetXMm, gy, offsetXMm + widthMm, gy, 'DASHED')
   }
   if (sheet?.name) {
     b.addText(
-      '01_建筑底图轴网',
+      '01_参考网格（非结构轴线）',
       offsetXMm,
-      heightMm + 620,
-      260,
+      heightMm + 320,
+      240,
       `${sheetIndex + 1}F · ${sheet.name}`,
     )
   }
 
-  // Layer 02：房间分区多段线与名称面积标注
+  // Layer 02（Y9）：房间分区多段线与基于多边形形心（polygonCentroid）的居中名称标注
+  const placedLabelBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = []
   for (const area of areas) {
     if (![area.x, area.y, area.width, area.height].every(Number.isFinite)) continue
-    const polyMm = areaOutline(area)
+    const polyMm: Array<[number, number]> = areaOutline(area)
       .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y))
-      .map(([x, y]) => [toCadX(x), toCadY(y)] as const)
+      .map(([x, y]) => [toCadX(x), toCadY(y)])
     if (polyMm.length < 2) continue
     b.addPolyline('02_房间分区标注', polyMm, true)
-    const cx = toCadX(area.x + area.width * 0.5)
-    const cy = toCadY(area.y + area.height * 0.5)
+    const [cx, cy] =
+      polyMm.length >= 3
+        ? polygonCentroid(polyMm)
+        : [toCadX(area.x + area.width * 0.5), toCadY(area.y + area.height * 0.5)]
     const rawArea = areaSize(area)
     const areaSqm =
       Number.isFinite(rawArea) && rawArea > 0 ? (rawArea * mmPerUnit * mmPerUnit) / 1_000_000 : 0
     const label = areaSqm >= 1 ? `${area.name} (${areaSqm.toFixed(1)}㎡)` : area.name
-    b.addText('02_房间分区标注', cx - Math.min(800, label.length * 70), cy, 180, label)
+    const labelW = estimateDxfTextWidth(label, 180)
+    const labelX = cx - labelW * 0.5
+    const labelY = cy - 90
+    b.addText('02_房间分区标注', labelX, labelY, 180, label)
+    placedLabelBoxes.push({ x1: labelX, y1: labelY, x2: labelX + labelW, y2: labelY + 180 })
   }
 
-  // Layer 03–06：智能设备点位矢量符号与代号/名称文字
+  // Layer 03–06（Y9）：智能设备点位矢量符号与多方向避让代号/名称文字（避开他点符号与已有文字）
   const symbolRadius = Math.max(95, Math.min(150, Math.round(widthMm * 0.0085)))
   const textHeight = Math.max(120, Math.min(180, Math.round(symbolRadius * 1.2)))
   const cadCoords = new Map<string, [number, number]>()
+  const symbolBoxes: Array<{ id: string; x1: number; y1: number; x2: number; y2: number }> = []
   const switches: PointInfo[] = []
   const lights: PointInfo[] = []
   const networkNodes: PointInfo[] = []
@@ -467,12 +541,25 @@ function drawFloorSheet(opts: {
 
   for (const pt of points) {
     if (!Number.isFinite(pt.cx) || !Number.isFinite(pt.cy)) continue
-    const dt = normalizeType(pt.deviceType)
-    const layer = constructionLayerForDevice(dt)
     const cx = toCadX(pt.cx)
     const cy = toCadY(pt.cy)
     if (!Number.isFinite(cx) || !Number.isFinite(cy)) continue
     cadCoords.set(pt.id, [cx, cy])
+    symbolBoxes.push({
+      id: pt.id,
+      x1: cx - symbolRadius,
+      y1: cy - symbolRadius,
+      x2: cx + symbolRadius,
+      y2: cy + symbolRadius,
+    })
+  }
+
+  for (const pt of points) {
+    const pos = cadCoords.get(pt.id)
+    if (!pos) continue
+    const [cx, cy] = pos
+    const dt = normalizeDeviceType(pt.deviceType)
+    const layer = constructionLayerForDevice(dt)
 
     const stripMm =
       dt === 'light-strip' && pt.stripPath && pt.stripPath.length >= 2
@@ -483,7 +570,52 @@ function drawFloorSheet(opts: {
     drawDeviceSymbol(b, layer, dt, cx, cy, symbolRadius, stripMm)
     const typeName = deviceTypeOf(dt)?.name ?? '设备'
     const tag = pt.code ? `${pt.code} ${typeName}` : typeName
-    b.addText(layer, cx + symbolRadius * 1.25, cy - textHeight * 0.35, textHeight, tag)
+    const tagW = estimateDxfTextWidth(tag, textHeight)
+    const padX = symbolRadius * 1.25
+    const candidates: Array<[number, number]> = [
+      [cx + padX, cy - textHeight * 0.35],
+      [cx - padX - tagW, cy - textHeight * 0.35],
+      [cx + padX, cy + symbolRadius * 1.15],
+      [cx + padX, cy - symbolRadius * 1.15 - textHeight],
+      [cx - padX - tagW, cy + symbolRadius * 1.15],
+      [cx - padX - tagW, cy - symbolRadius * 1.15 - textHeight],
+      [cx - tagW * 0.5, cy + symbolRadius * 1.3],
+      [cx - tagW * 0.5, cy - symbolRadius * 1.3 - textHeight],
+    ]
+    let chosenPos = candidates[0]!
+    let bestScore = Infinity
+    for (const [lx, ly] of candidates) {
+      const box = { x1: lx, y1: ly, x2: lx + tagW, y2: ly + textHeight }
+      let score = 0
+      for (const prev of placedLabelBoxes) {
+        if (
+          box.x1 < prev.x2 + 40 &&
+          box.x2 + 40 > prev.x1 &&
+          box.y1 < prev.y2 + 30 &&
+          box.y2 + 30 > prev.y1
+        ) {
+          score += 10
+        }
+      }
+      for (const sym of symbolBoxes) {
+        if (sym.id === pt.id) continue
+        if (box.x1 < sym.x2 && box.x2 > sym.x1 && box.y1 < sym.y2 && box.y2 > sym.y1) {
+          score += 3
+        }
+      }
+      if (score < bestScore) {
+        bestScore = score
+        chosenPos = [lx, ly]
+        if (score === 0) break
+      }
+    }
+    placedLabelBoxes.push({
+      x1: chosenPos[0],
+      y1: chosenPos[1],
+      x2: chosenPos[0] + tagW,
+      y2: chosenPos[1] + textHeight,
+    })
+    b.addText(layer, chosenPos[0], chosenPos[1], textHeight, tag)
 
     if (SWITCH_TYPES.has(dt)) switches.push(pt)
     if (categoryOfType(dt)?.slug === 'lighting') lights.push(pt)
@@ -567,17 +699,33 @@ function drawTitleBlockAndLegend(opts: {
   const topY = frameY + frameH - 320
   b.addRect('08_图框与设备图例', lx, frameY + 180, lw, frameH - 360)
 
-  // 1. 施工图标题栏（底部）
-  const titleH = 2100
+  // 1. 施工图标题栏（底部，Y9：按栏宽自动折行防溢出；Y12：备注非结构轴线与底图口径）
+  const titleH = 2480
   const titleY = frameY + 180
+  const maxTextW = lw - 440
   b.addLine('08_图框与设备图例', lx, titleY + titleH, lx + lw, titleY + titleH)
-  b.addText('08_图框与设备图例', lx + 220, titleY + 1650, 260, '智能家居强弱电施工图')
-  b.addText('08_图框与设备图例', lx + 220, titleY + 1250, 190, `项目：${projectName}`)
+  b.addText('08_图框与设备图例', lx + 220, titleY + 2040, 240, '智能家居强弱电施工图')
+
+  const projLines = wrapDxfText(`项目：${projectName}`, 175, maxTextW, 2)
+  projLines.forEach((line, idx) => {
+    b.addText('08_图框与设备图例', lx + 220, titleY + 1680 - idx * 240, 175, line)
+  })
+  const metaStartY = titleY + (projLines.length > 1 ? 1160 : 1320)
   if (metaLine) {
-    b.addText('08_图框与设备图例', lx + 220, titleY + 920, 150, metaLine)
+    const metaLines = wrapDxfText(metaLine, 135, maxTextW, 2)
+    metaLines.forEach((line, idx) => {
+      b.addText('08_图框与设备图例', lx + 220, metaStartY - idx * 200, 135, line)
+    })
   }
-  b.addText('08_图框与设备图例', lx + 220, titleY + 580, 160, `比例：${scaleLabel}`)
-  b.addText('08_图框与设备图例', lx + 220, titleY + 260, 140, `日期：${dateLabel}  单位：mm`)
+  b.addText('08_图框与设备图例', lx + 220, titleY + 620, 145, `比例：${scaleLabel}`)
+  b.addText(
+    '08_图框与设备图例',
+    lx + 220,
+    titleY + 360,
+    125,
+    '注：底图墙体请参照原户型图；参考网格非结构轴线',
+  )
+  b.addText('08_图框与设备图例', lx + 220, titleY + 120, 135, `日期：${dateLabel}  单位：mm`)
 
   // 2. 比例尺标尺条（2000mm 实体长度）
   const barY = titleY + titleH + 380
@@ -609,13 +757,14 @@ function drawTitleBlockAndLegend(opts: {
     `有效智能点位：${bom.validPointCount} 个（无线免布线 ${bom.wirelessPointCount} 个）`,
     `86 型零火深底盒(>=50mm)：${bom.deepBox86Count} 处（连体参考 ${bom.multiGangBoxGroupCount} 组）`,
     `Cat6A 超六类网线：${bom.cat6aDropCount} 点 / 约 ${bom.cat6aEstimatedMeters} m`,
-    `BV2.5 强电估算：约 ${bom.bv25EstimatedMeters} m`,
-    `BV1.5 照明估算：约 ${bom.bv15EstimatedMeters} m`,
+    `BV2.5 强电路径：约 ${bom.bv25EstimatedMeters} m（采购按三线）`,
+    `BV1.5 照明路径：约 ${bom.bv15EstimatedMeters} m（采购按双线）`,
     `PVC 穿线管(4m/根)：约 ${bom.pvcConduitPipes} 根`,
   ]
   for (const row of bomRows) {
-    b.addText('08_图框与设备图例', lx + 220, cursorY, 135, row)
-    cursorY -= 280
+    const fitted = wrapDxfText(row, 130, maxTextW, 1)[0] ?? row
+    b.addText('08_图框与设备图例', lx + 220, cursorY, 130, fitted)
+    cursorY -= 260
   }
 }
 
@@ -634,32 +783,32 @@ function serializeAc1024Dxf(b: DxfEntityBuilder): string {
 
 /**
  * 统一入口：由项目 2D 点位图场景生成 8 图层 UTF-8 施工 CAD（R2010 / AC1024 `.dxf`）与施工 BOM。
- * 零点位、未标定比例或脏输入均安全生成合法 8 图层 DXF，绝不抛错。
+ * 零点位、未标定比例或脏输入均安全生成合法 8 图层 DXF；超安全上限时抛出 `DxfExportLimitError`。
  */
 export function buildConstructionDxf(input: ConstructionDxfInput): ConstructionDxfResult {
   const projectName = sanitizeDxfText(input.projectName || '') || '智能家居项目'
-  const dateLabel = sanitizeDxfText(input.dateLabel || '') || new Date().toISOString().slice(0, 10)
-  const validRawCount = input.scene ? extractValidPointMapPoints(input.scene).length : 0
-  const { sheets, areas, points, validCount } = extractValidSceneData(input.scene, input.sheetId)
+  const dateLabel = sanitizeDxfText(input.dateLabel || '') || shanghaiTodayLabel()
+  // G4：单次解析场景并透传给 BOM 计算引擎，消除重复 analyzeScene
+  const resolved = extractValidSceneData(input.scene, input.sheetId)
+  const { sheets, areas, points, validCount } = resolved
   const bom = computeWiringBom({
     scene: input.scene,
     scalePxPerMeter: input.scalePxPerMeter,
     sheetId: input.sheetId,
+    preResolved: resolved,
   })
 
   const builder = new DxfEntityBuilder()
   let totalWidthMm = 0
   let maxHeightMm = 0
-  let anyCalibrated = false
 
   if (sheets.length > 0) {
-    const primarySheetId = sheets[0]!.id
+    const primarySheetId = resolved.primarySheetId ?? sheets[0]!.id
     let cursorXMm = 0
     for (let i = 0; i < sheets.length; i++) {
       const sheet = sheets[i]!
       const isPrimary = sheet.id === primarySheetId
-      const { mmPerUnit, calibrated } = resolveSheetMmPerUnit(sheet, input.scalePxPerMeter)
-      if (calibrated) anyCalibrated = true
+      const { mmPerUnit } = resolveSheetMmPerUnit(sheet, input.scalePxPerMeter)
       const sheetAreas = areas.filter((a) => a.sheetId === sheet.id || (isPrimary && !a.sheetId))
       const sheetPoints = points.filter((p) => p.sheetId === sheet.id || (isPrimary && !p.sheetId))
       const dim = drawFloorSheet({
@@ -676,8 +825,7 @@ export function buildConstructionDxf(input: ConstructionDxfInput): ConstructionD
     }
     totalWidthMm = cursorXMm
   } else {
-    const { mmPerUnit, calibrated } = resolveSheetMmPerUnit(null, input.scalePxPerMeter)
-    anyCalibrated = calibrated
+    const { mmPerUnit } = resolveSheetMmPerUnit(null, input.scalePxPerMeter)
     const dim = drawFloorSheet({
       b: builder,
       sheet: null,
@@ -691,7 +839,7 @@ export function buildConstructionDxf(input: ConstructionDxfInput): ConstructionD
     maxHeightMm = dim.heightMm
   }
 
-  if (validRawCount === 0 || validCount === 0) {
+  if (validCount === 0) {
     builder.addText(
       '08_图框与设备图例',
       Math.round(totalWidthMm * 0.25),
@@ -705,7 +853,13 @@ export function buildConstructionDxf(input: ConstructionDxfInput): ConstructionD
     .map((v) => sanitizeDxfText(v || ''))
     .filter(Boolean)
     .join(' · ')
-  const scaleLabel = anyCalibrated ? '1:1 真实毫米（已标定比例）' : '未标定示意比例'
+  // Y10：严格区分全楼层已标定 / 部分楼层未标定 / 未标定示意比例
+  const scaleLabel =
+    bom.calibrationStatus === 'all'
+      ? '1:1 真实毫米（已标定比例）'
+      : bom.calibrationStatus === 'partial'
+        ? '部分楼层未标定（混合比例）'
+        : '未标定示意比例'
 
   drawTitleBlockAndLegend({
     b: builder,
@@ -729,7 +883,8 @@ export function buildConstructionDxf(input: ConstructionDxfInput): ConstructionD
     layers: CONSTRUCTION_CAD_LAYERS,
     entityCount: builder.entityCount,
     validPointCount: validCount,
-    calibrated: anyCalibrated,
+    calibrated: bom.calibrated,
+    calibrationStatus: bom.calibrationStatus,
     scaleLabel,
     bom,
   }

@@ -18,8 +18,20 @@ type ViewerModule = typeof import('@mlightcad/cad-simple-viewer')
 const CAD_DATA_BASE = '/cad-data/'
 const WORKER_URL = '/workers/mtext-renderer-worker.js'
 
+/** Y14：模块级串行锁，防止弹窗快速关→开时对同一 AcApDocManager 单例并发二次 destroy。 */
+let viewerLifecycleQueue: Promise<void> = Promise.resolve()
+
+function enqueueViewerLifecycle<T>(task: () => Promise<T>): Promise<T> {
+  const next = viewerLifecycleQueue.then(task, task)
+  viewerLifecycleQueue = next.then(
+    () => undefined,
+    () => undefined,
+  )
+  return next
+}
+
 const LAYER_SWATCH_CLASS: Record<string, string> = {
-  '01_建筑底图轴网': 'bg-slate-400',
+  '01_参考网格（非结构轴线）': 'bg-slate-400',
   '02_房间分区标注': 'bg-zinc-400',
   '03_智能开关中控': 'bg-blue-500',
   '04_强电插座窗帘': 'bg-orange-500',
@@ -51,13 +63,16 @@ function CadPreviewBody({
   onDownload: () => void
 }) {
   const { resolvedTheme } = useTheme()
-  const initialDark = resolvedTheme === 'dark'
+  // Y14：仅捕获弹窗打开时的初始主题，切换站点主题时不销毁重载 WebGL 引擎
+  const initialDarkRef = useRef(resolvedTheme === 'dark')
   const hostRef = useRef<HTMLDivElement>(null)
   const managerRef = useRef<import('@mlightcad/cad-simple-viewer').AcApDocManager | null>(null)
   const modRef = useRef<ViewerModule | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [viewerError, setViewerError] = useState<string | null>(null)
-  const [darkCanvas, setDarkCanvas] = useState<boolean>(initialDark)
+  const [darkCanvas, setDarkCanvas] = useState<boolean>(() => initialDarkRef.current)
+  const darkCanvasRef = useRef(darkCanvas)
+  darkCanvasRef.current = darkCanvas
   const [layers, setLayers] = useState<LayerRow[]>(() =>
     CONSTRUCTION_CAD_LAYERS.map((l) => ({
       name: l.name,
@@ -65,6 +80,8 @@ function CadPreviewBody({
       visible: true,
     })),
   )
+  const layersRef = useRef(layers)
+  layersRef.current = layers
 
   const bom = result.bom
 
@@ -77,14 +94,16 @@ function CadPreviewBody({
     let cancelled = false
     const host = hostRef.current
     if (!host) return
+    const openDark = initialDarkRef.current
 
-    ;(async () => {
+    void enqueueViewerLifecycle(async () => {
+      if (cancelled) return
       try {
         const mod = await import('@mlightcad/cad-simple-viewer')
         if (cancelled) return
         modRef.current = mod
         mod.AcApI18n.setCurrentLocale('zh')
-        mod.acedApplyUiTheme(initialDark ? 'dark' : 'light', host)
+        mod.acedApplyUiTheme(openDark ? 'dark' : 'light', host)
         await mod.AcApDocManager.tryGetInstance()?.destroy()
         if (cancelled) return
         const manager = mod.AcApDocManager.createInstance({
@@ -97,7 +116,7 @@ function CadPreviewBody({
         })
         if (!manager) throw new Error('在线 CAD 视图引擎初始化失败')
         if (cancelled) {
-          void manager.destroy().catch(() => {})
+          await manager.destroy().catch(() => {})
           return
         }
         managerRef.current = manager
@@ -112,7 +131,7 @@ function CadPreviewBody({
         if (!ok) throw new Error('施工 CAD 图纸解析失败')
 
         try {
-          const targetBg = initialDark ? 0x000000 : 0xffffff
+          const targetBg = openDark ? 0x000000 : 0xffffff
           if (mod.readLayoutBackgroundColor(manager.curDocument.database, true) !== targetBg) {
             manager.sendStringToExecute('switchbg')
           }
@@ -148,31 +167,38 @@ function CadPreviewBody({
           setStatus('error')
         }
       }
-    })()
+    })
 
     return () => {
       cancelled = true
       const manager = managerRef.current
       managerRef.current = null
-      if (manager) void manager.destroy().catch(() => {})
+      if (manager) {
+        void enqueueViewerLifecycle(async () => {
+          await manager.destroy().catch(() => {})
+        })
+      }
     }
-  }, [result, initialDark, layerDescByName])
+  }, [result, layerDescByName])
 
+  // Y14：所有引擎副作用移出 setState 更新器，避免 StrictMode 双调导致状态翻转失效
   const toggleLayer = useCallback((layerName: string) => {
-    setLayers((prev) =>
-      prev.map((row) => {
-        if (row.name !== layerName) return row
-        const nextVisible = !row.visible
-        try {
-          managerRef.current?.curDocument?.layerService?.setLayerOn(layerName, nextVisible, {
-            switchCurrentLayer: true,
-          })
-        } catch {
-          // 降级只切状态不抛错
-        }
-        return { ...row, visible: nextVisible }
-      }),
+    const prev = layersRef.current
+    const target = prev.find((row) => row.name === layerName)
+    if (!target) return
+    const nextVisible = !target.visible
+    const next = prev.map((row) =>
+      row.name === layerName ? { ...row, visible: nextVisible } : row,
     )
+    layersRef.current = next
+    setLayers(next)
+    try {
+      managerRef.current?.curDocument?.layerService?.setLayerOn(layerName, nextVisible, {
+        switchCurrentLayer: true,
+      })
+    } catch {
+      // 降级只切状态不抛错
+    }
   }, [])
 
   const zoomExtents = useCallback(() => {
@@ -184,17 +210,16 @@ function CadPreviewBody({
   }, [])
 
   const toggleCanvasBg = useCallback(() => {
-    setDarkCanvas((prev) => {
-      const next = !prev
-      try {
-        const host = hostRef.current
-        if (host) modRef.current?.acedApplyUiTheme(next ? 'dark' : 'light', host)
-        managerRef.current?.sendStringToExecute('switchbg')
-      } catch {
-        // ignore
-      }
-      return next
-    })
+    const next = !darkCanvasRef.current
+    darkCanvasRef.current = next
+    setDarkCanvas(next)
+    try {
+      const host = hostRef.current
+      if (host) modRef.current?.acedApplyUiTheme(next ? 'dark' : 'light', host)
+      managerRef.current?.sendStringToExecute('switchbg')
+    } catch {
+      // ignore
+    }
   }, [])
 
   const visibleCount = layers.filter((l) => l.visible).length
@@ -205,7 +230,7 @@ function CadPreviewBody({
         <div className="border-b border-border bg-background px-5 py-3.5 text-foreground">
           <DialogHeader
             title="在线预览施工 CAD 图层"
-            subtitle={`${result.fileName} · ${result.scaleLabel} · 有效点位 ${result.validPointCount} 个`}
+            subtitle={`当前楼层实时画板 · ${result.fileName} · ${result.scaleLabel} · 有效点位 ${result.validPointCount} 个`}
             onOpenChange={(o) => !o && onClose()}
           />
         </div>

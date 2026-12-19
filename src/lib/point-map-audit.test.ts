@@ -147,6 +147,7 @@ describe('point-map-audit · 智能家居点位避坑体检纯 TS 核心引擎 (
   it('空项目 / 无效输入 / 仅含脏图元（已删除/非 image/非设备/重复 ID）静默返回空结论且零报错', () => {
     expect(auditPointMap(null)).toEqual({
       mode: '2d_fallback',
+      calibrated: true,
       validPointCount: 0,
       findings: [],
       errorCount: 0,
@@ -413,7 +414,7 @@ describe('point-map-audit · 智能家居点位避坑体检纯 TS 核心引擎 (
     )
   })
 
-  it('规则 5（2D 平滑降级）：筒射灯贴墙 <150mm 报 error、离墙 >600mm 报 warning、320mm 合格，孤立开关回路报 error', () => {
+  it('规则 5（2D 平滑降级）：射灯贴墙 <150mm 报 error、离墙 >600mm 按房间聚合 warning、居中筒灯零误报，孤立开关降级 warning', () => {
     // 10mm/unit，客厅区域 [100..600, 100..500] => 5000×4000mm (20㎡)
     const scene = makeScene({
       areas: [
@@ -439,6 +440,8 @@ describe('point-map-audit · 智能家居点位避坑体检纯 TS 核心引擎 (
       points: [
         { id: 'sp-close', deviceType: 'spotlight', cx: 110, cy: 250, code: 'L1' }, // 距西边 100mm (<150)
         { id: 'sp-far', deviceType: 'spotlight', cx: 350, cy: 300, code: 'L2' }, // 距所有边 >=2000mm (>600)
+        { id: 'sp-far-2', deviceType: 'spotlight', cx: 400, cy: 300, code: 'L4' }, // 同房第 2 盏远墙射灯，应聚合为 1 条
+        { id: 'dl-center', deviceType: 'downlight', cx: 350, cy: 260, code: 'L5' }, // Y2：居中基础照明筒灯不误报
         { id: 'sp-ok', deviceType: 'spotlight', cx: 132, cy: 350, code: 'L3' }, // 距西边 320mm (合规)
         {
           id: 'sw-ok',
@@ -464,13 +467,18 @@ describe('point-map-audit · 智能家居点位避坑体检纯 TS 核心引擎 (
     expect(report.mode).toBe('2d_fallback')
     const lighting = report.findings.filter((f) => f.category === 'lighting_circuit')
     expect(lighting.find((f) => f.pointId === 'sp-close' && f.severity === 'error')).toBeTruthy()
-    expect(lighting.find((f) => f.pointId === 'sp-far' && f.severity === 'warning')).toBeTruthy()
+    const farWarnings = lighting.filter((f) => f.ruleId === 'downlight-wall-too-far')
+    expect(farWarnings).toHaveLength(1) // Y2：同房多盏射灯聚合 1 条且不包含 dl-center
+    expect(farWarnings[0]?.id).toBe('light-wall-far:sh-1:area-living')
+    expect(farWarnings[0]?.relatedPointIds).toEqual(['sp-far', 'sp-far-2'])
+    expect(lighting.find((f) => f.pointId === 'dl-center')).toBeUndefined()
     expect(lighting.find((f) => f.pointId === 'sp-ok')).toBeUndefined()
-    expect(lighting.find((f) => f.pointId === 'sw-orphan' && f.severity === 'error')).toBeTruthy()
+    // Y1：孤立开关降级为 warning，不阻塞
+    expect(lighting.find((f) => f.pointId === 'sw-orphan' && f.severity === 'warning')).toBeTruthy()
     expect(lighting.find((f) => f.pointId === 'sw-ok')).toBeUndefined()
   })
 
-  it('规则 6（2D/3D）：设备误重叠 (<300mm 去重) 与大房间缺人体雷达/AP 覆盖提示', () => {
+  it('规则 6（2D/3D）：按安装面分组判重叠、联排 86 墙盒不误报、覆盖告警带 sheetKey 前缀', () => {
     const scene = makeScene({
       areas: [
         // 600×500 units @ 10mm/unit = 6m×5m = 30㎡ 大客厅
@@ -486,20 +494,26 @@ describe('point-map-audit · 智能家居点位避坑体检纯 TS 核心引擎 (
       ],
       points: [
         { id: 'p-a', deviceType: 'socket', cx: 200, cy: 200, code: 'Z1' },
-        { id: 'p-b', deviceType: 'socket', cx: 208, cy: 200, code: 'Z2' }, // 80mm (<120 => error)
-        { id: 'p-c', deviceType: 'ceiling-light', cx: 228, cy: 200, code: 'L1' }, // 距 p-b 200mm (120..300 => warning)
-        { id: 'p-far', deviceType: 'gateway', cx: 600, cy: 500, code: 'G1' },
+        { id: 'p-dup', deviceType: 'socket', cx: 203, cy: 200, code: 'Z2' }, // 30mm (<60 重复误贴 => error)
+        { id: 'p-gang', deviceType: 'switch-2', cx: 218, cy: 200, code: 'K1' }, // 180mm 联排墙盒 => 零误报
+        { id: 'p-ceil-1', deviceType: 'ceiling-light', cx: 200, cy: 200, code: 'L1' }, // 与墙面插座不同安装面 => 零误报
+        { id: 'p-ceil-2', deviceType: 'ceiling-light', cx: 220, cy: 200, code: 'L2' }, // 同吸顶面 200mm => warning
+        { id: 'p-far', deviceType: 'ac-router', cx: 600, cy: 500, code: 'N0' }, // G16：弱电箱 AC 路由不计入房间 WiFi 覆盖
       ],
     })
     const report = auditPointMap({ scene })
     const spacing = report.findings.filter((f) => f.category === 'spacing_coverage')
     const overlaps = spacing.filter((f) => f.ruleId === 'device-overlap')
-    expect(overlaps.find((f) => f.id === 'overlap:p-a:p-b' && f.severity === 'error')).toBeTruthy()
     expect(
-      overlaps.find((f) => f.id === 'overlap:p-b:p-c' && f.severity === 'warning'),
+      overlaps.find((f) => f.id === 'overlap:p-a:p-dup' && f.severity === 'error'),
     ).toBeTruthy()
-    expect(spacing.some((f) => f.ruleId === 'large-room-missing-radar')).toBe(true)
-    expect(spacing.some((f) => f.ruleId === 'large-room-missing-ap')).toBe(true)
+    expect(overlaps.find((f) => f.id.includes('p-gang'))).toBeUndefined()
+    expect(overlaps.find((f) => f.id.includes('p-a') && f.id.includes('p-ceil-1'))).toBeUndefined()
+    expect(
+      overlaps.find((f) => f.id === 'overlap:p-ceil-1:p-ceil-2' && f.severity === 'warning'),
+    ).toBeTruthy()
+    expect(spacing.some((f) => f.id === 'coverage-radar:sh-1:area-big')).toBe(true)
+    expect(spacing.some((f) => f.id === 'coverage-ap:sh-1:area-big')).toBe(true)
 
     // 补配人体雷达 + 吸顶 AP 后大房间覆盖告警消失
     const covered = makeScene({
@@ -638,7 +652,7 @@ describe('point-map-audit · 智能家居点位避坑体检纯 TS 核心引擎 (
       true,
     )
 
-    // 2. 2D 降级：开关撞门锁 + 雷达挤死角 + 磁吸轨道贴近 VRF + 电动窗帘远离窗边
+    // 2. 2D 降级：开关撞门锁 + AP 挤墙角（雷达墙角不误报 G14）+ 无 3D 时不误报 hvac-vrf（G15）+ 电动窗帘远离窗边
     const fallback2d = auditPointMap({
       scene: makeScene({
         areas: [
@@ -654,9 +668,10 @@ describe('point-map-audit · 智能家居点位避坑体检纯 TS 核心引擎 (
             code: 'K1',
             extra: { neutralConfirmed: true },
           }, // 120mm < 220mm
-          { id: 'rd', deviceType: 'motion-sensor', cx: 108, cy: 108, code: 'S1' }, // 距两墙各 80mm < 120mm
+          { id: 'rd', deviceType: 'motion-sensor', cx: 108, cy: 108, code: 'S1' }, // G14：墙角雷达标准安装位不误报
+          { id: 'ap-corner', deviceType: 'ap-node', cx: 492, cy: 108, code: 'N2' }, // 墙角 AP 报 corner-occlusion-2d
           { id: 'vrf', deviceType: 'vrf-controller', cx: 300, cy: 140, code: 'AC1' },
-          { id: 'tr', deviceType: 'track-light', cx: 330, cy: 140, code: 'L1' }, // 300mm < 500mm 距 VRF
+          { id: 'tr', deviceType: 'track-light', cx: 330, cy: 140, code: 'L1' }, // G15：2D 无 3D 壳体不以墙面面板当风管机
           { id: 'cur', deviceType: 'curtain-track', cx: 300, cy: 300, code: 'C1' }, // 距四边均 2000mm > 650mm
           { id: 'z1', deviceType: 'socket', cx: 340, cy: 300, code: 'Z1' },
           { id: 'n1', deviceType: 'ac-router', cx: 450, cy: 450, code: 'N1' },
@@ -665,8 +680,9 @@ describe('point-map-audit · 智能家居点位避坑体检纯 TS 核心引擎 (
     })
     expect(fallback2d.mode).toBe('2d_fallback')
     expect(fallback2d.findings.some((f) => f.id === 'door-swing-2d:sw:lk')).toBe(true)
-    expect(fallback2d.findings.some((f) => f.id === 'corner-occlusion-2d:rd')).toBe(true)
-    expect(fallback2d.findings.some((f) => f.id === 'hvac-vrf:tr:vrf')).toBe(true)
+    expect(fallback2d.findings.some((f) => f.id === 'corner-occlusion-2d:rd')).toBe(false)
+    expect(fallback2d.findings.some((f) => f.id === 'corner-occlusion-2d:ap-corner')).toBe(true)
+    expect(fallback2d.findings.some((f) => f.id === 'hvac-vrf:tr:vrf')).toBe(false)
     expect(fallback2d.findings.some((f) => f.id === 'curtain-edge-2d:cur')).toBe(true)
 
     // 3. 3D 载荷中缺少坐标的测试点位不应误报互相重叠
@@ -683,5 +699,246 @@ describe('point-map-audit · 智能家居点位避坑体检纯 TS 核心引擎 (
       },
     })
     expect(noCoordsReport.findings.filter((f) => f.ruleId === 'device-overlap')).toHaveLength(0)
+  })
+
+  it('R1 回归：历史 v1 单层 twin3d + 两张图纸 + sheetId=2F 时绝不把 1F 壳体串层套到 2F（mode === 2d_fallback）', () => {
+    const file1 = 'file-f1'
+    const file2 = 'file-f2'
+    const sh1 = ps.buildSheetElements({
+      index: 0,
+      name: '一层平面图',
+      fileId: file1,
+      sheetId: 'sh-1f',
+    })
+    const sh2 = ps.buildSheetElements({
+      index: 1,
+      name: '二层平面图',
+      fileId: file2,
+      sheetId: 'sh-2f',
+    })
+    sh1[0]!.customData = { ...sh1[0]!.customData, mmPerUnit: 10, scaleSource: 'manual' }
+    sh2[0]!.customData = { ...sh2[0]!.customData, mmPerUnit: 10, scaleSource: 'manual' }
+
+    const sh2X = sh2[0]!.x
+    const sh2Y = sh2[0]!.y
+    const pt1 = ps.buildPointElements({
+      deviceType: 'switch-2',
+      cx: 200,
+      cy: 200,
+      code: 'K1',
+      productId: null,
+    })
+    const pt2 = ps.buildPointElements({
+      deviceType: 'switch-2',
+      cx: sh2X + 190,
+      cy: sh2Y + 42,
+      code: 'K2',
+      productId: null,
+    })
+    const scene: ps.StoredScene = {
+      elements: [...sh1, ...sh2, ...pt1, ...pt2],
+      files: {
+        [file1]: { id: file1, dataURL: '/demo-plans/gy-1f-light.png', mimeType: 'image/png' },
+        [file2]: { id: file2, dataURL: '/demo-plans/gy-1f-light.png', mimeType: 'image/png' },
+        [markerFileId('switch-2')]: ps.markerFile('switch-2'),
+      },
+    }
+    const legacyV1Shell = makeBasicShell()
+    const report2f = auditPointMap({ scene, twin3d: legacyV1Shell, sheetId: 'sh-2f' })
+    expect(report2f.mode).toBe('2d_fallback')
+    expect(report2f.findings.some((f) => f.category === 'door_swing_conflict')).toBe(false)
+
+    const report1f = auditPointMap({ scene, twin3d: legacyV1Shell, sheetId: 'sh-1f' })
+    expect(report1f.mode).toBe('3d_geometry')
+  })
+
+  it('R2 回归：未标定比例 2D 图纸且无 3D 壳体时跳过毫米级 error 规则并给出「未标定比例，以下仅作参考」提示', () => {
+    const uncalScene = makeScene({
+      mmPerUnit: null,
+      areas: [
+        {
+          id: 'a-big',
+          name: '大客厅',
+          areaType: 'living',
+          x: 100,
+          y: 100,
+          width: 600,
+          height: 500,
+        },
+      ],
+      points: [
+        { id: 'sp-1', deviceType: 'spotlight', cx: 105, cy: 200, code: 'L1' },
+        { id: 'sw-1', deviceType: 'switch-2', cx: 120, cy: 200, code: 'K1' },
+        { id: 'z-1', deviceType: 'socket', cx: 121, cy: 200, code: 'Z1' },
+      ],
+    })
+    const report = auditPointMap({ scene: uncalScene })
+    expect(report.mode).toBe('2d_fallback')
+    expect(report.calibrated).toBe(false)
+    expect(report.errorCount).toBe(0)
+    expect(
+      report.findings.some(
+        (f) => f.ruleId === 'uncalibrated-scale' && f.title.includes('未标定比例'),
+      ),
+    ).toBe(true)
+    expect(report.findings.some((f) => f.ruleId === 'power-zero-fire-box')).toBe(true)
+    expect(report.findings.some((f) => f.ruleId === 'downlight-wall-too-close')).toBe(false)
+  })
+
+  it('Y3 + G12 回归：冰箱/洗烘塔旁专用插座豁免重叠 error，衣柜仍报 error，且倒序 relative_to 家具正常解析', () => {
+    const shell = makeBasicShell({
+      openings: [],
+      furniture: [
+        // G12：relative_to 放在目标家具之前，多遍拓扑解析后仍能精准落位
+        {
+          id: 'furn-rel-wardrobe',
+          assetId: 'wardrobe',
+          label: '关联高柜',
+          placement: {
+            mode: 'relative_to',
+            targetItemId: 'furn-fridge',
+            relation: 'right',
+            gap: 200,
+          },
+          size: { width: 1000, depth: 600, height: 2400 },
+        },
+        {
+          id: 'furn-fridge',
+          assetId: 'fridge_double',
+          label: '双开门冰箱',
+          placement: { mode: 'world', position: [3000, 1000], rotationDeg: 0 },
+          size: { width: 900, depth: 700, height: 1850 },
+        },
+      ],
+    })
+    const [fridgeSockX, fridgeSockY] = mmToScene(3000, 1000)
+    // furn-rel-wardrobe 中心在 x = 3000 + 450 + 500 + 200 = 4150, y = 1000
+    const [wardrobeSockX, wardrobeSockY] = mmToScene(4150, 1000)
+    const scene = makeScene({
+      mmPerUnit: null,
+      points: [
+        { id: 'sock-fridge', deviceType: 'socket', cx: fridgeSockX, cy: fridgeSockY, code: 'Z1' },
+        {
+          id: 'sock-wardrobe',
+          deviceType: 'socket',
+          cx: wardrobeSockX,
+          cy: wardrobeSockY,
+          code: 'Z2',
+        },
+      ],
+    })
+    const report = auditPointMap({ scene, twin3d: shell })
+    const occ = report.findings.filter((f) => f.category === 'furniture_occlusion')
+    expect(occ.find((f) => f.pointId === 'sock-fridge')).toBeUndefined()
+    expect(
+      occ.find(
+        (f) =>
+          f.id === 'furniture-overlap:sock-wardrobe:furn-rel-wardrobe' && f.severity === 'error',
+      ),
+    ).toBeTruthy()
+  })
+
+  it('3D 壳体无 rooms 且 2D 图纸未标定时，不退回未标定 2D 区域框伪造超大面积告警', () => {
+    const basePayload = {
+      projectId: 'proj-3d-clean',
+      projectName: '3D 洁净校验',
+      sheet: { id: 'sh-1', name: '一层', width: SHEET.width, height: SHEET.height, x: 0, y: 0 },
+      areas: [
+        {
+          id: 'a1',
+          name: '客厅',
+          areaType: 'living' as const,
+          x: 0,
+          y: 0,
+          width: SHEET.width,
+          height: SHEET.height,
+        },
+      ],
+      points: [
+        {
+          id: 'pt-ac',
+          code: 'N1',
+          deviceType: 'ac-router',
+          rx: 5000 / 10000,
+          ry: 4000 / 8000,
+          areaId: 'a1',
+        },
+        {
+          id: 'pt-radar',
+          code: 'S1',
+          deviceType: 'motion-sensor',
+          rx: 6000 / 10000,
+          ry: 4000 / 8000,
+          areaId: 'a1',
+        },
+      ],
+      shell: {
+        walls: [
+          {
+            id: 'w-n',
+            start: [0, 0] as [number, number],
+            end: [10000, 0] as [number, number],
+            thickness: 200,
+            type: 'exterior' as const,
+          },
+          {
+            id: 'w-e',
+            start: [10000, 0] as [number, number],
+            end: [10000, 8000] as [number, number],
+            thickness: 200,
+            type: 'exterior' as const,
+          },
+          {
+            id: 'w-s',
+            start: [10000, 8000] as [number, number],
+            end: [0, 8000] as [number, number],
+            thickness: 200,
+            type: 'exterior' as const,
+          },
+          {
+            id: 'w-w',
+            start: [0, 8000] as [number, number],
+            end: [0, 0] as [number, number],
+            thickness: 200,
+            type: 'exterior' as const,
+          },
+        ],
+        openings: [],
+        rooms: [],
+        furniture: [],
+      },
+    }
+
+    const cleanReport = auditPointMap({ twinPayload: basePayload })
+    expect(cleanReport.mode).toBe('3d_geometry')
+    expect(cleanReport.calibrated).toBe(true)
+    expect(cleanReport.findings).toHaveLength(0)
+
+    // 一旦 3D 壳体包含真实 80㎡ 客厅多边形，则仍准确按真实 3D 面积报缺 WiFi AP（G16：ac-router 不算房间 AP）
+    const withRoomReport = auditPointMap({
+      twinPayload: {
+        ...basePayload,
+        shell: {
+          ...basePayload.shell,
+          rooms: [
+            {
+              id: 'r1',
+              name: '客厅',
+              type: 'living',
+              polygon: [
+                [0, 0],
+                [10000, 0],
+                [10000, 8000],
+                [0, 8000],
+              ],
+            },
+          ],
+        },
+      },
+    })
+    expect(withRoomReport.findings.some((f) => f.id === 'coverage-ap:sh-1:r1')).toBe(true)
+    expect(withRoomReport.findings.find((f) => f.id === 'coverage-ap:sh-1:r1')?.title).toContain(
+      '80㎡',
+    )
   })
 })

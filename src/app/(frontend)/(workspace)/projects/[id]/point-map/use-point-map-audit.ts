@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { BoardDoc, BoardFile } from '@/board/core/types'
 import { encodeDoc } from '@/board/packs/smart-home/codec'
@@ -42,12 +42,16 @@ function writeIgnoredIds(projectId: string, ids: readonly string[]) {
   }
 }
 
-/** 2D 点位编辑器与 3D 点位抽屉共用的「忽略项」持久化 Hook（hydration 安全）。 */
+/** 2D 点位编辑器与 3D 点位抽屉共用的「忽略项」持久化 Hook（hydration 安全，零 updater 副作用）。 */
 export function useAuditIgnoredIds(projectId: string) {
   const [ignoredIds, setIgnoredIds] = useState<string[]>([])
+  const ignoredRef = useRef<string[]>(ignoredIds)
+  ignoredRef.current = ignoredIds
 
   useEffect(() => {
-    setIgnoredIds(readIgnoredIds(projectId))
+    const initial = readIgnoredIds(projectId)
+    ignoredRef.current = initial
+    setIgnoredIds(initial)
     const onSync = (event: Event) => {
       if (
         event instanceof StorageEvent &&
@@ -56,7 +60,9 @@ export function useAuditIgnoredIds(projectId: string) {
       ) {
         return
       }
-      setIgnoredIds(readIgnoredIds(projectId))
+      const next = readIgnoredIds(projectId)
+      ignoredRef.current = next
+      setIgnoredIds(next)
     }
     window.addEventListener('storage', onSync)
     window.addEventListener(IGNORED_SYNC_EVENT, onSync)
@@ -68,34 +74,49 @@ export function useAuditIgnoredIds(projectId: string) {
 
   const ignoreFinding = useCallback(
     (findingId: string) => {
-      setIgnoredIds((prev) => {
-        if (prev.includes(findingId)) return prev
-        const next = [...prev, findingId]
-        writeIgnoredIds(projectId, next)
-        return next
-      })
+      const prev = ignoredRef.current
+      if (prev.includes(findingId)) return
+      const next = [...prev, findingId]
+      ignoredRef.current = next
+      setIgnoredIds(next)
+      writeIgnoredIds(projectId, next)
     },
     [projectId],
   )
 
   const restoreFinding = useCallback(
     (findingId: string) => {
-      setIgnoredIds((prev) => {
-        if (!prev.includes(findingId)) return prev
-        const next = prev.filter((id) => id !== findingId)
-        writeIgnoredIds(projectId, next)
-        return next
-      })
+      const prev = ignoredRef.current
+      if (!prev.includes(findingId)) return
+      const next = prev.filter((id) => id !== findingId)
+      ignoredRef.current = next
+      setIgnoredIds(next)
+      writeIgnoredIds(projectId, next)
     },
     [projectId],
   )
 
   const restoreAll = useCallback(() => {
+    if (ignoredRef.current.length === 0) return
+    ignoredRef.current = []
     setIgnoredIds([])
     writeIgnoredIds(projectId, [])
   }, [projectId])
 
-  return { ignoredIds, ignoreFinding, restoreFinding, restoreAll }
+  const pruneIgnored = useCallback(
+    (liveFindingIds: ReadonlySet<string>) => {
+      const prev = ignoredRef.current
+      if (prev.length === 0) return
+      const next = prev.filter((id) => liveFindingIds.has(id))
+      if (next.length === prev.length) return
+      ignoredRef.current = next
+      setIgnoredIds(next)
+      writeIgnoredIds(projectId, next)
+    },
+    [projectId],
+  )
+
+  return { ignoredIds, ignoreFinding, restoreFinding, restoreAll, pruneIgnored }
 }
 
 export type AuditPulseTarget = {
@@ -142,9 +163,15 @@ export function usePointMapAudit({
   const [activeFindingId, setActiveFindingId] = useState<string | null>(null)
   const pulseTimerRef = useRef<number | null>(null)
 
-  const { ignoredIds, ignoreFinding, restoreFinding, restoreAll } = useAuditIgnoredIds(projectId)
+  const { ignoredIds, ignoreFinding, restoreFinding, restoreAll, pruneIgnored } =
+    useAuditIgnoredIds(projectId)
 
-  const encodedScene = useMemo(() => ({ elements: encodeDoc(doc), files }), [doc, files])
+  // Y7：拖拽/连续编辑时通过 useDeferredValue 让出主线程帧，避免每次移动卡顿画布
+  const deferredDoc = useDeferredValue(doc)
+  const encodedScene = useMemo(
+    () => ({ elements: encodeDoc(deferredDoc), files }),
+    [deferredDoc, files],
+  )
   const report = useMemo(
     () =>
       auditPointMap({
@@ -160,6 +187,14 @@ export function usePointMapAudit({
   useEffect(() => {
     if (!visible && open) setOpen(false)
   }, [visible, open])
+
+  // G13 / N2：打开抽屉时按全楼层报告清理已删点位遗留的过期忽略键，避免在 2F 打开抽屉误删 1F 忽略记录
+  useEffect(() => {
+    if (!open || report.validPointCount === 0 || ignoredIds.length === 0) return
+    const fullReport = activeSheetId ? auditPointMap({ scene: encodedScene, twin3d }) : report
+    if (fullReport.validPointCount === 0) return
+    pruneIgnored(new Set(fullReport.findings.map((f) => f.id)))
+  }, [open, activeSheetId, encodedScene, twin3d, report, ignoredIds.length, pruneIgnored])
 
   useEffect(() => {
     return () => {
@@ -187,18 +222,34 @@ export function usePointMapAudit({
     setOpen((prev) => !prev)
   }, [])
 
-  return {
-    report,
-    filtered,
-    visible,
-    open,
-    setOpen,
-    toggleOpen,
-    pulse,
-    activeFindingId,
-    focusFinding,
-    ignoreFinding,
-    restoreFinding,
-    restoreAll,
-  }
+  // G11：缓存控制器对象引用，避免消费组件（如 audit-drawer Escape 监听）每次渲染重复重绑
+  return useMemo(
+    () => ({
+      report,
+      filtered,
+      visible,
+      open,
+      setOpen,
+      toggleOpen,
+      pulse,
+      activeFindingId,
+      focusFinding,
+      ignoreFinding,
+      restoreFinding,
+      restoreAll,
+    }),
+    [
+      report,
+      filtered,
+      visible,
+      open,
+      toggleOpen,
+      pulse,
+      activeFindingId,
+      focusFinding,
+      ignoreFinding,
+      restoreFinding,
+      restoreAll,
+    ],
+  )
 }

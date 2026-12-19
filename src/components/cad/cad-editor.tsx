@@ -102,18 +102,25 @@ export function CadEditor({
     setState((s) => ({ ...s, status: 'error', error: e instanceof Error ? e.message : String(e) }))
   }, [])
 
-  const openBytes = useCallback(async (fileName: string, bytes: ArrayBuffer) => {
+  const confirmReplaceIfDirty = useCallback(() => {
+    if (!dirtyRef.current) return true
+    return window.confirm('当前 CAD 图纸有未保存修改，确定替换为新图纸吗？')
+  }, [])
+
+  const openBytes = useCallback(async (fileName: string, bytes: ArrayBuffer, seq?: number) => {
     const mod = modRef.current
     const manager = managerRef.current
     if (!mod || !manager) throw new Error('CAD 引擎还没有就绪')
     if (!isSupportedCadFile(fileName)) {
       throw new Error('目前只支持可编辑的 DXF；DWG 解析器涉及 GPL/商业授权，暂不启用')
     }
+    const targetSeq = seq ?? ++loadSeqRef.current
     setState((s) => ({ ...s, status: 'loading', error: null }))
     const ok = await manager.openDocument(fileName, bytes, {
       mode: mod.AcEdOpenMode.Write,
       openViewMode: mod.AcApOpenViewMode.Extents,
     })
+    if (targetSeq !== loadSeqRef.current) return
     if (!ok) throw new Error('文件解析失败：请确认是有效的 DXF')
     try {
       if (mod.readLayoutBackgroundColor(manager.curDocument.database, true) !== 0xffffff) {
@@ -136,6 +143,7 @@ export function CadEditor({
   }, [])
 
   const loadSample = useCallback(async () => {
+    if (!confirmReplaceIfDirty()) return
     loadAbortRef.current?.abort()
     const controller = new AbortController()
     loadAbortRef.current = controller
@@ -146,16 +154,17 @@ export function CadEditor({
       const buf = await res.arrayBuffer()
       if (seq !== loadSeqRef.current) return
       setSelectedProjectId(NONE_PROJECT)
-      await openBytes('demo-plan.dxf', buf)
+      await openBytes('demo-plan.dxf', buf, seq)
     } catch (e) {
       if (controller.signal.aborted || seq !== loadSeqRef.current) return
       setLoadError(e)
     }
-  }, [openBytes, setLoadError])
+  }, [confirmReplaceIfDirty, openBytes, setLoadError])
 
   const loadProjectDxf = useCallback(
-    async (projectId: string) => {
+    async (projectId: string, opts?: { skipDirtyConfirm?: boolean }) => {
       if (!projectId || projectId === NONE_PROJECT) return
+      if (!opts?.skipDirtyConfirm && !confirmReplaceIfDirty()) return
       loadAbortRef.current?.abort()
       const controller = new AbortController()
       loadAbortRef.current = controller
@@ -175,13 +184,32 @@ export function CadEditor({
         if (seq !== loadSeqRef.current) return
         const match = projects.find((p) => p.id === projectId)
         const baseName = (match?.name || `project-${projectId}`).replace(/[\\/:*?"<>|]/g, '_')
-        await openBytes(`${baseName}-强弱电施工图.dxf`, buf)
+        await openBytes(`${baseName}-强弱电施工图.dxf`, buf, seq)
       } catch (e) {
         if (controller.signal.aborted || seq !== loadSeqRef.current) return
         setLoadError(e)
       }
     },
-    [openBytes, projects, setLoadError],
+    [confirmReplaceIfDirty, openBytes, projects, setLoadError],
+  )
+
+  const loadLocalFile = useCallback(
+    async (file: File) => {
+      if (!confirmReplaceIfDirty()) return
+      loadAbortRef.current?.abort()
+      loadAbortRef.current = null
+      const seq = ++loadSeqRef.current
+      try {
+        const buf = await file.arrayBuffer()
+        if (seq !== loadSeqRef.current) return
+        setSelectedProjectId(NONE_PROJECT)
+        await openBytes(file.name, buf, seq)
+      } catch (e) {
+        if (seq !== loadSeqRef.current) return
+        setLoadError(e)
+      }
+    },
+    [confirmReplaceIfDirty, openBytes, setLoadError],
   )
 
   useEffect(() => {
@@ -252,7 +280,7 @@ export function CadEditor({
   useEffect(() => {
     if (!viewerReady || !initialProjectId || autoLoadedProjectRef.current) return
     autoLoadedProjectRef.current = true
-    void loadProjectDxf(initialProjectId)
+    void loadProjectDxf(initialProjectId, { skipDirtyConfirm: true })
   }, [viewerReady, initialProjectId, loadProjectDxf])
 
   useEffect(() => {
@@ -272,9 +300,13 @@ export function CadEditor({
   const saveDxf = () => {
     const mod = modRef.current
     if (!mod || !managerRef.current?.curDocument) return
-    new mod.AcApDxfConvertor().convert()
-    dirtyRef.current = false
-    setState((s) => ({ ...s, dirty: false }))
+    try {
+      new mod.AcApDxfConvertor().convert()
+      dirtyRef.current = false
+      setState((s) => ({ ...s, dirty: false, error: null }))
+    } catch (e) {
+      setLoadError(e)
+    }
   }
 
   return (
@@ -298,6 +330,7 @@ export function CadEditor({
             variant="secondary"
             label="打开样例 DXF"
             icon={<FolderOpen />}
+            isDisabled={!viewerReady || state.status === 'loading'}
             onClick={() => void loadSample()}
             data-action="open-sample"
           />
@@ -306,6 +339,7 @@ export function CadEditor({
             variant="secondary"
             label="打开本地 DXF"
             icon={<FolderOpen />}
+            isDisabled={!viewerReady || state.status === 'loading'}
             onClick={() => fileInputRef.current?.click()}
             data-action="open-file"
           />
@@ -336,11 +370,7 @@ export function CadEditor({
             data-slot="cad-file-input"
             onChange={(e) => {
               const file = e.target.files?.[0]
-              if (file)
-                void file
-                  .arrayBuffer()
-                  .then((buf) => openBytes(file.name, buf))
-                  .catch(setLoadError)
+              if (file) void loadLocalFile(file)
               e.currentTarget.value = ''
             }}
           />

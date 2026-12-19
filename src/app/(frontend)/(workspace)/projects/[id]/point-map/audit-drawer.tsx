@@ -80,7 +80,10 @@ export function PointMapAuditDrawer({ audit }: { audit?: PointMapAuditController
   useEffect(() => {
     if (!audit?.open) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') audit.setOpen(false)
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      // G11：存在打开的模态框时优先让模态框消费 Escape，避免抢键
+      if (document.querySelector('dialog[open], [role="dialog"]')) return
+      audit.setOpen(false)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)

@@ -71,9 +71,7 @@ export function usePointMapIo({
       bytes.set(result.bytes)
       download(new Blob([bytes.buffer], { type: 'application/dxf;charset=utf-8' }), result.fileName)
       showToast({
-        body: result.calibrated
-          ? `已导出 8 图层施工 CAD（${result.scaleLabel}，${result.validPointCount} 个点位）`
-          : `已导出 8 图层施工 CAD（${result.scaleLabel}，${result.validPointCount} 个点位）`,
+        body: `已导出当前楼层实时画板 8 图层施工 CAD（${result.scaleLabel}，${result.validPointCount} 个点位）`,
       })
     },
     [showToast],

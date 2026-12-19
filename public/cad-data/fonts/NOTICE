@@ -1,0 +1,19 @@
+CAD Viewer Font Notice
+======================
+
+1. harmonyos-sans-sc.woff
+   - Origin: Derived subset (3,890 glyphs covering ASCII, GB2312 Level-1
+     Simplified Chinese characters, and electrical/engineering symbols) built
+     from Huawei HarmonyOS Sans SC Regular already bundled in
+     `public/fonts/harmonyos-sans-sc/`.
+   - Copyright: Huawei Device Co., Ltd.
+   - License: HarmonyOS Sans Fonts License Agreement (free for personal and
+     commercial use, embedding, and redistribution with this notice retained).
+   - Mapping note: `fonts.json` maps legacy DXF CJK font style requests
+     (e.g. `simsun`, `hztxt`, `gbcbig`) to `harmonyos-sans-sc.woff` solely for
+     in-browser CAD fallback rendering so drawings display crisp Chinese glyphs
+     with zero external CDN requests.
+
+2. simplex.shx, romans.shx, txt.shx
+   - Bundled SHX vector fonts shipped with `@mlightcad/cad-simple-viewer`
+     (MIT License) for same-origin offline CAD rendering.
