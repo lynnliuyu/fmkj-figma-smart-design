@@ -1,5 +1,7 @@
 import { DocCheckbox, DocSectionHeading, docTable } from '@/documents/parts'
 import { deviceTypeOf } from '@/lib/device-types'
+import { computeWiringBom } from '@/lib/dxf-construction-bom'
+import type { StoredScene } from '@/lib/point-scene'
 import type { DocPoint } from '@/lib/project-docs'
 import { cn } from '@/lib/utils'
 
@@ -14,6 +16,7 @@ import {
   ProjectArticlePrintShell,
 } from '../../../_components/project-print-shell'
 import { wiringSpecOf, type WiringSpec } from '../../../_components/wiring-spec'
+import { WiringDxfExportButton } from './wiring-dxf-export-button'
 
 export { wiringSpecOf }
 
@@ -127,11 +130,19 @@ export default async function WiringSchedulePage({
   }
   const countOf = (cat: WiringSpec['category']) => byCategory.get(cat)?.length ?? 0
   const areaMap = layout === 'summary' ? new Map(d.areas.map((a) => [a.id, a.name])) : undefined
+  const bom = computeWiringBom({
+    scene: (d.project.pointMap as Partial<StoredScene> | null) ?? null,
+  })
 
   return (
     <ProjectArticlePrintShell
       projectId={id}
       exportName={`${projectName}-强弱电水电交底单`}
+      toolbarExtra={
+        d.points.length > 0 ? (
+          <WiringDxfExportButton projectId={id} projectName={projectName} />
+        ) : undefined
+      }
       groups={[
         {
           label: '版式',
@@ -204,6 +215,128 @@ export default async function WiringSchedulePage({
             常电），双轨窗帘盒净宽≥20cm、单轨≥12cm、深≥15cm，木工打底加固。
           </li>
         </ol>
+      </section>
+
+      <section
+        data-pdf-block
+        data-slot="wiring-bom-section"
+        className="mt-6 space-y-3 break-inside-avoid"
+      >
+        <DocSectionHeading
+          style={style}
+          title="线材 / 底盒 / 穿线管施工工程量（BOM）汇总表"
+          note={
+            bom.calibrated
+              ? `按已标定图纸尺寸估算 · 共 ${bom.validPointCount} 个有效点位`
+              : `图纸未标定，按示意比例估算 · 共 ${bom.validPointCount} 个有效点位`
+          }
+        />
+        <PrintTable
+          table={t}
+          columns={[
+            ['工程主材项目', 'w-44'],
+            ['规格要求', 'w-44'],
+            ['预估工程量', 'w-28 text-right'],
+            ['施工口径说明'],
+          ]}
+        >
+          {[
+            [
+              '86 型零火深底盒',
+              '深 ≥ 50mm 阻燃 PVC',
+              `${bom.deepBox86Count} 只`,
+              bom.multiGangBoxGroupCount > 0
+                ? `含建议多联连体底盒 ${bom.multiGangBoxGroupCount} 组，全部须预留零线 + 火线`
+                : '智能开关与中控屏底盒须预留零线 + 火线',
+            ],
+            [
+              '常规 86 型底盒',
+              '标准 86 暗盒',
+              `${bom.standardBox86Count} 只`,
+              '220V 强电插座、电动窗帘盒插座及墙面网络面板',
+            ],
+            [
+              '超六类非屏蔽网线（Cat6A）',
+              '国标 23AWG 无氧铜',
+              `${bom.cat6aDropCount} 条 / 约 ${bom.cat6aEstimatedMeters} m`,
+              '由弱电箱单根直通至各 AP / 网关 / 监控点位，严禁中间串接',
+            ],
+            [
+              'BV 2.5mm² 强电线',
+              '国标阻燃 ZC-BV 2.5',
+              `约 ${bom.bv25EstimatedMeters} m`,
+              '按强电 / 窗帘电源回路（火/零/地三线折算）预估',
+            ],
+            [
+              'BV 1.5mm² 照明控制线',
+              '国标阻燃 ZC-BV 1.5',
+              `约 ${bom.bv15EstimatedMeters} m`,
+              '智能开关底盒至各受控灯具及灯带控制线（双线折算）',
+            ],
+            [
+              'PVC φ20 阻燃穿线管',
+              '国标中型 4m / 根',
+              `约 ${bom.pvcConduitPipes} 根`,
+              '按强弱电分管敷设、含 15% 弯头与余量折算',
+            ],
+            [
+              '无线免布线点位',
+              '电池供电 / 粘贴安装',
+              `${bom.wirelessPointCount} 个`,
+              '无线开关、门窗/水浸等传感器无需预埋底盒，仅复核位置',
+            ],
+          ].map(([item, spec, qty, note], idx) => (
+            <tr key={item} className={t.row(idx)}>
+              <td className={cn(t.td, 'py-1.5 font-medium')}>{item}</td>
+              <td className={cn(t.td, 'py-1.5 text-doc-muted')}>{spec}</td>
+              <td className={cn(t.td, 'py-1.5 text-right font-mono font-semibold tabular-nums')}>
+                {qty}
+              </td>
+              <td className={cn(t.td, 'py-1.5 text-doc-muted')}>{note}</td>
+            </tr>
+          ))}
+        </PrintTable>
+
+        {bom.rooms.length > 0 ? (
+          <PrintTable
+            table={t}
+            columns={[
+              ['房间', 'w-28'],
+              ['点位', 'w-14 text-right'],
+              ['86深盒', 'w-16 text-right'],
+              ['常规盒', 'w-16 text-right'],
+              ['Cat6A(点)', 'w-20 text-right'],
+              ['220V强电', 'w-20 text-right'],
+              ['受控照明', 'w-20 text-right'],
+              ['无线点位', 'w-20 text-right'],
+            ]}
+          >
+            {bom.rooms.map((room, idx) => (
+              <tr key={room.roomId} className={t.row(idx)}>
+                <td className={cn(t.td, 'py-1.5 font-medium truncate')}>{room.roomName}</td>
+                <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>{room.totalPoints}</td>
+                <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>
+                  {room.deepBox86Count}
+                </td>
+                <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>
+                  {room.standardBox86Count}
+                </td>
+                <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>
+                  {room.cat6aDropCount}
+                </td>
+                <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>
+                  {room.power220vCount}
+                </td>
+                <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>{room.lightingCount}</td>
+                <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>
+                  {room.wirelessPointCount}
+                </td>
+              </tr>
+            ))}
+          </PrintTable>
+        ) : null}
+
+        <p className="text-[10.5px] leading-relaxed text-doc-muted">{bom.estimationNote}</p>
       </section>
 
       <div className="mt-6 space-y-6">

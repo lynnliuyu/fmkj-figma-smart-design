@@ -125,6 +125,7 @@ export function ProjectArticlePrintShell({
   back,
   exportName,
   groups,
+  toolbarExtra,
   style,
   company,
   headerMeta,
@@ -147,6 +148,7 @@ export function ProjectArticlePrintShell({
   back?: { href: string; label: string }
   exportName: string
   groups: PrintToolbarGroup[]
+  toolbarExtra?: ReactNode
   style: DocStyle
   company: CompanyInfo
   headerMeta: ReactNode
@@ -171,6 +173,7 @@ export function ProjectArticlePrintShell({
         back={back ?? { href: `/projects/${projectId}/archive`, label: '返回归档' }}
         exportName={exportName}
         groups={groups}
+        extra={toolbarExtra}
       />
 
       {empty && emptyMessage ? (

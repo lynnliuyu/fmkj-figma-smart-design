@@ -9,10 +9,12 @@ import { TextInput } from '@astryxdesign/core/TextInput'
 import { Switch } from '@astryxdesign/core/Switch'
 import type { SheetObj } from '@/board/core/types'
 import { pointScopeLabel, type PointScope } from '@/lib/point-scopes'
+import type { ConstructionDxfResult } from '@/lib/dxf-construction-export'
 import type { SmartPointAnnotationMode } from '@/lib/point-map-smart-vision-core'
 import { yuan } from './editor-panels'
 import { AiStyleDialog } from './ai-style-dialog'
 import { ModalErrorAlert } from './auth-expired-alert'
+import { CadPreviewModal } from './cad-preview-modal'
 import type { Dispatch, SetStateAction } from 'react'
 import type { BoardSnapshot, ProjectQuoteSummary } from './editor-model'
 
@@ -64,6 +66,9 @@ type Props = {
   setAiStyleOpen: Dispatch<SetStateAction<boolean>>
   aiStyleSource: StyleTransferHandoff | null
   aiCopilot: boolean
+  cadPreview?: ConstructionDxfResult | null
+  onCloseCadPreview?: () => void
+  onDownloadCadDxf?: () => void
 }
 
 export const PointMapDialogs = memo(function PointMapDialogs({
@@ -114,6 +119,9 @@ export const PointMapDialogs = memo(function PointMapDialogs({
   setAiStyleOpen,
   aiStyleSource,
   aiCopilot,
+  cadPreview = null,
+  onCloseCadPreview,
+  onDownloadCadDxf,
 }: Props) {
   return (
     <>
@@ -639,6 +647,14 @@ export const PointMapDialogs = memo(function PointMapDialogs({
           onOpenChange={setAiStyleOpen}
           source={aiStyleSource}
           enabled={aiCopilot}
+        />
+      ) : null}
+
+      {onCloseCadPreview && onDownloadCadDxf ? (
+        <CadPreviewModal
+          result={cadPreview}
+          onClose={onCloseCadPreview}
+          onDownload={onDownloadCadDxf}
         />
       ) : null}
     </>
