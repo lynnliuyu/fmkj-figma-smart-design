@@ -11,6 +11,7 @@ import {
   buildRoomPolygonIndex, clampLinearFixtureToRoomContour, computePolygonBounds2D, fitCoveInset,
   isPointInPolygon2D, resolveWallSideRoomClips, type BlockingWallSegment,
 } from './roomContourClamp';
+import { createRecessedLightLocatorsSubsystem } from './recessedLightLocators3D';
 import { kelvinToHex } from './smartHomeEngine';
 import type { SmartHomeState, SmartLightStripZone } from './smartHomeTypes';
 import {
@@ -65,15 +66,19 @@ export interface ArchLightingFxSubsystem {
   accentLightsGroup: THREE.Group;
   noMainLightingGroup: THREE.Group;
   wallScallopsGroup: THREE.Group;
+  recessedLocatorsGroup: THREE.Group;
   setFirstPersonMode: (active: boolean) => void;
   mergeStaticMeshes: () => void;
   getRoomStripBounce: (roomId: string) => RoomStripBounce | undefined;
   update: (params: {
-    state: SmartHomeState; dtSec: number; theme: StudioTheme; cutWallIds: Set<string>;
+    state: SmartHomeState; dtSec: number; elapsedSec?: number; theme: StudioTheme; cutWallIds: Set<string>;
     cutHeightMm: number; lerpSmooth: number; isFirstFrame: boolean; isNoMainMode: boolean;
     isCentralAc: boolean; roomAcStateMap: Map<string, SmartHomeState['acs'][number]>;
     roomLightStats: Map<string, { count: number; sumB: number; sumK: number }>;
     cyclesLightmapBlend?: number;
+    mepHighlight?: boolean;
+    selectedItemId?: string | null;
+    mepLayerVisible?: boolean;
   }) => void;
   pushInteractivePickables: (out: THREE.Object3D[]) => void;
   getDeviceObject: (kind: SmartInteractiveKind, entityId: string, segmentName?: string) => THREE.Object3D | null;
@@ -467,9 +472,10 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
       unit.position.set(x, ceilY, z);
       unit.rotation.set(DOWNLIGHT_BEAM_SPEC.tiltRad, 0, 0);
       unit.userData = { fixtureKind: 'downlight', beamKind: 'downlight', tiltRad: DOWNLIGHT_BEAM_SPEC.tiltRad, halfAngleRad: DOWNLIGHT_BEAM_SPEC.halfAngleRad, penumbra: DOWNLIGHT_BEAM_SPEC.penumbra, beamRadiusM, poolRadiusM };
-      fxMesh(unit, downlightBezelGeo, downlightTrimMat, 0, undefined, { untrackGeo: true });
-      fxMesh(unit, downlightCupGeo, downlightBaffleMat, 0, [0, -0.0025, 0], { untrackGeo: true });
-      fxMesh(unit, downlightLensGeo, lensMat, 0, [0, -0.006, 0], { untrackGeo: true });
+      // 方案 A：俯视开顶模式彻底隐藏浮空程序化筒灯黑杯/面环/小光芯，100% 保留暖光地面光池与墙面 IES 洗墙小山丘
+      fxMesh(unit, downlightBezelGeo, downlightTrimMat, 0, undefined, { untrackGeo: true, visible: false, userData: { recessedOverviewHidden: true } });
+      fxMesh(unit, downlightCupGeo, downlightBaffleMat, 0, [0, -0.0025, 0], { untrackGeo: true, visible: false, userData: { recessedOverviewHidden: true } });
+      fxMesh(unit, downlightLensGeo, lensMat, 0, [0, -0.006, 0], { untrackGeo: true, visible: false, userData: { recessedOverviewHidden: true } });
       fxMesh(unit, downlightHitGeo, invisibleHitMat, 0, undefined, { untrackGeo: true });
       roomGrp.add(unit);
       addFloorFocalPool('downlight', [x, floorY, z], poolRadiusM);
@@ -656,6 +662,7 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
   });
 
   const archStripsFullStaticBatch = createDynamicStaticBatch();
+  const recessedLocators = createRecessedLightLocatorsSubsystem({ compiled, radialGlowTex });
   const stripStateById = new Map<string, SmartHomeState['lightStrips'][number]>();
   const roomStripBounce = new Map<string, RoomStripBounce>();
   const tmpColorA = new THREE.Color();
@@ -689,7 +696,10 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
       if (mergedPools) rig.poolMeshes.splice(0, rig.poolMeshes.length, ...mergedPools);
     }
     const noMainStaticMats = new Set<THREE.Material>([trackRailMat, downlightTrimMat, downlightBaffleMat]);
-    const noMainStaticMeshes = collectMeshesFromRoots(Array.from(noMainLightRigs.values(), (r) => r.group), (m) => !Array.isArray(m.material) && noMainStaticMats.has(m.material));
+    const noMainStaticMeshes = collectMeshesFromRoots(
+      Array.from(noMainLightRigs.values(), (r) => r.group),
+      (m) => m.userData?.recessedOverviewHidden !== true && !Array.isArray(m.material) && noMainStaticMats.has(m.material)
+    );
     if (noMainStaticMeshes.length >= 2) {
       const batch = buildNonDestructiveMergedBatch(noMainStaticMeshes, noMainLightingGroup);
       for (const g of batch.createdGeometries) trackGeo(g);
@@ -709,7 +719,8 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
   };
 
   const update: ArchLightingFxSubsystem['update'] = ({
-    state, dtSec, theme, cutWallIds, cutHeightMm, lerpSmooth, isFirstFrame, isNoMainMode, isCentralAc, roomAcStateMap, roomLightStats, cyclesLightmapBlend = 0,
+    state, dtSec, elapsedSec = 0, theme, cutWallIds, cutHeightMm, lerpSmooth, isFirstFrame, isNoMainMode, isCentralAc, roomAcStateMap, roomLightStats, cyclesLightmapBlend = 0,
+    mepHighlight = false, selectedItemId = null, mepLayerVisible = true,
   }) => {
     const isNight = theme === 'night', isMist = theme === 'mist', isSunset = theme === 'sunset';
     const isLightBg = theme === 'sunny' || isMist;
@@ -854,6 +865,10 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
         showNoMainCeilingVisuals
       );
     }
+
+    recessedLocators.update({
+      elapsedSec, theme, firstPersonMode, mepHighlight, selectedItemId, mepLayerVisible,
+    });
   };
 
   const pushInteractivePickables = (out: THREE.Object3D[]) => {
@@ -872,13 +887,14 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
 
   const dispose = () => {
     clearDynamicStaticBatch(archStripsFullStaticBatch, archStripsGroup);
-    archStripBatcher.dispose(); noMainBatcher.dispose();
+    archStripBatcher.dispose(); noMainBatcher.dispose(); recessedLocators.dispose();
     archStripRigs.clear(); noMainLightRigs.clear(); stripStateById.clear();
     archStripsGroup.clear(); accentLightsGroup.clear(); noMainLightingGroup.clear(); wallScallopsGroup.clear();
   };
 
   return {
     archStripsGroup, accentLightsGroup, noMainLightingGroup, wallScallopsGroup,
+    recessedLocatorsGroup: recessedLocators.root,
     setFirstPersonMode: (active: boolean) => { firstPersonMode = active; },
     mergeStaticMeshes,
     getRoomStripBounce: (roomId: string) => roomStripBounce.get(roomId),

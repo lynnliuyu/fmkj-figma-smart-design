@@ -103,6 +103,7 @@ export function createModelSpecialsFxSubsystem(opts: {
   const lightsByRoom = new Map<string, SmartHomeState['lights'][number]>();
   const applianceByItemId = new Map<string, SmartHomeState['appliances'][number]>();
   const activeTvIds = new Set<string>(), apertureMatByRoom = new Map<string, THREE.MeshBasicMaterial>();
+  let firstPersonCeilingActive = false;
   const batchedSwitchEntries: Array<{ group: THREE.Group; slotIndices: number[]; matrices: THREE.Matrix4[]; lastOp: number }> = [];
   const switchZeroMat = new THREE.Matrix4().makeScale(0, 0, 0), switchKeyMatrices: THREE.Matrix4[] = [];
   const dusk = new THREE.Color(0xffb56b), sky = new THREE.Color(0x6fa7bd);
@@ -135,8 +136,8 @@ export function createModelSpecialsFxSubsystem(opts: {
         const light = lightsByRoom.get(roomId);
         lifecycle.setActive(Boolean(light?.on), first);
         const { powerLevel } = lifecycle.step(dt);
-        g.visible = powerLevel > 0;
-        if (isRoomLead && light && g.visible) { sharedMat.color.setHex(kelvinToHex(light.kelvin)); sharedMat.opacity = 0.58 * powerLevel * light.brightness / 100; }
+        if (isRoomLead && light && powerLevel > 0) { sharedMat.color.setHex(kelvinToHex(light.kelvin)); sharedMat.opacity = 0.58 * powerLevel * light.brightness / 100; }
+        g.visible = powerLevel > 0 && (!isRecessedSpot || firstPersonCeilingActive);
       });
       continue;
     }
@@ -337,6 +338,7 @@ export function createModelSpecialsFxSubsystem(opts: {
   };
 
   const setFirstPersonCeilingMode = (active: boolean): void => {
+    firstPersonCeilingActive = active;
     for (const entry of ceilingFxEntries) {
       const nextYM = mm(resolveCeilingMountElevationMm(compiled, entry.resolved, active));
       if (Math.abs(entry.group.position.y - nextYM) <= 1e-4) continue;

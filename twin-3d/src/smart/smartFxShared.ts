@@ -21,6 +21,9 @@ export interface SmartEffectsMorphOptions {
   freezePointLightShadows?: boolean;
   /** Live [0..1] Cycles OptiX pre-baked lightmap blend (suppresses redundant additive floor pools & flat wash when active). */
   cyclesLightmapBlend?: number;
+  mepHighlight?: boolean;
+  selectedItemId?: string | null;
+  mepLayerVisible?: boolean;
 }
 export interface ScalarEaseTrack { from: number; to: number; current: number; elapsed: number; duration: number; }
 

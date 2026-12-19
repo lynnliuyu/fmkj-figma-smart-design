@@ -8,7 +8,7 @@ import {
   createMepGlbInstancer, MEP_GLB_ASSET_OVERRIDES,
   type MepGlbAssetMapping, type MepGlbInstancerController, type MepGlbInstancingStats, type PendingMepGlbInstance,
 } from './mepGlbInstancer';
-import { syncBuiltCeilingItemsY } from './ceilingFlushSync';
+import { isRecessedCeilingLightAsset, syncBuiltCeilingItemsY } from './ceilingFlushSync';
 import { disposeObjectGeometries, mm, type EmbeddedStripZone } from './geometryUtils';
 import {
   applyFixtureDiffuserStates, rebindGlbWarmGlowDiffusers,
@@ -674,6 +674,28 @@ export function buildThreeFloorPlan(
     mepInstancer?.setMorphVisible(morphInteriorVisible);
   };
 
+  const syncRecessedCanOverviewVisibility = (group: THREE.Group, resolved: ResolvedItem): boolean => {
+    if (!isRecessedCeilingLightAsset(resolved.asset.id)) return false;
+    const hideCan = !firstPersonCeilingActive;
+    const prevHidden = group.userData.hideRecessedCanInOverview === true;
+    group.userData.hideRecessedCanInOverview = hideCan;
+    group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        if (obj.userData?.mepInstancedPickProxy) return;
+        if (hideCan) {
+          obj.layers.set(2);
+          obj.userData.recessedOverviewDemoted = true;
+        } else if (obj.userData?.recessedOverviewDemoted) {
+          obj.layers.set(0);
+          obj.userData.recessedOverviewDemoted = false;
+        }
+      } else if (obj.userData?.isEdgeLine && !obj.userData?.mepInstancedPickProxy) {
+        obj.visible = !hideCan && layerState.edges;
+      }
+    });
+    return prevHidden !== hideCan && !group.userData?.mepGlbInstanced;
+  };
+
   const applyVisibility = () => {
     architecture.group.visible = layerState.architecture;
     for (const { group, resolved } of itemGroups.values()) {
@@ -685,10 +707,19 @@ export function buildThreeFloorPlan(
         if (bottomMm >= lastCutHeight - 40) visible = false;
       }
       group.visible = visible;
+      syncRecessedCanOverviewVisibility(group, resolved);
     }
     if (lastAppliedEdges !== layerState.edges) {
       lastAppliedEdges = layerState.edges;
-      root.traverse((obj) => { if (obj.userData?.isEdgeLine && !obj.userData?.mepInstancedPickProxy) obj.visible = layerState.edges; });
+      root.traverse((obj) => {
+        if (obj.userData?.isEdgeLine && !obj.userData?.mepInstancedPickProxy) {
+          let hiddenRecessed = false;
+          for (let p: THREE.Object3D | null = obj.parent; p && p !== root; p = p.parent) {
+            if (p.userData?.hideRecessedCanInOverview === true) { hiddenRecessed = true; break; }
+          }
+          obj.visible = !hiddenRecessed && layerState.edges;
+        }
+      });
     }
     mepInstancer?.syncVisibility();
   };
@@ -757,7 +788,7 @@ export function buildThreeFloorPlan(
     });
 
   const disposeMainSettledBatch = () => {
-    for (const m of settledBatchedSources) { if (!m.userData?.mepInstancedPickProxy) m.layers.set(0); }
+    for (const m of settledBatchedSources) { if (!m.userData?.mepInstancedPickProxy && !m.userData?.recessedOverviewDemoted) m.layers.set(0); }
     if (settledBatchGroup) { root.remove(settledBatchGroup); settledBatchGroup = null; }
     for (const g of settledBatchGeos) g.dispose();
     settledBatchGeos = []; settledBatchedSources = [];
@@ -779,7 +810,7 @@ export function buildThreeFloorPlan(
     if (!enabled) {
       syncStationaryOpeningsBatch(false);
       syncStationaryVehiclesBatch(false);
-      for (const m of settledBatchedSources) { if (!m.userData?.mepInstancedPickProxy) m.layers.set(0); }
+      for (const m of settledBatchedSources) { if (!m.userData?.mepInstancedPickProxy && !m.userData?.recessedOverviewDemoted) m.layers.set(0); }
       if (settledBatchGroup) settledBatchGroup.visible = false;
       settledBatchActive = false;
       if (!silentRebuild) settledBatchToggleCount += 1;
@@ -801,7 +832,9 @@ export function buildThreeFloorPlan(
       };
       if (architecture.group.visible) collectVisibleMeshes(architecture.group, true);
       for (const { group, resolved } of itemGroups.values()) {
-        if (group.visible && resolved.asset.id !== 'car_sedan') collectVisibleMeshes(group, false);
+        if (group.visible && resolved.asset.id !== 'car_sedan' && group.userData?.hideRecessedCanInOverview !== true) {
+          collectVisibleMeshes(group, false);
+        }
       }
       const builtBatch = buildNonDestructiveMergedBatch(candidates, root, { enableOpaquePbrUberBatch: true, unifyOpaqueReceiveShadow: true });
       settledBatchGroup = builtBatch.group;
@@ -1295,14 +1328,23 @@ export function buildThreeFloorPlan(
     setFirstPersonCeilingMode(active) {
       if (active === firstPersonCeilingActive) return;
       firstPersonCeilingActive = active;
+      let recessedNonInstancedChanged = false;
+      let anyRecessedPresent = false;
+      for (const { group, resolved } of itemGroups.values()) {
+        if (isRecessedCeilingLightAsset(resolved.asset.id)) {
+          anyRecessedPresent = true;
+          if (syncRecessedCanOverviewVisibility(group, resolved)) recessedNonInstancedChanged = true;
+        }
+      }
       const { anyChanged, nonInstancedChanged } = syncBuiltCeilingItemsY(compiled, itemGroups, active);
-      if (nonInstancedChanged && settledBatchActive) {
+      const rebuildStatic = nonInstancedChanged || recessedNonInstancedChanged;
+      if (rebuildStatic && settledBatchActive) {
         clearSettledBatch();
         setSettledBatchEnabledInternal(true, true);
-      } else if (nonInstancedChanged && settledBatchGroup) {
+      } else if (rebuildStatic && settledBatchGroup) {
         disposeMainSettledBatch();
       }
-      if (anyChanged) mepInstancer?.syncVisibility();
+      if (anyChanged || anyRecessedPresent) mepInstancer?.syncVisibility();
     },
     getLoadedGlbCount: () => swappedGlbCount,
     glbReadyPromise,

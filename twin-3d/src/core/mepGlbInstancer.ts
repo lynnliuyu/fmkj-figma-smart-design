@@ -449,6 +449,7 @@ export function createMepGlbInstancer(
   const isHolderShown = (holder: THREE.Group): boolean =>
     morphVisible &&
     holder.visible &&
+    holder.userData?.hideRecessedCanInOverview !== true &&
     holder.scale.x > MORPH_SCALE_VISIBLE_EPS &&
     holder.scale.y > MORPH_SCALE_VISIBLE_EPS &&
     holder.scale.z > MORPH_SCALE_VISIBLE_EPS;

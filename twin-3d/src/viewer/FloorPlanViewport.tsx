@@ -427,6 +427,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const pickAt = (clientX: number, clientY: number) => resolveViewportRaycastTarget({
       clientX, clientY, domElement: renderer.domElement, camera, raycaster, pointerNdc, pickablesBuf,
       built: builtRef.current, smartFx: smartEffectsRef.current, poweredResFx: poweredResidenceFxRef.current, smartState: stateRef.current.smartState,
+      mepHighlight: stateRef.current.mepHighlight, selectedItemId: stateRef.current.selectedItemId,
     });
 
     const onPointerDown = (e: PointerEvent) => {
@@ -868,6 +869,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           holdDark,
           freezePointLightShadows: isMorphRunning,
           cyclesLightmapBlend: lmBlendNow,
+          mepHighlight: curState.mepHighlight,
+          selectedItemId: curState.selectedItemId,
+          mepLayerVisible: curState.layers.mep,
         });
         if (smartFx.consumeShadowDirty?.()) shadowsDirtyRef.current = true;
         syncBuiltLive(effectiveSmartState);
