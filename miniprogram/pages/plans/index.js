@@ -148,7 +148,7 @@ Page({
         } else {
           wx.hideLoading()
           toast((err && err.message) || '生成方案失败，请稍后重试')
-          throw err
+          return
         }
       }
 

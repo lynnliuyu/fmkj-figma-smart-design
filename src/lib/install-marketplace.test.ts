@@ -610,6 +610,17 @@ describe('Issue #787 · L3 隐私隔离、集合权限、IDOR 防护与撮合闭
     expect(redacted).not.toContain('A2幢')
     expect(redacted).not.toContain('三单元')
 
+    // 1a. 无前缀裸微信号（wx_ / vx_ / wxid_）同样脱敏，且不影响户型与普通英文单词
+    const bareWechat = redactSensitiveFreeText(
+      '4室2厅 备注: modern living room, wx_test / vx_1234 / wxid_abc123',
+    )
+    expect(bareWechat).toContain('4室2厅')
+    expect(bareWechat).toContain('modern living room')
+    expect(bareWechat).not.toContain('wx_test')
+    expect(bareWechat).not.toContain('vx_1234')
+    expect(bareWechat).not.toContain('wxid_abc123')
+    expect(bareWechat).toContain('[微信号已隐藏]')
+
     // 1b. 同一服务商并发重复应标（Postgres 23505 / Drizzle cause.code = 23505）返回 409 而非 500
     mem.partners.set('partner-race', {
       id: 'partner-race',
