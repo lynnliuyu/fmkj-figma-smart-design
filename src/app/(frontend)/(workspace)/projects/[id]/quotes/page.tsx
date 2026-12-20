@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/empty-state'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { ExpertReviewEntry } from '@/components/expert-review-dialog'
+import { InstallOrderEntry } from '@/components/install-marketplace/order-chips'
 import { relId } from '@/lib/access'
 import { getCatalog } from '@/lib/cached-data'
 import { resolveFinalQuote } from '@/lib/deliverables'
@@ -291,6 +292,8 @@ export default async function ProjectQuotesPage({
         editable={!readOnly}
         variant="banner"
       />
+
+      {!readOnly ? <InstallOrderEntry projectId={pid} variant="banner" /> : null}
     </div>
   )
 }

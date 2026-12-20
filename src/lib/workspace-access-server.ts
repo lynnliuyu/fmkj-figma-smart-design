@@ -4,8 +4,8 @@ import { safeRedirectPath } from '@/lib/safe-redirect'
 import {
   canAccessWorkspace,
   DESKTOP_ONLY_ERROR,
-  hasExpressLoginTarget,
-  isExpressRoutePath,
+  hasPublicWebLoginTarget,
+  isPublicWebLoginPath,
 } from '@/lib/workspace-access'
 
 /**
@@ -51,17 +51,17 @@ export async function isAuthRequestAllowed(
   bodyRedirectTo?: unknown,
 ): Promise<boolean> {
   if (await isWorkspaceRequestAllowed(request)) return true
-  let queryExpress = false
+  let queryPublic = false
   try {
     const url = new URL(request.url, 'http://127.0.0.1:3000')
-    queryExpress = hasExpressLoginTarget(url.searchParams)
+    queryPublic = hasPublicWebLoginTarget(url.searchParams)
   } catch {
-    queryExpress = false
+    queryPublic = false
   }
   if (bodyRedirectTo !== undefined && bodyRedirectTo !== null && bodyRedirectTo !== '') {
     const safeBody = safeRedirectPath(bodyRedirectTo, '')
-    if (!isExpressRoutePath(safeBody)) return false
+    if (!isPublicWebLoginPath(safeBody)) return false
     return true
   }
-  return queryExpress
+  return queryPublic
 }

@@ -22,14 +22,18 @@ import { Button } from '@astryxdesign/core/Button'
 import { Field, FieldLabel } from '@astryxdesign/core/Field'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { Tab, TabList } from '@astryxdesign/core/TabList'
-import { isExpressRoutePath } from '@/lib/workspace-access'
+import {
+  isExpressRoutePath,
+  isMarketplaceRoutePath,
+  isPublicWebLoginPath,
+} from '@/lib/workspace-access'
 
 /** 邮箱格式：够用的严格校验（本地部分非空、单个 @、域名带点且无空白）。 */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
 const LOGIN_METHOD_KEY = 'fmkj-login-method'
 const authEndpoint = (base: string, redirectTo: string) =>
-  isExpressRoutePath(redirectTo) ? `${base}?from=${encodeURIComponent(redirectTo)}` : base
+  isPublicWebLoginPath(redirectTo) ? `${base}?from=${encodeURIComponent(redirectTo)}` : base
 const rememberMethod = (method: 'wechat' | 'password') => {
   try {
     window.localStorage.setItem(LOGIN_METHOD_KEY, method)
@@ -557,13 +561,16 @@ export function LoginForm({
             ? '正在创建账号…'
             : isExpressRoutePath(redirectTo)
               ? '注册并继续极速出方案'
-              : '注册并进入工作台'
+              : isMarketplaceRoutePath(redirectTo)
+                ? '注册并继续入驻 / 接单'
+                : '注册并进入工作台'
         }
       />
     </form>
   )
 
   const isExpressLogin = isExpressRoutePath(redirectTo)
+  const isMarketplaceLogin = isMarketplaceRoutePath(redirectTo)
 
   return (
     <div className="space-y-6">
@@ -575,7 +582,9 @@ export function LoginForm({
               ? '重置登录密码'
               : isExpressLogin
                 ? '网页极速出方案'
-                : '登录繁梦空间'}
+                : isMarketplaceLogin
+                  ? '合作服务商登录'
+                  : '登录繁梦空间'}
         </h1>
         {isExpressLogin ? (
           <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-relaxed text-muted-foreground">

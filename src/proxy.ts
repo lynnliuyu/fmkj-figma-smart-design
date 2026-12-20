@@ -156,6 +156,8 @@ export const config = {
     '/ai/:path*',
     '/quotes/:path*',
     '/smart-home/:path*',
+    '/install-orders',
+    '/install-orders/:path*',
     // 渠道 key 的畸形编码要在 Next 路由匹配抛 DecodeError 之前拦掉
     '/api/ai/channels/:path*',
     // HEAD 探测：只影响 HEAD 请求（GET 仍由 Payload 直接处理，不走这里）
