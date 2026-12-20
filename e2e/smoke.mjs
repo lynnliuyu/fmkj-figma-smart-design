@@ -54,7 +54,7 @@ const GATED = [
     name: '方案页（原归档）',
     path: PID ? `/projects/${PID}/archive` : null,
     minText: 40,
-    expect: ['业主方案书', '导出 PDF'],
+    expect: ['我的智能家方案', '导出 PDF'],
   },
   { name: '售后', path: PID ? `/projects/${PID}/after-sales` : null },
   { name: '能力中心', path: '/capabilities', expect: ['能力中心'] },
@@ -1009,9 +1009,9 @@ async function main() {
     const styleDots = await desktopPage.locator('[data-slot="proposal-style-dots"] button').count()
     if (styleDots < 3) problems.push(`方案页顶部免费风格圆点不足（实际 ${styleDots} 个）`)
 
-    const shareTrigger = desktopPage.getByRole('button', { name: '分享给业主' }).first()
+    const shareTrigger = desktopPage.getByRole('button', { name: '分享给家人 / 电工' }).first()
     if (!(await shareTrigger.count())) {
-      problems.push('找不到「分享给业主」按钮')
+      problems.push('找不到「分享给家人 / 电工」按钮')
     } else {
       await shareTrigger.click()
       await sleep(800)

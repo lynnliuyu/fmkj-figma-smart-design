@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { yuanShort } from '../model'
 import { Brand, headerTagline, imgLoading, PageNumber, Slide, type DeckCtx } from '../parts'
 
-const SUBTITLE = '全屋智能 · 点位设计与服务报价'
+const SUBTITLE = '全屋智能 · 点位规划与设备预算'
 
 type CoverProps = { ctx: DeckCtx; no: number; total: number }
 
@@ -18,17 +18,13 @@ function facts(ctx: DeckCtx) {
   const { m } = ctx
   const d = m.d
   return {
-    tags: ['生活场景', `${d.points.length}点位设计`, '透明报价', '安心交付'],
+    tags: ['生活场景', `${d.points.length}点位设计`, '透明预算', '安心落地'],
     who: `${m.customer}　/　${m.layoutText}`,
     doc: m.date,
     accent:
-      [
-        m.platform ? `${m.platform}生态` : null,
-        d.scope === 'all' ? null : pointScopeLabel(d.scope),
-        m.advisor ? `顾问 ${m.advisor}` : null,
-      ]
+      [m.platform ? `${m.platform}生态` : null, d.scope === 'all' ? null : pointScopeLabel(d.scope)]
         .filter(Boolean)
-        .join(' · ') || '全屋智能设计方案',
+        .join(' · ') || '我的全屋智能方案',
     year: m.date.slice(0, 4),
   }
 }

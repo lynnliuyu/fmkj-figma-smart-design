@@ -365,6 +365,7 @@ export function useTwin3dFloorActions({
     payload,
     preview,
     credits,
+    setCredits,
     isStandardized,
     needsStandardize,
     confirmOpen,

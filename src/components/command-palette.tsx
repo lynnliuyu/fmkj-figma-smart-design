@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation'
 import {
   FolderKanban,
   Home,
-  IdCard,
   Monitor,
   Moon,
   PackageSearch,
@@ -173,18 +172,6 @@ export function CommandPalette({
                   <span className="flex items-center gap-2.5">
                     <Home className="size-4 text-muted-foreground" />
                     <span>HomeAssistant</span>
-                  </span>
-                </CommandItem>
-              ) : null}
-              {enabledPlugins.has('business-card') ? (
-                <CommandItem
-                  value="名片 /capabilities/business-card"
-                  onSelect={() => navigateTo('/capabilities/business-card')}
-                  className={ITEM_CLASS}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <IdCard className="size-4 text-muted-foreground" />
-                    <span>名片</span>
                   </span>
                 </CommandItem>
               ) : null}

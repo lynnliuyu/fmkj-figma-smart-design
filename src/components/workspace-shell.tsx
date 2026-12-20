@@ -18,7 +18,6 @@ import { GuardedLink } from '@/components/guarded-link'
 import { isProjectDetailPath, SiteHeader } from '@/components/site-header'
 import { TickScrollArea, TickScrollbar } from '@/components/tick-scrollbar'
 import { WorkspaceChromeProvider, useWorkspaceChrome } from '@/components/workspace-chrome'
-import { ProjectShareDialog } from '@/app/(frontend)/(workspace)/projects/[id]/project-share-dialog'
 import { dispatchAiPageAction } from '@/lib/ai-bridge'
 import { aiPageSuggestions, projectIdFromPath } from '@/lib/ai-page-context'
 import { hasLeaveGuard, runLeaveGuard } from '@/lib/leave-guard'
@@ -434,29 +433,21 @@ function WorkspaceShellInner({
                 </button>
               )}
 
-              {/* 右侧：项目分享 + ⌘K + 外观切换（AI 副驾统一由右下角悬浮气泡承载，避免顶栏双入口） */}
+              {/* 右侧：⌘K + 外观切换（纯业主工作台隐藏 B2B 协作入口；AI 助手由右下角悬浮气泡承载） */}
               <div className="flex shrink-0 items-center gap-1.5">
                 {inProject ? (
-                  <>
-                    <ProjectShareDialog
-                      projectId={projectChrome.projectId}
-                      projectName={projectChrome.name}
-                      initialRole={projectChrome.role ?? 'owner'}
-                      initialCollaboratorCount={projectChrome.collaboratorCount ?? 0}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setCmdOpen(true)}
-                      aria-label="打开命令面板"
-                      data-slot="cmdk-trigger"
-                      className="hidden h-8 items-center gap-1.5 rounded-[10px] border border-border bg-[var(--openui-surface)] px-2.5 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:bg-[var(--openui-highlight)] hover:text-foreground sm:inline-flex"
-                    >
-                      <Search aria-hidden className="size-3.5" />
-                      <kbd className="rounded bg-[var(--openui-sunk-deep)] px-1 py-0.5 font-mono text-[10px] leading-none text-foreground">
-                        ⌘K
-                      </kbd>
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => setCmdOpen(true)}
+                    aria-label="打开命令面板"
+                    data-slot="cmdk-trigger"
+                    className="hidden h-8 items-center gap-1.5 rounded-[10px] border border-border bg-[var(--openui-surface)] px-2.5 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:bg-[var(--openui-highlight)] hover:text-foreground sm:inline-flex"
+                  >
+                    <Search aria-hidden className="size-3.5" />
+                    <kbd className="rounded bg-[var(--openui-sunk-deep)] px-1 py-0.5 font-mono text-[10px] leading-none text-foreground">
+                      ⌘K
+                    </kbd>
+                  </button>
                 ) : (
                   <button
                     type="button"

@@ -20,6 +20,8 @@ import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { useToast } from '@astryxdesign/core/Toast'
 import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
+import { ExpertReviewEntry } from '@/components/expert-review-dialog'
+import { ProductBuyLinks } from '@/components/product-buy-links'
 import { ScaledDeckIframe } from '@/components/scaled-deck-iframe'
 import { appendReturnTo } from '@/lib/safe-return-to'
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
@@ -99,6 +101,8 @@ export function ProjectOverview({
   canArchive = false,
   twin3dEnabled = false,
   proposalEnabled = true,
+  shareToken = null,
+  shareEnabled = false,
   danger,
 }: {
   data: ProjectOverviewData
@@ -111,6 +115,8 @@ export function ProjectOverview({
   canArchive?: boolean
   twin3dEnabled?: boolean
   proposalEnabled?: boolean
+  shareToken?: string | null
+  shareEnabled?: boolean
   danger?: React.ReactNode
 }) {
   const router = useRouter()
@@ -303,9 +309,23 @@ export function ProjectOverview({
                     {primaryQuote.previewItems.map((item) => (
                       <li
                         key={item.id}
-                        className="flex items-center justify-between gap-4 py-2.5 text-sm first:pt-0 last:pb-0"
+                        className="flex items-center justify-between gap-3 py-2.5 text-sm first:pt-0 last:pb-0"
                       >
-                        <span className="min-w-0 flex-1 truncate text-foreground">{item.name}</span>
+                        <div className="min-w-0 flex-1">
+                          <span className="block truncate text-foreground">{item.name}</span>
+                          {item.productId &&
+                          (item.hasJdLink || item.hasTaobaoUrl || item.hasTaobaoTpwd) ? (
+                            <ProductBuyLinks
+                              productId={item.productId}
+                              productName={item.name}
+                              hasJd={item.hasJdLink}
+                              hasTaobaoUrl={item.hasTaobaoUrl}
+                              hasTaobaoTpwd={item.hasTaobaoTpwd}
+                              size="xs"
+                              className="mt-1"
+                            />
+                          ) : null}
+                        </div>
                         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                           ×{item.quantity}
                         </span>
@@ -428,6 +448,16 @@ export function ProjectOverview({
           )}
         </Card>
       </section>
+
+      {/* 克制融入的「¥20 专家 1 对 1 审方案改报价」私域转化入口 */}
+      <ExpertReviewEntry
+        projectId={data.id}
+        projectName={data.displayName}
+        shareToken={shareToken}
+        shareEnabled={shareEnabled}
+        editable={!readOnly}
+        variant="banner"
+      />
     </div>
   )
 }

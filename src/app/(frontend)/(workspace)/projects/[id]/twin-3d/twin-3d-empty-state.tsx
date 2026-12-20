@@ -80,7 +80,10 @@ export function Twin3dEmptyState({
           <div className="space-y-4">
             <div className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/40 px-3 py-1 text-xs font-medium text-muted-foreground">
               <Box className="size-3.5 text-primary" />
-              <span>真实户型 3D 空间建模 · 需主动触发，不自动扣费</span>
+              <span>
+                2D 平面点位图免费 · 新用户首单免费体验 1 次 3D · 第 2 次起 ¥9.9 / 次（{generateCost}{' '}
+                积分）
+              </span>
             </div>
             <h2 className="text-lg font-semibold tracking-tight sm:text-xl">
               {needsStandardize
@@ -122,11 +125,12 @@ export function Twin3dEmptyState({
             ) : (
               <div className="space-y-1 rounded-xl border border-border/80 bg-muted/25 px-4 py-3 text-xs text-muted-foreground">
                 <p className="font-medium text-foreground">
-                  生成本项目 3D 空间（消耗 {generateCost} 积分）
+                  生成本项目 3D 空间（消耗 {generateCost} 积分 · 首单新用户免费体验，第 2 次起 ¥9.9
+                  / 次）
                 </p>
                 <p>
                   失败或校验未通过自动全额退还 {generateCost} 积分；生成成功后再次查看、2D⇄3D
-                  切换、保存 2K 图与业主分享均 0 扣费。
+                  切换、保存 2K 图与分享给家人/电工均 0 扣费。
                 </p>
               </div>
             )}

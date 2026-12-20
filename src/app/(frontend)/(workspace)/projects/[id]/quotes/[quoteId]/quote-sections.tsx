@@ -27,9 +27,11 @@ import { Selector } from '@astryxdesign/core/Selector'
 import { TextArea } from '@astryxdesign/core/TextArea'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { GuardedLink } from '@/components/guarded-link'
+import { ExpertReviewEntry } from '@/components/expert-review-dialog'
 import { WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 import { PlanFigure } from '@/components/plan-figure'
 import { PointMarker } from '@/components/point-marker'
+import { ProductBuyLinks } from '@/components/product-buy-links'
 import { ProductThumb } from '@/components/product-thumb'
 import { contractStatusLabel } from '@/lib/contracts'
 import type { QuoteFloorView } from './quote-plan-helpers'
@@ -199,12 +201,21 @@ export const QuoteOverviewCard = memo(function QuoteOverviewCard({
               size="sm"
               data-slot="quote-owner-share-button"
               className={TOOLBAR_BTN_CLASS}
-              tooltip="发给业主免登录查看方案、点位图与报价（区别于同事协作）"
+              tooltip="发给家人商量或发给电工查看免登录方案、点位图与预算"
               onClick={onCopyOwnerShare}
               icon={copiedOwnerShare ? <Check className="text-success" /> : <Share2 />}
-              label={copiedOwnerShare ? '已复制分享链接' : '复制业主分享链接'}
+              label={copiedOwnerShare ? '已复制分享链接' : '分享给家人 / 电工'}
             />
           ) : null}
+          <ExpertReviewEntry
+            projectId={projectId}
+            projectName={quote.title}
+            shareToken={ownerShareToken}
+            shareEnabled={Boolean(ownerShareToken)}
+            editable={!readOnly}
+            variant="button"
+            className={TOOLBAR_BTN_CLASS}
+          />
           <Button
             variant="secondary"
             size="sm"
@@ -356,7 +367,14 @@ export const QuoteFloorsView = memo(function QuoteFloorsView({
   onSwapLine: (key: string) => void
   onUpdateLine: (key: string, patch: Partial<Line>) => void
 }) {
-  const { manualPriceIds, pendingCatalogIds, jdLinkedIds, catalogPriceOf } = catalog
+  const {
+    manualPriceIds,
+    pendingCatalogIds,
+    jdLinkedIds,
+    taobaoUrlIds,
+    taobaoTpwdIds,
+    catalogPriceOf,
+  } = catalog
   return (
     <div className="divide-y" data-slot="quote-floors-view">
       {floorGroups.map((floor) => (
@@ -474,15 +492,15 @@ export const QuoteFloorsView = memo(function QuoteFloorsView({
                                 label="更换型号"
                               />
                             ) : null}
-                            {line.productId && jdLinkedIds.has(line.productId) ? (
-                              <a
-                                href={`/go/p/${line.productId}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-xs font-medium text-[#0051A8] hover:underline dark:text-[#66B0FF]"
-                              >
-                                去京东查看
-                              </a>
+                            {line.productId ? (
+                              <ProductBuyLinks
+                                productId={line.productId}
+                                productName={line.name}
+                                hasJd={jdLinkedIds.has(line.productId)}
+                                hasTaobaoUrl={taobaoUrlIds.has(line.productId)}
+                                hasTaobaoTpwd={taobaoTpwdIds.has(line.productId)}
+                                size="xs"
+                              />
                             ) : null}
                           </div>
                         </div>

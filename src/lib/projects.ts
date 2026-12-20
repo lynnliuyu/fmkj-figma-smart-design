@@ -5,9 +5,9 @@
  * 进度由数据自动得出（有点位、有报价、合同已签、已归档），不需要手动推进阶段。
  */
 export const PROJECT_SECTIONS = [
-  { key: 'info', label: '信息', segment: null },
+  { key: 'info', label: '我家', segment: null },
   { key: 'points', label: '点位', segment: 'point-map' },
-  { key: 'quotes', label: '报价', segment: 'quotes' },
+  { key: 'quotes', label: '预算', segment: 'quotes' },
   { key: 'proposal', label: '方案', segment: 'proposal' },
   { key: 'contract', label: '合同', segment: 'contract' },
   { key: 'archive', label: '归档', segment: 'archive' },
@@ -15,14 +15,15 @@ export const PROJECT_SECTIONS = [
 export type ProjectSectionKey = (typeof PROJECT_SECTIONS)[number]['key']
 
 /**
- * 项目顶栏展示的 4 步核心闭环导航（点位 · 报价 · 方案 · 项目信息）。
+ * 项目顶栏展示的 4 步核心闭环导航（点位 · 预算 · 方案 · 我家）。
+ * 底层路由（/point-map、/quotes、/proposal、/projects/[id]）保持不变，零破坏已有链接与返回路径；
  * 历史归档路由平滑重定向至 `/proposal`；合同与售后等低频路由保留直达兼容。
  */
 export const PROJECT_NAV_SECTIONS = [
   { key: 'points', label: '点位', segment: 'point-map' },
-  { key: 'quotes', label: '报价', segment: 'quotes' },
+  { key: 'quotes', label: '预算', segment: 'quotes' },
   { key: 'proposal', label: '方案', segment: 'proposal' },
-  { key: 'info', label: '项目信息', segment: null },
+  { key: 'info', label: '我家', segment: null },
 ] as const
 
 export const sectionHref = (projectId: string, key: ProjectSectionKey) => {

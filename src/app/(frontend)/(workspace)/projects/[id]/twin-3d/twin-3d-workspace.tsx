@@ -55,6 +55,7 @@ export function Twin3dWorkspace({
   generateCost,
   standardizeCost = FLOORPLAN_STANDARDIZE_DEFAULT_COST,
   initialCredits,
+  accountRemark = '',
 }: {
   projectId: string
   projectName: string
@@ -68,6 +69,7 @@ export function Twin3dWorkspace({
   generateCost: number
   standardizeCost?: number
   initialCredits: number
+  accountRemark?: string
 }) {
   const router = useRouter()
   const showToast = useToast()
@@ -283,6 +285,11 @@ export function Twin3dWorkspace({
         readOnly={readOnly}
         error={generateError}
         authExpired={generateAuthExpired}
+        accountRemark={accountRemark}
+        onCreditsUpdated={(nextCredits) => {
+          floorActions.setCredits(nextCredits)
+          router.refresh()
+        }}
         onConfirm={() => void handleConfirmGenerate()}
       />
       <Twin3dStandardizeConfirmDialog

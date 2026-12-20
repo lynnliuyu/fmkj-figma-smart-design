@@ -6,6 +6,7 @@ import { Button } from '@astryxdesign/core/Button'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { Layout, LayoutContent } from '@astryxdesign/core/Layout'
 import { AiTaskProgressCard } from '@/components/ai-task-progress'
+import { Twin3dRechargePanel } from '@/components/twin3d-recharge-panel'
 
 import { ModalErrorAlert } from '../point-map/auth-expired-alert'
 
@@ -23,6 +24,8 @@ export interface Twin3dGenerateConfirmDialogProps {
   readOnly: boolean
   error: string | null
   authExpired: boolean
+  accountRemark?: string
+  onCreditsUpdated?: (nextCredits: number) => void
   onConfirm: () => void
 }
 
@@ -43,14 +46,18 @@ export function Twin3dGenerateConfirmDialog({
   readOnly,
   error,
   authExpired,
+  accountRemark,
+  onCreditsUpdated,
   onConfirm,
 }: Twin3dGenerateConfirmDialogProps) {
   const handleSafeOpenChange = (open: boolean) => {
     if (!generating) onOpenChange(open)
   }
 
+  const insufficient = credits < generateCost
+
   return (
-    <Dialog isOpen={isOpen} onOpenChange={handleSafeOpenChange} width={480}>
+    <Dialog isOpen={isOpen} onOpenChange={handleSafeOpenChange} width={insufficient ? 540 : 480}>
       <Layout
         header={
           <DialogHeader
@@ -68,33 +75,46 @@ export function Twin3dGenerateConfirmDialog({
           />
         }
         content={
-          <LayoutContent padding={5}>
-            <div data-slot="twin3d-generate-confirm-dialog" className="space-y-4 text-sm">
-              <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3.5 text-xs leading-relaxed text-muted-foreground">
-                <div className="flex items-start gap-2 font-medium text-foreground">
-                  <Coins className="mt-0.5 size-4 shrink-0 text-primary" />
+          <LayoutContent padding={insufficient ? 4 : 5}>
+            <div data-slot="twin3d-generate-confirm-dialog" className="space-y-3 text-sm">
+              {insufficient ? (
+                <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                  <ShieldCheck className="size-4 shrink-0 text-success" />
                   <span>
-                    本次操作将消耗 <strong className="tabular-nums">{generateCost} 积分</strong>
-                    （从当前账户余额预扣）
+                    本次消耗{' '}
+                    <strong className="text-foreground tabular-nums">{generateCost} 积分</strong>
+                    ，失败自动全额退还；生成后查看 3D、切换 2D/3D 与分享给家人均 0 扣费。
                   </span>
                 </div>
-                <div className="flex items-start gap-2">
-                  <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
-                  <span>
-                    <strong>失败自动全额退还：</strong>
-                    若视觉识别超时、解析异常或几何校验未通过，系统将自动全额退还 {generateCost}{' '}
-                    积分，原项目数据保持不变。
-                  </span>
+              ) : (
+                <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3.5 text-xs leading-relaxed text-muted-foreground">
+                  <div className="flex items-start gap-2 font-medium text-foreground">
+                    <Coins className="mt-0.5 size-4 shrink-0 text-primary" />
+                    <span>
+                      本次操作将消耗 <strong className="tabular-nums">{generateCost} 积分</strong>
+                      （从当前账户余额预扣）
+                    </span>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
+                    <span>
+                      <strong>失败自动全额退还：</strong>
+                      若视觉识别超时、解析异常或几何校验未通过，系统将自动全额退还 {
+                        generateCost
+                      }{' '}
+                      积分，原项目数据保持不变。
+                    </span>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
+                    <span>
+                      <strong>后续使用 0 扣费：</strong>
+                      生成完成后，反复查看 3D 模型、切换 2D/3D、保存 2K
+                      渲染图与分享给家人漫游均不额外扣费；智能点位与报价始终与 2D 点位图单源同步。
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
-                  <span>
-                    <strong>后续使用 0 扣费：</strong>
-                    生成完成后，反复查看 3D 模型、切换 2D/3D、保存 2K
-                    渲染图与业主分享漫游均不额外扣费；智能点位与报价始终与 2D 点位图单源同步。
-                  </span>
-                </div>
-              </div>
+              )}
 
               {allowOriginalFallback && !isStandardized ? (
                 <div
@@ -109,21 +129,13 @@ export function Twin3dGenerateConfirmDialog({
                 </div>
               ) : null}
 
-              {credits < generateCost ? (
-                <div
-                  data-slot="twin3d-insufficient-credits-warning"
-                  className="flex items-start gap-2.5 rounded-xl border border-destructive/40 bg-destructive/5 px-3.5 py-2.5 text-xs text-destructive"
-                >
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                  <div className="space-y-1">
-                    <p className="font-medium">
-                      当前余额 {credits} 积分，不足本次所需 {generateCost} 积分
-                    </p>
-                    <p className="text-muted-foreground">
-                      可前往「积分与账单」充值兑换码后再生成。
-                    </p>
-                  </div>
-                </div>
+              {insufficient ? (
+                <Twin3dRechargePanel
+                  credits={credits}
+                  generateCost={generateCost}
+                  accountRemark={accountRemark}
+                  onCreditsUpdated={onCreditsUpdated}
+                />
               ) : null}
 
               {error ? (

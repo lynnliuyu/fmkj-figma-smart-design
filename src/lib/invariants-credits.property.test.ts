@@ -399,14 +399,14 @@ describe('Credits 性质测试：扣费/退款守恒、畸形数值拒绝、不�
       expect(grantedCount).toBe(1)
       expect(mem.ledger).toHaveLength(1)
 
-      // 欢迎礼 + 老用户回馈并发互斥：合计最多 +100 一次，绝不叠加 200
+      // 欢迎礼(+20) + 老用户回馈(+100)并发互斥：仅 1 次成功入账，绝不叠加
       const launchBurst = await Promise.all([
         grantLaunchBonusIfEligible(uid, 'welcome_bonus_100', { payload: mem.payload }),
         grantLaunchBonusIfEligible(uid, 'launch_existing_bonus_100', { payload: mem.payload }),
         grantLaunchBonusIfEligible(uid, 'welcome_bonus_100', { payload: mem.payload }),
       ])
       expect(launchBurst.filter((r) => r.granted)).toHaveLength(1)
-      expect(launchBurst.reduce((s, r) => s + r.credits, 0)).toBe(100)
+      expect([20, 100]).toContain(launchBurst.reduce((s, r) => s + r.credits, 0))
     }
   })
 

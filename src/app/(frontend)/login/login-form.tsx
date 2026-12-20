@@ -486,9 +486,9 @@ export function LoginForm({
       {errorAlert}
       <IconTextField
         id="reg-name"
-        label="姓名 / 团队名称"
+        label="你的称呼"
         icon={<UserRound />}
-        placeholder="例如：张工 / 栖序智能设计"
+        placeholder="例如：林先生 / 观云府新家"
         autoComplete="name"
         hasAutoFocus
         value={name}
@@ -531,7 +531,7 @@ export function LoginForm({
           label="手机号（选填）"
           icon={<Phone />}
           type="tel"
-          placeholder="报价单联系人"
+          placeholder="方便接收方案通知"
           autoComplete="tel"
           value={phone}
           onChange={setPhone}
@@ -579,14 +579,15 @@ export function LoginForm({
         </h1>
         {isExpressLogin ? (
           <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-            无需下载桌面端 · 登录后自动继续。新用户注册即赠{' '}
-            <strong className="font-semibold text-foreground">110 积分</strong>
-            （100 欢迎礼 + 10 邮箱绑定），免费跑通首套 2D 规范复刻、智能布点、报价与 3D 漫游。
+            2D 平面点位图免费 · 登录后自动继续。新用户注册即赠{' '}
+            <strong className="font-semibold text-foreground">1 次 3D 实景体验（30 积分）</strong>
+            ，轻松看清全屋点位、预算与 3D 空间效果。
           </p>
         ) : authMode === 'register' ? (
           <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-            新用户注册即赠 <strong className="font-semibold text-foreground">110 积分</strong>
-            （100 欢迎礼 + 10 邮箱绑定），免费跑通首套 2D 点位、报价与 3D 漫游。
+            2D 平面点位图免费，新用户注册即赠{' '}
+            <strong className="font-semibold text-foreground">1 次 3D 实景体验（30 积分）</strong>
+            （含 20 欢迎礼 + 10 邮箱绑定）。
           </p>
         ) : null}
       </div>
@@ -686,8 +687,8 @@ export function LoginForm({
                   <div className="text-sm font-medium">请使用微信小程序扫码登录</div>
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     {qrPreferMode === 'wxacode'
-                      ? '直接用微信扫一扫，或打开小程序点「扫码登录电脑」· 新用户首登即赠 110 积分'
-                      : '请打开小程序 → 点击首页或「我的」里的「扫码登录电脑」扫此码 · 新用户首登即赠 110 积分'}
+                      ? '直接用微信扫一扫，或打开小程序点「扫码登录电脑」· 新用户首登即赠 1 次 3D 实景体验（30 积分）'
+                      : '请打开小程序 → 点击首页或「我的」里的「扫码登录电脑」扫此码 · 新用户首登即赠 1 次 3D 实景体验（30 积分）'}
                   </p>
                   <Button
                     type="button"

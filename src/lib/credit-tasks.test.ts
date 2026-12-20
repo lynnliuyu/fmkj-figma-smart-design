@@ -195,14 +195,15 @@ describe('grantTaskCreditIfEligible：每项任务终生只发一次', () => {
   })
 })
 
-describe('grantLaunchBonusIfEligible：新老用户全通道 +100 赠送积分（原子锁 + 互斥幂等）', () => {
-  it('分值与文案钉死为 100 积分且生成规范幂等键', () => {
-    expect(WELCOME_BONUS_CREDITS).toBe(100)
+describe('grantLaunchBonusIfEligible：新用户 +20 欢迎礼（+10 绑定 = 30）与老用户回馈互斥幂等 (#786)', () => {
+  it('分值与文案钉死为新用户 20 积分，兼容识别历史 +100 欢迎礼且生成规范幂等键', () => {
+    expect(WELCOME_BONUS_CREDITS).toBe(20)
     expect(LAUNCH_EXISTING_BONUS_CREDITS).toBe(100)
-    expect(WELCOME_BONUS_LEDGER_REASON).toBe('新用户注册赠送 +100 积分')
+    expect(WELCOME_BONUS_LEDGER_REASON).toBe('新用户注册赠送 +20 积分')
     expect(LAUNCH_EXISTING_BONUS_LEDGER_REASON).toBe('宣传上线回馈 · 赠送 +100 积分')
     expect(welcomeBonusIdempotencyKey('u-42')).toBe('task:welcome_bonus_100:u-42')
     expect(launchExistingBonusIdempotencyKey('u-42')).toBe('promo:launch_20261214_bonus_100:u-42')
+    expect(classifyLaunchBonusReason('新用户注册赠送 +20 积分')).toBe('welcome_bonus_100')
     expect(classifyLaunchBonusReason('新用户注册赠送 +100 积分')).toBe('welcome_bonus_100')
     expect(classifyLaunchBonusReason('宣传上线回馈 · 赠送 +100 积分')).toBe(
       'launch_existing_bonus_100',
@@ -210,15 +211,15 @@ describe('grantLaunchBonusIfEligible：新老用户全通道 +100 赠送积分�
     expect(classifyLaunchBonusReason('任务奖励 · 绑定电子邮箱')).toBeNull()
   })
 
-  it('在 Postgres 事务内先锁 users 行，再查重入账 +100，并拒绝停用账号', async () => {
+  it('在 Postgres 事务内先锁 users 行，再查重入账 +20，并拒绝停用账号', async () => {
     const { create, db, payload } = createLedgerTxPayloadMock('tx-100')
     mocks.lockRow.mockResolvedValueOnce([{ id: 'u-active', status: 'active' }])
     mocks.getPayloadClient.mockResolvedValue(payload)
 
     expect(await grantWelcomeBonusIfEligible('u-active')).toEqual({
       granted: true,
-      credits: 100,
-      reason: '新用户注册赠送 +100 积分',
+      credits: 20,
+      reason: '新用户注册赠送 +20 积分',
       idempotencyKey: 'task:welcome_bonus_100:u-active',
     })
     expect(mocks.lockRow).toHaveBeenCalledTimes(1)
@@ -228,7 +229,7 @@ describe('grantLaunchBonusIfEligible：新老用户全通道 +100 赠送积分�
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         collection: 'ai-credit-ledger',
-        data: { user: 'u-active', delta: 100, reason: '新用户注册赠送 +100 积分' },
+        data: { user: 'u-active', delta: 20, reason: '新用户注册赠送 +20 积分' },
         req: { transactionID: 'tx-100' },
       }),
     )
@@ -241,7 +242,7 @@ describe('grantLaunchBonusIfEligible：新老用户全通道 +100 赠送积分�
     expect(create).toHaveBeenCalledTimes(1)
   })
 
-  it('新用户欢迎礼与老用户回馈严格互斥，并发重入绝不双发 200', async () => {
+  it('新用户欢迎礼与老用户回馈严格互斥，并发重入绝不双发，且历史已领 +100 的老用户不会重复入账', async () => {
     const { ledger, create, payload } = createLedgerTxPayloadMock('tx-race')
     mocks.lockRow.mockResolvedValue([{ id: 'u-race', status: 'active' }])
     mocks.getPayloadClient.mockResolvedValue(payload)
@@ -254,7 +255,7 @@ describe('grantLaunchBonusIfEligible：新老用户全通道 +100 赠送积分�
     expect(results.filter((r) => r.granted)).toHaveLength(1)
     expect(create).toHaveBeenCalledTimes(1)
     expect(ledger).toHaveLength(1)
-    expect(ledger[0]!.delta).toBe(100)
+    expect(ledger[0]!.delta).toBe(20)
 
     mocks.lockRow.mockResolvedValue([{ id: 'u-old', status: 'active' }])
     expect(await grantLaunchBonusIfEligible('u-old', 'launch_existing_bonus_100')).toMatchObject({
@@ -266,6 +267,20 @@ describe('grantLaunchBonusIfEligible：新老用户全通道 +100 赠送积分�
       alreadyClaimedKind: 'launch_existing_bonus_100',
     })
     expect(ledger.filter((r) => r.user === 'u-old')).toHaveLength(1)
+
+    // 历史曾领过「新用户注册赠送 +100 积分」的老用户：严格幂等拦截，绝不扣减也不重复发放 +20
+    ledger.push({
+      user: 'u-legacy-welcome',
+      delta: 100,
+      reason: '新用户注册赠送 +100 积分',
+    })
+    mocks.lockRow.mockResolvedValue([{ id: 'u-legacy-welcome', status: 'active' }])
+    expect(await grantWelcomeBonusIfEligible('u-legacy-welcome')).toMatchObject({
+      granted: false,
+      credits: 0,
+      alreadyClaimedKind: 'welcome_bonus_100',
+    })
+    expect(ledger.filter((r) => r.user === 'u-legacy-welcome')).toHaveLength(1)
   })
 })
 

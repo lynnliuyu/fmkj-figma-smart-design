@@ -1,4 +1,5 @@
 import type { PlanArea, PlanPoint } from '@/components/plan-figure'
+import { relId } from '@/lib/access'
 import { resolveFinalQuote, type FinalQuoteSource } from '@/lib/deliverables'
 import { readSheetBackdropMeta } from '@/lib/floorplan-backdrop'
 import {
@@ -175,11 +176,15 @@ export type OverviewRoomStat = {
 
 export type OverviewQuotePreviewItem = {
   id: string
+  productId?: string | null
   name: string
   quantity: number
   unit: string
   pendingPrice: boolean
   subtotalDisplay: string
+  hasJdLink?: boolean
+  hasTaobaoUrl?: boolean
+  hasTaobaoTpwd?: boolean
 }
 
 export type OverviewQuoteRow = {
@@ -423,6 +428,7 @@ function buildOverviewQuoteRow(
   projectName: string,
   finalQuoteId: string | null,
   itemsOverride?: readonly OverviewQuoteItemInput[] | null,
+  catalogById?: ReadonlyMap<string, OverviewCatalogProductInput>,
 ): OverviewQuoteRow {
   const id = String(quote.id)
   const items = itemsOverride ?? quote.items ?? []
@@ -446,13 +452,19 @@ function buildOverviewQuoteRow(
       const pending = isPendingQuotePrice(row, false)
       const unitPrice = typeof row.price === 'number' && Number.isFinite(row.price) ? row.price : 0
       const label = row.shortName?.trim() || row.name?.trim() || '未命名设备'
+      const productId = relId(row.product)
+      const cat = productId ? catalogById?.get(productId) : undefined
       previewItems.push({
         id: row.id?.trim() || `item-${index}`,
+        productId,
         name: label,
         quantity: qty,
         unit: row.unit?.trim() || '个',
         pendingPrice: pending,
         subtotalDisplay: pending ? PENDING_QUOTE_PRICE : yuan(unitPrice * qty),
+        ...(cat?.hasJdLink ? { hasJdLink: true } : {}),
+        ...(cat?.hasTaobaoUrl ? { hasTaobaoUrl: true } : {}),
+        ...(cat?.hasTaobaoTpwd ? { hasTaobaoTpwd: true } : {}),
       })
     }
   })
@@ -516,16 +528,21 @@ export function buildProjectVisualOverview(input: {
   const primaryQuoteItems = resolvedFinal.quote
     ? (quoteItemsById?.get(String(resolvedFinal.quote.id)) ?? resolvedFinal.quote.items ?? [])
     : []
-  const primaryQuoteRow = resolvedFinal.quote
-    ? buildOverviewQuoteRow(resolvedFinal.quote, displayName, finalId, primaryQuoteItems)
-    : null
-
   const productLookup = createOverviewProductLookup({
     catalog,
     primaryQuoteItems,
     defaultProducts,
     sanitizeImageUrl: (raw) => sanitizeOverviewProductImageUrl(raw, projectId),
   })
+  const primaryQuoteRow = resolvedFinal.quote
+    ? buildOverviewQuoteRow(
+        resolvedFinal.quote,
+        displayName,
+        finalId,
+        primaryQuoteItems,
+        productLookup.catalogById,
+      )
+    : null
 
   const normalized = normalizeScene(pointMap as Partial<StoredScene> | null | undefined)
   const rawSheets = sceneSheets(normalized.elements, normalized.files)

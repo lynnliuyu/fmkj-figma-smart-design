@@ -17,6 +17,8 @@ const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/
 const TB_IMAGE_HOST_SUFFIXES = ['.alicdn.com', '.taobaocdn.com', '.tbcdn.cn'] as const
 
 export const TB_CATALOG_SELECT_FIELDS = {
+  tbItemId: true,
+  tbUrl: true,
   tbTpwd: true,
 } as const
 
@@ -275,6 +277,28 @@ export function parseTbSyncInput(input: unknown): TbSyncParsedInput {
     tbItemId: parseTbItemId(normalized),
     tbUrl: normalized,
   }
+}
+
+/**
+ * 解析 `/go/p/[id]/tb` 的唯一可信淘宝跳转目标（严格限制 `https://` + 淘宝/天猫域名白名单，
+ * 优先 `tbUrl`，次选 `tbItemId` 构造的标准商品页链接，严防开放重定向）。
+ */
+export function resolveSafeTbTargetUrl(
+  product: { tbUrl?: string | null; tbItemId?: string | null } | null | undefined,
+): string | null {
+  if (!product) return null
+  const fromUrl = typeof product.tbUrl === 'string' ? normalizeTbUrl(product.tbUrl) : null
+  if (fromUrl) return fromUrl
+  const itemId = typeof product.tbItemId === 'string' ? parseTbItemId(product.tbItemId) : null
+  if (itemId) return tbUrlFromItemId(itemId)
+  return null
+}
+
+/** 派生是否配置了有效淘宝跳转链接（纯布尔，绝不暴露明文链接或商品 ID）。 */
+export function deriveHasTaobaoUrl(
+  product: { tbUrl?: string | null; tbItemId?: string | null } | null | undefined,
+): boolean {
+  return resolveSafeTbTargetUrl(product) !== null
 }
 
 /** 对非管理员与公开投影仅暴露布尔标记 `hasTaobao`，绝不暴露原口令或淘宝链接。 */

@@ -119,7 +119,7 @@ describe('Issue #465 工作区精简与秒建点位图', () => {
     )
     expect(isUnnamedDraftProject({ name: '未命名项目 12月11日', community: '万科城' })).toBe(false)
 
-    expect(PROJECT_NAV_SECTIONS.map((s) => s.label)).toEqual(['点位', '报价', '方案', '项目信息'])
+    expect(PROJECT_NAV_SECTIONS.map((s) => s.label)).toEqual(['点位', '预算', '方案', '我家'])
     expect(PROJECT_SECTIONS.map((s) => s.key)).toContain('proposal')
     expect(PROJECT_SECTIONS.map((s) => s.key)).toContain('contract')
     expect(PROJECT_SECTIONS.map((s) => s.key)).toContain('archive')
@@ -340,7 +340,7 @@ describe('Issue #465 工作区精简与秒建点位图', () => {
     await expect(runLeaveGuard('/projects')).resolves.toBe(true)
   })
 
-  it('ProjectHeader 渲染 4 项核心导航（点位/报价/方案/项目信息）并保留分享；ProjectOverview 移除现场勘测 Beta 与交付进度大卡', async () => {
+  it('ProjectHeader 渲染 4 项纯业主核心导航（点位/预算/方案/我家）并隐藏 B2B 协作按钮；ProjectOverview 移除现场勘测 Beta 与交付进度大卡 (#786)', async () => {
     await act(async () => {
       root.render(
         <WorkspaceChromeProvider>
@@ -371,8 +371,8 @@ describe('Issue #465 工作区精简与秒建点位图', () => {
     const navLinks = [...container.querySelectorAll('nav[aria-label="项目板块"] a')].map((a) =>
       a.textContent?.trim(),
     )
-    expect(navLinks).toEqual(['点位', '报价', '方案', '项目信息'])
-    expect(container.querySelector('[data-testid="mock-share-btn"]')).toBeTruthy()
+    expect(navLinks).toEqual(['点位', '预算', '方案', '我家'])
+    expect(container.querySelector('[data-testid="mock-share-btn"]')).toBeNull()
     expect(container.textContent).not.toContain('现场勘测')
     expect(container.textContent).not.toContain('交付进度')
     expect(container.textContent).toContain('点位图')

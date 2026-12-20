@@ -5,9 +5,11 @@ import { Panel } from '@/components/panel'
 import { EmptyState } from '@/components/empty-state'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
+import { ExpertReviewEntry } from '@/components/expert-review-dialog'
 import { relId } from '@/lib/access'
 import { getCatalog } from '@/lib/cached-data'
 import { resolveFinalQuote } from '@/lib/deliverables'
+import { parseShareConfig } from '@/lib/project-access'
 import type { StoredScene } from '@/lib/point-scene'
 import { inferScopeFromTitle } from '@/lib/point-scopes'
 import { fmtDate } from '@/lib/projects'
@@ -38,6 +40,21 @@ export default async function ProjectQuotesPage({
     getProjectDeals(id),
   ])
   const pid = String(project.id)
+  const shareDoc = await payload
+    .findByID({
+      collection: 'projects',
+      id: pid,
+      depth: 0,
+      overrideAccess: true,
+      select: { shareConfig: true } as never,
+    })
+    .catch(() => null)
+  const rawShare = (shareDoc as { shareConfig?: unknown } | null)?.shareConfig
+  const shareCfg = parseShareConfig(rawShare)
+  const hasPersistedShare =
+    Boolean(rawShare) && typeof (rawShare as { token?: unknown })?.token === 'string'
+  const shareToken = hasPersistedShare ? shareCfg.token : null
+  const shareEnabled = hasPersistedShare && shareCfg.enabled !== false
   // 业主在分享页提交的意向反馈（归档后仍可查看；仅查看的协作者不能处理）
   const feedback: FeedbackItem[] = (await loadProjectFeedback(user, pid)).map((f) => ({
     ...f,
@@ -133,11 +150,11 @@ export default async function ProjectQuotesPage({
     <div className={WORKBENCH_PAGE_CLASS}>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
-          <h2 className={WORKBENCH_SECTION_HEADING_CLASS}>报价</h2>
+          <h2 className={WORKBENCH_SECTION_HEADING_CLASS}>预算清单</h2>
           <p className="text-sm text-muted-foreground">
             {effectivePoints
               ? `已关联点位图 ${effectivePoints} 个点位`
-              : '未布置点位，可新建空白报价'}
+              : '未布置点位，可新建空白预算'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -265,6 +282,15 @@ export default async function ProjectQuotesPage({
           </ul>
         </Panel>
       )}
+
+      <ExpertReviewEntry
+        projectId={pid}
+        projectName={project.name}
+        shareToken={shareToken}
+        shareEnabled={shareEnabled}
+        editable={!readOnly}
+        variant="banner"
+      />
     </div>
   )
 }

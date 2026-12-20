@@ -5,6 +5,7 @@ import Image from 'next/image'
 import { ArrowLeftRight, ImageIcon, RotateCcw, Trash2 } from 'lucide-react'
 
 import { DeviceSymbol } from '@/components/device-symbol'
+import { ProductBuyLinks } from '@/components/product-buy-links'
 import { Button } from '@astryxdesign/core/Button'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { IconButton } from '@astryxdesign/core/IconButton'
@@ -43,6 +44,8 @@ export type ProductOption = {
   platforms: string[]
   image: string | null
   hasJdLink?: boolean
+  hasTaobaoUrl?: boolean
+  hasTaobaoTpwd?: boolean
 }
 
 export type QuoteEditorLine = {
@@ -281,11 +284,17 @@ function LineMetaRow({
   line,
   readOnly,
   onSwapLine,
+  hasJd = false,
+  hasTaobaoUrl = false,
+  hasTaobaoTpwd = false,
   className,
 }: {
   line: QuoteEditorLine
   readOnly: boolean
   onSwapLine: (key: string) => void
+  hasJd?: boolean
+  hasTaobaoUrl?: boolean
+  hasTaobaoTpwd?: boolean
   className?: string
 }) {
   const typeText =
@@ -295,7 +304,10 @@ function LineMetaRow({
   const meta = [typeText, line.sku, line.unit && `单位：${line.unit}`].filter(Boolean).join(' · ')
   return (
     <div
-      className={cn('mt-0.5 flex min-w-0 items-center text-xs text-muted-foreground', className)}
+      className={cn(
+        'mt-0.5 flex min-w-0 flex-wrap items-center gap-y-1 text-xs text-muted-foreground',
+        className,
+      )}
     >
       <span className="min-w-0 truncate">{meta}</span>
       {!readOnly && line.deviceType ? (
@@ -306,6 +318,16 @@ function LineMetaRow({
           onClick={() => onSwapLine(line.key)}
           icon={<ArrowLeftRight />}
           label="更换型号"
+        />
+      ) : null}
+      {line.product ? (
+        <ProductBuyLinks
+          productId={line.product}
+          productName={line.name}
+          hasJd={hasJd}
+          hasTaobaoUrl={hasTaobaoUrl}
+          hasTaobaoTpwd={hasTaobaoTpwd}
+          size="xs"
         />
       ) : null}
     </div>
@@ -321,6 +343,8 @@ export type QuoteCatalogIndex = {
   manualPriceIds: Set<string>
   pendingCatalogIds: Set<string>
   jdLinkedIds: Set<string>
+  taobaoUrlIds: Set<string>
+  taobaoTpwdIds: Set<string>
   pickerGroups: PickerGroup[]
   catalogPriceOf: (productId: string | null) => number | undefined
 }
@@ -331,11 +355,15 @@ export function buildQuoteCatalogIndex(products: ProductOption[]): QuoteCatalogI
   const pendingCatalogIds = new Set<string>()
   const priceMap = new Map<string, number>()
   const jdLinkedIds = new Set<string>()
+  const taobaoUrlIds = new Set<string>()
+  const taobaoTpwdIds = new Set<string>()
   const byType = new Map<string, { product: ProductOption; search: string }[]>()
 
   for (const p of products) {
     priceMap.set(p.id, p.price)
     if (p.hasJdLink) jdLinkedIds.add(p.id)
+    if (p.hasTaobaoUrl) taobaoUrlIds.add(p.id)
+    if (p.hasTaobaoTpwd) taobaoTpwdIds.add(p.id)
     const isManual = requiresManualQuotePrice(p)
     if (isManual) manualPriceIds.add(p.id)
     else if (!hasCatalogPositivePrice(p)) pendingCatalogIds.add(p.id)
@@ -369,7 +397,15 @@ export function buildQuoteCatalogIndex(products: ProductOption[]): QuoteCatalogI
     return price && price > 0 ? price : undefined
   }
 
-  return { manualPriceIds, pendingCatalogIds, jdLinkedIds, pickerGroups, catalogPriceOf }
+  return {
+    manualPriceIds,
+    pendingCatalogIds,
+    jdLinkedIds,
+    taobaoUrlIds,
+    taobaoTpwdIds,
+    pickerGroups,
+    catalogPriceOf,
+  }
 }
 
 /**
@@ -403,7 +439,14 @@ export const QuoteSummaryItemsView = memo(function QuoteSummaryItemsView({
   onDeleteLine: (key: string) => void
   onSwapLine: (key: string) => void
 }) {
-  const { manualPriceIds, pendingCatalogIds, catalogPriceOf } = catalog
+  const {
+    manualPriceIds,
+    pendingCatalogIds,
+    jdLinkedIds,
+    taobaoUrlIds,
+    taobaoTpwdIds,
+    catalogPriceOf,
+  } = catalog
   const handlePriceBlur = (line: QuoteEditorLine, value: number) => {
     // 待查价目录商品或已删除产品缺快照行若把已填单价清空/归零，失焦后退回「待定价」，绝不按 ¥0.00 计入报价；
     // 目录原本有正价的商品手工改 0 仍保留为真实 ¥0.00 赠品。
@@ -429,6 +472,9 @@ export const QuoteSummaryItemsView = memo(function QuoteSummaryItemsView({
                   line={l}
                   readOnly={readOnly}
                   onSwapLine={onSwapLine}
+                  hasJd={Boolean(l.product && jdLinkedIds.has(l.product))}
+                  hasTaobaoUrl={Boolean(l.product && taobaoUrlIds.has(l.product))}
+                  hasTaobaoTpwd={Boolean(l.product && taobaoTpwdIds.has(l.product))}
                   className="gap-x-2.5"
                 />
               </div>
@@ -563,6 +609,9 @@ export const QuoteSummaryItemsView = memo(function QuoteSummaryItemsView({
                           line={l}
                           readOnly={readOnly}
                           onSwapLine={onSwapLine}
+                          hasJd={Boolean(l.product && jdLinkedIds.has(l.product))}
+                          hasTaobaoUrl={Boolean(l.product && taobaoUrlIds.has(l.product))}
+                          hasTaobaoTpwd={Boolean(l.product && taobaoTpwdIds.has(l.product))}
                           className="gap-x-2"
                         />
                       </div>

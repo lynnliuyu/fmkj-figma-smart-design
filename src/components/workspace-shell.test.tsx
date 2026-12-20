@@ -227,19 +227,20 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     )
   })
 
-  it('项目页桌面融合顶栏展示 4 个核心板块（点位/报价/方案/项目信息）并正确高亮 /point-map 与 /proposal，左侧主菜单原样保留 (#783)', async () => {
+  it('项目页桌面融合顶栏展示 4 个核心板块（点位/预算/方案/我家）并隐藏 B2B 协作按钮，左侧主菜单原样保留 (#783 / #786)', async () => {
     currentPathname = '/projects/proj-demo-1/point-map'
     await renderShell()
     await dom.clickAsync('[data-testid="set-project-chrome"]')
 
     const topLinks = dom.qa<HTMLAnchorElement>('nav[aria-label="项目阶段"] a')
-    expect(topLinks.map((a) => a.textContent?.trim())).toEqual(['点位', '报价', '方案', '项目信息'])
+    expect(topLinks.map((a) => a.textContent?.trim())).toEqual(['点位', '预算', '方案', '我家'])
     expect(attr(topLinks[0], 'aria-current')).toBe('page')
     expect(topLinks.map((a) => attr(a, 'href'))).toEqual(
       '/projects/proj-demo-1/point-map|/projects/proj-demo-1/quotes|/projects/proj-demo-1/proposal|/projects/proj-demo-1'.split(
         '|',
       ),
     )
+    expect(dom.slot('workspace-topbar')?.textContent).not.toContain('协作')
 
     const sidebar = dom.slot('openui-sidebar')
     fx.expectTexts(

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ChevronDown, ChevronUp, Maximize2 } from 'lucide-react'
 
 import { PlanFigure } from '@/components/plan-figure'
+import { ProductBuyLinks } from '@/components/product-buy-links'
 import { markerSrc } from '@/lib/point-marker-data'
 import { cn } from '@/lib/utils'
 
@@ -67,51 +68,76 @@ function CalloutCard({
     ? [item.product.model || item.product.brandName, item.categoryName].filter(Boolean).join(' · ')
     : '待选型'
 
+  const hasBuyLinks = Boolean(
+    item.product &&
+    (item.product.hasJdLink || item.product.hasTaobaoUrl || item.product.hasTaobaoTpwd),
+  )
+
   return (
-    <button
+    <div
       ref={registerRef ? (el) => registerRef(item.key, el) : undefined}
-      type="button"
       data-slot="overview-callout-card"
       data-callout-key={item.key}
       data-callout-side={item.side}
       data-callout-matched={item.product ? 'true' : 'false'}
-      aria-pressed={active}
       onMouseEnter={() => onHover(item.key)}
       onMouseLeave={() => onHover(null)}
-      onFocus={() => onHover(item.key)}
-      onBlur={() => onHover(null)}
       onClick={(e) => {
         e.stopPropagation()
         onToggleSelect(item.key)
       }}
       className={cn(
-        'group flex w-full cursor-pointer items-center gap-2.5 rounded-xl bg-card/95 p-1.5 pr-2.5 text-left shadow-2xs ring-1 transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+        'group flex w-full cursor-pointer flex-col rounded-xl bg-card/95 shadow-2xs ring-1 transition-all duration-150',
         active
           ? 'bg-background shadow-sm ring-primary/75'
           : 'ring-border/75 hover:bg-background hover:ring-border-strong',
         dimmed && !active && 'opacity-65',
       )}
     >
-      <CalloutThumb item={item} />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center justify-between gap-1.5">
-          <span className="truncate text-xs leading-tight font-medium text-foreground">
-            {primaryTitle}
+      <button
+        type="button"
+        aria-pressed={active}
+        onFocus={() => onHover(item.key)}
+        onBlur={() => onHover(null)}
+        onClick={(e) => {
+          e.stopPropagation()
+          onToggleSelect(item.key)
+        }}
+        className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl p-1.5 pr-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        <CalloutThumb item={item} />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center justify-between gap-1.5">
+            <span className="truncate text-xs leading-tight font-medium text-foreground">
+              {primaryTitle}
+            </span>
+            <span className="shrink-0 font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
+              ×{item.count}
+            </span>
           </span>
-          <span className="shrink-0 font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
-            ×{item.count}
+          <span
+            className={cn(
+              'mt-1 block truncate text-[11px] leading-tight',
+              item.product ? 'font-mono text-muted-foreground' : 'text-muted-foreground/80',
+            )}
+          >
+            {secondaryLine}
           </span>
         </span>
-        <span
-          className={cn(
-            'mt-1 block truncate text-[11px] leading-tight',
-            item.product ? 'font-mono text-muted-foreground' : 'text-muted-foreground/80',
-          )}
-        >
-          {secondaryLine}
-        </span>
-      </span>
-    </button>
+      </button>
+      {hasBuyLinks && item.product ? (
+        <div className="border-t border-border/50 px-2 py-1">
+          <ProductBuyLinks
+            productId={item.product.id}
+            productName={primaryTitle}
+            hasJd={item.product.hasJdLink}
+            hasTaobaoUrl={item.product.hasTaobaoUrl}
+            hasTaobaoTpwd={item.product.hasTaobaoTpwd}
+            size="xs"
+          />
+        </div>
+      ) : null}
+    </div>
   )
 }
 

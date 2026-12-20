@@ -397,7 +397,7 @@ describe('只保留定价与报价改单价保存（#349）', () => {
     const printBtn = dom.slot<HTMLButtonElement>('quote-print-button')
     const shareBtn = dom.slot<HTMLButtonElement>('quote-owner-share-button')
     expect(printBtn?.textContent).toContain('打印 / 导出 PDF')
-    expect(shareBtn?.textContent).toContain('复制业主分享链接')
+    expect(shareBtn?.textContent).toContain('分享给家人 / 电工')
 
     await dom.clickAsync(shareBtn, 1)
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/share/AhvtdCdfF1XoFL6m2rFAvg`)

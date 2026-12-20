@@ -49,7 +49,7 @@ export default async function ProjectTwin3dPage({
         id: user.id,
         depth: 0,
         overrideAccess: true,
-        select: { aiCredits: true },
+        select: { aiCredits: true, email: true, name: true },
       })
       .catch(() => null),
   ])
@@ -95,9 +95,18 @@ export default async function ProjectTwin3dPage({
     sheetId: initialSheetId ?? undefined,
   })
 
-  const userCredits = Number(
-    (freshUser as { aiCredits?: number | null } | null)?.aiCredits ?? user.aiCredits ?? 0,
-  )
+  const freshUserDoc = freshUser as {
+    aiCredits?: number | null
+    email?: string | null
+    name?: string | null
+  } | null
+  const userCredits = Number(freshUserDoc?.aiCredits ?? user.aiCredits ?? 0)
+  const accountRemark =
+    (typeof freshUserDoc?.email === 'string' && freshUserDoc.email.trim()) ||
+    (typeof user.email === 'string' && user.email.trim()) ||
+    (typeof freshUserDoc?.name === 'string' && freshUserDoc.name.trim()) ||
+    (typeof user.name === 'string' && user.name.trim()) ||
+    ''
 
   return (
     <Twin3dWorkspace
@@ -113,6 +122,7 @@ export default async function ProjectTwin3dPage({
       generateCost={getTwin3dGenerateCost()}
       standardizeCost={getFloorplanStandardizeCost()}
       initialCredits={userCredits}
+      accountRemark={accountRemark}
     />
   )
 }

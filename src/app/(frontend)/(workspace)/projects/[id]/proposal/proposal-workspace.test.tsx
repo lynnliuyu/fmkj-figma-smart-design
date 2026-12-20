@@ -101,12 +101,12 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
     document.body.innerHTML = ''
   })
 
-  it('项目主导航为 4 步：点位 · 报价 · 方案 · 项目信息', () => {
+  it('项目主导航为 4 步纯业主视角：点位 · 预算 · 方案 · 我家 (#786)', () => {
     expect(PROJECT_NAV_SECTIONS.map((s) => [s.segment, s.label])).toEqual([
       ['point-map', '点位'],
-      ['quotes', '报价'],
+      ['quotes', '预算'],
       ['proposal', '方案'],
-      [null, '项目信息'],
+      [null, '我家'],
     ])
   })
 
@@ -140,13 +140,16 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
     )
 
     const text = dom.el.textContent ?? ''
-    expect(text).toContain('业主方案书')
-    expect(text).toContain('施工交底版')
+    expect(text).toContain('我的智能家方案')
+    expect(text).toContain('水电施工交底版')
     expect(text).toContain('导出 PDF')
-    expect(text).toContain('分享给业主')
+    expect(text).toContain('分享给家人 / 电工')
     expect(text).toContain('施工交付包')
+    expect(text).toContain('¥20 找专属顾问 1 对 1 审方案改报价')
 
-    // 底部 12 行勾选大表单、合同与售后占位、臃肿模板弹窗均彻底移除
+    // 底部 12 行勾选大表单、合同与售后占位、臃肿模板弹窗、B2B 文案均彻底移除
+    expect(text).not.toContain('业主方案书')
+    expect(text).not.toContain('分享给业主')
     expect(text).not.toContain('给客户的资料')
     expect(text).not.toContain('给电工的图纸')
     expect(text).not.toContain('返回归档')
@@ -173,10 +176,10 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
       '/print/projects/p1/proposal?template=atelier&embed=1',
     )
 
-    // 点击「施工交底版」切换至施工交底 iframe
+    // 点击「水电施工交底版」切换至施工交底 iframe
     const constructionTab = dom
       .qa<HTMLButtonElement>('button')
-      .find((b) => b.textContent?.includes('施工交底版'))
+      .find((b) => b.textContent?.includes('水电施工交底版'))
     await act(async () => {
       constructionTab?.click()
     })
@@ -184,14 +187,14 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
       '/print/projects/p1/proposal?template=construction-pack&embed=1',
     )
 
-    // 点击「分享给业主」打开轻弹窗
+    // 点击「分享给家人 / 电工」打开轻弹窗
     const shareBtn = dom
       .qa<HTMLButtonElement>('button')
-      .find((b) => b.textContent?.includes('分享给业主'))
+      .find((b) => b.textContent?.includes('分享给家人 / 电工'))
     await act(async () => {
       shareBtn?.click()
     })
-    expect(document.body.textContent).toContain('业主免登录只读链接')
+    expect(document.body.textContent).toContain('免登录只读分享链接')
     expect(document.body.textContent).toContain('复制链接')
 
     dom.unmount()

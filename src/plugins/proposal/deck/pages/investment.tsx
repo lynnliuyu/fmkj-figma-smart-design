@@ -2,6 +2,7 @@
  * 07 投资明细：设备条目 Q01…（与平面编号对应）+ 服务条目 S01…（取自报价单附加费用），右侧总价与按空间核对。
  * 条目多时分页，最后一页带不含项与有效期。
  */
+import { ProductBuyLinks } from '@/components/product-buy-links'
 import { cn } from '@/lib/utils'
 
 import { money, yuanShort, type DeckFee, type DeckItem } from '../model'
@@ -165,52 +166,89 @@ export function InvestmentPage({
                 const hasNamedProduct =
                   r.kind === 'item' &&
                   Boolean(r.item.sku || (r.item.name && !r.item.name.endsWith('（待选型）')))
-                const cells =
+                const cells: React.ReactNode[] =
                   r.kind === 'item'
                     ? [
-                        [r.item.ref, 'doc-latin text-[12.5px] text-doc-accent tabular-nums'],
-                        [
-                          r.item.rooms.length === 1
+                        <span
+                          key="ref"
+                          className="doc-latin text-[12.5px] text-doc-accent tabular-nums"
+                        >
+                          {r.item.ref}
+                        </span>,
+                        <span key="rooms" className="doc-body text-doc-muted">
+                          {r.item.rooms.length === 1
                             ? r.item.rooms[0]
                             : r.item.rooms.length
                               ? `${r.item.rooms[0]}等${r.item.rooms.length}处`
-                              : '—',
-                          'doc-body text-doc-muted',
-                        ],
-                        [r.item.typeName, 'doc-body'],
-                        [
-                          hasNamedProduct
-                            ? [r.item.brand, r.item.sku || r.item.name].filter(Boolean).join(' · ')
-                            : '待选型',
-                          cn('doc-body', !hasNamedProduct && 'text-doc-muted'),
-                        ],
-                        [`${r.item.count}${r.item.unit}`, 'doc-latin text-doc-muted tabular-nums'],
-                        [
-                          r.item.pending ? '—' : money(r.item.price),
-                          'doc-latin text-doc-muted tabular-nums',
-                        ],
-                        [
-                          r.item.pending ? '待定价' : money(r.item.subtotal),
-                          cn(
+                              : '—'}
+                        </span>,
+                        <span key="type" className="doc-body">
+                          {r.item.typeName}
+                        </span>,
+                        <span key="model" className="inline-flex flex-wrap items-center gap-1.5">
+                          <span className={cn('doc-body', !hasNamedProduct && 'text-doc-muted')}>
+                            {hasNamedProduct
+                              ? [r.item.brand, r.item.sku || r.item.name]
+                                  .filter(Boolean)
+                                  .join(' · ')
+                              : '待选型'}
+                          </span>
+                          {r.item.productId &&
+                          (r.item.hasJdLink || r.item.hasTaobaoUrl || r.item.hasTaobaoTpwd) ? (
+                            <ProductBuyLinks
+                              productId={r.item.productId}
+                              productName={r.item.name}
+                              hasJd={r.item.hasJdLink}
+                              hasTaobaoUrl={r.item.hasTaobaoUrl}
+                              hasTaobaoTpwd={r.item.hasTaobaoTpwd}
+                              size="xs"
+                              printHidden
+                            />
+                          ) : null}
+                        </span>,
+                        <span key="qty" className="doc-latin text-doc-muted tabular-nums">
+                          {`${r.item.count}${r.item.unit}`}
+                        </span>,
+                        <span key="price" className="doc-latin text-doc-muted tabular-nums">
+                          {r.item.pending ? '—' : money(r.item.price)}
+                        </span>,
+                        <span
+                          key="sub"
+                          className={cn(
                             'doc-latin tabular-nums',
                             r.item.pending ? 'font-medium text-doc-accent' : 'text-doc-ink',
-                          ),
-                        ],
+                          )}
+                        >
+                          {r.item.pending ? '待定价' : money(r.item.subtotal)}
+                        </span>,
                       ]
                     : [
-                        [r.fee.ref, 'doc-latin text-[12.5px] text-doc-accent tabular-nums'],
-                        ['服务', 'doc-body text-doc-muted'],
-                        [r.fee.name, 'doc-body'],
-                        [`覆盖本方案${m.d.points.length}个点位`, 'doc-body text-doc-muted'],
-                        ['1项', 'doc-latin text-doc-muted tabular-nums'],
-                        [money(r.fee.amount), 'doc-latin text-doc-muted tabular-nums'],
-                        [money(r.fee.amount), 'doc-latin text-doc-ink tabular-nums'],
+                        <span
+                          key="ref"
+                          className="doc-latin text-[12.5px] text-doc-accent tabular-nums"
+                        >
+                          {r.fee.ref}
+                        </span>,
+                        <span key="rooms" className="doc-body text-doc-muted">
+                          服务
+                        </span>,
+                        <span key="type" className="doc-body">
+                          {r.fee.name}
+                        </span>,
+                        <span key="model" className="doc-body text-doc-muted">
+                          {`覆盖本方案${m.d.points.length}个点位`}
+                        </span>,
+                        <span key="qty" className="doc-latin text-doc-muted tabular-nums">
+                          1项
+                        </span>,
+                        <span key="price" className="doc-latin text-doc-muted tabular-nums">
+                          {money(r.fee.amount)}
+                        </span>,
+                        <span key="sub" className="doc-latin text-doc-ink tabular-nums">
+                          {money(r.fee.amount)}
+                        </span>,
                       ]
-                return cells.map(([text, cls], i) => (
-                  <span key={i} className={cls}>
-                    {text}
-                  </span>
-                ))
+                return cells
               })}
             />
           ) : (

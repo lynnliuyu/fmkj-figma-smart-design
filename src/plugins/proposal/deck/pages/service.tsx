@@ -68,8 +68,8 @@ export function ServicePage({ ctx, no, total }: { ctx: DeckCtx; no: number; tota
               {d.company.name}
             </p>
             <div className="doc-body text-[12.5px] whitespace-pre-wrap text-doc-muted">
-              <p className="leading-[1.65]">{`项目顾问：${m.advisor ?? blank}　 电话：${m.advisorPhone ?? blank}`}</p>
-              <p className="leading-[1.65]">{`服务地址 / 微信：${serviceAddr || '________________________'}`}</p>
+              <p className="leading-[1.65]">{`方案联系：${m.advisorPhone ?? blank}`}</p>
+              <p className="leading-[1.65]">{`地址 / 微信：${serviceAddr || '________________________'}`}</p>
             </div>
           </div>
         </div>
