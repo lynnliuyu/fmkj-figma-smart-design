@@ -403,6 +403,56 @@ describe('Issue #786 r2（🔴-1）：每用户首单规范复刻免费（0 积�
     expect(retryOk.body).toMatchObject({ ok: true, charged: 0, balanceAfter: 30 })
   })
 
+  it('首单规范复刻生图成功但落盘失败（persistStandardizedSheet / payload.update 抛错）时不写免费记录、免费资格 100% 保留（#786 r3 🔴）', async () => {
+    const user = makeUser('u-persist-fail', 30)
+    seedProject('proj-persist-fail', user.id)
+    const png = await makePngBuffer(240, 160)
+
+    mockPayload.update.mockRejectedValueOnce(new Error('模拟并发写盘校验失败'))
+    const failedPersist = await standardizeProjectFloorplan({
+      projectId: 'proj-persist-fail',
+      user,
+      deps: {
+        loadImage: async () => ({ buffer: png, sourceWidth: 2400, sourceHeight: 1600 }),
+        runImageEdit: async () => ({ buffer: png, model: 'gpt-image-2.5-flare', durationMs: 500 }),
+      },
+    })
+    expect(failedPersist.status).toBe(500)
+    expect(failedPersist.body.ok).toBe(false)
+    if (!failedPersist.body.ok) {
+      expect(failedPersist.body.error).toContain('免费资格已保留')
+    }
+    // 关键断言：落盘失败时 ai-credit-ledger 严格 0 新增记录，余额保持 30，仍具首单免费资格
+    expect(state.ledger).toHaveLength(0)
+    expect(state.balances.get(user.id)).toBe(30)
+    expect(
+      await getEffectiveFloorplanStandardizeCost(mockPayload as unknown as Payload, user.id),
+    ).toEqual({
+      isFirstStandardizeFree: true,
+      effectiveStandardizeCost: 0,
+      baseStandardizeCost: 2,
+    })
+
+    // 紧接着重试落盘恢复正常 → 依然 0 积分免费并落账 1 条
+    const retryOk = await standardizeProjectFloorplan({
+      projectId: 'proj-persist-fail',
+      user,
+      deps: {
+        loadImage: async () => ({ buffer: png, sourceWidth: 2400, sourceHeight: 1600 }),
+        runImageEdit: async () => ({ buffer: png, model: 'gpt-image-2.5-flare', durationMs: 500 }),
+      },
+    })
+    expect(retryOk.status).toBe(200)
+    expect(retryOk.body).toMatchObject({
+      ok: true,
+      charged: 0,
+      balanceAfter: 30,
+      usedFirstFree: true,
+    })
+    expect(state.ledger).toHaveLength(1)
+    expect(state.ledger[0]!.delta).toBe(0)
+  })
+
   it('同用户并发两项目规范复刻 & 跨进程行锁落账竞态：严禁双领免费，最多 1 次免费、第 2 次扣 2 积分', async () => {
     const user = makeUser('u-race', 30)
     seedProject('proj-a', user.id, '项目 A')

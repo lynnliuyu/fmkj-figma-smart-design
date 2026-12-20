@@ -692,7 +692,6 @@ export async function standardizeProjectFloorplan(opts: {
   const cost = getFloorplanStandardizeCost()
   const runImageEdit = opts.deps?.runImageEdit ?? runStandardizeFloorplanImageEdit
   let enteredRun = false
-  let chargedInFreeFallback = false
 
   const executeEditAndUpload = async () => {
     const edited = await runImageEdit({
@@ -794,46 +793,36 @@ export async function standardizeProjectFloorplan(opts: {
   try {
     if (freeSlot.reservedFree) {
       const { edited, standardizedMediaId, standardizedUrl } = await executeEditAndUpload()
-      const settlement = await commitFirstFreeOrChargeStandardize({
-        payload,
-        userId,
-        projectName: rawProject.name,
-        baseCost: cost,
-      })
-      if (settlement.charged > 0) chargedInFreeFallback = true
+      const result = await persistStandardizedSheet(edited, standardizedMediaId, standardizedUrl)
+      let settlement: { charged: number; balanceAfter: number | null; usedFirstFree: boolean } = {
+        charged: 0,
+        balanceAfter: typeof opts.user.aiCredits === 'number' ? opts.user.aiCredits : null,
+        usedFirstFree: true,
+      }
       try {
-        const result = await persistStandardizedSheet(edited, standardizedMediaId, standardizedUrl)
-        return {
-          status: 200,
-          body: {
-            ok: true,
-            charged: settlement.charged,
-            balanceAfter: settlement.balanceAfter,
-            usedFirstFree: settlement.usedFirstFree,
-            nextStandardizeCost: cost,
-            ...result,
-          },
-        }
-      } catch (saveErr) {
-        if (settlement.charged > 0) {
-          await payload
-            .create({
-              collection: 'ai-credit-ledger',
-              data: {
-                user: userId,
-                delta: settlement.charged,
-                reason:
-                  `失败退款 · ${FLOORPLAN_STANDARDIZE_REASON} · ${rawProject.name.slice(0, 40)}`.slice(
-                    0,
-                    120,
-                  ),
-              },
-              overrideAccess: true,
-              depth: 0,
-            })
-            .catch(() => null)
-        }
-        throw saveErr
+        settlement = await commitFirstFreeOrChargeStandardize({
+          payload,
+          userId,
+          projectName: rawProject.name,
+          baseCost: cost,
+        })
+      } catch (ledgerErr) {
+        console.error('[floorplan-standardize] 首单免费落账异常（成果已保存）', {
+          projectId,
+          userId,
+          error: ledgerErr instanceof Error ? ledgerErr.message : String(ledgerErr),
+        })
+      }
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          charged: settlement.charged,
+          balanceAfter: settlement.balanceAfter,
+          usedFirstFree: settlement.usedFirstFree,
+          nextStandardizeCost: cost,
+          ...result,
+        },
       }
     }
 
@@ -864,7 +853,7 @@ export async function standardizeProjectFloorplan(opts: {
     }
   } catch (error) {
     const errStatus = (error as { status?: unknown } | null | undefined)?.status
-    if (errStatus === 402 && !enteredRun && !chargedInFreeFallback) {
+    if (errStatus === 402 && !enteredRun) {
       return buildInsufficientCreditsResponse({
         payload,
         userId,
@@ -877,10 +866,9 @@ export async function standardizeProjectFloorplan(opts: {
     const status =
       typeof errStatus === 'number' && errStatus >= 400 && errStatus < 600 ? errStatus : 500
     const code = error instanceof FloorplanStandardizeError ? error.code : undefined
-    const didRefund = enteredRun || chargedInFreeFallback
-    const refundedCredits = didRefund ? cost : undefined
+    const refundedCredits = enteredRun ? cost : undefined
     const freePreserveSuffix =
-      freeSlot.reservedFree && !didRefund ? '（本次首单免费体验未扣费，免费资格已保留）' : ''
+      freeSlot.reservedFree && !enteredRun ? '（本次首单免费体验未扣费，免费资格已保留）' : ''
     const localMessage =
       code === 'MEDIA_SAVE_FAILED'
         ? '规范白底图存储失败'
@@ -895,7 +883,7 @@ export async function standardizeProjectFloorplan(opts: {
         error:
           (floorplanStandardizeUpstreamMessage(code, refundedCredits) ??
             localMessage + floorplanStandardizeRefundSuffix(refundedCredits)) + freePreserveSuffix,
-        ...(didRefund ? { refunded: true, refundedCredits: cost } : {}),
+        ...(enteredRun ? { refunded: true, refundedCredits: cost } : {}),
       },
     }
   } finally {
