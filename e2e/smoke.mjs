@@ -50,7 +50,12 @@ const GATED = [
   },
   { name: '报价单', path: PID ? `/projects/${PID}/quotes` : null },
   { name: '合同', path: PID ? `/projects/${PID}/contract` : null },
-  { name: '归档分享', path: PID ? `/projects/${PID}/archive` : null },
+  {
+    name: '方案页（原归档）',
+    path: PID ? `/projects/${PID}/archive` : null,
+    minText: 40,
+    expect: ['业主方案书', '导出 PDF'],
+  },
   { name: '售后', path: PID ? `/projects/${PID}/after-sales` : null },
   { name: '能力中心', path: '/capabilities', expect: ['能力中心'] },
   { name: '模板中心', path: '/capabilities/templates', expect: ['模板中心', '文档风格'] },
