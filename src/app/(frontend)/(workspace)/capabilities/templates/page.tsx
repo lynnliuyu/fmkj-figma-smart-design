@@ -119,7 +119,10 @@ export default function TemplateCenterPage() {
 
   return (
     <section className={WORKBENCH_PAGE_CLASS}>
-      <PageHeader title="模板中心" />
+      <PageHeader
+        title="模板中心"
+        description="全部高定方案风格已免费内置在项目「方案」页，支持顶部一键切换；平台统一按 AI 积分按量收费，不再单独售卖模板。"
+      />
 
       {/* 方案模板 */}
       <section className="flex flex-col gap-4">

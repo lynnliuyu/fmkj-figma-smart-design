@@ -6,7 +6,6 @@ import {
   FolderKanban,
   Home,
   IdCard,
-  LayoutTemplate,
   Monitor,
   Moon,
   PackageSearch,
@@ -165,18 +164,6 @@ export function CommandPalette({
                   <span>产品库</span>
                 </span>
               </CommandItem>
-              {enabledPlugins.has('proposal') ? (
-                <CommandItem
-                  value="模板中心 /capabilities/templates"
-                  onSelect={() => navigateTo('/capabilities/templates')}
-                  className={ITEM_CLASS}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <LayoutTemplate className="size-4 text-muted-foreground" />
-                    <span>模板中心</span>
-                  </span>
-                </CommandItem>
-              ) : null}
               {enabledPlugins.has('ha-mcp') ? (
                 <CommandItem
                   value="HomeAssistant 智能家居 /smart-home ha"
@@ -258,13 +245,13 @@ export function CommandPalette({
               className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground"
             >
               <CommandItem
-                value="AI 副驾 对话 toggle ai copilot"
+                value="AI 助手 对话 toggle ai assistant copilot"
                 onSelect={() => runAction(() => toggleRightPanel('ai'))}
                 className={ITEM_CLASS}
               >
                 <span className="flex items-center gap-2.5">
                   <Sparkles className="size-4 text-muted-foreground" />
-                  <span>{activeRightPanel === 'ai' ? '收起 AI 副驾' : '打开 AI 副驾'}</span>
+                  <span>{activeRightPanel === 'ai' ? '收起 AI 助手' : '打开 AI 助手'}</span>
                 </span>
                 <kbd className={SHORTCUT_CLASS}>⌘I</kbd>
               </CommandItem>

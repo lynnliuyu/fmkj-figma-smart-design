@@ -45,12 +45,11 @@ export type WorkspaceShellProps = {
 }
 
 export function activeProjectPhaseKey(pathname: string): string {
-  if (
-    /\/after-sales(?:\/|$)/.test(pathname) ||
-    /\/archive(?:\/|$)/.test(pathname) ||
-    /\/contract(?:\/|$)/.test(pathname)
-  ) {
+  if (/\/after-sales(?:\/|$)/.test(pathname) || /\/contract(?:\/|$)/.test(pathname)) {
     return ''
+  }
+  if (/\/proposal(?:\/|$)/.test(pathname) || /\/archive(?:\/|$)/.test(pathname)) {
+    return 'proposal'
   }
   if (/\/quotes?(?:\/|$)/.test(pathname)) return 'quotes'
   if (
@@ -250,7 +249,7 @@ function WorkspaceShellInner({
       ? '/quotes'
       : pathname
 
-  const aiTriggerLabel = localOnly ? '快捷操作' : 'AI 副驾'
+  const aiTriggerLabel = localOnly ? '快捷操作' : 'AI 助手'
 
   return (
     <>
@@ -532,7 +531,7 @@ function WorkspaceShellInner({
           ref={aiPanelRef}
           tabIndex={-1}
           role="region"
-          aria-label={localOnly ? '点位快捷操作' : 'AI 副驾'}
+          aria-label={localOnly ? '点位快捷操作' : 'AI 助手'}
           data-slot="ai-dock-panel"
           data-presentation="floating-bubble"
           hidden={!aiOpen || !aiBubbleVisible}
@@ -593,7 +592,7 @@ function WorkspaceShellInner({
           data-open={aiOpen ? 'true' : 'false'}
           aria-expanded={aiOpen}
           aria-controls={aiPanelId}
-          aria-label={aiOpen ? `收起${aiTriggerLabel}` : `打开${aiTriggerLabel} (⌘I)`}
+          aria-label={aiOpen ? `收起 ${aiTriggerLabel}` : `打开 ${aiTriggerLabel} (⌘I)`}
           aria-keyshortcuts="Meta+I Control+I Meta+Shift+K Control+Shift+K"
           title={`${aiTriggerLabel} (⌘I)`}
           onClick={() => {

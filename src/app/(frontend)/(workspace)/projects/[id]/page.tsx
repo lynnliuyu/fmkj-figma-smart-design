@@ -25,7 +25,8 @@ export default async function ProjectInfoPage({ params }: { params: Promise<{ id
 
   const { quotes, contract } = deals
   const twin3dEnabled = Boolean(flags['twin-3d'])
-  const proposalEnabled = Boolean(flags.proposal)
+  const proposalEnabled = true
+  const canArchive = role !== 'read'
   const summary = buildProjectVisualOverview({
     projectId: pid,
     projectName: project.name,
@@ -78,6 +79,8 @@ export default async function ProjectInfoPage({ params }: { params: Promise<{ id
       twinPayloadsBySheetId={visuals.twinPayloadsBySheetId}
       owners={ownerOptions}
       readOnly={readOnly}
+      archived={archived}
+      canArchive={canArchive}
       twin3dEnabled={twin3dEnabled}
       proposalEnabled={proposalEnabled}
       form={{

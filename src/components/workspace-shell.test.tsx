@@ -117,9 +117,12 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     delete (window as any).fanmengDesktop
   })
 
-  it('默认在右下角渲染 AI 副驾悬浮气泡并精简顶栏重复入口，未展开时不渲染对话卡片（#565）', async () => {
+  it('默认在右下角渲染 AI 助手悬浮气泡并精简顶栏重复入口，未展开时不渲染对话卡片（#565 / #783）', async () => {
     await renderShell()
-    fx.expectAttrs(dom.slot('ai-floating-bubble'), { 'aria-expanded': 'false' })
+    const bubble = dom.slot('ai-floating-bubble')
+    fx.expectAttrs(bubble, { 'aria-expanded': 'false', 'aria-label': '打开 AI 助手 (⌘I)' })
+    expect(bubble?.textContent).toContain('AI 助手')
+    expect(dom.el.textContent).not.toContain('AI 副驾')
     dom.expectAbsent(
       '[data-slot="ai-dock-toggle"]|[data-slot="ai-split-resizer"]|[data-slot="ai-dock-panel"]',
     )
@@ -224,16 +227,16 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     )
   })
 
-  it('项目页桌面融合顶栏仅展示 3 个核心板块（点位/报价/项目信息）并正确高亮 /point-map，左侧主菜单原样保留', async () => {
+  it('项目页桌面融合顶栏展示 4 个核心板块（点位/报价/方案/项目信息）并正确高亮 /point-map 与 /proposal，左侧主菜单原样保留 (#783)', async () => {
     currentPathname = '/projects/proj-demo-1/point-map'
     await renderShell()
     await dom.clickAsync('[data-testid="set-project-chrome"]')
 
     const topLinks = dom.qa<HTMLAnchorElement>('nav[aria-label="项目阶段"] a')
-    expect(topLinks.map((a) => a.textContent?.trim())).toEqual(['点位', '报价', '项目信息'])
+    expect(topLinks.map((a) => a.textContent?.trim())).toEqual(['点位', '报价', '方案', '项目信息'])
     expect(attr(topLinks[0], 'aria-current')).toBe('page')
     expect(topLinks.map((a) => attr(a, 'href'))).toEqual(
-      '/projects/proj-demo-1/point-map|/projects/proj-demo-1/quotes|/projects/proj-demo-1'.split(
+      '/projects/proj-demo-1/point-map|/projects/proj-demo-1/quotes|/projects/proj-demo-1/proposal|/projects/proj-demo-1'.split(
         '|',
       ),
     )

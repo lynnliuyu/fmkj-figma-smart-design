@@ -8,18 +8,20 @@ export const PROJECT_SECTIONS = [
   { key: 'info', label: '信息', segment: null },
   { key: 'points', label: '点位', segment: 'point-map' },
   { key: 'quotes', label: '报价', segment: 'quotes' },
+  { key: 'proposal', label: '方案', segment: 'proposal' },
   { key: 'contract', label: '合同', segment: 'contract' },
   { key: 'archive', label: '归档', segment: 'archive' },
 ] as const
 export type ProjectSectionKey = (typeof PROJECT_SECTIONS)[number]['key']
 
 /**
- * 项目顶栏展示的 3 个高频核心板块（点位 → 报价 → 项目信息）。
- * 合同、归档与售后等低频历史路由仍完整保留直达访问能力，不在顶部主导航平铺。
+ * 项目顶栏展示的 4 步核心闭环导航（点位 · 报价 · 方案 · 项目信息）。
+ * 历史归档路由平滑重定向至 `/proposal`；合同与售后等低频路由保留直达兼容。
  */
 export const PROJECT_NAV_SECTIONS = [
   { key: 'points', label: '点位', segment: 'point-map' },
   { key: 'quotes', label: '报价', segment: 'quotes' },
+  { key: 'proposal', label: '方案', segment: 'proposal' },
   { key: 'info', label: '项目信息', segment: null },
 ] as const
 

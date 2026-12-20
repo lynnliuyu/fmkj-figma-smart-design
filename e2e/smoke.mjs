@@ -976,45 +976,40 @@ async function main() {
     }
   }
 
-  // ── 归档页的交付方案弹窗：几何与本地化 ──────────────────
-  // 2026-11-14 用户报「归档页面显示有问题 / 更换方案的弹窗显示有问题」，
-  // 三个缺陷都只在**看截图**时才暴露，页面不报错、文字也存在：
-  //   1. 弹窗传了 padding={0}，标题被 endContent 的 -8px 补偿顶到弹窗外面；
-  //   2. 色板放进了 Button 的 16×16 `icon` 插槽，溢出压住「栖序雅致」；
-  //   3. 没套 InternationalizationProvider，日期控件是英文占位符。
-  // 前两条靠几何断言，第三条直接读 placeholder。
-  if (PID && (!only.length || only.some((o) => '归档弹窗'.includes(o) || 'archive'.includes(o)))) {
+  // ── 方案页（原归档重定向）与分享轻弹窗：风格圆点 + 几何与本地化（#783） ──
+  // Issue #783 已移除旧「交付方案模板」大弹窗，改为顶部 1 行免费风格圆点 + 「分享给业主」轻弹窗；
+  // 此处同时验证 /projects/[id]/archive -> /projects/[id]/proposal 平滑重定向、风格圆点渲染、
+  // 分享弹窗标题在框内且日期/时间占位符完整中文化。
+  if (
+    PID &&
+    (!only.length || only.some((o) => '归档弹窗方案页'.includes(o) || /archive|proposal/i.test(o)))
+  ) {
     const problems = []
-    const dlg = { page: '归档弹窗', name: '归档弹窗', path: `/projects/${PID}/archive`, problems }
+    const dlg = {
+      page: '方案页弹窗',
+      name: '方案页弹窗',
+      path: `/projects/${PID}/archive`,
+      problems,
+    }
     await desktopPage
       .goto(`${BASE}/projects/${PID}/archive`, { waitUntil: 'load', timeout: 15000 })
       .catch(() => {})
-    await sleep(2500)
-
-    const trigger = desktopPage.locator('[aria-label*="交付方案模板"]').first()
-    if (!(await trigger.count())) {
-      problems.push('找不到「交付方案模板」按钮')
-    } else {
-      // 触发按钮：文字不能被色板盖住
-      const overlap = await trigger.evaluate((el) => {
-        const swatch = el.querySelector('.size-3')?.parentElement
-        if (!swatch) return null
-        // 只认**叶子**文字节点：外层包裹 span 也含中文，拿它会算出假重叠
-        const label = [...el.querySelectorAll('span')].find(
-          (s) => /[一-龥]/.test(s.textContent || '') && !s.contains(swatch),
-        )
-        if (!label) return null
-        const a = label.getBoundingClientRect()
-        const b = swatch.getBoundingClientRect()
-        // 正常是色板在左、文字在右，留一个 gap；文字左边跑到色板右边之内就是被压住了
-        return Math.round(a.left - b.right)
+    await desktopPage
+      .waitForURL((u) => u.pathname === `/projects/${PID}/proposal`, { timeout: 10000 })
+      .catch(() => {
+        problems.push(`访问 /archive 未平滑重定向到 /proposal（当前 ${desktopPage.url()}）`)
       })
-      if (overlap !== null && overlap < 0) {
-        problems.push(`色板盖住了按钮文字（重叠 ${-overlap}px）`)
-      }
+    await sleep(1200)
 
-      await trigger.click()
-      await sleep(1500)
+    const styleDots = await desktopPage.locator('[data-slot="proposal-style-dots"] button').count()
+    if (styleDots < 3) problems.push(`方案页顶部免费风格圆点不足（实际 ${styleDots} 个）`)
+
+    const shareTrigger = desktopPage.getByRole('button', { name: '分享给业主' }).first()
+    if (!(await shareTrigger.count())) {
+      problems.push('找不到「分享给业主」按钮')
+    } else {
+      await shareTrigger.click()
+      await sleep(800)
       const geo = await desktopPage.evaluate(() => {
         const d = document.querySelector('dialog[open]')
         if (!d) return { found: false }
@@ -1030,9 +1025,9 @@ async function main() {
         }
       })
       if (!geo.found) {
-        problems.push('弹窗没有打开')
+        problems.push('「分享给业主」轻弹窗没有打开')
       } else if (!geo.title) {
-        problems.push('弹窗缺少标题')
+        problems.push('「分享给业主」轻弹窗缺少标题')
       } else {
         const [dl, dt, dr] = geo.dialog
         const [tl, tt, tr] = geo.title
@@ -1042,7 +1037,6 @@ async function main() {
           )
         }
       }
-      // 英文占位符只在中文产品里算缺陷
       const english = (geo.placeholders || []).filter((p) => /Select a (date|time)/i.test(p))
       if (english.length) problems.push(`组件文案没有本地化：${english.join('、')}`)
       await desktopPage.keyboard.press('Escape').catch(() => {})
@@ -1050,10 +1044,10 @@ async function main() {
     }
 
     if (problems.length) {
-      console.log(`  ❌ 归档弹窗       ${problems.length} 个问题`)
-      for (const p of problems) fail('归档弹窗', '断言', p)
+      console.log(`  ❌ 方案页弹窗     ${problems.length} 个问题`)
+      for (const p of problems) fail('方案页弹窗', '断言', p)
     } else {
-      console.log(`  ✅ 归档弹窗       标题在框内 · 无重叠 · 文案已中文化`)
+      console.log(`  ✅ 方案页弹窗     /archive→/proposal · 风格圆点 · 分享弹窗几何与中文化`)
     }
     results.push(dlg)
   }

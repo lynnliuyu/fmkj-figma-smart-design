@@ -1,6 +1,7 @@
 import { DocCheckbox, DocSectionHeading, docTable } from '@/documents/parts'
 import { deviceTypeOf } from '@/lib/device-types'
 import { acceptanceChecks } from '@/lib/project-docs'
+import { appendReturnTo } from '@/lib/safe-return-to'
 import { cn } from '@/lib/utils'
 import { roomScenes } from '@/plugins/proposal/deck/model'
 
@@ -32,7 +33,7 @@ export default async function SceneHandoverPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ style?: string }>
+  searchParams: Promise<{ style?: string; from?: string }>
 }) {
   const { id } = await params
   const sp = await searchParams
@@ -60,8 +61,11 @@ export default async function SceneHandoverPage({
   return (
     <ProjectArticlePrintShell
       projectId={id}
+      from={sp.from}
       exportName={`${projectName}-场景与账号交付移交单`}
-      groups={styleSwitchGroup(setup, (styleId) => `${base}?style=${styleId}`)}
+      groups={styleSwitchGroup(setup, (styleId) =>
+        appendReturnTo(`${base}?style=${styleId}`, sp.from),
+      )}
       style={style}
       company={company}
       headerMeta={date}

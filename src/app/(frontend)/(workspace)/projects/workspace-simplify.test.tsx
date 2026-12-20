@@ -32,6 +32,10 @@ vi.mock('./actions', () => ({
   saveQuickProjectInfo: (...args: unknown[]) => actionMocks.saveQuickProjectInfo(...args),
 }))
 
+vi.mock('./[id]/archive/actions', () => ({
+  setProjectArchived: vi.fn(async () => ({ ok: true as const })),
+}))
+
 vi.mock('./[id]/project-share-dialog', () => ({
   ProjectShareDialog: ({ projectName }: { projectName: string }) => (
     <button type="button" data-testid="mock-share-btn">
@@ -115,9 +119,11 @@ describe('Issue #465 工作区精简与秒建点位图', () => {
     )
     expect(isUnnamedDraftProject({ name: '未命名项目 12月11日', community: '万科城' })).toBe(false)
 
-    expect(PROJECT_NAV_SECTIONS.map((s) => s.label)).toEqual(['点位', '报价', '项目信息'])
+    expect(PROJECT_NAV_SECTIONS.map((s) => s.label)).toEqual(['点位', '报价', '方案', '项目信息'])
+    expect(PROJECT_SECTIONS.map((s) => s.key)).toContain('proposal')
     expect(PROJECT_SECTIONS.map((s) => s.key)).toContain('contract')
     expect(PROJECT_SECTIONS.map((s) => s.key)).toContain('archive')
+    expect(sectionHref('p-9', 'proposal')).toBe('/projects/p-9/proposal')
     expect(sectionHref('p-9', 'contract')).toBe('/projects/p-9/contract')
     expect(sectionHref('p-9', 'archive')).toBe('/projects/p-9/archive')
   })
@@ -334,7 +340,7 @@ describe('Issue #465 工作区精简与秒建点位图', () => {
     await expect(runLeaveGuard('/projects')).resolves.toBe(true)
   })
 
-  it('ProjectHeader 仅渲染 3 项核心导航（点位/报价/项目信息）并保留分享；ProjectOverview 移除现场勘测 Beta 与交付进度大卡', async () => {
+  it('ProjectHeader 渲染 4 项核心导航（点位/报价/方案/项目信息）并保留分享；ProjectOverview 移除现场勘测 Beta 与交付进度大卡', async () => {
     await act(async () => {
       root.render(
         <WorkspaceChromeProvider>
@@ -365,7 +371,7 @@ describe('Issue #465 工作区精简与秒建点位图', () => {
     const navLinks = [...container.querySelectorAll('nav[aria-label="项目板块"] a')].map((a) =>
       a.textContent?.trim(),
     )
-    expect(navLinks).toEqual(['点位', '报价', '项目信息'])
+    expect(navLinks).toEqual(['点位', '报价', '方案', '项目信息'])
     expect(container.querySelector('[data-testid="mock-share-btn"]')).toBeTruthy()
     expect(container.textContent).not.toContain('现场勘测')
     expect(container.textContent).not.toContain('交付进度')

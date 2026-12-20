@@ -3,21 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import {
-  ChevronDown,
-  ChevronLeft,
-  FileDown,
-  ImageDown,
-  Lock,
-  Printer,
-  SlidersHorizontal,
-} from 'lucide-react'
+import { ChevronDown, FileDown, ImageDown, Lock, Printer, SlidersHorizontal } from 'lucide-react'
 
 import { Button } from '@astryxdesign/core/Button'
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu'
 import { Popover } from '@astryxdesign/core/Popover'
 import { useToast } from '@astryxdesign/core/Toast'
+import { ContextualBackLink } from '@/components/contextual-back-link'
 import { useDesktopBridge } from '@/components/desktop-chrome'
 import {
   PdfExportResultDialog,
@@ -356,14 +349,10 @@ export function PrintToolbar({
         )}
       >
         {isMpView ? null : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-ml-2 shrink-0 text-muted-foreground"
-            href={back.href}
-            as={Link}
-            icon={<ChevronLeft />}
-            label={back.label}
+          <ContextualBackLink
+            from={searchParams.get('from')}
+            fallbackHref={back.href}
+            fallbackLabel={back.label}
           />
         )}
 

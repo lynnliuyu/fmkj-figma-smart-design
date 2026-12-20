@@ -5,6 +5,7 @@ import { PrintToolbar } from '@/components/print-toolbar'
 import { Button } from '@astryxdesign/core/Button'
 import { DocEmpty } from '@/documents/parts'
 import { isPointScope, loadProjectDocs, POINT_SCOPES, type PointScope } from '@/lib/project-docs'
+import { appendReturnTo, resolveContextualBack } from '@/lib/safe-return-to'
 import { constructionDeckPages } from '@/plugins/proposal/construction-deck'
 import {
   customizeTheme,
@@ -50,6 +51,7 @@ export default async function ProposalPage({
     scope?: string
     quoteId?: string
     embed?: string
+    from?: string
   }>
 }) {
   const { id } = await params
@@ -74,7 +76,6 @@ export default async function ProposalPage({
     getPluginFlags(docs.owner?.id ?? user.id),
     templatesP,
   ])
-  if (!flags.proposal) notFound()
   if (!templates.length) {
     return (
       <section className="mx-auto my-12 flex max-w-xl flex-col items-center gap-4 rounded-xl border border-dashed bg-background px-6 py-12 text-center">
@@ -85,8 +86,8 @@ export default async function ProposalPage({
         <Button
           variant="secondary"
           size="sm"
-          href={`/projects/${id}/archive`}
-          label="返回项目归档"
+          href={`/projects/${id}/proposal`}
+          label="返回方案页"
         />
       </section>
     )
@@ -138,8 +139,13 @@ export default async function ProposalPage({
           ? ''
           : activeQuoteId
     if (nextQuoteId) q.set('quoteId', nextQuoteId)
-    return `${base}?${q.toString()}`
+    return appendReturnTo(`${base}?${q.toString()}`, sp.from)
   }
+  const resolvedBack = resolveContextualBack({
+    from: sp.from,
+    fallbackHref: `/projects/${id}/proposal`,
+    fallbackLabel: '返回方案页',
+  })
   const empty =
     docs.points.length === 0 ? (
       <DocEmpty projectId={id}>点位图里还没有点位。布置好设备后，这里会生成整套方案。</DocEmpty>
@@ -163,7 +169,7 @@ export default async function ProposalPage({
       <A4LandscapeStyle />
       {gallery ? (
         <PrintToolbar
-          back={{ href: `/projects/${id}/archive`, label: '返回归档' }}
+          back={resolvedBack}
           exportName={`${docs.project.name}-${tpl.label}${scope === 'all' ? '' : '-' + POINT_SCOPES.find((x) => x.value === scope)!.label}`}
           wide={deck}
           picker={

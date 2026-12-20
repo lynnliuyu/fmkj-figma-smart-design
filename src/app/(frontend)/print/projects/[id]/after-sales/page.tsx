@@ -9,6 +9,7 @@ import {
   WARRANTY_STATUS_LABEL,
 } from '@/lib/after-sales'
 import { loadAfterSales, snapshotFromDocs } from '@/lib/services/after-sales-service'
+import { appendReturnTo } from '@/lib/safe-return-to'
 import { cn } from '@/lib/utils'
 
 import {
@@ -38,7 +39,7 @@ export default async function AfterSalesPrintPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ style?: string; backup?: string }>
+  searchParams: Promise<{ style?: string; backup?: string; from?: string }>
 }) {
   const { id } = await params
   const sp = await searchParams
@@ -84,12 +85,14 @@ export default async function AfterSalesPrintPage({
   return (
     <ProjectArticlePrintShell
       projectId={id}
+      from={sp.from}
       back={{ href: `/projects/${id}/after-sales`, label: '返回售后维保' }}
       exportName={`${projectName}-售后维保卡`}
-      groups={styleSwitchGroup(
-        setup,
-        (styleId) =>
+      groups={styleSwitchGroup(setup, (styleId) =>
+        appendReturnTo(
           `${base}?${new URLSearchParams({ style: styleId, ...(sp.backup ? { backup: sp.backup } : {}) }).toString()}`,
+          sp.from,
+        ),
       )}
       style={style}
       company={company}

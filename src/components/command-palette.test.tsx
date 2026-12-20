@@ -125,7 +125,7 @@ describe('CommandPalette (⌘K)', () => {
     expect(document.body.querySelector('input[placeholder*="搜索"]')).toBeNull()
   })
 
-  it('可从命令面板直接跳转到项目并开关 AI 副驾', async () => {
+  it('可从命令面板直接跳转到项目并开关 AI 助手，且不再展示过时「模板中心」', async () => {
     await act(async () => {
       root.render(
         <WorkspaceChromeProvider>
@@ -149,9 +149,11 @@ describe('CommandPalette (⌘K)', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true }))
     })
     const aiItem = Array.from(document.body.querySelectorAll('[cmdk-item]')).find((el) =>
-      el.textContent?.includes('打开 AI 副驾'),
+      el.textContent?.includes('打开 AI 助手'),
     ) as HTMLElement | undefined
     expect(aiItem).toBeDefined()
+    expect(document.body.textContent).not.toContain('模板中心')
+    expect(document.body.textContent).not.toContain('AI 副驾')
 
     await act(async () => {
       aiItem!.click()

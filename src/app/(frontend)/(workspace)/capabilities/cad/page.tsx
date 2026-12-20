@@ -1,3 +1,4 @@
+import { ContextualBackLink } from '@/components/contextual-back-link'
 import { PageHeader } from '@/components/page-header'
 import { CadEditor, type CadProjectOption } from '@/components/cad/cad-editor'
 import { appAuth } from '@/lib/app-auth'
@@ -12,7 +13,7 @@ export const metadata = { title: pageTitle('CAD 编辑（预览）') }
 export default async function CadEditorPage({
   searchParams,
 }: {
-  searchParams: Promise<{ project?: string }>
+  searchParams: Promise<{ project?: string; from?: string }>
 }) {
   const user = await appAuth.getCurrentUser()
   if (!user) return redirectToLogin()
@@ -64,6 +65,14 @@ export default async function CadEditorPage({
 
   return (
     <section className="mx-auto flex w-full max-w-6xl flex-col gap-5">
+      <div>
+        <ContextualBackLink
+          from={sp.from}
+          fallbackHref={
+            initialProjectId ? `/projects/${initialProjectId}/proposal` : '/capabilities/tools'
+          }
+        />
+      </div>
       <PageHeader
         title="CAD 编辑（预览）"
         description="在浏览器里打开本地 DXF 或直接加载项目 8 图层施工 CAD 图纸（支持 AutoCAD 2010+ / 浩辰 2020+），查看图层、编辑几何并保存可编辑副本。"
