@@ -262,7 +262,6 @@ export function CasaSerraHome({
         engine.current?.setTheme(themeFromSolarHour(hour), {
           solarHour: hour,
           weather: weatherId,
-          translucentMode: true,
         })
       }
       if (solarThrottleTimerRef.current !== undefined) {
@@ -363,7 +362,6 @@ export function CasaSerraHome({
     engine.current?.setTheme(activeTheme, {
       solarHour,
       weather: weather.id,
-      translucentMode: true,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, weather])

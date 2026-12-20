@@ -16,6 +16,7 @@ import { areaTypeLabel, inferAreaType, isAreaType, type AreaType } from './area-
 import { BUILTIN_DEMO_SHEETS } from './builtin-demo-sheets'
 import { coverageOverrides } from './device-coverage'
 import { categoryOfType, deviceTypeOf, isDeviceType, pointCodePrefix } from './device-types'
+import { isNonPointKind } from './point-filter'
 import {
   BLANK_SHEET_FILE_ID,
   BLANK_SHEET_URL,
@@ -111,6 +112,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
 export const isPointElement = (el: SceneEl) =>
   el.type === 'image' &&
+  !isNonPointKind(el.customData?.kind) &&
   (isDeviceType(el.customData?.deviceType) ||
     (typeof el.customData?.productId === 'string' && !!el.customData.productId))
 

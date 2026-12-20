@@ -460,4 +460,81 @@ describe('owner-planner-server r3 原子事务与规范点位保护 (#793)', () 
     expect(mockState.quote).not.toBeNull()
     expect(res.data.state.quoteId).toBe('q-new')
   })
+
+  it('(g) swap 同步非主图纸同类点位并保留 appState.ownerPlannerModules 与非点位 kind 过滤保护', async () => {
+    const sh1 = buildSheetElements({
+      index: 0,
+      name: '1F',
+      fileId: 'sh-1f',
+      sheetId: 's-1',
+      width: 1000,
+      height: 680,
+    })
+    const sh2 = buildSheetElements({
+      index: 1,
+      name: '2F',
+      fileId: 'sh-2f',
+      sheetId: 's-2',
+      width: 1000,
+      height: 680,
+    })
+    const [pt2, lbl2] = buildPointElements({
+      deviceType: 'spotlight',
+      cx: 1500,
+      cy: 200,
+      code: 'L9',
+      productId: 'prod-spot',
+    })
+    const badSheetEl: SceneEl = {
+      ...sh1[0]!,
+      customData: { ...(sh1[0]!.customData ?? {}), deviceType: 'spotlight' },
+    }
+    expect(isPointElement(badSheetEl)).toBe(false)
+
+    mockState.project = {
+      ...mockState.project,
+      pointMap: compactScene(
+        [badSheetEl, ...sh1.slice(1), ...sh2, { ...pt2, id: 'pt-2f-spot' }, lbl2],
+        {
+          'sh-1f': { id: 'sh-1f', dataURL: '/blank-sheet.svg', mimeType: 'image/svg+xml' },
+          'sh-2f': { id: 'sh-2f', dataURL: '/blank-sheet.svg', mimeType: 'image/svg+xml' },
+          [markerFileId('spotlight')]: markerFile('spotlight'),
+        },
+        { ownerPlannerModules: { ...DEFAULT_PLANNER_MODULES, ecosystem: 'aqara' } },
+      ),
+    }
+    mockState.catalog = [
+      ...makeCatalog(),
+      {
+        id: 'prod-spot-2',
+        name: 'Aqara 射灯 T2',
+        shortName: '射灯 T2',
+        sku: 'AQ-SP-T2',
+        deviceType: 'spotlight',
+        price: 229,
+        unit: '盏',
+        status: 'active',
+        brand: { id: 'b2', name: 'Aqara' },
+        image: null,
+        hasJdLink: true,
+        hasTaobaoUrl: false,
+        hasTaobao: false,
+      } as CatalogProduct,
+    ]
+    const swapRes = await persistProjectPlannerUpdate(TEST_USER, 'proj-1', {
+      swap: { deviceType: 'spotlight', productId: 'prod-spot-2' },
+    })
+    expect(swapRes.ok).toBe(true)
+    const saved = mockState.project?.pointMap as {
+      elements: SceneEl[]
+      appState?: { ownerPlannerModules?: { ecosystem?: string } }
+    }
+    expect(saved.elements.find((e) => e.id === 'pt-2f-spot')?.customData?.productId).toBe(
+      'prod-spot-2',
+    )
+    expect(saved.appState?.ownerPlannerModules?.ecosystem).toBe('aqara')
+    expect((mockState.project?.defaultProducts as Record<string, string>).spotlight).toBe(
+      'prod-spot-2',
+    )
+  })
 })

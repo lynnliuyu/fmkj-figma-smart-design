@@ -46,7 +46,7 @@ export type Twin3dIframeHandle = {
   setWifiCoverage: (visible: boolean) => void
   setTheme: (
     theme: Twin3dStudioTheme,
-    opts?: { solarHour?: number; weather?: Twin3dWeatherType; translucentMode?: boolean },
+    opts?: { solarHour?: number; weather?: Twin3dWeatherType },
   ) => void
   sendCommands: (commands: Twin3dDeviceCommand[]) => void
   setTelemetryOverride: (telemetry: Twin3dTelemetryOverride) => void

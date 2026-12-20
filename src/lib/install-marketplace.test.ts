@@ -589,19 +589,68 @@ describe('Issue #787 · L3 隐私隔离、集合权限、IDOR 防护与撮合闭
   })
 
   it('r2 安全收口：自由文本脱敏、owner 禁重开 closed 单、InstallBids 唯一索引、CSRF 与 API 不遮蔽 Payload 原生路径', async () => {
-    // 1. 自由文本脱敏（手机号 / 门牌 / 微信），不误伤正常户型描述
+    // 1. 自由文本脱敏（手机号 / 邮箱 / 门牌 / 微信），不误伤正常户型描述（含「4室2厅」「3室1厅2卫」）
     const redacted = redactSensitiveFreeText(
-      '主卧室 三室两厅，联系 138-0013-8999 或微信: wx_test_12345，地址 12栋 3单元 502室 / A2幢 / 三单元',
+      '主卧室 三室两厅 4室2厅 3室1厅2卫，联系 138-0013-8999 或邮箱 test.owner@example.com 或微信: wx_test_12345，地址 5栋3单元 1804室 / 12栋 502室 / A2幢 / 三单元',
     )
     expect(redacted).toContain('主卧室')
     expect(redacted).toContain('三室两厅')
+    expect(redacted).toContain('4室2厅')
+    expect(redacted).toContain('3室1厅2卫')
     expect(redacted).not.toContain('138-0013-8999')
+    expect(redacted).not.toContain('test.owner@example.com')
     expect(redacted).not.toContain('wx_test_12345')
-    expect(redacted).not.toContain('12栋')
+    expect(redacted).not.toContain('5栋')
     expect(redacted).not.toContain('3单元')
+    expect(redacted).not.toContain('1804室')
+    expect(redacted).not.toContain('12栋')
     expect(redacted).not.toContain('502室')
     expect(redacted).not.toContain('A2幢')
     expect(redacted).not.toContain('三单元')
+
+    // 1b. 同一服务商并发重复应标（Postgres 23505 / Drizzle cause.code = 23505）返回 409 而非 500
+    mem.partners.set('partner-race', {
+      id: 'partner-race',
+      user: userApproved.id,
+      companyOrName: '竞速测试服务商',
+      cityList: ['上海'],
+      ecosystems: ['mijia'],
+      approvalStatus: 'approved',
+    })
+    mem.orders.set('ord-race', {
+      id: 'ord-race',
+      owner: userOwner.id,
+      project: 'proj-owner',
+      status: 'open',
+      procurementMode: 'self_buy',
+      installCategories: ['switches'],
+      warrantyPeriod: '1y',
+      city: '上海',
+      district: '静安',
+      budgetYuan: 2000,
+      contactName: '林业主',
+      contactPhone: CANARY.contactPhone,
+      contactWechat: null,
+    })
+    const origCreate = mockPayload.create
+    try {
+      const dupErr = Object.assign(new Error('Failed query'), {
+        cause: { code: '23505', message: 'duplicate key value violates unique constraint' },
+      })
+      mockPayload.create = vi.fn(async (args: any) => {
+        if (args.collection === 'install-bids') throw dupErr
+        return origCreate(args)
+      })
+      const raceRes = await submitInstallBidForPartner(userApproved, 'ord-race', {
+        proposedPriceYuan: 2600,
+      })
+      expect(raceRes.ok).toBe(false)
+      if (!raceRes.ok) expect(raceRes.status).toBe(409)
+    } finally {
+      mockPayload.create = origCreate
+      mem.partners.delete('partner-race')
+      mem.orders.delete('ord-race')
+    }
 
     // 2. 业主不能把已关闭的订单重新改回 open
     mem.orders.set('ord-closed', {

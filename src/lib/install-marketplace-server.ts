@@ -871,10 +871,20 @@ export async function submitInstallBidForPartner(
     return { ok: true, status: 201, data: projectPartnerBid(asRec(created)) }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    const cause = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined
+    const errObj =
+      err && typeof err === 'object' ? (err as { code?: unknown; cause?: unknown }) : null
+    const code = errObj?.code
+    const causeCode =
+      errObj?.cause && typeof errObj.cause === 'object'
+        ? (errObj.cause as { code?: unknown }).code
+        : undefined
+    const causeMsg = errObj?.cause instanceof Error ? errObj.cause.message : ''
     if (
-      cause === '23505' ||
-      /duplicate key|unique constraint|already exists|install_bids_order_partner/i.test(msg)
+      code === '23505' ||
+      causeCode === '23505' ||
+      /duplicate key|unique constraint|already exists|install_bids_order_partner/i.test(
+        `${msg} ${causeMsg}`,
+      )
     ) {
       return { ok: false, status: 409, error: '你已对该需求单提交过应标，请刷新页面后修改意向' }
     }

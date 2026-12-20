@@ -80,73 +80,35 @@ export function MaskedPlanPreview({
             strokeDasharray={`${strokeW * 4} ${strokeW * 3}`}
           />
 
-          {/* 房间几何轮廓与标签 */}
+          {/* 房间几何轮廓 */}
           {areas.map((area) => {
-            const cx = area.x + area.width / 2
-            const cy = area.y + area.height / 2
             if (area.poly && area.poly.length >= 3) {
               const d = area.poly.map(([px, py]) => `${px},${py}`).join(' ')
               return (
-                <g key={area.id}>
-                  <polygon
-                    points={d}
-                    fill="currentColor"
-                    fillOpacity={0.04}
-                    stroke="currentColor"
-                    strokeOpacity={0.28}
-                    strokeWidth={strokeW * 1.15}
-                  />
-                  <text
-                    x={cx}
-                    y={cy}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fontSize={labelFont}
-                    fill="currentColor"
-                    fillOpacity={0.55}
-                    stroke="#FFFFFF"
-                    strokeOpacity={0.9}
-                    strokeWidth={strokeW * 2.2}
-                    strokeLinejoin="round"
-                    paintOrder="stroke"
-                    className="select-none"
-                  >
-                    {area.name}
-                  </text>
-                </g>
-              )
-            }
-            return (
-              <g key={area.id}>
-                <rect
-                  x={area.x}
-                  y={area.y}
-                  width={area.width}
-                  height={area.height}
+                <polygon
+                  key={area.id}
+                  points={d}
                   fill="currentColor"
                   fillOpacity={0.04}
                   stroke="currentColor"
                   strokeOpacity={0.28}
                   strokeWidth={strokeW * 1.15}
                 />
-                <text
-                  x={cx}
-                  y={cy}
-                  textAnchor="middle"
-                  dominantBaseline="central"
-                  fontSize={labelFont}
-                  fill="currentColor"
-                  fillOpacity={0.55}
-                  stroke="#FFFFFF"
-                  strokeOpacity={0.9}
-                  strokeWidth={strokeW * 2.2}
-                  strokeLinejoin="round"
-                  paintOrder="stroke"
-                  className="select-none"
-                >
-                  {area.name}
-                </text>
-              </g>
+              )
+            }
+            return (
+              <rect
+                key={area.id}
+                x={area.x}
+                y={area.y}
+                width={area.width}
+                height={area.height}
+                fill="currentColor"
+                fillOpacity={0.04}
+                stroke="currentColor"
+                strokeOpacity={0.28}
+                strokeWidth={strokeW * 1.15}
+              />
             )
           })}
 
@@ -187,6 +149,34 @@ export function MaskedPlanPreview({
               </g>
             )
           })}
+
+          {/* 房间标注最后绘制，避免被门窗墙线或点位图标遮挡 */}
+          <g data-layer="room-labels">
+            {areas.map((area) => {
+              const cx = area.x + area.width / 2
+              const cy = area.y + area.height / 2
+              return (
+                <text
+                  key={`label-${area.id}`}
+                  x={cx}
+                  y={cy}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fontSize={labelFont}
+                  fill="currentColor"
+                  fillOpacity={0.68}
+                  stroke="#FFFFFF"
+                  strokeOpacity={0.94}
+                  strokeWidth={strokeW * 2.4}
+                  strokeLinejoin="round"
+                  paintOrder="stroke"
+                  className="select-none"
+                >
+                  {area.name}
+                </text>
+              )
+            })}
+          </g>
         </svg>
       </div>
 
