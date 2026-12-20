@@ -407,6 +407,19 @@ function applyCategoryMaterialTheme(
     }, false);
   };
 
+  if (asset.id === 'shower_enclosure') {
+    const frameDark = materials.get('windowFrame');
+    const stoneCurb = materials.get('stoneCounter');
+    const brushedMetal = materials.get('sanitaryMetal');
+    const preserved = new Set<THREE.Material>([frameDark, stoneCurb, brushedMetal, glassMat]);
+    walkMeshes((obj, cur) => {
+      if (cur.name.startsWith('Bath_') || preserved.has(cur)) return;
+      obj.material = accentSrc.has(cur) ? frameDark : stoneCurb;
+      obj.castShadow = true; obj.receiveShadow = true;
+    }, false);
+    return group;
+  }
+
   if (SANITARY_ASSET_IDS.has(asset.id)) applyDevicePair(materials.get('sanitaryCeramic'), materials.get('sanitaryMetal'), true);
   else if (asset.id === 'fridge_double') applyDevicePair(materials.get('fridgeBody'), materials.get('fridgeTrim'), true);
   else if (asset.id === 'washer_dryer') applyDevicePair(materials.get('applianceMist'), materials.get('applianceGunmetal'), true);

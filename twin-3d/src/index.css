@@ -131,6 +131,39 @@ html, body, #root { margin: 0; padding: 0; width: 100%; height: 100%; overflow: 
 .callout-sub { color: var(--muted-text); font-variant-numeric: tabular-nums; }
 .callout-mep { border-color: rgba(56, 189, 248, 0.65); }
 .callout-mep .callout-sub { color: #38bdf8; font-weight: 600; }
+.callout-mep-cluster {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 4.5px 10px;
+  gap: 6px;
+  color: rgba(244, 248, 255, 0.96);
+  background: rgba(11, 20, 34, 0.84);
+  border-color: rgba(56, 189, 248, 0.56);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(186, 230, 253, 0.16);
+  font-family: inherit;
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.callout-mep-cluster:hover {
+  background: rgba(14, 32, 54, 0.94);
+  border-color: rgba(125, 211, 252, 0.88);
+  box-shadow: 0 8px 22px rgba(2, 132, 199, 0.28);
+}
+.callout-mep-cluster .callout-sub {
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.mep-cluster-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.9);
+  flex-shrink: 0;
+}
 .callout-selected { border-color: #38bdf8; box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25); }
 
 .glass-card, .glass-pill {

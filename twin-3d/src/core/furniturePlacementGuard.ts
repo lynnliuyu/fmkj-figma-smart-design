@@ -29,7 +29,48 @@ const SMALL_BEDROOM_AREA_MM2 = 10_000_000;
 const NARROW_BEDROOM_SPAN_MM = 2600;
 const MASTER_KING_MIN_SPAN_MM = 2800;
 const ROOM_EDGE_PAD_MM = 20;
+const BATH_FIXTURE_CLEARANCE_MM = 160;
 const CARDINAL_ANGLES = [0, 90, 180, 270] as const;
+
+const BATH_VANITY_IDS = new Set(['double_vanity', 'bathroom_vanity']);
+const COMPACT_BATH_FIXTURE_IDS = new Set(['double_vanity', 'bathroom_vanity', 'toilet_standard', 'shower_enclosure', 'bathtub']);
+
+/**
+ * Fixtures designed to nest physically inside one another (e.g. a wall-mounted
+ * shower_set inside its glass shower_enclosure) must never evict each other.
+ */
+function isAllowedNestedPair(a: string, b: string): boolean {
+  return (a === 'shower_enclosure' && b === 'shower_set') || (a === 'shower_set' && b === 'shower_enclosure');
+}
+
+function requiredClearancePadMm(assetA: string, assetB: string): number {
+  if (
+    (assetA === 'shower_enclosure' && BATH_VANITY_IDS.has(assetB)) ||
+    (assetB === 'shower_enclosure' && BATH_VANITY_IDS.has(assetA))
+  ) {
+    return BATH_FIXTURE_CLEARANCE_MM;
+  }
+  return 0;
+}
+
+/**
+ * double_vanity.glb (H=1850mm) already includes dual backlit oval mirrors.
+ * Suppress any redundant wall mirror_cabinet stacked directly behind/overlapping
+ * a double_vanity in the same room so the oval mirrors are never occluded.
+ */
+function isRedundantMirrorCabinetBehindDoubleVanity(item: ResolvedItem, allItems: readonly ResolvedItem[]): boolean {
+  if (item.asset.id !== 'mirror_cabinet') return false;
+  const itemRot = item.rotationRad;
+  return allItems.some((other) => {
+    if (other.asset.id !== 'double_vanity' || other.spec.id === item.spec.id) return false;
+    if (item.spec.roomId && other.spec.roomId && item.spec.roomId !== other.spec.roomId) return false;
+    const facingDot = Math.cos(itemRot - other.rotationRad);
+    if (facingDot < 0.7) return false;
+    const dx = item.worldCenterMm.x - other.worldCenterMm.x;
+    const dz = item.worldCenterMm.z - other.worldCenterMm.z;
+    return Math.hypot(dx, dz) <= Math.max(650, other.size.width * 0.45);
+  });
+}
 
 interface OpeningSegment2D { isDoor: boolean; start: Vec2Mm; end: Vec2Mm; }
 interface PlacedRect2D { id: string; assetId: string; cx: number; cy: number; halfX: number; halfY: number; }
@@ -216,9 +257,9 @@ function clampRectToRoom(
   return best;
 }
 
-function rectOverlapArea(cx: number, cy: number, halfX: number, halfY: number, other: PlacedRect2D): number {
-  const ox = Math.min(cx + halfX, other.cx + other.halfX) - Math.max(cx - halfX, other.cx - other.halfX);
-  const oy = Math.min(cy + halfY, other.cy + other.halfY) - Math.max(cy - halfY, other.cy - other.halfY);
+function rectOverlapArea(cx: number, cy: number, halfX: number, halfY: number, other: PlacedRect2D, padMm = 0): number {
+  const ox = Math.min(cx + halfX + padMm, other.cx + other.halfX) - Math.max(cx - halfX - padMm, other.cx - other.halfX);
+  const oy = Math.min(cy + halfY + padMm, other.cy + other.halfY) - Math.max(cy - halfY - padMm, other.cy - other.halfY);
   return ox > 0 && oy > 0 ? ox * oy : 0;
 }
 
@@ -231,7 +272,7 @@ function itemGuardPriority(assetId: string): number {
 
 function scoreCandidatePose(
   cx: number, cy: number, width: number, depth: number, rotDeg: 0 | 90 | 180 | 270,
-  roomPoly: readonly Vec2Mm[], roomOpenings: readonly OpeningSegment2D[], siblingRects: readonly PlacedRect2D[], wallBacked: boolean
+  roomPoly: readonly Vec2Mm[], roomOpenings: readonly OpeningSegment2D[], siblingRects: readonly PlacedRect2D[], wallBacked: boolean, assetId: string
 ): number {
   const rad = THREE.MathUtils.degToRad(rotDeg);
   const sinR = Math.sin(rad), cosR = Math.cos(rad);
@@ -261,8 +302,14 @@ function scoreCandidatePose(
   }
 
   for (const sib of siblingRects) {
-    const overlap = rectOverlapArea(cx, cy, ext.halfX, ext.halfY, sib);
-    if (overlap > 1000) score -= 480 + Math.min(1200, overlap / 600);
+    if (isAllowedNestedPair(assetId, sib.assetId)) continue;
+    const rawOverlap = rectOverlapArea(cx, cy, ext.halfX, ext.halfY, sib);
+    if (rawOverlap > 1000) score -= 480 + Math.min(1200, rawOverlap / 600);
+    const pad = requiredClearancePadMm(assetId, sib.assetId);
+    if (pad > 0) {
+      const paddedOverlap = rectOverlapArea(cx, cy, ext.halfX, ext.halfY, sib, pad * 0.5);
+      if (paddedOverlap > 1000) score -= 340 + Math.min(800, paddedOverlap / 800);
+    }
   }
   return score;
 }
@@ -272,14 +319,15 @@ export function enforceIndoorFurnitureSafetyNet(
 ): ResolvedItem[] {
   if (HANDCRAFTED_DEMO_PLAN_IDS.has(plan.meta.id) || plan.rooms.length === 0 || resolvedItems.length === 0) return resolvedItems;
 
+  const filteredItems = resolvedItems.filter((item) => !isRedundantMirrorCabinetBehindDoubleVanity(item, resolvedItems));
   const isEeveeProject = plan.meta.id.startsWith('eevee_');
   const roomMap = new Map(plan.rooms.map((r) => [r.id, r]));
   const openingSegs = buildOpeningSegments(plan.walls, plan.openings, standards);
   const placedByRoom = new Map<string, PlacedRect2D[]>();
   const allRoomBounds = polyBounds(plan.rooms.flatMap((r) => r.polygon));
 
-  const indices = resolvedItems.map((_, idx) => idx).sort((a, b) => itemGuardPriority(resolvedItems[a].asset.id) - itemGuardPriority(resolvedItems[b].asset.id));
-  const output = [...resolvedItems];
+  const indices = filteredItems.map((_, idx) => idx).sort((a, b) => itemGuardPriority(filteredItems[a].asset.id) - itemGuardPriority(filteredItems[b].asset.id));
+  const output = [...filteredItems];
 
   for (const idx of indices) {
     const item = output[idx];
@@ -336,7 +384,12 @@ export function enforceIndoorFurnitureSafetyNet(
     const isCeilingMounted = item.asset.mountType === 'ceiling';
     const siblings = isCeilingMounted ? [] : (placedByRoom.get(room.id) ?? []);
     const curExt = axisExtents(nextSize.width, nextSize.depth, origRotDeg);
-    const hasSiblingCollision = !isCeilingMounted && siblings.some((s) => rectOverlapArea(initialCx, initialCy, curExt.halfX, curExt.halfY, s) > 25_000);
+    const hasSiblingCollision = !isCeilingMounted && siblings.some((s) => {
+      if (isAllowedNestedPair(item.asset.id, s.assetId)) return false;
+      const pad = requiredClearancePadMm(item.asset.id, s.assetId);
+      const minOverlapArea = pad > 0 ? 4_000 : COMPACT_BATH_FIXTURE_IDS.has(item.asset.id) && COMPACT_BATH_FIXTURE_IDS.has(s.assetId) ? 2_000 : 25_000;
+      return rectOverlapArea(initialCx, initialCy, curExt.halfX, curExt.halfY, s, pad * 0.5) > minOverlapArea;
+    });
     const alreadyValid = !hasSiblingCollision && isObbStrictlyInsideRoomAndWalls(initialCx, initialCy, nextSize.width, nextSize.depth, origRotDeg, room.polygon, plan.walls, standards);
 
     let finalCx = initialCx, finalCy = initialCy, finalRotDeg = origRotDeg, finalW = nextSize.width, finalD = nextSize.depth;
@@ -353,12 +406,16 @@ export function enforceIndoorFurnitureSafetyNet(
       if (hasSiblingCollision) {
         const probeExt = axisExtents(nextSize.width, nextSize.depth, origCardinal);
         for (const sib of siblings) {
-          if (rectOverlapArea(initialCx, initialCy, probeExt.halfX, probeExt.halfY, sib) <= 25_000) continue;
+          if (isAllowedNestedPair(item.asset.id, sib.assetId)) continue;
+          const pad = requiredClearancePadMm(item.asset.id, sib.assetId);
+          const minOverlapArea = pad > 0 ? 4_000 : COMPACT_BATH_FIXTURE_IDS.has(item.asset.id) && COMPACT_BATH_FIXTURE_IDS.has(sib.assetId) ? 2_000 : 25_000;
+          if (rectOverlapArea(initialCx, initialCy, probeExt.halfX, probeExt.halfY, sib, pad * 0.5) <= minOverlapArea) continue;
+          const sep = Math.max(30, pad);
           seedCenters.push(
-            [sib.cx - sib.halfX - probeExt.halfX - 30, initialCy],
-            [sib.cx + sib.halfX + probeExt.halfX + 30, initialCy],
-            [initialCx, sib.cy - sib.halfY - probeExt.halfY - 30],
-            [initialCx, sib.cy + sib.halfY + probeExt.halfY + 30]
+            [sib.cx - sib.halfX - probeExt.halfX - sep, initialCy],
+            [sib.cx + sib.halfX + probeExt.halfX + sep, initialCy],
+            [initialCx, sib.cy - sib.halfY - probeExt.halfY - sep],
+            [initialCx, sib.cy + sib.halfY + probeExt.halfY + sep]
           );
         }
       }
@@ -369,7 +426,7 @@ export function enforceIndoorFurnitureSafetyNet(
           const clamped = clampRectToRoom(seedX, seedY, nextSize.width, nextSize.depth, rotDeg, room.polygon, plan.walls, standards, minW, minD);
           const shrinkPenalty = ((nextSize.width - clamped.width) / Math.max(1, nextSize.width) + (nextSize.depth - clamped.depth) / Math.max(1, nextSize.depth)) * 950;
           const total = (clamped.valid ? 10_000 : 0)
-            + scoreCandidatePose(clamped.cx, clamped.cy, clamped.width, clamped.depth, rotDeg, room.polygon, roomOpenings, siblings, wallBacked)
+            + scoreCandidatePose(clamped.cx, clamped.cy, clamped.width, clamped.depth, rotDeg, room.polygon, roomOpenings, siblings, wallBacked, item.asset.id)
             - shrinkPenalty - Math.hypot(clamped.cx - initialCx, clamped.cy - initialCy) * 0.32 - (rotDeg === origCardinal ? 0 : 90);
           if (!best || total > best.score) best = { ...clamped, rotDeg, score: total };
         }
