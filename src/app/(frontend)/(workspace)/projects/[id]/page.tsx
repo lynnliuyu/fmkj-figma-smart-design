@@ -38,6 +38,8 @@ export default async function ProjectInfoPage({ params }: { params: Promise<{ id
     finalQuoteId: relId(project.finalQuote),
     contract,
     contractQuoteId: relId(contract?.quote),
+    catalog: visuals.catalogProducts,
+    defaultProducts: visuals.defaultProducts,
     share: visuals.share,
   })
 
@@ -64,6 +66,7 @@ export default async function ProjectInfoPage({ params }: { params: Promise<{ id
     budget: project.budget ?? null,
     notes: project.notes ?? null,
     needSummary: project.needSummary ?? null,
+    proposalTemplate: project.proposalTemplate ?? null,
     updated: fmtLongDate(project.updatedAt),
     stage,
   }

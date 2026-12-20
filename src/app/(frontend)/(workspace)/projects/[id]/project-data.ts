@@ -17,7 +17,11 @@ import {
   type Twin3dQuoteSource,
 } from '@/lib/twin3d-payload'
 
-import { buildShareOverviewState, type OverviewQuoteItemInput } from './overview-summary'
+import {
+  buildShareOverviewState,
+  type OverviewCatalogProductInput,
+  type OverviewQuoteItemInput,
+} from './overview-summary'
 
 /**
  * 项目板块共用的数据读取。用 React cache 去重：同一次请求里布局和页面只查一次。
@@ -161,7 +165,7 @@ export const getProjectOverviewVisuals = cache(async (id: string) => {
     getProjectDeals(id),
   ])
 
-  const [visualDoc, quoteItemDocs, shareDoc] = await Promise.all([
+  const [visualDoc, quoteItemDocs, shareDoc, catalog] = await Promise.all([
     payload
       .findByID({
         collection: 'projects',
@@ -216,6 +220,7 @@ export const getProjectOverviewVisuals = cache(async (id: string) => {
         } as never,
       })
       .catch(() => null),
+    getCatalog().catch(() => []),
   ])
 
   const quoteItemsById = new Map<string, readonly OverviewQuoteItemInput[]>()
@@ -228,6 +233,18 @@ export const getProjectOverviewVisuals = cache(async (id: string) => {
   const twin3d = (visualDoc as { twin3d?: unknown } | null)?.twin3d ?? null
   const defaultProducts =
     (visualDoc as { defaultProducts?: unknown } | null)?.defaultProducts ?? null
+
+  // 仅向总览外引线传递脱敏商品展示字段（绝不透出成本、底价、市场价或采购外链）
+  const catalogProducts: OverviewCatalogProductInput[] = catalog.map((p) => ({
+    id: p.id,
+    name: p.name,
+    shortName: p.shortName ?? null,
+    sku: p.sku ?? null,
+    deviceType: p.deviceType ?? null,
+    status: p.status ?? 'active',
+    brandName: p.brand?.name ?? null,
+    imageUrl: p.image?.url ?? null,
+  }))
 
   const twinPayloadsBySheetId: Record<string, EeveeProjectTwinPayload> = {}
   if (twin3d) {
@@ -254,7 +271,6 @@ export const getProjectOverviewVisuals = cache(async (id: string) => {
           : []
 
     if (targetSheetIds.length > 0) {
-      const catalog = await getCatalog().catch(() => [])
       const products = catalog.map((p) => ({
         id: p.id,
         name: p.name,
@@ -310,6 +326,8 @@ export const getProjectOverviewVisuals = cache(async (id: string) => {
   return {
     pointMap,
     twin3d,
+    defaultProducts,
+    catalogProducts,
     twinPayloadsBySheetId,
     quoteItemsById,
     share: buildShareOverviewState(shareConfig),

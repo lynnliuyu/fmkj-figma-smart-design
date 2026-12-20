@@ -107,6 +107,7 @@ export function PlanFigure({
   showAreas = false,
   effects = false,
   dim = 0.55,
+  highlightedPointIds = null,
   className,
 }: {
   sheetUrl: string | null
@@ -121,6 +122,8 @@ export function PlanFigure({
   /** 仅按设备类型叠加范围波纹与灯光氛围，不影响点位、选型或金额。 */
   effects?: boolean
   dim?: number
+  /** 高亮指定点位集合（用于项目总览外引线双向联动脉冲高亮；非空时其余点位柔和淡退） */
+  highlightedPointIds?: ReadonlySet<string> | null
   className?: string
 }) {
   const hasExplicitDims =
@@ -187,6 +190,7 @@ export function PlanFigure({
   const displayEffects = effects
     ? buildPointDisplayEffects(effectInputs, (MARKER.size * W * scaleFactor) / sw)
     : []
+  const hasHighlightFilter = Boolean(highlightedPointIds && highlightedPointIds.size > 0)
   return (
     <div
       className={cn('relative overflow-hidden bg-white', className)}
@@ -278,71 +282,123 @@ export function PlanFigure({
             outerR,
             innerR,
             clipId,
-          }) => (
-            <g key={p.id}>
-              {isStrip ? (
-                <LightStripSvgGroup
-                  pts={resolveNormStripPoints(
-                    { rx: p.rx!, ry: p.ry!, angle: p.angle, stripPath: p.stripPath },
-                    W,
-                    H,
-                  )}
-                  widthScale={stripWidthScale}
-                  lengthMm={p.stripPath ? (p.stripLengthMm ?? null) : null}
-                />
-              ) : isProd ? (
-                <g data-plan-product-node="true">
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={outerR + strokeW * 0.55}
-                    fill="#ffffff"
-                    fillOpacity={0.92}
+          }) => {
+            const isHighlighted = hasHighlightFilter && highlightedPointIds!.has(p.id)
+            const pulseBaseR = Math.max(outerR + 8, 28)
+            const pulsePeakR = pulseBaseR * 1.95
+            return (
+              <g
+                key={p.id}
+                opacity={hasHighlightFilter ? (isHighlighted ? 1 : 0.26) : undefined}
+                data-plan-highlighted={isHighlighted ? 'true' : undefined}
+              >
+                {isHighlighted ? (
+                  <g className="pointer-events-none" aria-hidden="true">
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={pulseBaseR}
+                      fill={color}
+                      fillOpacity={0.18}
+                      stroke={color}
+                      strokeWidth={Math.max(4, strokeW)}
+                    >
+                      <animate
+                        attributeName="r"
+                        values={`${pulseBaseR};${pulsePeakR}`}
+                        dur="1.25s"
+                        repeatCount="indefinite"
+                      />
+                      <animate
+                        attributeName="opacity"
+                        values="0.85;0"
+                        dur="1.25s"
+                        repeatCount="indefinite"
+                      />
+                    </circle>
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={pulseBaseR * 0.92}
+                      fill="none"
+                      stroke="#ffffff"
+                      strokeWidth={Math.max(6, strokeW * 1.5)}
+                      strokeOpacity={0.95}
+                    />
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={pulseBaseR * 0.92}
+                      fill="none"
+                      stroke={color}
+                      strokeWidth={Math.max(3.5, strokeW)}
+                    />
+                  </g>
+                ) : null}
+                {isStrip ? (
+                  <LightStripSvgGroup
+                    pts={resolveNormStripPoints(
+                      { rx: p.rx!, ry: p.ry!, angle: p.angle, stripPath: p.stripPath },
+                      W,
+                      H,
+                    )}
+                    widthScale={stripWidthScale}
+                    lengthMm={p.stripPath ? (p.stripLengthMm ?? null) : null}
                   />
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={outerR}
-                    fill="#ffffff"
-                    stroke={color}
-                    strokeWidth={strokeW}
-                  />
+                ) : isProd ? (
+                  <g data-plan-product-node="true">
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={outerR + strokeW * 0.55}
+                      fill="#ffffff"
+                      fillOpacity={0.92}
+                    />
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={outerR}
+                      fill="#ffffff"
+                      stroke={color}
+                      strokeWidth={strokeW}
+                    />
+                    <image
+                      href={p.image!}
+                      x={cx - innerR}
+                      y={cy - innerR}
+                      width={innerR * 2}
+                      height={innerR * 2}
+                      preserveAspectRatio="xMidYMid meet"
+                      clipPath={`url(#${clipId})`}
+                    />
+                  </g>
+                ) : (
                   <image
-                    href={p.image!}
-                    x={cx - innerR}
-                    y={cy - innerR}
-                    width={innerR * 2}
-                    height={innerR * 2}
-                    preserveAspectRatio="xMidYMid meet"
-                    clipPath={`url(#${clipId})`}
+                    href={marker}
+                    x={cx - itemS / 2}
+                    y={cy - itemS / 2}
+                    width={itemS}
+                    height={itemS}
                   />
-                </g>
-              ) : (
-                <image
-                  href={marker}
-                  x={cx - itemS / 2}
-                  y={cy - itemS / 2}
-                  width={itemS}
-                  height={itemS}
-                />
-              )}
-              {showCodes && label ? (
-                <text
-                  x={cx}
-                  y={cy + itemS / 2 + 24}
-                  textAnchor="middle"
-                  fontSize={22}
-                  fontWeight={700}
-                  fill={color}
-                  stroke="#fff"
-                  strokeWidth={6}
-                  paintOrder="stroke"
-                >
-                  {label}
-                </text>
-              ) : null}
-            </g>
-          ),
+                )}
+                {showCodes && label ? (
+                  <text
+                    x={cx}
+                    y={cy + itemS / 2 + 24}
+                    textAnchor="middle"
+                    fontSize={22}
+                    fontWeight={700}
+                    fill={color}
+                    stroke="#fff"
+                    strokeWidth={6}
+                    paintOrder="stroke"
+                  >
+                    {label}
+                  </text>
+                ) : null}
+              </g>
+            )
+          },
         )}
       </svg>
     </div>
