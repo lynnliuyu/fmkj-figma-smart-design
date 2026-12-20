@@ -341,4 +341,74 @@ describe('owner-planner-server r3 原子事务与规范点位保护 (#793)', () 
     const savedMap = mockState.project?.pointMap as { elements: SceneEl[] }
     expect(savedMap.elements.some((el) => el.id === 'ai-legacy-spot-1')).toBe(true)
   })
+
+  it('(e) swap 与仅切换生态同步更新点位 customData.productId（无匹配商品时清除残留 ID，与报价 100% 同源）', async () => {
+    mockState.catalog = [
+      ...makeCatalog(),
+      {
+        id: 'prod-spot-aq',
+        name: 'Aqara 晶钻射灯 Pro',
+        shortName: 'Aqara 射灯',
+        sku: 'AQ-SP-PRO',
+        deviceType: 'spotlight',
+        price: 260,
+        unit: '盏',
+        status: 'active',
+        brand: { id: 'b2', name: 'Aqara' },
+        image: null,
+        hasJdLink: true,
+        hasTaobaoUrl: false,
+        hasTaobao: false,
+      } as CatalogProduct,
+    ]
+    const baseMap = makeLegacyImageProject()
+    const [dlPt, dlLbl] = buildPointElements({
+      deviceType: 'downlight',
+      cx: 420,
+      cy: 220,
+      code: 'L2',
+      productId: 'stale-old-dl-id',
+    })
+    mockState.project = {
+      ...mockState.project,
+      pointMap: compactScene(
+        [
+          ...baseMap.elements,
+          { ...dlPt, id: 'ai-legacy-dl-1' },
+          { ...dlLbl, id: 'ai-legacy-dl-lbl-1' },
+        ],
+        {
+          ...baseMap.files,
+          [markerFileId('downlight')]: markerFile('downlight'),
+        },
+      ),
+    }
+
+    // 1. 仅切换生态 mijia -> aqara：射灯切为 prod-spot-aq；筒灯无在售商品，清除残留 stale-old-dl-id
+    const ecoRes = await persistProjectPlannerUpdate(TEST_USER, 'proj-1', {
+      modules: { ...DEFAULT_PLANNER_MODULES, ecosystem: 'aqara' },
+    })
+    expect(ecoRes.ok).toBe(true)
+    const afterEcoMap = mockState.project?.pointMap as { elements: SceneEl[] }
+    const ecoSpot = afterEcoMap.elements.find((el) => el.id === 'ai-legacy-spot-1')
+    const ecoDl = afterEcoMap.elements.find((el) => el.id === 'ai-legacy-dl-1')
+    expect(ecoSpot?.customData?.productId).toBe('prod-spot-aq')
+    expect(ecoDl?.customData?.productId).toBeUndefined()
+    const ecoQuoteItems = mockState.quote?.items as Array<Record<string, unknown>>
+    expect(ecoQuoteItems.find((r) => r.deviceType === 'spotlight')?.product).toBe('prod-spot-aq')
+
+    // 2. swap 更换射灯为 prod-spot：点位 customData.productId 立即同步更新为 prod-spot，不触发 409
+    const swapRes = await persistProjectPlannerUpdate(TEST_USER, 'proj-1', {
+      swap: { deviceType: 'spotlight', productId: 'prod-spot' },
+    })
+    expect(swapRes.ok).toBe(true)
+    const afterSwapMap = mockState.project?.pointMap as { elements: SceneEl[] }
+    const swapSpotEls = afterSwapMap.elements.filter(
+      (el) => isPointElement(el) && el.customData?.deviceType === 'spotlight',
+    )
+    expect(swapSpotEls.length).toBeGreaterThan(0)
+    expect(swapSpotEls.every((el) => el.customData?.productId === 'prod-spot')).toBe(true)
+    const swapQuoteItems = mockState.quote?.items as Array<Record<string, unknown>>
+    expect(swapQuoteItems.find((r) => r.deviceType === 'spotlight')?.product).toBe('prod-spot')
+  })
 })

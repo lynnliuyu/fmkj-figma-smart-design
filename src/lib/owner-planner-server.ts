@@ -23,6 +23,7 @@ import { parseDefaults, type ProjectDefaults } from '@/lib/point-map-items'
 import {
   buildPointElements,
   compactScene,
+  isPointElement,
   markerFile,
   normalizeScene,
   sceneAreas,
@@ -678,6 +679,46 @@ async function persistProjectPlannerUpdateUnlocked(
       frame.height,
       frame.rooms,
     )
+    const ecosystemChanged = Boolean(
+      nextModulesInput && nextModulesInput.ecosystem !== prevModules.ecosystem,
+    )
+    if (swapReq || ecosystemChanged) {
+      const resolvedByType = new Map<string, string | null>()
+      if (ecosystemChanged) {
+        const previewQuote = computeModularQuote(finalPoints, catalog, defaults, modules)
+        for (const line of previewQuote.lines) {
+          resolvedByType.set(line.deviceType, line.productId)
+        }
+      }
+      if (swapReq) {
+        resolvedByType.set(swapReq.deviceType, swapReq.productId)
+      }
+
+      nextElements = scene.elements.map((el) => {
+        if (!isPointElement(el)) return el
+        const dt = typeof el.customData?.deviceType === 'string' ? el.customData.deviceType : ''
+        if (!dt) return el
+        if (swapReq && dt === swapReq.deviceType) {
+          return {
+            ...el,
+            customData: { ...(el.customData ?? {}), productId: swapReq.productId },
+          }
+        }
+        if (ecosystemChanged && (PLANNER_MANAGED_DEVICE_TYPES.has(dt) || resolvedByType.has(dt))) {
+          const nextProductId = resolvedByType.has(dt)
+            ? (resolvedByType.get(dt) ?? null)
+            : (defaults[dt] ?? null)
+          const nextCustomData: Record<string, unknown> = { ...(el.customData ?? {}) }
+          if (nextProductId) {
+            nextCustomData.productId = nextProductId
+          } else {
+            delete nextCustomData.productId
+          }
+          return { ...el, customData: nextCustomData }
+        }
+        return el
+      })
+    }
   }
 
   const nextPointMap = compactScene(nextElements, nextFiles, nextAppState)
