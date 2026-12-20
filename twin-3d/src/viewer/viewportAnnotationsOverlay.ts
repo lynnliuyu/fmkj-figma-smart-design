@@ -58,38 +58,50 @@ export interface AnnotationsOverlayController {
   clear: () => void;
 }
 
-interface MeasuredHudInsets {
+export interface MeasuredHudInsets {
   top: number;
   bottom: number;
   right: number;
 }
 
-function measureLiveHudInsets(viewportW: number, viewportH: number): MeasuredHudInsets {
+interface QueryableHudDoc {
+  querySelector: <T extends Element = HTMLElement>(selector: string) => T | null;
+}
+
+export function measureLiveHudInsets(
+  viewportW: number,
+  viewportH: number,
+  doc: QueryableHudDoc | null = typeof document !== 'undefined' ? document : null
+): MeasuredHudInsets {
   let top = 64;
   let bottom = 66;
   let right = 24;
-  if (typeof document === 'undefined') return { top, bottom, right };
+  if (!doc) return { top, bottom, right };
 
-  const topBar = document.querySelector<HTMLElement>('.top-minimal-bar');
+  const topBar = doc.querySelector<HTMLElement>('.top-minimal-bar');
   if (topBar) {
     const r = topBar.getBoundingClientRect();
     if (r.height > 4 && r.bottom > 0) {
-      top = Math.max(top, Math.ceil(r.bottom) + 12);
+      if (!topBar.classList.contains('is-design-embed') && r.top < viewportH * 0.45) {
+        top = Math.max(top, Math.ceil(r.bottom) + 12);
+      } else {
+        bottom = Math.max(bottom, Math.ceil(viewportH - r.top) + 12);
+      }
     }
   }
-  const bottomDock = document.querySelector<HTMLElement>('.cinema-preset-bar, .cinema-dock, .view-preset-dock');
+  const bottomDock = doc.querySelector<HTMLElement>('.cinema-camera-dock, .cinema-preset-bar, .cinema-dock, .view-preset-dock');
   if (bottomDock) {
     const r = bottomDock.getBoundingClientRect();
     if (r.height > 4 && r.top < viewportH) {
       bottom = Math.max(bottom, Math.ceil(viewportH - r.top) + 12);
     }
   }
-  const phoneFrame = document.querySelector<HTMLElement>('.sh-iphone-frame');
+  const phoneFrame = doc.querySelector<HTMLElement>('.sh-iphone-frame');
   if (phoneFrame) {
     const r = phoneFrame.getBoundingClientRect();
     if (r.width > 120 && r.left > 0 && r.left < viewportW) {
-      const style = window.getComputedStyle(phoneFrame);
-      if (style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0.1) {
+      const style = typeof window !== 'undefined' ? window.getComputedStyle(phoneFrame) : null;
+      if (!style || (style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0.1)) {
         right = Math.max(right, Math.ceil(viewportW - r.left) + 14);
       }
     }
@@ -181,7 +193,7 @@ export function createAnnotationsOverlayController(): AnnotationsOverlayControll
       showAnn === fastShowAnn && mepHi === fastMepHi &&
       selId === fastSelId && hoveredItemId === fastHoverId && activeRoomId === fastActiveRoom &&
       curSmart === fastSmart && curCompiled === fastCompiled &&
-      lastOverlayCacheKey.endsWith(insetSig)
+      lastOverlayCacheKey.endsWith(`|${insetSig}`)
     ) return;
 
     fastW = w; fastH = h; fastCx = qCx; fastCy = qCy; fastCz = qCz;

@@ -22,6 +22,7 @@ import {
   type LayoutCandidateTag,
   type MepPointProjection,
 } from '../src/viewer/annotationLayout';
+import { measureLiveHudInsets } from '../src/viewer/viewportAnnotationsOverlay';
 
 const COMPILE_CTX = { getAsset: getAssetDefinition, getPreset: getZonePreset };
 
@@ -97,6 +98,66 @@ describe('Issue #781 (方案 B) · 悬浮标签防压字智能聚合 + 硬装质
     // CJK width estimation accurately reflects wide horizontal callout pills
     const widePill = estimateTagBoxPx({ kind: 'mep', title: '多功能房 86 面板全屋 Wi-Fi AP', subtitle: 'H=1150mm' });
     expect(widePill.width).toBeGreaterThan(200);
+  });
+
+  it('?embed=design 沉底 .top-minimal-bar.is-design-embed 与 .cinema-camera-dock 仅计入底部安全边距，不把顶栏安全线撑爆', () => {
+    const mockEl = (classes: string[], rect: { top: number; bottom: number; left: number; width: number; height: number }) => ({
+      classList: { contains: (cls: string) => classes.includes(cls) },
+      getBoundingClientRect: () => rect,
+    });
+
+    // 1. ?embed=design: .top-minimal-bar.is-design-embed sits at viewport bottom (top=846, bottom=882) alongside .cinema-camera-dock (top=816, bottom=850)
+    const designEmbedDoc = {
+      querySelector: <T extends Element = HTMLElement>(selector: string): T | null => {
+        if (selector === '.top-minimal-bar') {
+          return mockEl(['top-minimal-bar', 'is-design-embed'], { top: 846, bottom: 882, left: 20, width: 1200, height: 36 }) as unknown as T;
+        }
+        if (selector.includes('.cinema-camera-dock')) {
+          return mockEl(['cinema-camera-dock'], { top: 816, bottom: 850, left: 520, width: 400, height: 34 }) as unknown as T;
+        }
+        return null;
+      },
+    };
+    const designInsets = measureLiveHudInsets(1440, 900, designEmbedDoc);
+    expect(designInsets.top).toBeLessThan(100);
+    expect(designInsets.top).toBe(64);
+    // Clears both .top-minimal-bar.is-design-embed (900-846+12=66) and .cinema-camera-dock (900-816+12=96)
+    expect(designInsets.bottom).toBe(96);
+
+    const safeBounds = computeAnnotationSafeBounds({
+      viewportW: 1440,
+      viewportH: 900,
+      topSafeInsetPx: designInsets.top,
+      bottomSafeInsetPx: designInsets.bottom,
+      rightSafeInsetPx: designInsets.right,
+    });
+    expect(safeBounds.minY).toBe(64);
+    expect(safeBounds.maxY).toBe(804);
+
+    const tags: LayoutCandidateTag[] = [
+      { id: 'room_bed2', kind: 'rooftop', roomId: 'bedroom_2', title: '次卧', tempText: '25.4°', priority: 5, anchorX: 520, anchorY: 180, labelX: 520, labelY: 180 },
+      { id: 'room_living', kind: 'rooftop', roomId: 'living', title: '客厅', tempText: '24.4°', priority: 5, anchorX: 780, anchorY: 460, labelX: 780, labelY: 460 },
+      { id: 'room_multi', kind: 'rooftop', roomId: 'multi', title: '多功能房', tempText: '25.4°', priority: 5, anchorX: 760, anchorY: 820, labelX: 760, labelY: 820 },
+    ];
+    const placed = solveAnnotationCollisions(tags, safeBounds);
+    expect(placed.every((p) => !p.dotOnly)).toBe(true);
+    for (const p of placed) {
+      const box = boxOfPlaced(p);
+      expect(box.top).toBeGreaterThanOrEqual(safeBounds.minY - 0.5);
+      expect(box.bottom).toBeLessThanOrEqual(safeBounds.maxY + 0.5);
+    }
+
+    // 2. Standalone HUD: .top-minimal-bar anchored at top (top=16, bottom=96) still contributes to top safe inset (108px)
+    const standaloneDoc = {
+      querySelector: <T extends Element = HTMLElement>(selector: string): T | null => {
+        if (selector === '.top-minimal-bar') {
+          return mockEl(['top-minimal-bar'], { top: 16, bottom: 96, left: 20, width: 1400, height: 80 }) as unknown as T;
+        }
+        return null;
+      },
+    };
+    const standaloneInsets = measureLiveHudInsets(1440, 900, standaloneDoc);
+    expect(standaloneInsets.top).toBe(108);
   });
 
   it('厨房橱柜材质升级为哑光漆面物理材质、台面与湿区瓷砖解耦、淋浴房升级哑黑铝框+高透反射钢化玻璃', () => {
