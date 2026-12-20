@@ -645,7 +645,7 @@ describe('Twin3dWorkspace 交互与 30 积分规则', () => {
     dom.click(middayOpt)
     expect(setThemeMock).toHaveBeenCalledWith(
       'sunny',
-      expect.objectContaining({ solarHour: 11.2, weather: 'clear', translucentMode: true }),
+      expect.objectContaining({ solarHour: 11.2, weather: 'clear' }),
     )
     expect(dom.q('.t3d-stage')?.getAttribute('data-dark-stage')).toBe('false')
 
@@ -654,7 +654,7 @@ describe('Twin3dWorkspace 交互与 30 积分规则', () => {
     expect(weatherBtn.getAttribute('data-weather')).toBe('cloudy')
     expect(setThemeMock).toHaveBeenCalledWith(
       'sunny',
-      expect.objectContaining({ weather: 'cloudy', translucentMode: true }),
+      expect.objectContaining({ weather: 'cloudy' }),
     )
 
     // 3. 右侧「全屋 智控」展开后右侧入口自动隐让；双向同步收起后恢复显示

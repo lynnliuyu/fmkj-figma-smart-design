@@ -18,6 +18,10 @@ export const NON_POINT_KINDS: ReadonlySet<string> = new Set([
   'label',
 ])
 
+export function isNonPointKind(kind: unknown): boolean {
+  return typeof kind === 'string' && NON_POINT_KINDS.has(kind)
+}
+
 export type RawPointElement = {
   id?: unknown
   type?: unknown
@@ -48,7 +52,7 @@ export function iterateValidPointElements(pointMap: unknown): ValidPointElementE
     const el = raw as RawPointElement
     if (el.isDeleted) continue
     if (typeof el.type === 'string' && el.type && el.type !== 'image') continue
-    if (typeof el.customData?.kind === 'string' && NON_POINT_KINDS.has(el.customData.kind)) {
+    if (isNonPointKind(el.customData?.kind)) {
       continue
     }
     if (!isPointData(el.customData)) continue

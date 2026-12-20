@@ -264,18 +264,21 @@ const cleanMultiline = (v: unknown, maxLen: number): string =>
     : ''
 
 const MOBILE_PHONE_RE = /(?<!\d)1[3-9]\d(?:[\s-]?\d{4}){2}(?!\d)/g
+const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g
 const ADDRESS_UNIT_RE =
-  /(?:[A-Za-z]?\d+[A-Za-z]?(?:栋|幢|号楼|单元|室)|[一二三四五六七八九十]{1,3}(?:栋|幢|号楼|单元))/g
-const WECHAT_HANDLE_RE = /(?:微信号?|vx|wx|wechat)\s*[:：\-=是为]?\s*[a-zA-Z][a-zA-Z0-9_-]{4,24}/gi
+  /(?:(?:[A-Za-z]+\d*|\d+[A-Za-z]?|[一二三四五六七八九十]{1,3})(?:栋|幢|座|号楼|单元)|(?<![A-Za-z0-9])(?:[A-Za-z]+\d+[A-Za-z]?|\d{2,}[A-Za-z]?|[1-9][A-Za-z])室|[1-9]室(?!\s*[1-9]\d?\s*厅))/g
+const WECHAT_HANDLE_RE =
+  /(?:(?:微信号?|vx|wx|wechat)\s*[:：\-=是为]?\s*[a-zA-Z][a-zA-Z0-9_-]{4,24}|\b(?:wxid_|wx_|vx_)[a-zA-Z0-9_-]{3,})/gi
 
 /**
- * 脱敏自由文本中的手机号、精确门牌单元号与常见微信号写法，
- * 避免业主或服务商在公开描述、备注或几何标签中误填导致绕单或隐私泄露。
+ * 脱敏自由文本中的手机号、邮箱、精确门牌单元号与常见微信号写法，
+ * 同时保留「4室2厅」「3室1厅2卫」等正常户型描述，避免误吞业务语义或泄露隐私。
  */
 export function redactSensitiveFreeText(input: string): string {
   if (!input) return ''
   return input
     .replace(MOBILE_PHONE_RE, '[手机号已隐藏]')
+    .replace(EMAIL_RE, '[邮箱已隐藏]')
     .replace(WECHAT_HANDLE_RE, '[微信号已隐藏]')
     .replace(ADDRESS_UNIT_RE, '[门牌已隐藏]')
 }

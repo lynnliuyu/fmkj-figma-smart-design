@@ -150,4 +150,21 @@ describe('owner-planner 共享纯函数模块化引擎 (#790)', () => {
     expect(subsNoCam).not.toContain('sensor')
     expect(subsNoCam).not.toContain('wifi')
   })
+
+  it('性能基准：模块切换与换品报价重算单次平均耗时 < 50ms', () => {
+    const start = performance.now()
+    const iterations = 200
+    for (let i = 0; i < iterations; i++) {
+      const m = {
+        ...DEFAULT_PLANNER_MODULES,
+        lightingMode: i % 2 === 0 ? ('no_main_light' as const) : ('main_light' as const),
+        securityCamera: i % 3 !== 0,
+        wholeHomeWifi: i % 4 !== 0,
+      }
+      const pts = buildModularPlanPoints(SAMPLE_FLOORPLAN_ROOMS, m)
+      computeModularQuote(pts, TEST_CATALOG, i % 2 === 0 ? { spotlight: 'cat-spot-pro' } : {}, m)
+    }
+    const avgMs = (performance.now() - start) / iterations
+    expect(avgMs).toBeLessThan(50)
+  })
 })

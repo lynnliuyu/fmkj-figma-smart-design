@@ -106,7 +106,6 @@ export function useTwin3dFramelessState(
         hostRef.current?.setTheme(themeFromSolarHour(hour), {
           solarHour: hour,
           weather: weatherId,
-          translucentMode: true,
         })
       }
       if (solarThrottleTimerRef.current !== undefined) {
@@ -160,7 +159,6 @@ export function useTwin3dFramelessState(
     hostRef.current?.setTheme?.(themeFromSolarHour(curHour), {
       solarHour: curHour,
       weather: curWeather.id,
-      translucentMode: true,
     })
   }, [hostRef])
 

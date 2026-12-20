@@ -552,7 +552,6 @@ export type Twin3dInboundMessage =
       theme: Twin3dStudioTheme
       solarHour?: number
       weather?: Twin3dWeatherType
-      translucentMode?: boolean
     }
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION

@@ -8,7 +8,6 @@ import {
   Box,
   CheckCircle2,
   Coins,
-  Download,
   FileSpreadsheet,
   Laptop,
   Layers,
@@ -221,7 +220,7 @@ export function ExpressResultView({
             data-slot="express-cta-export"
             icon={<FileSpreadsheet />}
             onClick={() => setDesktopDialogAction('export')}
-            label="导出正式方案与合同"
+            label="导出方案与报价"
           />
         </div>
       </div>
@@ -372,16 +371,20 @@ export function ExpressResultView({
 
         {viewTab === '2d' ? (
           <div id="express-panel-2d">
-            <ExpressPlanViewer
-              projectName={snapshot.projectName}
-              imageUrl={
-                snapshot.floorplan.standardizedImageUrl || snapshot.floorplan.previewImageUrl
-              }
-              isStandardized={snapshot.floorplan.isStandardized}
-              areas={snapshot.floorplan.areas}
-              points={snapshot.floorplan.points}
-              countsBySubsystem={snapshot.floorplan.countsBySubsystem}
-            />
+            {plannerState ? (
+              <ExpressPlannerPanel initialState={plannerState} initialCatalog={plannerCatalog} />
+            ) : (
+              <ExpressPlanViewer
+                projectName={snapshot.projectName}
+                imageUrl={
+                  snapshot.floorplan.standardizedImageUrl || snapshot.floorplan.previewImageUrl
+                }
+                isStandardized={snapshot.floorplan.isStandardized}
+                areas={snapshot.floorplan.areas}
+                points={snapshot.floorplan.points}
+                countsBySubsystem={snapshot.floorplan.countsBySubsystem}
+              />
+            )}
           </div>
         ) : (
           <div id="express-panel-3d" className="space-y-3">
@@ -447,12 +450,9 @@ export function ExpressResultView({
         )}
       </section>
 
-      {/* 身份定制报价单 */}
-      <ExpressQuotePanel quote={snapshot.quote} onOpenDesktopPro={setDesktopDialogAction} />
-
-      {/* Step 2–3 · 真实数据库持久化模块化切换 + 2D 点位图 + 报价与换品 (#790) */}
-      {plannerState ? (
-        <ExpressPlannerPanel initialState={plannerState} initialCatalog={plannerCatalog} />
+      {/* 旧只读报价区仅在无规划台真库状态时兜底展示，避免与 ExpressPlannerPanel 重复 */}
+      {!plannerState ? (
+        <ExpressQuotePanel quote={snapshot.quote} onOpenDesktopPro={setDesktopDialogAction} />
       ) : null}
 
       {/* Step 4 & Step 5 · 温和 ¥20 顾问把关 + 一键匹配安装调试服务商 (#790) */}
@@ -482,7 +482,7 @@ export function ExpressResultView({
         <Button
           size="sm"
           variant="primary"
-          href={`/projects/${encodeURIComponent(snapshot.projectId)}/install-order`}
+          href={`/projects/${encodeURIComponent(snapshot.projectId)}/install-order?from=${encodeURIComponent(`/express/${snapshot.projectId}`)}`}
           endContent={<ArrowRight className="size-3.5" />}
           label="按此方案匹配服务商"
         />
@@ -531,29 +531,20 @@ export function ExpressResultView({
                   </div>
 
                   <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
-                    {desktopAllowed ? (
+                    <Button
+                      className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+                      href={`/projects/${snapshot.projectId}`}
+                      icon={<ArrowRight />}
+                      label={desktopAllowed ? '直接进入工作台打开' : '在网页工作台打开'}
+                    />
+                    {!desktopAllowed ? (
                       <Button
-                        className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
-                        href={`/projects/${snapshot.projectId}`}
-                        icon={<ArrowRight />}
-                        label="直接在当前桌面端工作台打开"
+                        variant="secondary"
+                        icon={<Laptop />}
+                        onClick={() => setDesktopDialogAction(null)}
+                        label="稍后再说"
                       />
-                    ) : (
-                      <>
-                        <Button
-                          variant="secondary"
-                          icon={<Laptop />}
-                          onClick={() => setDesktopDialogAction(null)}
-                          label="已安装桌面端 · 我去登录打开"
-                        />
-                        <Button
-                          className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
-                          href="/download"
-                          icon={<Download />}
-                          label="前往下载 Eevee 专业版桌面端"
-                        />
-                      </>
-                    )}
+                    ) : null}
                   </div>
                 </div>
               </LayoutContent>

@@ -93,17 +93,19 @@ export function LandingNav({
         </nav>
 
         <div className="ml-auto flex items-center gap-2">
-          <Button
-            variant="ghost"
-            className={cn(
-              'hidden rounded-full px-3.5 font-normal sm:inline-flex',
-              isWarm
-                ? 'text-[#57534E] hover:bg-[#1D1D1F]/6 hover:text-[#1D1D1F]'
-                : 'text-muted-foreground hover:text-foreground',
-            )}
-            href="/login"
-            label="登录"
-          />
+          {!isDesktop ? (
+            <Button
+              variant="ghost"
+              className={cn(
+                'hidden rounded-full px-3.5 font-normal sm:inline-flex',
+                isWarm
+                  ? 'text-[#57534E] hover:bg-[#1D1D1F]/6 hover:text-[#1D1D1F]'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+              href="/login"
+              label="登录"
+            />
+          ) : null}
           {isDesktop ? (
             <Button
               className={cn(
@@ -199,16 +201,32 @@ export function LandingNav({
               )}
             >
               <Link
-                href={isDesktop ? '/login' : '/download'}
+                href={isDesktop ? '/projects' : '/login'}
                 onClick={() => setMenuOpen(false)}
                 className={cn(
                   'flex min-h-11 items-center rounded-lg px-3 text-sm font-medium transition-colors',
                   isWarm ? 'text-[#9E3820] hover:bg-[#1D1D1F]/5' : 'text-foreground hover:bg-muted',
                 )}
               >
-                {isDesktop ? '登录工作台' : '下载桌面客户端'}
+                {isDesktop ? '我的方案 / 工作台' : '登录 / 我的方案'}
               </Link>
             </li>
+            {!isDesktop ? (
+              <li>
+                <Link
+                  href="/download"
+                  onClick={() => setMenuOpen(false)}
+                  className={cn(
+                    'flex min-h-11 items-center rounded-lg px-3 text-sm transition-colors',
+                    isWarm
+                      ? 'text-[#57534E] hover:bg-[#1D1D1F]/5'
+                      : 'text-muted-foreground hover:bg-muted',
+                  )}
+                >
+                  下载桌面客户端
+                </Link>
+              </li>
+            ) : null}
           </ul>
         </nav>
       ) : null}

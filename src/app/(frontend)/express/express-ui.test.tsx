@@ -379,7 +379,8 @@ describe('Express 3-step wizard & immersive result UI (#359)', () => {
     const proDialog = document.body.querySelector('[data-slot="express-desktop-pro-dialog"]')
     expect(proDialog).not.toBeNull()
     expect(proDialog?.textContent).toContain('已云端同步')
-    expect(proDialog?.innerHTML).toContain('href="/download"')
+    expect(proDialog?.innerHTML).toContain('href="/projects/proj-express-1"')
+    expect(proDialog?.innerHTML).not.toContain('href="/download"')
   })
 
   it('结果页未生成 3D 时可一键补生 3D 并切换至 3D 漫游', async () => {

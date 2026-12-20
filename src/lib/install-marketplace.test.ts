@@ -589,19 +589,102 @@ describe('Issue #787 · L3 隐私隔离、集合权限、IDOR 防护与撮合闭
   })
 
   it('r2 安全收口：自由文本脱敏、owner 禁重开 closed 单、InstallBids 唯一索引、CSRF 与 API 不遮蔽 Payload 原生路径', async () => {
-    // 1. 自由文本脱敏（手机号 / 门牌 / 微信），不误伤正常户型描述
+    // 1. 自由文本脱敏（手机号 / 邮箱 / 门牌 / 微信），不误伤正常户型描述（含「4室2厅」「3室1厅2卫」）
     const redacted = redactSensitiveFreeText(
-      '主卧室 三室两厅，联系 138-0013-8999 或微信: wx_test_12345，地址 12栋 3单元 502室 / A2幢 / 三单元',
+      '主卧室 三室两厅 4室2厅 3室1厅2卫，联系 138-0013-8999 或邮箱 test.owner@example.com 或微信: wx_test_12345，地址 A栋 5栋3单元 1804室 1804室2厅 A502室1卫 12栋 502室 / A2幢 / 三单元',
     )
     expect(redacted).toContain('主卧室')
     expect(redacted).toContain('三室两厅')
+    expect(redacted).toContain('4室2厅')
+    expect(redacted).toContain('3室1厅2卫')
     expect(redacted).not.toContain('138-0013-8999')
+    expect(redacted).not.toContain('test.owner@example.com')
     expect(redacted).not.toContain('wx_test_12345')
-    expect(redacted).not.toContain('12栋')
+    expect(redacted).not.toContain('A栋')
+    expect(redacted).not.toContain('5栋')
     expect(redacted).not.toContain('3单元')
+    expect(redacted).not.toContain('1804室')
+    expect(redacted).not.toContain('A502室')
+    expect(redacted).not.toContain('12栋')
     expect(redacted).not.toContain('502室')
     expect(redacted).not.toContain('A2幢')
     expect(redacted).not.toContain('三单元')
+
+    // 1a. 无前缀裸微信号（wx_ / vx_ / wxid_）同样脱敏，且不影响户型与普通英文单词
+    const bareWechat = redactSensitiveFreeText(
+      '4室2厅 备注: modern living room, wx_test / vx_1234 / wxid_abc123',
+    )
+    expect(bareWechat).toContain('4室2厅')
+    expect(bareWechat).toContain('modern living room')
+    expect(bareWechat).not.toContain('wx_test')
+    expect(bareWechat).not.toContain('vx_1234')
+    expect(bareWechat).not.toContain('wxid_abc123')
+    expect(bareWechat).toContain('[微信号已隐藏]')
+
+    // 1b. 同一服务商并发重复应标（Postgres 23505 / Drizzle cause.code = 23505）返回 409 而非 500
+    mem.partners.set('partner-race', {
+      id: 'partner-race',
+      user: userApproved.id,
+      companyOrName: '竞速测试服务商',
+      cityList: ['上海'],
+      ecosystems: ['mijia'],
+      approvalStatus: 'approved',
+    })
+    mem.orders.set('ord-race', {
+      id: 'ord-race',
+      owner: userOwner.id,
+      project: 'proj-owner',
+      status: 'open',
+      procurementMode: 'self_buy',
+      installCategories: ['switches'],
+      warrantyPeriod: '1y',
+      city: '上海',
+      district: '静安',
+      budgetYuan: 2000,
+      contactName: '林业主',
+      contactPhone: CANARY.contactPhone,
+      contactWechat: null,
+    })
+    const origCreate = mockPayload.create
+    try {
+      const dupErr = Object.assign(new Error('Failed query'), {
+        cause: { code: '23505', message: 'duplicate key value violates unique constraint' },
+      })
+      mockPayload.create = vi.fn(async (args: any) => {
+        if (args.collection === 'install-bids') throw dupErr
+        return origCreate(args)
+      })
+      const raceRes = await submitInstallBidForPartner(userApproved, 'ord-race', {
+        proposedPriceYuan: 2600,
+      })
+      expect(raceRes.ok).toBe(false)
+      if (!raceRes.ok) expect(raceRes.status).toBe(409)
+
+      // 1c. Payload 4 + db-postgres 把 unique(order_id, partner_id) 包装为 ValidationError(400) 时同样返回 409
+      const payloadValErr = Object.assign(new Error('下面的字段是无效的： order_id, partner_id'), {
+        name: 'ValidationError',
+        status: 400,
+        data: {
+          errors: [
+            { path: 'order', message: 'unique' },
+            { path: 'partner', message: 'unique' },
+          ],
+        },
+      })
+      mockPayload.create = vi.fn(async (args: any) => {
+        if (args.collection === 'install-bids') throw payloadValErr
+        return origCreate(args)
+      })
+      const valRes = await submitInstallBidForPartner(userApproved, 'ord-race', {
+        proposedPriceYuan: 2700,
+      })
+      expect(valRes.ok).toBe(false)
+      if (!valRes.ok) expect(valRes.status).toBe(409)
+    } finally {
+      mockPayload.create = origCreate
+      mem.partners.delete('partner-race')
+      mem.orders.delete('ord-race')
+    }
 
     // 2. 业主不能把已关闭的订单重新改回 open
     mem.orders.set('ord-closed', {

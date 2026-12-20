@@ -13,7 +13,7 @@ const CATEGORY_DOT_COLORS: Record<InstallCategory, string> = {
   curtain_tracks: '#10B981',
   cameras: '#EF4444',
   sensors: '#8B5CF6',
-  locks: '#0F172A',
+  locks: '#64748B',
   panels: '#06B6D4',
   network: '#14B8A6',
   lighting: '#D97706',
@@ -80,73 +80,35 @@ export function MaskedPlanPreview({
             strokeDasharray={`${strokeW * 4} ${strokeW * 3}`}
           />
 
-          {/* 房间几何轮廓与标签 */}
+          {/* 房间几何轮廓 */}
           {areas.map((area) => {
-            const cx = area.x + area.width / 2
-            const cy = area.y + area.height / 2
             if (area.poly && area.poly.length >= 3) {
               const d = area.poly.map(([px, py]) => `${px},${py}`).join(' ')
               return (
-                <g key={area.id}>
-                  <polygon
-                    points={d}
-                    fill="currentColor"
-                    fillOpacity={0.04}
-                    stroke="currentColor"
-                    strokeOpacity={0.28}
-                    strokeWidth={strokeW * 1.15}
-                  />
-                  <text
-                    x={cx}
-                    y={cy}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fontSize={labelFont}
-                    fill="currentColor"
-                    fillOpacity={0.55}
-                    stroke="#FFFFFF"
-                    strokeOpacity={0.9}
-                    strokeWidth={strokeW * 2.2}
-                    strokeLinejoin="round"
-                    paintOrder="stroke"
-                    className="select-none"
-                  >
-                    {area.name}
-                  </text>
-                </g>
-              )
-            }
-            return (
-              <g key={area.id}>
-                <rect
-                  x={area.x}
-                  y={area.y}
-                  width={area.width}
-                  height={area.height}
+                <polygon
+                  key={area.id}
+                  points={d}
                   fill="currentColor"
                   fillOpacity={0.04}
                   stroke="currentColor"
                   strokeOpacity={0.28}
                   strokeWidth={strokeW * 1.15}
                 />
-                <text
-                  x={cx}
-                  y={cy}
-                  textAnchor="middle"
-                  dominantBaseline="central"
-                  fontSize={labelFont}
-                  fill="currentColor"
-                  fillOpacity={0.55}
-                  stroke="#FFFFFF"
-                  strokeOpacity={0.9}
-                  strokeWidth={strokeW * 2.2}
-                  strokeLinejoin="round"
-                  paintOrder="stroke"
-                  className="select-none"
-                >
-                  {area.name}
-                </text>
-              </g>
+              )
+            }
+            return (
+              <rect
+                key={area.id}
+                x={area.x}
+                y={area.y}
+                width={area.width}
+                height={area.height}
+                fill="currentColor"
+                fillOpacity={0.04}
+                stroke="currentColor"
+                strokeOpacity={0.28}
+                strokeWidth={strokeW * 1.15}
+              />
             )
           })}
 
@@ -162,9 +124,9 @@ export function MaskedPlanPreview({
                   cy={y}
                   r={dotRadius}
                   fill={color}
-                  fillOpacity={0.88}
-                  stroke="#FFFFFF"
-                  strokeWidth={strokeW * 1.1}
+                  fillOpacity={0.9}
+                  strokeWidth={strokeW * 1.15}
+                  className="stroke-white dark:stroke-zinc-950"
                 />
                 {pt.code ? (
                   <text
@@ -173,13 +135,11 @@ export function MaskedPlanPreview({
                     textAnchor="middle"
                     fontSize={labelFont * 0.62}
                     fill="currentColor"
-                    fillOpacity={0.72}
-                    stroke="#FFFFFF"
-                    strokeOpacity={0.95}
-                    strokeWidth={strokeW * 2.1}
+                    fillOpacity={0.78}
+                    strokeWidth={strokeW * 2.2}
                     strokeLinejoin="round"
                     paintOrder="stroke"
-                    className="font-mono select-none"
+                    className="stroke-white font-mono select-none dark:stroke-zinc-950"
                   >
                     {pt.code}
                   </text>
@@ -187,6 +147,33 @@ export function MaskedPlanPreview({
               </g>
             )
           })}
+
+          {/* 房间标注最后绘制于左上角安全锚点，避免压住中心点位 */}
+          <g data-layer="room-labels">
+            {areas.map((area) => {
+              const padX = Math.max(width, height) * 0.012
+              const lx = area.x + padX
+              const ly = area.y + labelFont * 1.15
+              return (
+                <text
+                  key={`label-${area.id}`}
+                  x={lx}
+                  y={ly}
+                  textAnchor="start"
+                  fontSize={labelFont * 0.92}
+                  fontWeight={500}
+                  fill="currentColor"
+                  fillOpacity={0.72}
+                  strokeWidth={strokeW * 2.5}
+                  strokeLinejoin="round"
+                  paintOrder="stroke"
+                  className="stroke-white select-none dark:stroke-zinc-950"
+                >
+                  {area.name}
+                </text>
+              )
+            })}
+          </g>
         </svg>
       </div>
 

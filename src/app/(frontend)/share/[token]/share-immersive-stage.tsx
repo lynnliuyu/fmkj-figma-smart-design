@@ -286,7 +286,6 @@ export function ShareImmersiveStage({
           theme: themeFromSolarHour(hour),
           solarHour: hour,
           weather: weatherId,
-          translucentMode: true,
         })
       }
       if (solarThrottleTimerRef.current !== undefined) {
@@ -351,7 +350,6 @@ export function ShareImmersiveStage({
             theme: themeFromSolarHour(curHour),
             solarHour: curHour,
             weather: curWeather.id,
-            translucentMode: true,
           })
           postToTwin({
             protocol: PROTOCOL,
