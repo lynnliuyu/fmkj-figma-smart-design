@@ -357,7 +357,7 @@ export async function grantLaunchBonusIfEligible(
   })
 }
 
-/** 新用户全通道注册欢迎礼 +100 积分（幂等，与存量老用户补发互斥） */
+/** 新用户全通道注册欢迎礼 +20 积分（叠加邮箱/微信绑定 +10 = 30 积分，幂等且与存量老用户回馈互斥） */
 export function grantWelcomeBonusIfEligible(
   userId: string,
   opts: { payload?: Payload } = {},

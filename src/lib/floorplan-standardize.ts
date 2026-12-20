@@ -11,11 +11,18 @@ import { detectPlanBounds, fitIntoSheet } from '@/lib/floor-plan-crop'
 import {
   applyStandardizedSheetToStoredScene,
   FLOORPLAN_STANDARDIZE_DEFAULT_COST,
+  FLOORPLAN_STANDARDIZE_FIRST_FREE_REASON,
   FLOORPLAN_STANDARDIZE_REASON,
   getFloorplanStandardizeCost,
   readSheetBackdropMeta,
   type SheetBackdropMode,
 } from '@/lib/floorplan-backdrop'
+import {
+  commitFirstFreeOrChargeStandardize,
+  getEffectiveFloorplanStandardizeCost,
+  isFirstStandardizeFreeForUser,
+  reserveFirstFreeStandardizeSlot,
+} from '@/lib/floorplan-standardize-credits'
 import { getPayloadClient } from '@/lib/payload'
 import { pointMapRevision } from '@/lib/point-map-write'
 import { normalizeScene, sceneSheets, type StoredScene } from '@/lib/point-scene'
@@ -40,8 +47,11 @@ import {
 
 export {
   FLOORPLAN_STANDARDIZE_DEFAULT_COST,
+  FLOORPLAN_STANDARDIZE_FIRST_FREE_REASON,
   FLOORPLAN_STANDARDIZE_REASON,
+  getEffectiveFloorplanStandardizeCost,
   getFloorplanStandardizeCost,
+  isFirstStandardizeFreeForUser,
 }
 
 export const floorplanStandardizeConfigured = (): boolean =>
@@ -514,6 +524,8 @@ export type StandardizeProjectResponse =
         ok: true
         charged: number
         balanceAfter: number | null
+        usedFirstFree?: boolean
+        nextStandardizeCost?: number
         model: string
         durationMs: number
         sheetId: string
@@ -680,8 +692,151 @@ export async function standardizeProjectFloorplan(opts: {
   const cost = getFloorplanStandardizeCost()
   const runImageEdit = opts.deps?.runImageEdit ?? runStandardizeFloorplanImageEdit
   let enteredRun = false
+  let chargedInFreeFallback = false
+
+  const executeEditAndUpload = async () => {
+    const edited = await runImageEdit({
+      sourceBuffer: loadedImage.buffer,
+      targetWidth: loadedImage.sourceWidth,
+      targetHeight: loadedImage.sourceHeight,
+    })
+
+    const media = await payload.create({
+      collection: 'media',
+      data: { alt: `${rawProject.name} · ${target.sheetPayload.name}（规范白底图）` },
+      file: {
+        data: edited.buffer,
+        mimetype: 'image/png',
+        name: `std-sheet-${Date.now().toString(36)}.png`,
+        size: edited.buffer.length,
+      },
+      overrideAccess: true,
+      depth: 0,
+    })
+    const standardizedMediaId = String(media.id)
+    const standardizedUrl =
+      (typeof media.url === 'string' && media.url) ||
+      (media.filename ? `/api/media/file/${encodeURIComponent(String(media.filename))}` : '')
+    if (!standardizedUrl) {
+      throw new FloorplanStandardizeError('规范白底图存储失败', 500, 'MEDIA_SAVE_FAILED')
+    }
+    return { edited, standardizedMediaId, standardizedUrl }
+  }
+
+  const persistStandardizedSheet = async (
+    edited: { model: string; durationMs: number },
+    standardizedMediaId: string,
+    standardizedUrl: string,
+  ) => {
+    const saved = await withProjectLock(payload, projectId, async (req) => {
+      const latest = await payload.findByID({
+        collection: 'projects',
+        id: projectId,
+        depth: 0,
+        user: opts.user,
+        overrideAccess: false,
+        req,
+        select: { pointMap: true },
+      })
+      const applied = applyStandardizedSheetToStoredScene({
+        stored: latest.pointMap,
+        sheetId: target.sheetPayload.id,
+        standardizedUrl,
+        standardizedMediaId,
+        originalImageUrl: target.originalImageUrl,
+        originalMediaId: target.originalMediaId,
+      })
+      if (!applied) {
+        throw new FloorplanStandardizeError(
+          '未找到目标户型图纸，无法保存规范白底图',
+          400,
+          'FLOORPLAN_MISSING',
+        )
+      }
+
+      const updated = await payload.update({
+        collection: 'projects',
+        id: projectId,
+        data: { pointMap: applied.pointMap as never },
+        user: opts.user,
+        overrideAccess: false,
+        depth: 0,
+        req,
+      })
+      return {
+        fileId: applied.fileId,
+        revision: pointMapRevision(updated.pointMap),
+        savedAt: typeof updated.updatedAt === 'string' ? updated.updatedAt : null,
+      }
+    })
+
+    return {
+      model: edited.model,
+      durationMs: edited.durationMs,
+      sheetId: target.sheetPayload.id,
+      fileId: saved.fileId,
+      mediaId: standardizedMediaId,
+      url: standardizedUrl,
+      width: loadedImage.sourceWidth,
+      height: loadedImage.sourceHeight,
+      originalImageUrl: target.originalImageUrl,
+      originalMediaId: target.originalMediaId,
+      standardizedImageUrl: standardizedUrl,
+      standardizedMediaId,
+      activeBackdrop: 'standardized' as const,
+      revision: saved.revision,
+      savedAt: saved.savedAt,
+    }
+  }
+
+  const freeSlot = await reserveFirstFreeStandardizeSlot(payload, userId)
 
   try {
+    if (freeSlot.reservedFree) {
+      const { edited, standardizedMediaId, standardizedUrl } = await executeEditAndUpload()
+      const settlement = await commitFirstFreeOrChargeStandardize({
+        payload,
+        userId,
+        projectName: rawProject.name,
+        baseCost: cost,
+      })
+      if (settlement.charged > 0) chargedInFreeFallback = true
+      try {
+        const result = await persistStandardizedSheet(edited, standardizedMediaId, standardizedUrl)
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            charged: settlement.charged,
+            balanceAfter: settlement.balanceAfter,
+            usedFirstFree: settlement.usedFirstFree,
+            nextStandardizeCost: cost,
+            ...result,
+          },
+        }
+      } catch (saveErr) {
+        if (settlement.charged > 0) {
+          await payload
+            .create({
+              collection: 'ai-credit-ledger',
+              data: {
+                user: userId,
+                delta: settlement.charged,
+                reason:
+                  `失败退款 · ${FLOORPLAN_STANDARDIZE_REASON} · ${rawProject.name.slice(0, 40)}`.slice(
+                    0,
+                    120,
+                  ),
+              },
+              overrideAccess: true,
+              depth: 0,
+            })
+            .catch(() => null)
+        }
+        throw saveErr
+      }
+    }
+
     const { result, balance } = await withPrepaidAi(
       payload,
       {
@@ -691,91 +846,8 @@ export async function standardizeProjectFloorplan(opts: {
       },
       async () => {
         enteredRun = true
-        const edited = await runImageEdit({
-          sourceBuffer: loadedImage.buffer,
-          targetWidth: loadedImage.sourceWidth,
-          targetHeight: loadedImage.sourceHeight,
-        })
-
-        const media = await payload.create({
-          collection: 'media',
-          data: { alt: `${rawProject.name} · ${target.sheetPayload.name}（规范白底图）` },
-          file: {
-            data: edited.buffer,
-            mimetype: 'image/png',
-            name: `std-sheet-${Date.now().toString(36)}.png`,
-            size: edited.buffer.length,
-          },
-          overrideAccess: true,
-          depth: 0,
-        })
-        const standardizedMediaId = String(media.id)
-        const standardizedUrl =
-          (typeof media.url === 'string' && media.url) ||
-          (media.filename ? `/api/media/file/${encodeURIComponent(String(media.filename))}` : '')
-        if (!standardizedUrl) {
-          throw new FloorplanStandardizeError('规范白底图存储失败', 500, 'MEDIA_SAVE_FAILED')
-        }
-
-        const saved = await withProjectLock(payload, projectId, async (req) => {
-          const latest = await payload.findByID({
-            collection: 'projects',
-            id: projectId,
-            depth: 0,
-            user: opts.user,
-            overrideAccess: false,
-            req,
-            select: { pointMap: true },
-          })
-          const applied = applyStandardizedSheetToStoredScene({
-            stored: latest.pointMap,
-            sheetId: target.sheetPayload.id,
-            standardizedUrl,
-            standardizedMediaId,
-            originalImageUrl: target.originalImageUrl,
-            originalMediaId: target.originalMediaId,
-          })
-          if (!applied) {
-            throw new FloorplanStandardizeError(
-              '未找到目标户型图纸，无法保存规范白底图',
-              400,
-              'FLOORPLAN_MISSING',
-            )
-          }
-
-          const updated = await payload.update({
-            collection: 'projects',
-            id: projectId,
-            data: { pointMap: applied.pointMap as never },
-            user: opts.user,
-            overrideAccess: false,
-            depth: 0,
-            req,
-          })
-          return {
-            fileId: applied.fileId,
-            revision: pointMapRevision(updated.pointMap),
-            savedAt: typeof updated.updatedAt === 'string' ? updated.updatedAt : null,
-          }
-        })
-
-        return {
-          model: edited.model,
-          durationMs: edited.durationMs,
-          sheetId: target.sheetPayload.id,
-          fileId: saved.fileId,
-          mediaId: standardizedMediaId,
-          url: standardizedUrl,
-          width: loadedImage.sourceWidth,
-          height: loadedImage.sourceHeight,
-          originalImageUrl: target.originalImageUrl,
-          originalMediaId: target.originalMediaId,
-          standardizedImageUrl: standardizedUrl,
-          standardizedMediaId,
-          activeBackdrop: 'standardized' as const,
-          revision: saved.revision,
-          savedAt: saved.savedAt,
-        }
+        const { edited, standardizedMediaId, standardizedUrl } = await executeEditAndUpload()
+        return persistStandardizedSheet(edited, standardizedMediaId, standardizedUrl)
       },
     )
 
@@ -785,12 +857,14 @@ export async function standardizeProjectFloorplan(opts: {
         ok: true,
         charged: cost,
         balanceAfter: balance,
+        usedFirstFree: false,
+        nextStandardizeCost: cost,
         ...result,
       },
     }
   } catch (error) {
     const errStatus = (error as { status?: unknown } | null | undefined)?.status
-    if (errStatus === 402 && !enteredRun) {
+    if (errStatus === 402 && !enteredRun && !chargedInFreeFallback) {
       return buildInsufficientCreditsResponse({
         payload,
         userId,
@@ -803,7 +877,10 @@ export async function standardizeProjectFloorplan(opts: {
     const status =
       typeof errStatus === 'number' && errStatus >= 400 && errStatus < 600 ? errStatus : 500
     const code = error instanceof FloorplanStandardizeError ? error.code : undefined
-    const refundedCredits = enteredRun ? cost : undefined
+    const didRefund = enteredRun || chargedInFreeFallback
+    const refundedCredits = didRefund ? cost : undefined
+    const freePreserveSuffix =
+      freeSlot.reservedFree && !didRefund ? '（本次首单免费体验未扣费，免费资格已保留）' : ''
     const localMessage =
       code === 'MEDIA_SAVE_FAILED'
         ? '规范白底图存储失败'
@@ -816,12 +893,13 @@ export async function standardizeProjectFloorplan(opts: {
         ok: false,
         code,
         error:
-          floorplanStandardizeUpstreamMessage(code, refundedCredits) ??
-          localMessage + floorplanStandardizeRefundSuffix(refundedCredits),
-        ...(enteredRun ? { refunded: true, refundedCredits: cost } : {}),
+          (floorplanStandardizeUpstreamMessage(code, refundedCredits) ??
+            localMessage + floorplanStandardizeRefundSuffix(refundedCredits)) + freePreserveSuffix,
+        ...(didRefund ? { refunded: true, refundedCredits: cost } : {}),
       },
     }
   } finally {
+    freeSlot.release()
     activeStandardizeProjects.delete(projectId)
   }
 }

@@ -104,6 +104,7 @@ export function Twin3dWorkspace({
     payload,
     preview,
     credits,
+    effectiveStandardizeCost,
     isStandardized,
     needsStandardize,
     confirmOpen,
@@ -298,7 +299,7 @@ export function Twin3dWorkspace({
         onOpenChange={setStandardizeOpen}
         sheetName={preview.sheetName}
         credits={credits}
-        standardizeCost={standardizeCost}
+        standardizeCost={effectiveStandardizeCost}
         generateCost={generateCost}
         standardizing={standardizing}
         generating={generating}
@@ -324,7 +325,7 @@ export function Twin3dWorkspace({
         readOnly={readOnly}
         archived={archived}
         credits={credits}
-        standardizeCost={standardizeCost}
+        standardizeCost={effectiveStandardizeCost}
         generateCost={generateCost}
         standardizing={standardizing}
         generating={generating}

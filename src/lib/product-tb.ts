@@ -16,10 +16,14 @@ const TB_ITEM_ID_RE = /^\d{5,24}$/
 const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/
 const TB_IMAGE_HOST_SUFFIXES = ['.alicdn.com', '.taobaocdn.com', '.tbcdn.cn'] as const
 
+export const TB_TPWD_SELECT_FIELDS = {
+  tbTpwd: true,
+} as const
+
 export const TB_CATALOG_SELECT_FIELDS = {
   tbItemId: true,
   tbUrl: true,
-  tbTpwd: true,
+  ...TB_TPWD_SELECT_FIELDS,
 } as const
 
 export const TB_TPWD_RESPONSE_HEADERS: Record<string, string> = {

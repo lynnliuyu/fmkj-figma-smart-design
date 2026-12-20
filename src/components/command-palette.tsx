@@ -186,13 +186,13 @@ export function CommandPalette({
                 </span>
               </CommandItem>
               <CommandItem
-                value="设置 /settings"
+                value="方案与报价设置 设置 /settings"
                 onSelect={() => navigateTo('/settings')}
                 className={ITEM_CLASS}
               >
                 <span className="flex items-center gap-2.5">
                   <Settings className="size-4 text-muted-foreground" />
-                  <span>公司与报价设置</span>
+                  <span>方案与报价设置</span>
                 </span>
               </CommandItem>
             </CommandGroup>

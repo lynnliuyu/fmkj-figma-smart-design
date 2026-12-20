@@ -4,7 +4,7 @@ import { pointMapRevision } from '@/lib/point-map-write'
 
 import { relId } from '@/lib/access'
 import { getCatalog } from '@/lib/cached-data'
-import { getFloorplanStandardizeCost } from '@/lib/floorplan-standardize'
+import { getEffectiveFloorplanStandardizeCost } from '@/lib/floorplan-standardize'
 import { getFloorplanSmartPointsCost } from '@/lib/point-map-smart-vision-core'
 import { parseDefaults } from '@/lib/point-map-items'
 import { isPointScope, type PointScope } from '@/lib/point-scopes'
@@ -34,8 +34,8 @@ export default async function PointMapPage({
   const { id } = await params
   const sp = await searchParams
   const { user, payload, project, readOnly } = await getProject(id)
-  // 点位图、报价列表、产品库并行读取
-  const [scene, deals, catalog, flags] = await Promise.all([
+  // 点位图、报价列表、产品库与首单规范复刻资格并行读取
+  const [scene, deals, catalog, flags, stdCost] = await Promise.all([
     payload
       .findByID({
         collection: 'projects',
@@ -54,6 +54,7 @@ export default async function PointMapPage({
     getProjectDeals(id),
     getCatalog(),
     getPluginFlags(relId(project.owner) || user.id),
+    getEffectiveFloorplanStandardizeCost(payload, String(user.id)),
   ])
   if (!scene) notFound()
 
@@ -114,7 +115,7 @@ export default async function PointMapPage({
           twin3d: flags['twin-3d'],
         }}
         aiCopilot={flags['ai-copilot']}
-        standardizeCost={getFloorplanStandardizeCost()}
+        standardizeCost={stdCost.effectiveStandardizeCost}
         smartPointsCost={getFloorplanSmartPointsCost()}
       />
       <ProjectInfoPromptDialog

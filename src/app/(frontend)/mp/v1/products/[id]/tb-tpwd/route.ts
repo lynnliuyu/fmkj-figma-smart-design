@@ -1,7 +1,7 @@
 import { getPayloadClient } from '@/lib/payload'
 import {
   handleMpProductTaobaoTpwd,
-  TB_CATALOG_SELECT_FIELDS,
+  TB_TPWD_SELECT_FIELDS,
   type TbTpwdLookup,
 } from '@/lib/product-tb'
 
@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 const tbLookupSelect = {
   name: true,
   status: true,
-  ...TB_CATALOG_SELECT_FIELDS,
+  ...TB_TPWD_SELECT_FIELDS,
 } as const
 
 export async function GET(

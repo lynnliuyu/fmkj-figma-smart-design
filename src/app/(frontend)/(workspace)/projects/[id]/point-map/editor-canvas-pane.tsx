@@ -281,15 +281,20 @@ export function PointMapCanvasPane({
             >
               <Wand2 className="size-3.5 shrink-0 text-primary" />
               <span className="text-foreground">
-                已添加「{standardizeBannerSheet.name}」，建议一键「规范复刻（{standardizeCost}{' '}
-                积分）」转为设计院标准建筑白底图，原图永久保留可随时切回
+                已添加「{standardizeBannerSheet.name}」，建议一键「规范复刻（
+                {standardizeCost <= 0 ? '首单免费 · 0 积分' : `${standardizeCost} 积分`}
+                ）」转为设计院标准建筑白底图，原图永久保留可随时切回
               </span>
               <div className="flex shrink-0 items-center gap-1.5">
                 <Button
                   data-slot="point-map-standardize-banner-cta"
                   size="sm"
                   onClick={() => openStandardizeConfirm(standardizeBannerSheet.sheetId)}
-                  label={`立即复刻（${standardizeCost} 积分）`}
+                  label={
+                    standardizeCost <= 0
+                      ? '立即复刻（首单免费 · 0 积分）'
+                      : `立即复刻（${standardizeCost} 积分）`
+                  }
                 />
                 {onSkipStandardizeToAutoGen ? (
                   <Button

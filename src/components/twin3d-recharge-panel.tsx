@@ -26,7 +26,7 @@ const QR_CHANNELS = [
 
 /**
  * 3D 实景积分不足即时解锁面板（Issue #786）：
- * - 明码标价：2D 平面点位图免费 · 新用户首单免费体验 1 次 3D · 第 2 次起 ¥9.9 / 次（30 积分）；
+ * - 明码标价：2D 手动布点、避坑体检、预算与 CAD 导出永久免费 · 首单规范复刻 + 首次 3D 免费体验（30 积分）· 第 2 次 3D 起 ¥9.9 / 次；
  * - 复用站内微信/支付宝收款码 + 一键复制注册账号备注；
  * - 内嵌即时兑换码输入框（直连 `/membership/redeem`），核销成功立即回写余额并可就地点击「确认生成」。
  */
@@ -124,7 +124,8 @@ export function Twin3dRechargePanel({
       </div>
 
       <p className="leading-relaxed text-muted-foreground">
-        2D 平面点位图永久免费 · 新用户首单免费体验 1 次 3D · 第 2 次起{' '}
+        2D 手动布点、避坑体检、预算与 CAD 导出永久免费 · 首单规范复刻 + 首次 3D 免费体验 · 第 2 次
+        3D 起{' '}
         <strong className="font-semibold text-foreground">¥9.9 / 次（{generateCost} 积分）</strong>
         。扫码备注账号 10 分钟内发放，或直接输入兑换码秒到账。
       </p>

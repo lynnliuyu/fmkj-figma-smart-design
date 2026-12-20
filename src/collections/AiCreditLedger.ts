@@ -58,7 +58,8 @@ export const AiCreditLedger: CollectionConfig = {
         const userId = relId(data.user)
         if (!userId) throw new APIError('请选择成员', 400)
         const delta = Number(data.delta)
-        if (!Number.isInteger(delta) || delta === 0)
+        const allowZero = delta === 0 && context.allowZeroDelta === true
+        if (!Number.isInteger(delta) || (delta === 0 && !allowZero))
           throw new APIError('积分变动必须是非零整数', 400)
         // 加锁读：并发的另一笔流水会在这里等待，直到前一笔提交后才读到最新余额。
         const balance = await lockUserBalance(req, userId)
@@ -72,7 +73,7 @@ export const AiCreditLedger: CollectionConfig = {
     ],
     afterChange: [
       async ({ doc, req, operation, context }) => {
-        if (operation !== 'create' || context.importing) return doc
+        if (operation !== 'create' || context.importing || Number(doc.delta) === 0) return doc
         await req.payload.update({
           collection: 'users',
           id: relId(doc.user)!,

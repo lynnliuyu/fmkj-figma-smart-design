@@ -214,7 +214,7 @@ describe('Issue #786 · 淘宝安全跳转与隐私头 + 电商购买按钮 + ¥
     )
 
     expect(dom.el.textContent).toContain('¥9.9 → 30 积分')
-    expect(dom.el.textContent).toContain('2D 平面点位图永久免费')
+    expect(dom.el.textContent).toContain('2D 手动布点、避坑体检、预算与 CAD 导出永久免费')
     expect(dom.q('img[src="/brand/donate-wechat-qr.webp"]')).not.toBeNull()
     expect(dom.q('img[src="/brand/donate-alipay-qr.webp"]')).not.toBeNull()
 

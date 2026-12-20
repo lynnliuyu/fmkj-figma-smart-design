@@ -724,7 +724,7 @@ function PointMapEditorInner({
         activeSheetIsBlank={session.activeSheetIsBlank}
         activeBackdrop={session.activeBackdrop}
         switchSheetBackdrop={session.switchSheetBackdrop}
-        standardizeCost={standardizeCost}
+        standardizeCost={session.effectiveStandardizeCost}
         standardizing={session.standardizing}
         openStandardizeConfirm={session.openStandardizeConfirm}
         openAutoGeneratePoints={session.openAutoGeneratePoints}
@@ -814,7 +814,7 @@ function PointMapEditorInner({
           standardizeBannerSheet={session.standardizeBannerSheet}
           activeSheet={vp.activeSheet}
           activeBackdrop={session.activeBackdrop}
-          standardizeCost={standardizeCost}
+          standardizeCost={session.effectiveStandardizeCost}
           openStandardizeConfirm={session.openStandardizeConfirm}
           onSkipStandardizeToAutoGen={session.skipStandardizeAndOpenAutoGen}
           setStandardizeBannerSheet={session.setStandardizeBannerSheet}
@@ -943,7 +943,7 @@ function PointMapEditorInner({
         standardizeConfirmSheetId={session.standardizeConfirmSheetId}
         standardizing={session.standardizing}
         setStandardizeConfirmSheetId={session.setStandardizeConfirmSheetId}
-        standardizeCost={standardizeCost}
+        standardizeCost={session.effectiveStandardizeCost}
         standardizeError={session.standardizeError}
         standardizeAuthExpired={session.standardizeAuthExpired}
         runStandardize={session.runStandardize}

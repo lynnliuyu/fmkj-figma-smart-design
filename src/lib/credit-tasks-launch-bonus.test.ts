@@ -141,6 +141,17 @@ describe('全通道新用户注册自动发放 30 积分首单 3D 体验（20 �
     })
     expect((await qrConfirm('t-4', 'qr-ticket-legacy-24chars-d', 'u-qr-legacy')).status).toBe(200)
     expect(state.users.get('u-qr-legacy')!.aiCredits).toBe(110)
+
+    // 无流水存量老账号（createdAt 远早于 15 分钟前、0 流水、0 积分）扫码登录：严禁被兜底缩水成 +20（#786 r2 🟡-2）
+    seedUser('u-qr-old-empty', '无流水老客', 'old-empty@studio.cn', {
+      aiCredits: 0,
+      createdAt: '2026-10-01T00:00:00.000Z',
+    })
+    expect((await qrConfirm('t-5', 'qr-ticket-oldempty-24chars-e', 'u-qr-old-empty')).status).toBe(
+      200,
+    )
+    expect(state.users.get('u-qr-old-empty')!.aiCredits).toBe(0)
+    expect(state.ledger.filter((l) => l.user === 'u-qr-old-empty')).toHaveLength(0)
   })
 })
 

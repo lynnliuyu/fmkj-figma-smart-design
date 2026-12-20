@@ -532,7 +532,8 @@ export const PointMapDialogs = memo(function PointMapDialogs({
               title={
                 <span className="flex items-center gap-2">
                   <Wand2 className="size-4 text-primary" />
-                  规范复刻户型图（{standardizeCost} 积分）
+                  规范复刻户型图（
+                  {standardizeCost <= 0 ? '首单免费 · 0 积分' : `${standardizeCost} 积分`}）
                 </span>
               }
               subtitle="一键重绘为繁梦设计院规范建筑白底图，大幅提升 2D 与 3D 识图质量"
@@ -547,10 +548,21 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                 <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-3 text-foreground">
                   <p>
                     <strong className="font-medium">积分与退款保障：</strong>
-                    本次将从账户扣除{' '}
-                    <strong className="text-primary">{standardizeCost} 积分</strong>
-                    ，常规及大平层预计耗时约 60–120 秒（简单小户型约 45–120
-                    秒）；若生成超时或失败，积分将自动全额退还。
+                    {standardizeCost <= 0 ? (
+                      <>
+                        本次享受{' '}
+                        <strong className="text-primary">新用户首单免费体验（0 积分）</strong>
+                        ，不消耗你的 30 积分 3D 体验额度（第 2 次起 2 积分 /
+                        次）；若生成超时或失败不扣次数且完整保留免费资格。
+                      </>
+                    ) : (
+                      <>
+                        本次将从账户扣除{' '}
+                        <strong className="text-primary">{standardizeCost} 积分</strong>
+                        ，常规及大平层预计耗时约 60–120 秒（简单小户型约 45–120
+                        秒）；若生成超时或失败，积分将自动全额退还。
+                      </>
+                    )}
                   </p>
                   <p data-slot="point-map-standardize-steps-preview">
                     <strong className="font-medium">分步处理流程：</strong>
@@ -631,7 +643,11 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                     onClick={() => void runStandardize()}
                     icon={standardizing ? <Loader2 className="animate-spin" /> : <Wand2 />}
                     label={
-                      standardizing ? '正在复刻…' : `确认规范复刻（扣 ${standardizeCost} 积分）`
+                      standardizing
+                        ? '正在复刻…'
+                        : standardizeCost <= 0
+                          ? '确认规范复刻（首单免费 · 0 积分）'
+                          : `确认规范复刻（扣 ${standardizeCost} 积分）`
                     }
                   />
                 </div>

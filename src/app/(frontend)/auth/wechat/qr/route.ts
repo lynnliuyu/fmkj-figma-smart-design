@@ -18,7 +18,26 @@ import { renderQrSvgDataUrl } from '@/lib/qr-svg'
 import { safeRedirectPath } from '@/lib/safe-redirect'
 
 const QR_TTL_MS = 3 * 60 * 1000
+const FRESH_WELCOME_FALLBACK_WINDOW_MS = 15 * 60 * 1000
 const NO_STORE_HEADERS = { 'Cache-Control': 'private, no-store' } as const
+
+/**
+ * 仅对刚刚创建的新账号（createdAt 在 15 分钟内且余额 <= 10）执行扫码欢迎礼兜底，
+ * 防止极少数无历史流水的老账号在扫码登录时被意外按新用户规则缩水成 +20 积分。
+ */
+function isFreshAccountForQrWelcomeFallback(user: {
+  createdAt?: string | null
+  aiCredits?: number | null
+}): boolean {
+  if (Number(user.aiCredits ?? 0) > 10) return false
+  if (typeof user.createdAt === 'string' && user.createdAt.trim()) {
+    const createdMs = Date.parse(user.createdAt)
+    if (!Number.isFinite(createdMs)) return false
+    const ageMs = Date.now() - createdMs
+    if (ageMs < 0 || ageMs > FRESH_WELCOME_FALLBACK_WINDOW_MS) return false
+  }
+  return true
+}
 
 const QR_RATE_WINDOW_MS = 60 * 1000
 const QR_RATE_MAX = 20
@@ -211,8 +230,10 @@ export async function GET(request: Request) {
       { status: 500, headers: NO_STORE_HEADERS },
     )
   }
-  // 网页微信扫码注册/首登兜底发放新用户欢迎礼 +100 积分（幂等防并发双发，与存量回馈互斥）
-  await grantWelcomeBonusIfEligible(String(user.id)).catch(() => null)
+  // 仅对刚注册的新账号执行欢迎礼兜底（+20 欢迎礼，叠加微信绑定 +10 = 30 积分；幂等且绝不触碰存量老账号）
+  if (isFreshAccountForQrWelcomeFallback(user)) {
+    await grantWelcomeBonusIfEligible(String(user.id)).catch(() => null)
+  }
 
   const resHeaders = new Headers(NO_STORE_HEADERS)
   for (const setCookie of setCookies) {

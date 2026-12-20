@@ -13,8 +13,9 @@ describe('LoginForm 纯业主 B2C 文案与首单 30 积分提示 (#786)', () =>
       <LoginForm redirectTo="/projects" qrAvailable={false} initialMode="register" />,
     )
     expect(html).toContain('1 次 3D 实景体验（30 积分）')
+    expect(html).toContain('首单规范复刻')
     expect(html).toContain('20 欢迎礼 + 10 邮箱绑定')
-    expect(html).toContain('2D 平面点位图免费')
+    expect(html).toContain('2D 手动布点、避坑体检、预算与 CAD 导出永久免费')
     expect(html).not.toContain('110 积分')
     expect(html).not.toContain('报价单联系人')
   })
@@ -24,7 +25,7 @@ describe('LoginForm 纯业主 B2C 文案与首单 30 积分提示 (#786)', () =>
       <LoginForm redirectTo="/express" qrAvailable={false} initialMode="login" />,
     )
     expect(html).toContain('1 次 3D 实景体验（30 积分）')
-    expect(html).toContain('2D 平面点位图免费')
+    expect(html).toContain('2D 手动布点、避坑体检、预算与 CAD 导出永久免费')
     expect(html).not.toContain('110 积分')
   })
 

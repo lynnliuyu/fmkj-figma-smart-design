@@ -579,14 +579,18 @@ export function LoginForm({
         </h1>
         {isExpressLogin ? (
           <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-            2D 平面点位图免费 · 登录后自动继续。新用户注册即赠{' '}
-            <strong className="font-semibold text-foreground">1 次 3D 实景体验（30 积分）</strong>
+            2D 手动布点、避坑体检、预算与 CAD 导出永久免费 · 登录后自动继续。新用户注册即赠{' '}
+            <strong className="font-semibold text-foreground">
+              首单规范复刻 + 1 次 3D 实景体验（30 积分）
+            </strong>
             ，轻松看清全屋点位、预算与 3D 空间效果。
           </p>
         ) : authMode === 'register' ? (
           <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-            2D 平面点位图免费，新用户注册即赠{' '}
-            <strong className="font-semibold text-foreground">1 次 3D 实景体验（30 积分）</strong>
+            2D 手动布点、避坑体检、预算与 CAD 导出永久免费，新用户注册即赠{' '}
+            <strong className="font-semibold text-foreground">
+              首单规范复刻 + 1 次 3D 实景体验（30 积分）
+            </strong>
             （含 20 欢迎礼 + 10 邮箱绑定）。
           </p>
         ) : null}

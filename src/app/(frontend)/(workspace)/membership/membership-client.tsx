@@ -195,7 +195,7 @@ export function MembershipClient({
     <section className={WORKBENCH_PAGE_CLASS}>
       <PageHeader
         title="积分与账单"
-        description={`2D 平面点位图免费 · 新用户首单免费体验 1 次 3D · 第 2 次起 ¥9.9 / 次（${twin3dCost} 积分）`}
+        description={`2D 手动布点、避坑体检、预算与 CAD 导出永久免费 · 首单规范复刻 + 首次 3D 免费体验（${twin3dCost} 积分）· 第 2 次 3D 起 ¥9.9 / 次`}
       />
 
       <AstryxCard

@@ -222,7 +222,9 @@ describe('CommandPalette (⌘K)', () => {
     const labels = items.map((el) => el.textContent?.trim() ?? '')
     expect(labels).toContain('HomeAssistant')
     expect(labels).toContain('实用小工具')
+    expect(labels).toContain('方案与报价设置')
     expect(labels).not.toContain('名片')
+    expect(labels).not.toContain('公司与报价设置')
     expect(labels).not.toContain('全部工具')
     expect(labels).not.toContain('智能家居')
 

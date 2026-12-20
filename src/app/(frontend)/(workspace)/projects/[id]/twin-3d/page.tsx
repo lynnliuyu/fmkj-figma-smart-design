@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 
 import { relId } from '@/lib/access'
-import { getFloorplanStandardizeCost } from '@/lib/floorplan-standardize'
+import { getEffectiveFloorplanStandardizeCost } from '@/lib/floorplan-standardize'
 import { projectDisplayName } from '@/lib/project-name'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
@@ -23,7 +23,7 @@ export default async function ProjectTwin3dPage({
   const requestedSheetId = typeof sp.sheetId === 'string' ? sp.sheetId.trim() : ''
   const { user, payload, project, archived, readOnly } = await getProject(id)
 
-  const [doc, flags, freshUser] = await Promise.all([
+  const [doc, flags, freshUser, stdCost] = await Promise.all([
     payload
       .findByID({
         collection: 'projects',
@@ -52,6 +52,7 @@ export default async function ProjectTwin3dPage({
         select: { aiCredits: true, email: true, name: true },
       })
       .catch(() => null),
+    getEffectiveFloorplanStandardizeCost(payload, String(user.id)),
   ])
 
   if (!doc) notFound()
@@ -120,7 +121,7 @@ export default async function ProjectTwin3dPage({
       floors={floorMeta.floors}
       initialSheetId={initialSheetId}
       generateCost={getTwin3dGenerateCost()}
-      standardizeCost={getFloorplanStandardizeCost()}
+      standardizeCost={stdCost.effectiveStandardizeCost}
       initialCredits={userCredits}
       accountRemark={accountRemark}
     />
