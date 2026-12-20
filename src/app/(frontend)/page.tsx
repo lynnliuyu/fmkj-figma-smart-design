@@ -1,12 +1,13 @@
+import { headers } from 'next/headers'
 import type { Metadata } from 'next'
 
 import { CasaSerraHome } from '@/components/home-stage/casa-serra-home'
 import { resolveHomeDemo } from '@/components/home-stage/villa-stage-data'
 import { APP_NAME, COMPANY_NAME } from '@/lib/brand'
+import { isDesktopClient } from '@/lib/desktop-client'
 import { getDesktopReleases } from '@/lib/desktop-releases'
 import type { DesktopReleaseManifest } from '@/lib/desktop-release-shared'
 import { siteUrl } from '@/lib/site-url'
-import { canRequestAccessWorkspace } from '@/lib/workspace-access-server'
 
 const HOME_TITLE = `${APP_NAME} · 从平面图到 3D 空间与全屋智能报价`
 const HOME_DESCRIPTION =
@@ -46,10 +47,11 @@ type HomePageProps = {
 }
 
 export default async function HomePage({ searchParams }: HomePageProps) {
-  const [desktopReleases, desktopAllowed] = await Promise.all([
+  const [desktopReleases, reqHeaders] = await Promise.all([
     getDesktopReleases().catch(() => EMPTY_MANIFEST),
-    canRequestAccessWorkspace(),
+    headers(),
   ])
+  const isElectronDesktop = isDesktopClient(reqHeaders.get('user-agent'))
 
   const canonicalUrl = siteUrl()
 
@@ -111,7 +113,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
       />
       <CasaSerraHome
         initialDemo={resolveHomeDemo(await searchParams)}
-        desktopAllowed={desktopAllowed}
+        desktopAllowed={isElectronDesktop}
         desktopReleases={desktopReleases}
       />
     </>

@@ -316,7 +316,7 @@ export function AmbientAudioButton({
   )
 }
 
-function DownloadLink({ releases }: { releases: DesktopReleaseManifest }) {
+function DesktopSecondaryLink({ releases }: { releases: DesktopReleaseManifest }) {
   const platforms = [
     { asset: pickDesktopAsset(releases.windows, 'x64'), target: 'windows', name: 'Windows' },
     {
@@ -328,9 +328,13 @@ function DownloadLink({ releases }: { releases: DesktopReleaseManifest }) {
   ].filter(({ asset }) => asset)
   return (
     <section id="desktop" aria-label="桌面客户端" className="gallery-download-group">
-      <Link href="/download" className="gallery-link" data-tone="accent">
+      <Link
+        href="/download"
+        className="gallery-link opacity-75 hover:opacity-100"
+        title="桌面客户端下载（可选）"
+      >
         <ArrowDownToLine aria-hidden className="size-3.5" strokeWidth={1.5} />
-        下载桌面端
+        <span className="sr-only sm:not-sr-only">桌面端</span>
       </Link>
       {platforms.length > 0 && (
         <>
@@ -338,8 +342,7 @@ function DownloadLink({ releases }: { releases: DesktopReleaseManifest }) {
             type="button"
             aria-label="选择安装包"
             title="选择安装包"
-            className="gallery-link gallery-download-caret"
-            data-tone="accent"
+            className="gallery-link gallery-download-caret opacity-75 hover:opacity-100"
             onClick={() => {
               const el = document.getElementById('gallery-installers') as
                 | (HTMLElement & { togglePopover?: () => void })
@@ -535,7 +538,13 @@ export function GalleryHeader({
             进入工作台
           </Link>
         ) : (
-          <DownloadLink releases={desktopReleases} />
+          <>
+            <Link href="/express" className="gallery-link" data-tone="accent">
+              免费画点位图
+              <ArrowUpRight aria-hidden className="size-3.5" strokeWidth={1.5} />
+            </Link>
+            <DesktopSecondaryLink releases={desktopReleases} />
+          </>
         )}
       </HStack>
     </header>

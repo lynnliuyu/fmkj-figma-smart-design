@@ -6,6 +6,7 @@ import { LandingNav } from '@/components/landing/landing-nav'
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
 import { getExpressRunByProject } from '@/lib/express-runner'
+import { loadProjectPlannerState } from '@/lib/owner-planner-server'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import { canRequestAccessWorkspace } from '@/lib/workspace-access-server'
 
@@ -14,7 +15,7 @@ import { ExpressResultView } from '../_components/express-result-view'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: pageTitle('极速方案结果'),
+  title: pageTitle('业主 5 步规划项目'),
   robots: { index: false, follow: false },
 }
 
@@ -29,8 +30,9 @@ export default async function ExpressProjectResultPage({
     redirect(`/login?from=${encodeURIComponent(`/express/${projectId}`)}`)
   }
 
-  const [runRes, desktopAllowed] = await Promise.all([
+  const [runRes, plannerRes, desktopAllowed] = await Promise.all([
     getExpressRunByProject({ projectId, user }),
+    loadProjectPlannerState(user, projectId),
     canRequestAccessWorkspace(),
   ])
 
@@ -48,6 +50,8 @@ export default async function ExpressProjectResultPage({
           initialSnapshot={snapshot}
           twin3dCost={getTwin3dGenerateCost()}
           desktopAllowed={desktopAllowed}
+          plannerState={plannerRes.ok ? plannerRes.data.state : null}
+          plannerCatalog={plannerRes.ok ? plannerRes.data.catalog : []}
         />
       </main>
       <LandingFooter />

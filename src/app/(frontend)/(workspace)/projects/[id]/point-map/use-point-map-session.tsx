@@ -194,9 +194,14 @@ export function usePointMapSession({
       compactScene(
         encodeDoc(boardState.current.doc),
         filesRef.current as Record<string, SceneFile>,
-        { viewBackgroundColor: '#ffffff' },
+        {
+          viewBackgroundColor: '#ffffff',
+          ...(initialScene.appState?.ownerPlannerModules !== undefined
+            ? { ownerPlannerModules: initialScene.appState.ownerPlannerModules }
+            : {}),
+        },
       ),
-    [boardState, filesRef],
+    [boardState, filesRef, initialScene.appState?.ownerPlannerModules],
   )
 
   useEffect(() => {

@@ -54,7 +54,21 @@ describe('canAccessWorkspace', () => {
     }
   })
 
-  it('denies normal browsers and all malformed/spoofed/case-mismatched User-Agents', () => {
+  it('allows normal web and mobile browsers by default (#790)', () => {
+    for (const ua of [
+      CHROME_UA,
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+      '',
+      null,
+      undefined,
+    ]) {
+      expect(canAccessWorkspace({ userAgent: ua })).toBe(true)
+      expect(canAccessWorkspace({ userAgent: ua, allowWebWorkspace: '1' })).toBe(true)
+      expect(canAccessWorkspace({ userAgent: ua, allowWebWorkspace: 'true' })).toBe(true)
+    }
+  })
+
+  it('denies non-desktop UAs only when emergency kill-switch EEVEE_ALLOW_WEB_WORKSPACE === "0"', () => {
     const badUAs: Array<string | null | undefined> = [
       CHROME_UA,
       '',
@@ -69,15 +83,9 @@ describe('canAccessWorkspace', () => {
       ),
     ]
     for (const ua of badUAs) {
-      expect(canAccessWorkspace({ userAgent: ua })).toBe(false)
       expect(canAccessWorkspace({ userAgent: ua, allowWebWorkspace: '0' })).toBe(false)
-      expect(canAccessWorkspace({ userAgent: ua, allowWebWorkspace: 'true' })).toBe(false)
     }
-  })
-
-  it('allows web access only when EEVEE_ALLOW_WEB_WORKSPACE === "1"', () => {
-    expect(canAccessWorkspace({ userAgent: CHROME_UA, allowWebWorkspace: '1' })).toBe(true)
-    expect(canAccessWorkspace({ userAgent: undefined, allowWebWorkspace: '1' })).toBe(true)
+    expect(canAccessWorkspace({ userAgent: DESKTOP_UA, allowWebWorkspace: '0' })).toBe(true)
   })
 })
 
@@ -147,9 +155,20 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     delete process.env.EEVEE_ALLOW_WEB_WORKSPACE
   })
 
-  it('proxy rewrites GET/HEAD UI pages & /login to HTTP 200 gate and returns 403 JSON on POST/PUT/data endpoints', async () => {
+  it('web browsers pass through proxy by default (#790); emergency kill-switch="0" still blocks non-desktop callers', async () => {
     vi.doMock('@/lib/mcp-floor-media', () => ({ mcpFloorFilenameProject: () => null }))
     const { proxy } = await import('@/proxy')
+
+    // 默认全面放开网页端：普通浏览器访问工作台与 /login 不再重写到 /desktop-only
+    for (const p of ['/projects', '/login', '/install-orders']) {
+      const res = await proxy(nextReq(p))
+      expect(res.status, p).toBe(200)
+      expect(res.headers.get('x-middleware-rewrite'), p).toBeNull()
+    }
+    expect((await proxy(nextReq('/auth/login', { method: 'POST' }))).status).toBe(200)
+
+    // 显式置 EEVEE_ALLOW_WEB_WORKSPACE=0 时仍保留应急回退门禁
+    process.env.EEVEE_ALLOW_WEB_WORKSPACE = '0'
 
     const pageRes = await proxy(nextReq('/projects'))
     expect(pageRes.status).toBe(200)
@@ -190,7 +209,8 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     }
   })
 
-  it('/auth/login POST rejects non-desktop UA with HTTP 403 before touching appAuth.login', async () => {
+  it('/auth/login POST rejects non-desktop UA with HTTP 403 when kill-switch="0"', async () => {
+    process.env.EEVEE_ALLOW_WEB_WORKSPACE = '0'
     const login = vi.fn()
     vi.doMock('@/lib/app-auth', () => ({ appAuth: { login } }))
     vi.doMock('@/lib/rate-limit', () => ({ authRateLimit: () => null }))
@@ -204,7 +224,8 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     expect(login).not.toHaveBeenCalled()
   })
 
-  it('deleteProject & assertWorkspaceAccess block non-desktop callers before touching auth/DB', async () => {
+  it('deleteProject & assertWorkspaceAccess block non-desktop callers when kill-switch="0"', async () => {
+    process.env.EEVEE_ALLOW_WEB_WORKSPACE = '0'
     const getCurrentUser = vi.fn()
     vi.doMock('next/headers', () => ({
       headers: async () => new Headers({ 'user-agent': CHROME_UA }),
@@ -222,7 +243,8 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     expect(getCurrentUser).not.toHaveBeenCalled()
   })
 
-  it('WorkspaceLayout renders DesktopOnlyGate before appAuth.getCurrentUser or redirectToLogin', async () => {
+  it('WorkspaceLayout renders DesktopOnlyGate when kill-switch="0"', async () => {
+    process.env.EEVEE_ALLOW_WEB_WORKSPACE = '0'
     const getCurrentUser = vi.fn()
     const redirectToLogin = vi.fn()
     vi.doMock('server-only', () => ({}))
@@ -255,7 +277,8 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     expect(redirectToLogin).not.toHaveBeenCalled()
   })
 
-  it('LoginPage renders DesktopOnlyGate instead of redirecting when non-desktop browser visits /login', async () => {
+  it('LoginPage renders DesktopOnlyGate when kill-switch="0" and non-desktop browser visits /login', async () => {
+    process.env.EEVEE_ALLOW_WEB_WORKSPACE = '0'
     const getCurrentUser = vi.fn()
     const redirect = vi.fn()
     mockGatePageDeps(getCurrentUser, redirect)
@@ -265,13 +288,14 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     expectHtml(html, [
       'data-slot="desktop-only-gate"',
       'href="/download"',
-      '工作台仅支持桌面客户端',
+      '当前环境暂未开启网页登录',
     ])
     expect(getCurrentUser).not.toHaveBeenCalled()
     expect(redirect).not.toHaveBeenCalled()
   })
 
-  it('web browsers can access /express, /login?from=/express, /auth/login?from=/express, and /auth/register?from=/express while /projects remains blocked (#358)', async () => {
+  it('web browsers can access /express, /login?from=/express, /auth/login?from=/express, and /auth/register?from=/express even when kill-switch="0" (#358)', async () => {
+    process.env.EEVEE_ALLOW_WEB_WORKSPACE = '0'
     vi.doMock('@/lib/mcp-floor-media', () => ({ mcpFloorFilenameProject: () => null }))
     const { proxy } = await import('@/proxy')
 
@@ -338,7 +362,8 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     ).toBe(403)
   })
 
-  it('LoginPage allows web form rendering when from targets /express while keeping /projects and bare /login gated', async () => {
+  it('LoginPage allows web form rendering when from targets /express and gates /projects under kill-switch="0"', async () => {
+    process.env.EEVEE_ALLOW_WEB_WORKSPACE = '0'
     mockGatePageDeps(
       vi.fn(async () => null),
       vi.fn(),

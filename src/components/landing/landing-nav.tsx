@@ -19,8 +19,8 @@ import { BrandLogo, type LandingSurfaceTone } from './landing-chrome'
  * - `tone="default"`（默认）：跟随系统浅/深色主题令牌，不串染未 opt-in 页面；
  * - `tone="warm-blueprint"`：用于显式采用暖白建筑图纸美学的公开页（`/catalog`、`/download`）。
  *
- * 精简核心闭环入口：首页 (`/`) · 创建项目 (`/express`) · 下载桌面端 (`/download`)。
- * `<768px` 时导航链接折进可展开移动端抽屉；非桌面客户端优先引导「下载桌面端」。
+ * 精简核心闭环入口：首页 (`/`) · 5 步规划 (`/express`) · 接单大厅 (`/install-hall`) · 桌面端 (`/download`)。
+ * `<768px` 时导航链接折进可展开移动端抽屉；主按钮面向业主（免费画点位图 / 登录直进工作台）。
  */
 export function LandingNav({
   desktopAllowed,
@@ -93,30 +93,28 @@ export function LandingNav({
         </nav>
 
         <div className="ml-auto flex items-center gap-2">
+          <Button
+            variant="ghost"
+            className={cn(
+              'hidden rounded-full px-3.5 font-normal sm:inline-flex',
+              isWarm
+                ? 'text-[#57534E] hover:bg-[#1D1D1F]/6 hover:text-[#1D1D1F]'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
+            href="/login"
+            label="登录"
+          />
           {isDesktop ? (
-            <>
-              <Button
-                variant="ghost"
-                className={cn(
-                  'hidden rounded-full px-3.5 font-normal sm:inline-flex',
-                  isWarm
-                    ? 'text-[#57534E] hover:bg-[#1D1D1F]/6 hover:text-[#1D1D1F]'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-                href="/login"
-                label="登录"
-              />
-              <Button
-                className={cn(
-                  'rounded-full px-4',
-                  isWarm
-                    ? 'bg-[#1D1D1F] text-[#EFEBE2] hover:bg-[#9E3820] hover:text-[#FAF8F4]'
-                    : 'bg-foreground text-background hover:bg-foreground/85',
-                )}
-                href="/projects"
-                label="进入工作台"
-              />
-            </>
+            <Button
+              className={cn(
+                'rounded-full px-4',
+                isWarm
+                  ? 'bg-[#1D1D1F] text-[#EFEBE2] hover:bg-[#9E3820] hover:text-[#FAF8F4]'
+                  : 'bg-foreground text-background hover:bg-foreground/85',
+              )}
+              href="/projects"
+              label="进入工作台"
+            />
           ) : (
             <Button
               className={cn(
@@ -125,8 +123,8 @@ export function LandingNav({
                   ? 'bg-[#1D1D1F] text-[#EFEBE2] hover:bg-[#9E3820] hover:text-[#FAF8F4]'
                   : 'bg-foreground text-background hover:bg-foreground/85',
               )}
-              href="/download"
-              label="下载客户端"
+              href="/express"
+              label="免费画点位图"
             />
           )}
           <IconButton

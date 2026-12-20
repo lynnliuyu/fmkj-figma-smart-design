@@ -17,8 +17,10 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
+  Wrench,
 } from 'lucide-react'
 
+import { ExpertReviewEntry } from '@/components/expert-review-dialog'
 import {
   Twin3dFramelessStage,
   useTwin3dFramelessState,
@@ -30,9 +32,12 @@ import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { Layout, LayoutContent } from '@astryxdesign/core/Layout'
 import { Tab, TabList } from '@astryxdesign/core/TabList'
 import type { ExpressRunSnapshot, ExpressStepStatus } from '@/lib/express-runner'
+import type { PlannerCatalogItem } from '@/lib/owner-planner'
+import type { ProjectPlannerState } from '@/lib/owner-planner-server'
 import { cn } from '@/lib/utils'
 
 import { ExpressPlanViewer } from './express-plan-viewer'
+import { ExpressPlannerPanel } from './express-planner-panel'
 import { ExpressQuotePanel, type DesktopProActionKind } from './express-quote-panel'
 
 const DESKTOP_CTA_COPY: Record<
@@ -40,22 +45,21 @@ const DESKTOP_CTA_COPY: Record<
   { title: string; subtitle: string; detail: string }
 > = {
   points: {
-    title: '前往 Eevee 专业版桌面端调整点位',
+    title: '在网页工作台精调点位',
     subtitle: '您的户型图、识别房间与智能点位已全部实时云端同步',
     detail:
-      '网页极速版用于快速生成初版全自动方案。如需拖拽微调点位坐标、增减灯具回路或重划房间边界，请打开 Eevee 专业版桌面端并登录同一账号即可直接接着改，无需重复传图。',
+      '打开项目工作台即可拖拽微调点位坐标、增减灯具回路或重划房间边界，所有修改实时写库并同步至报价与方案书。',
   },
   quote: {
-    title: '前往 Eevee 专业版桌面端修改商品与定价',
+    title: '在网页工作台编辑商品与报价',
     subtitle: '本方案及报价清单已自动同步至您的云端工作台',
     detail:
-      '桌面专业版提供完整产品库换型、单价/折扣/附加施工费核价、客户对比报价单生成及多版式排版，在同一账号登录后打开当前项目即可编辑。',
+      '工作台支持完整产品库换型、单价/施工费核价与对比报价单导出，无需下载客户端即可直接完成。',
   },
   export: {
-    title: '前往 Eevee 专业版桌面端导出正式提案与施工图',
-    subtitle: '支持 8 章横版提案 PPT/PDF、正式施工合同与施工交底核对单',
-    detail:
-      '在桌面专业版中打开此云端项目，即可一键导出 7 套视觉风格的正式客户提案、报价单 PDF、施工水电点位图与交底资料归档包。',
+    title: '导出方案书与施工图',
+    subtitle: '支持横版方案书、报价单 PDF、施工点位图与核对清单',
+    detail: '打开当前云端项目即可一键导出正式方案书、报价单 PDF、施工水电点位图与安装调试清单。',
   },
 }
 
@@ -78,10 +82,14 @@ export function ExpressResultView({
   initialSnapshot,
   twin3dCost,
   desktopAllowed,
+  plannerState = null,
+  plannerCatalog = [],
 }: {
   initialSnapshot: ExpressRunSnapshot
   twin3dCost: number
   desktopAllowed: boolean
+  plannerState?: ProjectPlannerState | null
+  plannerCatalog?: PlannerCatalogItem[]
 }) {
   const [snapshot, setSnapshot] = useState<ExpressRunSnapshot>(initialSnapshot)
   const [viewTab, setViewTab] = useState<'2d' | '3d'>(initialSnapshot.twin3d ? '3d' : '2d')
@@ -162,7 +170,7 @@ export function ExpressResultView({
   }
 
   const dialogCopy = desktopDialogAction ? DESKTOP_CTA_COPY[desktopDialogAction] : null
-  const roleLabel = run?.role === 'integrator' ? '集成商方案' : '业主方案'
+  const roleLabel = run?.role === 'integrator' ? '自填定价模式' : '业主参考方案'
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
@@ -442,12 +450,53 @@ export function ExpressResultView({
       {/* 身份定制报价单 */}
       <ExpressQuotePanel quote={snapshot.quote} onOpenDesktopPro={setDesktopDialogAction} />
 
+      {/* Step 2–3 · 真实数据库持久化模块化切换 + 2D 点位图 + 报价与换品 (#790) */}
+      {plannerState ? (
+        <ExpressPlannerPanel initialState={plannerState} initialCatalog={plannerCatalog} />
+      ) : null}
+
+      {/* Step 4 & Step 5 · 温和 ¥20 顾问把关 + 一键匹配安装调试服务商 (#790) */}
+      <ExpertReviewEntry
+        projectId={snapshot.projectId}
+        projectName={snapshot.projectName}
+        variant="banner"
+      />
+
+      <div
+        data-slot="express-match-partner-card"
+        className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6"
+      >
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-subtle text-foreground ring-1 ring-border/75">
+            <Wrench className="size-4" />
+          </span>
+          <div className="space-y-0.5">
+            <p className="text-sm font-semibold text-foreground">
+              需要按此方案帮你匹配靠谱安装调试服务商吗？
+            </p>
+            <p className="text-xs text-muted-foreground">
+              自动带入本项目点位与设备品类，支持设备自购或全托管代买，手机号与微信仅平台撮合可见防骚扰。
+            </p>
+          </div>
+        </div>
+        <Button
+          size="sm"
+          variant="primary"
+          href={`/projects/${encodeURIComponent(snapshot.projectId)}/install-order`}
+          endContent={<ArrowRight className="size-3.5" />}
+          label="按此方案匹配服务商"
+        />
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-muted-foreground">
         <Link href="/express" className="inline-flex items-center gap-1 hover:text-foreground">
-          ← 再新建一套极速方案
+          ← 返回 5 步规划台
         </Link>
-        <Link href="/download" className="inline-flex items-center gap-1 hover:text-foreground">
-          了解 Eevee 桌面专业版全部功能 →
+        <Link
+          href={`/projects/${snapshot.projectId}`}
+          className="inline-flex items-center gap-1 hover:text-foreground"
+        >
+          在网页工作台继续精调点位与报价 →
         </Link>
       </div>
 

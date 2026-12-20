@@ -90,14 +90,14 @@ const GATED = [
   },
 ]
 
-// 普通网页浏览器拦截面（应返回 HTTP 200 + 桌面端引导页，绝不渲染侧栏/业务数据或跳转到 /login）
+// 普通网页浏览器未登录门禁校验（#790 解禁后：工作台页跳 /login 且绝不泄露私有侧栏，/login 展示真实登录表单）
 const WEB_BLOCKED = [
-  { name: '网页拦截-项目', path: '/projects' },
-  { name: '网页拦截-产品库', path: '/products' },
-  { name: '网页拦截-设置', path: '/settings' },
-  { name: '网页拦截-智能家居', path: '/smart-home' },
-  { name: '网页拦截-能力中心', path: '/capabilities' },
-  { name: '网页拦截-登录页', path: '/login', isLogin: true },
+  { name: '网页登录跳转-项目', path: '/projects' },
+  { name: '网页登录跳转-产品库', path: '/products' },
+  { name: '网页登录跳转-设置', path: '/settings' },
+  { name: '网页登录跳转-智能家居', path: '/smart-home' },
+  { name: '网页登录跳转-能力中心', path: '/capabilities' },
+  { name: '网页登录页', path: '/login', isLogin: true },
 ]
 
 // 公开页，普通浏览器不必登录即可完整访问
@@ -441,6 +441,7 @@ async function main() {
     await sleep(3000)
     const info = await page
       .evaluate(() => {
+        const expressCta = document.querySelector('header a[href="/express"]')
         const heroDownload = document.querySelector('a[href="/download"]')
         const section = document.querySelector('#desktop')
         if (!section) return { found: false }
@@ -450,6 +451,7 @@ async function main() {
         }))
         return {
           found: true,
+          hasExpressCta: Boolean(expressCta),
           hasDownloadCta: Boolean(heroDownload),
           hasHeroWorkbenchCta: [...document.querySelectorAll('section a[href="/projects"]')].some(
             (a) => (a.textContent || '').includes('进入工作台'),
@@ -461,18 +463,19 @@ async function main() {
       .catch(() => ({ found: false }))
 
     if (!info.found) {
-      problems.push('首页没有桌面客户端分区（#desktop）')
+      problems.push('首页没有次级桌面客户端分区（#desktop）')
     } else {
-      if (!info.hasDownloadCta) problems.push('普通浏览器访问首页缺少指向 /download 的下载入口')
+      if (!info.hasExpressCta) problems.push('普通浏览器访问首页缺少主 CTA 指向 /express')
+      if (!info.hasDownloadCta) problems.push('普通浏览器访问首页缺少次级指向 /download 的下载入口')
       if (info.hasHeroWorkbenchCta)
         problems.push('普通浏览器访问首页仍出现指向 /projects 的「进入工作台」')
       if (released) {
         const download = info.links.find((l) => l.href.includes('/downloads/desktop/'))
-        if (!download) problems.push('已发布安装包，但首页按钮没指向 /downloads/desktop')
+        if (!download) problems.push('已发布安装包，但首页次级桌面入口没指向 /downloads/desktop')
         if (/即将上线/.test(info.text)) problems.push('首页客户端分区显示「即将上线」')
       } else {
         if (!info.links.some((l) => l.href === '/download'))
-          problems.push('没有安装包时首页客户端分区未指向 /download')
+          problems.push('没有安装包时首页次级桌面入口未指向 /download')
         if (info.links.some((l) => l.href.includes('/downloads/desktop/')))
           problems.push('没有安装包却给出了安装包直链')
       }
@@ -518,9 +521,11 @@ async function main() {
       console.log(`  ❌ 首页客户端入口   ${problems.length} 个问题`)
       for (const p of problems) fail('首页客户端入口', '断言', p)
     } else if (released) {
-      console.log('  ✅ 首页客户端入口   三个平台安装包都可下载（且主 CTA 导向客户端下载）')
+      console.log(
+        '  ✅ 首页客户端入口   主 CTA 导向 /express，次级 #desktop 三个平台安装包都可下载',
+      )
     } else {
-      console.log('  ✅ 首页客户端入口   未发布安装包，主 CTA 与 #desktop 均导向 /download')
+      console.log('  ✅ 首页客户端入口   主 CTA 导向 /express，次级 #desktop 导向 /download')
     }
     results.push({ name: '首页客户端入口', path: '/', problems })
   }
@@ -617,142 +622,83 @@ async function main() {
     await check(desktopPage, p, { gated: true, loggedIn, errs: desktopErrs })
   }
 
-  // ── 网页端写接口、同 Cookie 回放、畸形 UA 与后台放行校验 ──
+  // ── 网页端解禁后的未登录 401/302、后台与下载页放行校验（#790）──
+  // 注：EEVEE_ALLOW_WEB_WORKSPACE='0' 应急回退门禁仍由 src/lib/workspace-access.test.ts 严格覆盖
   if (
     !only.length ||
-    only.some((o) => '网页封堵'.includes(o) || o === '/projects' || o === '/login')
+    only.some(
+      (o) =>
+        '网页封堵'.includes(o) || '网页安全'.includes(o) || o === '/projects' || o === '/login',
+    )
   ) {
     const problems = []
     const CHROME_UA =
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36'
-    const EXPECT_ERR = '工作台仅支持 Eevee 桌面客户端'
 
-    const checkForbiddenJson = async (label, path, init = {}) => {
-      const res = await fetch(`${BASE}${path}`, {
-        method: 'POST',
+    // 未登录浏览器访问受保护页面必须 302 跳转 /login（不得直接渲染侧栏/业务数据）
+    for (const protectedPath of [
+      '/projects',
+      '/products',
+      '/settings',
+      '/smart-home',
+      '/capabilities',
+    ]) {
+      const res = await fetch(`${BASE}${protectedPath}`, {
+        method: 'GET',
         redirect: 'manual',
-        ...init,
-        headers: {
-          'user-agent': CHROME_UA,
-          ...(init.headers || {}),
-        },
+        headers: { 'user-agent': CHROME_UA },
       }).catch(() => null)
       if (!res) {
-        problems.push(`${label} 请求失败`)
-        return
-      }
-      if (res.status !== 403) {
-        problems.push(`${label} 返回 HTTP ${res.status}（期望 403）`)
-      }
-      if (res.headers.get('set-cookie')) {
-        problems.push(`${label} 被拒绝时意外下发了 Set-Cookie`)
-      }
-      const data = await res.json().catch(() => null)
-      if (!data || data.ok !== false || data.error !== EXPECT_ERR) {
-        problems.push(`${label} 响应体不是预期的 403 JSON：${JSON.stringify(data)}`)
-      }
-    }
-
-    await checkForbiddenJson('POST /auth/login (网页 UA)', '/auth/login', {
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: EMAIL, password: PASS }),
-    })
-    await checkForbiddenJson('POST /auth/register (网页 UA)', '/auth/register', {
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({}),
-    })
-    await checkForbiddenJson('POST /auth/reset-password (网页 UA)', '/auth/reset-password', {
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({}),
-    })
-
-    const cookies = loggedIn ? await desktopPage.context().cookies() : []
-    const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join('; ')
-    const cookieHeaders = cookieHeader ? { cookie: cookieHeader } : {}
-
-    if (loggedIn && !cookieHeader) {
-      problems.push('桌面端已登录但未读到 session cookie，无法完成同 Cookie 回放测试')
-    }
-
-    for (const gatePath of ['/projects', '/login']) {
-      const res = await fetch(`${BASE}${gatePath}`, {
-        method: 'GET',
-        redirect: 'manual',
-        headers: { 'user-agent': CHROME_UA, ...cookieHeaders },
-      }).catch(() => null)
-      if (!res || res.status !== 200) {
-        problems.push(
-          `携带桌面端 Cookie 的浏览器 GET ${gatePath} 返回 HTTP ${res?.status ?? 0}（期望 200）`,
-        )
+        problems.push(`GET ${protectedPath} 请求失败`)
         continue
       }
-      const html = await res.text()
-      if (!html.includes('data-slot="desktop-only-gate"')) {
-        problems.push(`携带 Cookie 访问 ${gatePath} 未命中 desktop-only-gate`)
-      }
-      if (gatePath === '/login' && html.includes('id="email"')) {
-        problems.push('携带 Cookie 访问 /login 仍暴露登录表单')
-      }
-      if (/新建项目|退出登录/.test(html)) {
-        problems.push(`携带 Cookie 访问 ${gatePath} 疑似泄漏工作台内容`)
+      const loc = res.headers.get('location') || ''
+      if (
+        (res.status !== 302 && res.status !== 307 && res.status !== 303) ||
+        !loc.includes('/login')
+      ) {
+        problems.push(
+          `未登录 GET ${protectedPath} 应跳 /login，实际 HTTP ${res.status} location=${loc}`,
+        )
       }
     }
 
-    await checkForbiddenJson('POST /projects Server Action (携带 Cookie)', '/projects', {
-      headers: {
-        ...cookieHeaders,
-        'content-type': 'text/plain;charset=UTF-8',
-        'next-action': 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
-      },
-      body: '[]',
-    })
-    await checkForbiddenJson('POST /ai/chat (携带 Cookie)', '/ai/chat', {
-      headers: { ...cookieHeaders, 'content-type': 'application/json' },
-      body: JSON.stringify({}),
-    })
-    await checkForbiddenJson(
-      `POST /projects/${PID || 'demo'}/point-map/ai (携带 Cookie)`,
-      `/projects/${PID || 'demo'}/point-map/ai`,
-      {
-        headers: { ...cookieHeaders, 'content-type': 'application/json' },
+    // 未登录写接口必须 401/403，绝不放行匿名写入
+    for (const [label, path] of [
+      ['POST /ai/chat (匿名)', '/ai/chat'],
+      [
+        `PATCH /api/express/planner/${PID || 'demo'} (匿名)`,
+        `/api/express/planner/${PID || 'demo'}`,
+      ],
+      [
+        `POST /projects/${PID || 'demo'}/point-map/ai (匿名)`,
+        `/projects/${PID || 'demo'}/point-map/ai`,
+      ],
+    ]) {
+      const method = label.startsWith('PATCH') ? 'PATCH' : 'POST'
+      const res = await fetch(`${BASE}${path}`, {
+        method,
+        redirect: 'manual',
+        headers: { 'user-agent': CHROME_UA, 'content-type': 'application/json' },
         body: JSON.stringify({}),
-      },
-    )
+      }).catch(() => null)
+      if (!res || (res.status !== 401 && res.status !== 403 && res.status !== 404)) {
+        problems.push(`${label} 未登录写请求异常通过（HTTP ${res?.status ?? 0}）`)
+      }
+    }
 
-    const malformedUAs = [
-      ['全小写 token', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) fanmengspacedesktop/1.5.1'],
-      [
-        '旧格式中间 token',
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 FanmengSpaceDesktop/1.5.1 Safari/537.36',
-      ],
-      [
-        '末尾夹带后缀',
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) FanmengSpaceDesktop/1.5.1 Evil',
-      ],
-      ['不完整版本号', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) FanmengSpaceDesktop/1.5'],
-    ]
-    for (const [uaLabel, ua] of malformedUAs) {
-      const getRes = await fetch(`${BASE}/projects`, {
+    // 携带有效 Cookie 的普通浏览器访问 /projects 不再被 desktop-only-gate 拦截
+    const cookies = loggedIn ? await desktopPage.context().cookies() : []
+    const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join('; ')
+    if (loggedIn && cookieHeader) {
+      const res = await fetch(`${BASE}/projects`, {
         method: 'GET',
         redirect: 'manual',
-        headers: { 'user-agent': ua, ...cookieHeaders },
+        headers: { 'user-agent': CHROME_UA, cookie: cookieHeader },
       }).catch(() => null)
-      const getHtml = getRes ? await getRes.text() : ''
-      if (!getRes || getRes.status !== 200 || !getHtml.includes('data-slot="desktop-only-gate"')) {
-        problems.push(
-          `畸形 UA（${uaLabel}）GET /projects 绕过了引导页（HTTP ${getRes?.status ?? 0}）`,
-        )
-      }
-      const postRes = await fetch(`${BASE}/auth/login`, {
-        method: 'POST',
-        redirect: 'manual',
-        headers: { 'user-agent': ua, 'content-type': 'application/json' },
-        body: JSON.stringify({ email: EMAIL, password: PASS }),
-      }).catch(() => null)
-      if (!postRes || postRes.status !== 403) {
-        problems.push(
-          `畸形 UA（${uaLabel}）POST /auth/login 未返回 403（实际 ${postRes?.status ?? 0}）`,
-        )
+      const html = res ? await res.text() : ''
+      if (!res || res.status !== 200 || html.includes('data-slot="desktop-only-gate"')) {
+        problems.push(`已登录普通浏览器访问 /projects 失败（HTTP ${res?.status ?? 0}）`)
       }
     }
 
@@ -778,19 +724,18 @@ async function main() {
     const dlRes = await fetch(`${BASE}/download`, {
       headers: { 'user-agent': CHROME_UA },
     }).catch(() => null)
-    const dlHtml = dlRes ? await dlRes.text() : ''
     if (!dlRes || dlRes.status !== 200) {
       problems.push(`/download HTTP ${dlRes?.status ?? 0}`)
-    } else if (/先用网页版|登录账号/.test(dlHtml)) {
-      problems.push('/download 页面仍残留「先用网页版」或「登录账号」过时入口')
     }
 
-    results.push({ name: '网页写接口与畸形UA封堵', path: '/auth/login', problems })
+    results.push({ name: '网页端解禁安全校验', path: '/login', problems })
     if (problems.length) {
-      console.log(`  ❌ 网页封堵校验   ${problems.length} 个问题`)
-      for (const p of problems) fail('网页写接口与畸形UA封堵', '断言', p)
+      console.log(`  ❌ 网页端安全校验 ${problems.length} 个问题`)
+      for (const p of problems) fail('网页端解禁安全校验', '断言', p)
     } else {
-      console.log('  ✅ 网页封堵校验   403 JSON · Cookie回放 · 畸形UA · /api与/admin放行全部通过')
+      console.log(
+        '  ✅ 网页端安全校验 未登录 302→/login · 匿名写 401/403 · 已登录放行 · /admin与/download正常',
+      )
     }
   }
 
@@ -1376,31 +1321,25 @@ async function checkWebGate(page, spec, errs) {
   await sleep(1000)
 
   const status = res ? res.status() : 0
-  if (status !== 200) problems.push(`HTTP ${status}（期望 200 引导页，不得返回 3xx/4xx/5xx）`)
+  if (status !== 200) problems.push(`HTTP ${status}（期望 200 登录页）`)
 
   const m = await page
     .evaluate(() => ({
       url: location.pathname,
       skel: document.querySelectorAll('[data-slot=skeleton]').length,
       hasGate: Boolean(document.querySelector('[data-slot=desktop-only-gate]')),
-      hasDownloadLink: Boolean(document.querySelector('a[href="/download"]')),
       hasSidebar: Boolean(
         document.querySelector('aside, nav[aria-label="主导航"], [data-slot="app-shell"]'),
       ),
-      hasLoginEmail: Boolean(document.querySelector('#email')),
       textLen: (document.body.innerText || '').trim().length,
-      innerText: document.body.innerText || '',
       hScroll: document.documentElement.scrollWidth > window.innerWidth + 4,
     }))
     .catch(() => ({
       url: path,
       skel: 0,
       hasGate: false,
-      hasDownloadLink: false,
       hasSidebar: false,
-      hasLoginEmail: false,
       textLen: 0,
-      innerText: '',
       hScroll: false,
     }))
 
@@ -1408,27 +1347,20 @@ async function checkWebGate(page, spec, errs) {
   await page.screenshot({ path: shot, fullPage: false }).catch(() => {})
 
   if (errs.list.length) problems.push(...errs.list.slice(0, 3))
-  if (m.url !== path) problems.push(`地址跳转到 ${m.url}，应停留在 ${path} 并展示桌面端引导页`)
-  if (!m.hasGate) problems.push('缺少 [data-slot=desktop-only-gate] 引导组件')
-  if (!m.hasDownloadLink) problems.push('引导页缺少指向 /download 的下载入口')
-  if (m.hasSidebar) problems.push('普通浏览器命中拦截时不应渲染工作台侧栏或 AppShell')
-  if (m.hasLoginEmail) problems.push('普通浏览器拦截页不应暴露账号登录表单')
+  if (m.url !== '/login') problems.push(`未登录访问 ${path} 应跳转 /login，实际停在 ${m.url}`)
+  if (m.hasGate) problems.push('普通浏览器不应再出现 desktop-only-gate 拦截页 (#790)')
+  if (m.hasSidebar) problems.push('未登录时不应渲染工作台侧栏或 AppShell')
   if (m.skel > 0) problems.push(`有 ${m.skel} 个骨架块未消失`)
   if (m.hScroll) problems.push('出现横向滚动条')
-  if (m.textLen < 80) problems.push(`引导页文案过少（${m.textLen} 字）`)
-  if (isLogin && !m.innerText.includes('工作台仅支持桌面客户端')) {
-    problems.push('普通浏览器访问 /login 缺少桌面端登录引导提示')
-  }
-  if (/项目工作台|新建项目|我的 AI 配置/.test(m.innerText)) {
-    problems.push('引导页疑似泄漏工作台内部入口或业务文案')
-  }
+  if (m.textLen < 40) problems.push(`登录页文案过少（${m.textLen} 字）`)
+  if (isLogin && m.url !== '/login') problems.push('普通浏览器访问 /login 未留在 /login')
 
   results.push({ name, path, url: m.url, problems })
   if (problems.length) {
     console.log(`  ❌ ${name.padEnd(14)} ${problems.length} 个问题`)
     for (const p of problems) fail(name, '断言', p)
   } else {
-    console.log(`  ✅ ${name.padEnd(14)} HTTP 200 · 桌面端引导拦截 · 无侧栏无跳转`)
+    console.log(`  ✅ ${name.padEnd(14)} HTTP 200 · 正常导向 /login · 无侧栏无拦截`)
   }
 }
 
