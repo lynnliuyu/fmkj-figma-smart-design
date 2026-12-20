@@ -7,7 +7,6 @@ import { ArrowUpRight, Box, MapPinned, Sparkles, Upload } from 'lucide-react'
 import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
-import { PlanFigure } from '@/components/plan-figure'
 import {
   Twin3dFramelessStage,
   useTwin3dFramelessState,
@@ -19,6 +18,8 @@ import {
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
 
+import { Overview2dLightbox } from './overview-2d-lightbox'
+import { Overview2dStage } from './overview-2d-stage'
 import type { ProjectVisualOverview } from './overview-summary'
 
 export type OverviewStageMode = '2d' | '3d'
@@ -41,6 +42,7 @@ export function OverviewVisualBoard({
   twinPayloadsBySheetId?: Record<string, EeveeProjectTwinPayload>
 }) {
   const [mode, setMode] = useState<OverviewStageMode>('2d')
+  const [lightboxOpen, setLightboxOpen] = useState(false)
   const [selectedFloorId, setSelectedFloorId] = useState<string>(
     summary.twin3d.defaultSheetId ?? summary.floors[0]?.id ?? '',
   )
@@ -49,7 +51,6 @@ export function OverviewVisualBoard({
 
   const activeFloor =
     summary.floors.find((f) => f.id === selectedFloorId) ?? summary.floors[0] ?? null
-  const isPortraitSheet = activeFloor ? activeFloor.height > activeFloor.width : false
 
   const activeTwinPayload = activeFloor
     ? (twinPayloadsBySheetId[activeFloor.id] ?? null)
@@ -176,31 +177,11 @@ export function OverviewVisualBoard({
         {/* 舞台内容区 */}
         {effectiveMode === '2d' ? (
           activeFloor && activeFloor.url ? (
-            <div
-              data-slot="overview-stage-2d"
-              className="flex min-h-96 items-center justify-center bg-subtle/45 px-5 py-7 sm:min-h-112 sm:px-8 sm:py-9 dark:bg-subtle/35"
-            >
-              <div
-                className={cn(
-                  'mx-auto w-full overflow-hidden rounded-xl bg-white shadow-xs ring-1 ring-border/70',
-                  isPortraitSheet ? 'max-w-sm' : 'max-w-3xl',
-                )}
-              >
-                <PlanFigure
-                  sheetUrl={activeFloor.url}
-                  sheetWidth={activeFloor.width}
-                  sheetHeight={activeFloor.height}
-                  mmPerUnit={activeFloor.mmPerUnit}
-                  points={activeFloor.points}
-                  areas={activeFloor.areas}
-                  mode="symbol"
-                  showAreas={false}
-                  showCodes={false}
-                  dim={0.78}
-                  className="w-full"
-                />
-              </div>
-            </div>
+            <Overview2dStage
+              floor={activeFloor}
+              allowZoomTrigger
+              onOpenLightbox={() => setLightboxOpen(true)}
+            />
           ) : (
             <div
               data-slot="overview-floorplan-empty"
@@ -283,6 +264,15 @@ export function OverviewVisualBoard({
           </div>
         )}
       </Card>
+
+      <Overview2dLightbox
+        open={lightboxOpen}
+        projectName={projectName}
+        floors={summary.floors}
+        selectedFloorId={activeFloor?.id ?? ''}
+        onSelectFloor={setSelectedFloorId}
+        onClose={() => setLightboxOpen(false)}
+      />
     </section>
   )
 }

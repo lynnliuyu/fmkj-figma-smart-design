@@ -1,14 +1,15 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { useEffect, useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowUpRight, BookOpen, Loader2, Printer } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Printer } from 'lucide-react'
 
 import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { useToast } from '@astryxdesign/core/Toast'
+import { ScaledDeckIframe } from '@/components/scaled-deck-iframe'
 import { cn } from '@/lib/utils'
 
 import { setDeliverables } from './actions'
@@ -24,71 +25,6 @@ export type ProposalStageStyle = {
 type StageMode = 'owner' | 'construction'
 
 const PREFERRED_STYLE_ORDER = ['qixu', 'mono', 'noir', 'grove', 'slate']
-
-/** 响应式按容器宽度等比缩放 1440px / A4 横版画册预览（仅展示本项目实时方案书） */
-function ScaledDeckIframe({
-  src,
-  nativeWidth,
-  title,
-}: {
-  src: string
-  nativeWidth: number
-  title: string
-}) {
-  const hostRef = useRef<HTMLDivElement>(null)
-  const [size, setSize] = useState({ w: 0, h: 0 })
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
-
-  useEffect(() => {
-    const el = hostRef.current
-    if (!el) return
-    const update = () => setSize({ w: el.clientWidth, h: el.clientHeight })
-    update()
-    const ro = new ResizeObserver(update)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-
-  const scale = size.w > 0 ? size.w / nativeWidth : 0
-  const loaded = loadedSrc === src
-
-  return (
-    <div
-      ref={hostRef}
-      data-slot="archive-proposal-iframe-host"
-      className="relative h-[460px] w-full overflow-hidden rounded-xl bg-neutral-100 ring-1 ring-border/75 sm:h-[540px] lg:h-[580px] dark:bg-neutral-900"
-    >
-      {scale > 0 ? (
-        <iframe
-          key={src}
-          title={title}
-          src={src}
-          onLoad={() => setLoadedSrc(src)}
-          className={cn(
-            'absolute top-0 left-0 border-0 bg-transparent transition-opacity duration-300',
-            loaded ? 'opacity-100' : 'opacity-0',
-          )}
-          style={{
-            width: nativeWidth,
-            height: size.h / scale,
-            transform: `scale(${scale})`,
-            transformOrigin: 'top left',
-          }}
-        />
-      ) : null}
-      {!loaded ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="absolute inset-0 flex items-center justify-center gap-2 text-xs text-muted-foreground"
-        >
-          <Loader2 className="size-4 animate-spin" />
-          <span>正在加载方案画册实时预览…</span>
-        </div>
-      ) : null}
-    </div>
-  )
-}
 
 /**
  * 工作区「方案与交付」首屏主舞台：

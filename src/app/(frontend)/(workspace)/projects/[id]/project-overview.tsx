@@ -2,12 +2,13 @@
 
 import { useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowUpRight, FileText, Pencil, ReceiptText } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Pencil, ReceiptText } from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
 import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
+import { ScaledDeckIframe } from '@/components/scaled-deck-iframe'
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
 
@@ -62,6 +63,7 @@ export type ProjectOverviewData = {
   budget: number | null
   notes: string | null
   needSummary: string | null
+  proposalTemplate?: string | null
   updated: string
   stage: { label: string; variant: 'neutral' | 'info' | 'warning' | 'success' }
 }
@@ -123,23 +125,12 @@ export function ProjectOverview({
     ? `/projects/${data.id}/quotes/${primaryQuote.id}`
     : `/projects/${data.id}/quotes`
   const archiveHref = `/projects/${data.id}/archive`
-  const proposalPrintHref = primaryQuote
-    ? `/print/projects/${data.id}/proposal?quoteId=${encodeURIComponent(primaryQuote.id)}`
-    : `/print/projects/${data.id}/proposal`
-
-  const topRoomNames = effectiveSummary.rooms.slice(0, 4).map((r) => r.name)
-  const roomSummaryText =
-    topRoomNames.length > 0
-      ? effectiveSummary.roomCount > topRoomNames.length
-        ? `${topRoomNames.join(' · ')} 等 ${effectiveSummary.roomCount} 个空间`
-        : topRoomNames.join(' · ')
-      : '待划定房间区域'
-
-  const shareBadgeVariant: 'neutral' | 'success' | 'warning' = effectiveSummary.share.active
-    ? 'success'
-    : effectiveSummary.share.expired
-      ? 'warning'
-      : 'neutral'
+  const proposalTemplate = data.proposalTemplate?.trim() || 'qixu'
+  const proposalQuery = new URLSearchParams({ template: proposalTemplate })
+  if (primaryQuote) proposalQuery.set('quoteId', primaryQuote.id)
+  const proposalPrintHref = `/print/projects/${data.id}/proposal?${proposalQuery.toString()}`
+  const proposalEmbedHref = `/print/projects/${data.id}/proposal?${proposalQuery.toString()}&embed=1`
+  const canPreviewProposal = proposalEnabled && effectiveSummary.pointCount > 0
 
   return (
     <div className={WORKBENCH_PAGE_CLASS}>
@@ -301,124 +292,67 @@ export function ProjectOverview({
           )}
         </Card>
 
-        {/* 右卡 · 方案预览 */}
+        {/* 右卡 · 方案预览（纯净直出本项目真实方案书画册，零无关杂项） */}
         <Card
           padding={0}
           data-slot="overview-proposal-card"
           className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border-0 bg-card text-card-foreground shadow-2xs ring-1 ring-border/80 transition-colors hover:ring-border-strong"
         >
           <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-4">
-            <div className="flex min-w-0 items-center gap-2">
-              <h2 className="text-sm font-medium tracking-[-0.01em] text-foreground">方案预览</h2>
-              {effectiveSummary.share.status !== 'off' ? (
-                <Badge variant={shareBadgeVariant} label={effectiveSummary.share.label} />
-              ) : null}
-            </div>
+            <h2 className="text-sm font-medium tracking-[-0.01em] text-foreground">方案预览</h2>
             <Link
-              href={archiveHref}
+              href={canPreviewProposal ? proposalPrintHref : archiveHref}
+              data-slot="overview-proposal-full-link"
               className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
             >
-              <span>方案与交付</span>
+              <span>{canPreviewProposal ? '完整方案书' : '方案与交付'}</span>
               <ArrowUpRight className="size-3.5" />
             </Link>
           </div>
 
-          {/* 方案核心摘要数字（克制排版，无厚重色块） */}
-          <div className="px-6 pb-5">
-            <p className="truncate text-xs text-muted-foreground">
-              {data.platform ? `${data.platform} · 全屋智能交付方案` : '全屋智能交付方案'}
-            </p>
-            <div className="mt-2.5 grid grid-cols-3 divide-x divide-border/60">
-              <div className="pr-4">
-                <p className="font-mono text-2xl leading-none font-semibold tracking-[-0.025em] text-foreground tabular-nums">
-                  {effectiveSummary.floorCount > 0 ? effectiveSummary.floorCount : '—'}
-                </p>
-                <p className="mt-1.5 text-xs text-muted-foreground">楼层图纸</p>
+          {canPreviewProposal ? (
+            <>
+              <div className="flex flex-1 flex-col px-5 pb-5">
+                <ScaledDeckIframe
+                  src={proposalEmbedHref}
+                  nativeWidth={1480}
+                  title={`${data.displayName} · 方案书预览`}
+                  dataSlot="overview-proposal-iframe-host"
+                  className="h-[340px] sm:h-[360px] lg:h-[372px]"
+                  loadingText="正在加载本项目真实方案书…"
+                />
               </div>
-              <div className="px-4">
-                <p className="font-mono text-2xl leading-none font-semibold tracking-[-0.025em] text-foreground tabular-nums">
-                  {effectiveSummary.pointCount > 0 ? effectiveSummary.pointCount : '—'}
-                </p>
-                <p className="mt-1.5 text-xs text-muted-foreground">设备点位</p>
-              </div>
-              <div className="pl-4">
-                <p className="font-mono text-2xl leading-none font-semibold tracking-[-0.025em] text-foreground tabular-nums">
-                  {effectiveSummary.twin3d.enabled
-                    ? effectiveSummary.twin3d.totalFloors > 0
-                      ? `${effectiveSummary.twin3d.readyFloors}/${effectiveSummary.twin3d.totalFloors}`
-                      : '—'
-                    : effectiveSummary.roomCount > 0
-                      ? effectiveSummary.roomCount
-                      : '—'}
-                </p>
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  {effectiveSummary.twin3d.enabled ? '3D 空间' : '房间区域'}
-                </p>
+
+              <Link
+                href={archiveHref}
+                className="mt-auto flex items-center justify-between border-t border-border/60 bg-subtle/35 px-6 py-3.5 text-xs font-medium text-foreground transition-colors outline-none hover:bg-subtle/75 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
+              >
+                <span>进入完整方案与交付中心</span>
+                <ArrowUpRight className="size-3.5 text-muted-foreground" />
+              </Link>
+            </>
+          ) : (
+            <div
+              data-slot="overview-proposal-empty"
+              className="flex flex-1 flex-col items-center justify-center border-t border-border/60 px-6 py-12 text-center"
+            >
+              <span className="flex size-10 items-center justify-center rounded-xl bg-subtle text-muted-foreground ring-1 ring-border/70">
+                <BookOpen className="size-4" />
+              </span>
+              <p className="mt-4 text-sm font-medium text-foreground">尚未生成方案书</p>
+              <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
+                完成设备点位布置后，此处将直接呈现本项目实时方案书画册。
+              </p>
+              <div className="mt-5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  href={`/projects/${data.id}/point-map`}
+                  label="去布置点位"
+                />
               </div>
             </div>
-          </div>
-
-          <div className="flex-1 border-t border-border/60 px-6 py-4">
-            <dl className="divide-y divide-border/50 text-sm">
-              <div className="flex items-center justify-between gap-4 py-2.5 first:pt-0">
-                <dt className="shrink-0 text-muted-foreground">方案书</dt>
-                <dd className="min-w-0 truncate text-right font-medium text-foreground">
-                  {proposalEnabled && effectiveSummary.pointCount > 0 ? (
-                    <Link
-                      href={proposalPrintHref}
-                      className="inline-flex items-center gap-1 text-foreground underline-offset-4 transition-colors outline-none hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring/40"
-                    >
-                      <FileText className="size-3.5 text-muted-foreground" />
-                      <span>已就绪 · 预览方案书</span>
-                    </Link>
-                  ) : (
-                    <span className="font-normal text-muted-foreground">完成布点后自动生成</span>
-                  )}
-                </dd>
-              </div>
-
-              <div className="flex items-center justify-between gap-4 py-2.5">
-                <dt className="shrink-0 text-muted-foreground">业主免登录分享</dt>
-                <dd className="min-w-0 truncate text-right text-foreground">
-                  {effectiveSummary.share.status === 'off' ? (
-                    <span className="text-muted-foreground">未开启</span>
-                  ) : (
-                    effectiveSummary.share.detail
-                  )}
-                </dd>
-              </div>
-
-              <div className="flex items-center justify-between gap-4 py-2.5">
-                <dt className="shrink-0 text-muted-foreground">合同状态</dt>
-                <dd className="min-w-0 truncate text-right text-foreground tabular-nums">
-                  <Link
-                    href={`/projects/${data.id}/contract`}
-                    className="transition-colors outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/40"
-                  >
-                    {effectiveSummary.contract.label}
-                    {effectiveSummary.contract.number
-                      ? ` · ${effectiveSummary.contract.number}`
-                      : ''}
-                  </Link>
-                </dd>
-              </div>
-
-              <div className="flex items-center justify-between gap-4 py-2.5 last:pb-0">
-                <dt className="shrink-0 text-muted-foreground">覆盖空间</dt>
-                <dd className="min-w-0 truncate text-right text-muted-foreground">
-                  {roomSummaryText}
-                </dd>
-              </div>
-            </dl>
-          </div>
-
-          <Link
-            href={archiveHref}
-            className="mt-auto flex items-center justify-between border-t border-border/60 bg-subtle/35 px-6 py-3.5 text-xs font-medium text-foreground transition-colors outline-none hover:bg-subtle/75 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
-          >
-            <span>进入完整方案与分享中心</span>
-            <ArrowUpRight className="size-3.5 text-muted-foreground" />
-          </Link>
+          )}
         </Card>
       </section>
     </div>

@@ -29,8 +29,30 @@ import {
 import { SHEET } from '@/lib/sheet-spec'
 import { resolveTwin3dShellForSheet } from '@/lib/twin3d-store'
 
+import {
+  buildFloorCallouts,
+  createOverviewProductLookup,
+  resolveOverviewPointProduct,
+  type OverviewCatalogProductInput,
+  type OverviewFloorCallouts,
+} from './overview-callouts'
+
+export type {
+  OverviewCalloutProduct,
+  OverviewCatalogProductInput,
+  OverviewFloorCallouts,
+  OverviewPointCalloutItem,
+} from './overview-callouts'
+
 const MEDIA_FILE_PREFIX = '/api/media/file/'
 const DEMO_PLANS_PREFIX = '/demo-plans/'
+const STATIC_ASSET_PREFIXES = [
+  DEMO_PLANS_PREFIX,
+  '/brands/',
+  '/ecosystem/',
+  '/doc-styles/',
+  '/style-templates/',
+] as const
 
 function getTrustedSameSiteHostnames(): Set<string> {
   const hosts = new Set<string>(['fmkj.top', 'localhost', '127.0.0.1', '::1', '[::1]'])
@@ -50,8 +72,13 @@ function getTrustedSameSiteHostnames(): Set<string> {
   return hosts
 }
 
-function normalizeTrustedOverviewPath(rawUrl: string): string | null {
-  if (rawUrl.startsWith(DEMO_PLANS_PREFIX) || rawUrl.startsWith(MEDIA_FILE_PREFIX)) {
+function normalizeTrustedOverviewPath(
+  rawUrl: string,
+  allowedStaticPrefixes: readonly string[] = [DEMO_PLANS_PREFIX],
+): string | null {
+  const matchesAllowed = (p: string) =>
+    p.startsWith(MEDIA_FILE_PREFIX) || allowedStaticPrefixes.some((pre) => p.startsWith(pre))
+  if (matchesAllowed(rawUrl)) {
     return rawUrl
   }
   if (!/^https?:\/\//i.test(rawUrl)) return null
@@ -63,10 +90,7 @@ function normalizeTrustedOverviewPath(rawUrl: string): string | null {
     const isTrustedHost = trustedHosts.has(host) || host.endsWith('.fmkj.top')
     if (!isTrustedHost) return null
     const normalizedPath = parsed.pathname.replace(/\/{2,}/g, '/')
-    if (
-      normalizedPath.startsWith(DEMO_PLANS_PREFIX) ||
-      normalizedPath.startsWith(MEDIA_FILE_PREFIX)
-    ) {
+    if (matchesAllowed(normalizedPath)) {
       return normalizedPath
     }
     return null
@@ -75,10 +99,10 @@ function normalizeTrustedOverviewPath(rawUrl: string): string | null {
   }
 }
 
-function extractSafeDemoPlanPath(rawUrl: string): string | null {
+function extractSafeStaticAssetPath(rawUrl: string, prefix: string): string | null {
   const pathname = rawUrl.split(/[?#]/, 1)[0] ?? ''
-  if (!pathname.startsWith(DEMO_PLANS_PREFIX)) return null
-  const rel = pathname.slice(DEMO_PLANS_PREFIX.length)
+  if (!pathname.startsWith(prefix)) return null
+  const rel = pathname.slice(prefix.length)
   if (!rel) return null
   const rawSegments = rel.split('/')
   const safeSegments: string[] = []
@@ -105,7 +129,7 @@ function extractSafeDemoPlanPath(rawUrl: string): string | null {
     }
     safeSegments.push(seg)
   }
-  return `${DEMO_PLANS_PREFIX}${safeSegments.join('/')}`
+  return `${prefix}${safeSegments.join('/')}`
 }
 
 function isShareExpiredAt(expiresAt: string | null): boolean {
@@ -138,6 +162,7 @@ export type OverviewFloorSheet = {
   areaCount: number
   points: PlanPoint[]
   areas: PlanArea[]
+  callouts: OverviewFloorCallouts
 }
 
 export type OverviewRoomStat = {
@@ -204,6 +229,7 @@ export type OverviewQuoteItemInput = {
   id?: string | null
   product?: unknown
   deviceType?: string | null
+  image?: unknown
   name?: string | null
   shortName?: string | null
   sku?: string | null
@@ -260,10 +286,10 @@ export function sanitizeOverviewSheetUrl(
   if (typeof rawUrl !== 'string') return null
   const trimmed = rawUrl.trim()
   if (!trimmed || trimmed === BLANK_SHEET_URL) return null
-  const safePath = normalizeTrustedOverviewPath(trimmed)
+  const safePath = normalizeTrustedOverviewPath(trimmed, [DEMO_PLANS_PREFIX])
   if (safePath) {
     if (safePath.startsWith(DEMO_PLANS_PREFIX)) {
-      return extractSafeDemoPlanPath(safePath)
+      return extractSafeStaticAssetPath(safePath, DEMO_PLANS_PREFIX)
     }
     if (safePath.startsWith(MEDIA_FILE_PREFIX)) {
       const filename = extractSingleSafeFilename(safePath, MEDIA_FILE_PREFIX)
@@ -275,6 +301,41 @@ export function sanitizeOverviewSheetUrl(
         return null
       }
       return safePath
+    }
+  }
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)) {
+    return trimmed
+  }
+  return null
+}
+
+/**
+ * 严格白名单校验点位外引线商品实图 URL，阻断非法协议、未授权外域、SVG 注入与跨项目 `mcp-floor-*` 私有文件。
+ */
+export function sanitizeOverviewProductImageUrl(
+  rawUrl: string | null | undefined,
+  projectId: string,
+): string | null {
+  if (typeof rawUrl !== 'string') return null
+  const trimmed = rawUrl.trim()
+  if (!trimmed || trimmed === BLANK_SHEET_URL) return null
+  const safePath = normalizeTrustedOverviewPath(trimmed, STATIC_ASSET_PREFIXES)
+  if (safePath) {
+    if (safePath.startsWith(MEDIA_FILE_PREFIX)) {
+      const filename = extractSingleSafeFilename(safePath, MEDIA_FILE_PREFIX)
+      if (!filename) return null
+      if (
+        filename.toLowerCase().startsWith(MCP_FLOOR_PREFIX) &&
+        !isMcpFloorMediaOwnedByProject(filename, projectId)
+      ) {
+        return null
+      }
+      return safePath
+    }
+    for (const prefix of STATIC_ASSET_PREFIXES) {
+      if (safePath.startsWith(prefix)) {
+        return extractSafeStaticAssetPath(safePath, prefix)
+      }
     }
   }
   if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)) {
@@ -426,6 +487,8 @@ export function buildProjectVisualOverview(input: {
   finalQuoteId?: string | null
   contract?: OverviewContractInput
   contractQuoteId?: string | null
+  catalog?: readonly OverviewCatalogProductInput[] | null
+  defaultProducts?: unknown
   share: OverviewShareState
 }): ProjectVisualOverview {
   const {
@@ -439,8 +502,30 @@ export function buildProjectVisualOverview(input: {
     finalQuoteId,
     contract,
     contractQuoteId,
+    catalog,
+    defaultProducts,
     share,
   } = input
+
+  const displayName = projectDisplayName(projectName)
+  const resolvedFinal = resolveFinalQuote([...quotes], {
+    contractQuoteId,
+    finalQuoteId,
+  })
+  const finalId = resolvedFinal.quote ? String(resolvedFinal.quote.id) : null
+  const primaryQuoteItems = resolvedFinal.quote
+    ? (quoteItemsById?.get(String(resolvedFinal.quote.id)) ?? resolvedFinal.quote.items ?? [])
+    : []
+  const primaryQuoteRow = resolvedFinal.quote
+    ? buildOverviewQuoteRow(resolvedFinal.quote, displayName, finalId, primaryQuoteItems)
+    : null
+
+  const productLookup = createOverviewProductLookup({
+    catalog,
+    primaryQuoteItems,
+    defaultProducts,
+    sanitizeImageUrl: (raw) => sanitizeOverviewProductImageUrl(raw, projectId),
+  })
 
   const normalized = normalizeScene(pointMap as Partial<StoredScene> | null | undefined)
   const rawSheets = sceneSheets(normalized.elements, normalized.files)
@@ -484,18 +569,38 @@ export function buildProjectVisualOverview(input: {
     const sheetAreas = allAreas.filter((a) => a.sheetId === sheet.id)
     const sheetPoints = allPoints.filter((p) => p.sheetId === sheet.id)
 
-    const planPoints: PlanPoint[] = sheetPoints
+    const resolvedSheetPoints = sheetPoints
       .filter((p) => p.rx !== null && p.ry !== null)
-      .map((p) => ({
+      .map((p) => {
+        const matchedProduct = resolveOverviewPointProduct(
+          { deviceType: p.deviceType, productId: p.productId },
+          productLookup,
+        )
+        return { point: p, product: matchedProduct }
+      })
+
+    const planPoints: PlanPoint[] = resolvedSheetPoints.map(({ point: p, product }) => ({
+      id: p.id,
+      deviceType: p.deviceType,
+      code: p.code,
+      rx: p.rx,
+      ry: p.ry,
+      image: product?.imageUrl ?? null,
+      angle: p.angle,
+      stripPath: p.stripPath,
+      stripLengthMm: p.stripLengthMm,
+    }))
+
+    const callouts = buildFloorCallouts(
+      resolvedSheetPoints.map(({ point: p, product }) => ({
         id: p.id,
         deviceType: p.deviceType,
-        code: p.code,
+        productId: p.productId,
         rx: p.rx,
         ry: p.ry,
-        angle: p.angle,
-        stripPath: p.stripPath,
-        stripLengthMm: p.stripLengthMm,
-      }))
+        product,
+      })),
+    )
 
     const planAreas: PlanArea[] = sheetAreas.map((a) => planAreaOf(a, sheet))
 
@@ -512,6 +617,7 @@ export function buildProjectVisualOverview(input: {
       areaCount: sheetAreas.length,
       points: planPoints,
       areas: planAreas,
+      callouts,
     }
   })
 
@@ -546,21 +652,6 @@ export function buildProjectVisualOverview(input: {
       }
     })
     .sort((a, b) => b.pointCount - a.pointCount)
-
-  const displayName = projectDisplayName(projectName)
-  const resolvedFinal = resolveFinalQuote([...quotes], {
-    contractQuoteId,
-    finalQuoteId,
-  })
-  const finalId = resolvedFinal.quote ? String(resolvedFinal.quote.id) : null
-  const primaryQuoteRow = resolvedFinal.quote
-    ? buildOverviewQuoteRow(
-        resolvedFinal.quote,
-        displayName,
-        finalId,
-        quoteItemsById?.get(String(resolvedFinal.quote.id)),
-      )
-    : null
 
   const totalFloors = floors.length
   const readyFloors = floors.filter((f) => f.hasTwin3d).length

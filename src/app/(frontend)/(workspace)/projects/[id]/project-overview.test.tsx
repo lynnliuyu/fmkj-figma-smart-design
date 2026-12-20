@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('next/link', () => ({
@@ -341,16 +342,25 @@ describe('Issue #619 项目总览页极简三块布局（overview-summary & Proj
       dom.slot('overview-quote-card')?.textContent,
       '报价单预览|¥68,420.00|含 2 项待定价|26 件设备|防眩深杯射灯 7W|定制线性灯带|待定价|另有 1 项设备明细',
     )
+    const proposalCard = dom.slot('overview-proposal-card')!
+    expect(proposalCard).toBeTruthy()
     fx.expectTexts(
-      dom.slot('overview-proposal-card')?.textContent,
-      '方案预览|已开启 · 密码锁|HT20261214-01|进入完整方案与分享中心',
+      proposalCard.textContent,
+      '方案预览|完整方案书|进入完整方案与交付中心',
+      '已开启 · 密码锁|HT20261214-01|楼层图纸|设备点位|3D 空间|业主免登录分享|合同状态|覆盖空间',
+    )
+    const proposalHost = proposalCard.querySelector<HTMLElement>(
+      '[data-slot="overview-proposal-iframe-host"]',
+    )
+    expect(proposalHost?.getAttribute('data-iframe-src')).toBe(
+      `/print/projects/${PID}/proposal?template=qixu&quoteId=q-1&embed=1`,
     )
 
     await dom.clickAsync(dom.byText('button', '编辑信息')!)
     dom.expectPresent('[data-testid="mock-project-form"]|[data-testid="mock-delete-project"]')
   })
 
-  it('未生成 3D 的空白项目：2D 显示上传底图引导、3D 显示「当前项目尚未生成 3D 视图」与「去生成 3D 视图」，无报价显示「去生成报价单」', async () => {
+  it('未生成 3D 的空白项目：2D 显示上传底图引导、3D 显示「当前项目尚未生成 3D 视图」与「去生成 3D 视图」，无报价显示「去生成报价单」，方案预览显示极简空态', async () => {
     const emptySummary = overviewOf({ projectId: 'p-empty', projectName: '星河湾 3-1802' })
     await dom.renderAsync(
       <ProjectOverview
@@ -362,8 +372,14 @@ describe('Issue #619 项目总览页极简三块布局（overview-summary & Proj
       />,
     )
 
-    dom.expectPresent('[data-slot="overview-floorplan-empty"]|[data-slot="overview-quote-empty"]')
-    fx.expectTexts(dom.el.textContent, '去上传户型图并布点|去生成报价单|未开启', '编辑信息')
+    dom.expectPresent(
+      '[data-slot="overview-floorplan-empty"]|[data-slot="overview-quote-empty"]|[data-slot="overview-proposal-empty"]',
+    )
+    fx.expectTexts(
+      dom.el.textContent,
+      '去上传户型图并布点|去生成报价单|尚未生成方案书|去布置点位',
+      '编辑信息|未开启|业主免登录分享|合同状态|覆盖空间',
+    )
 
     await dom.clickAsync(dom.qa('[data-slot="overview-stage-mode-switcher"] [role="radio"]')[1]!)
     const empty3d = dom.slot('overview-3d-empty')
@@ -450,5 +466,170 @@ describe('Issue #619 项目总览页极简三块布局（overview-summary & Proj
       />,
     )
     expect(dom.slot('overview-3d-ready-dot')).toBeNull()
+  })
+
+  it('Issue #780：2D 外引线展示匹配商品实图与未选型品类、点选双向脉冲高亮、点击放大 Lightbox（缩放/实图切换/隐藏引线/Esc 关闭）且 0 点位楼层无空侧栏', async () => {
+    // 构造 2 层场景：1F 含已匹配商品与未选型品类点位，2F 为 0 点位干净楼层
+    const s1 = BUILTIN_DEMO_SHEETS[0]!
+    const s2 = BUILTIN_DEMO_SHEETS[1]!
+    const elements: ps.SceneEl[] = [
+      ...ps.buildSheetElements({ index: 0, name: '1F 首层', fileId: 'f1', sheetId: s1.id }),
+      ...ps.buildSheetElements({ index: 1, name: '2F 二层', fileId: 'f2', sheetId: s2.id }),
+      ...ps.buildPointElements({
+        deviceType: 'downlight',
+        cx: 180,
+        cy: 220,
+        code: 'L1',
+        productId: null,
+      }),
+      ...ps.buildPointElements({
+        deviceType: 'downlight',
+        cx: 260,
+        cy: 300,
+        code: 'L2',
+        productId: null,
+      }),
+      ...ps.buildPointElements({
+        deviceType: 'touch-panel',
+        cx: 960,
+        cy: 320,
+        code: 'G1',
+        productId: 'prod-panel-s1',
+      }),
+      ...ps.buildPointElements({
+        deviceType: 'motion-sensor',
+        cx: 920,
+        cy: 560,
+        code: 'S1',
+        productId: null,
+      }),
+    ]
+    const files: Record<string, ps.SceneFile> = {
+      f1: { id: 'f1', dataURL: s1.url, mimeType: 'image/png' },
+      f2: { id: 'f2', dataURL: s2.url, mimeType: 'image/png' },
+      [markerFileId('downlight')]: ps.markerFile('downlight'),
+      [markerFileId('touch-panel')]: ps.markerFile('touch-panel'),
+      [markerFileId('motion-sensor')]: ps.markerFile('motion-sensor'),
+    }
+
+    const summary = overviewOf({
+      pointMap: { elements, files },
+      catalog: [
+        {
+          id: 'prod-panel-s1',
+          name: 'Aqara 妙控屏 S1 Plus',
+          shortName: '妙控屏 S1 Plus',
+          sku: 'AQ-S1P',
+          deviceType: 'touch-panel',
+          status: 'active',
+          brandName: 'Aqara',
+          imageUrl: '/api/media/file/s1-plus.png',
+        },
+        {
+          id: 'prod-dl-t2',
+          name: 'Aqara 极光筒灯 T2',
+          shortName: '极光筒灯 T2',
+          sku: 'AQ-DL-T2',
+          deviceType: 'downlight',
+          status: 'active',
+          brandName: 'Aqara',
+          imageUrl: '/api/media/file/dl-t2.png',
+        },
+      ],
+      quotes: [
+        fx.makeQuote({
+          id: 'q-780',
+          title: '旗舰报价',
+          status: 'accepted',
+          total: 1697,
+          items: [
+            {
+              id: 'qi-dl',
+              product: 'prod-dl-t2',
+              deviceType: 'downlight',
+              name: 'Aqara 极光筒灯 T2',
+              shortName: '极光筒灯 T2',
+              sku: 'AQ-DL-T2',
+              price: 199,
+              quantity: 2,
+              pricePending: false,
+            },
+          ],
+        }),
+      ],
+    })
+
+    await dom.renderAsync(
+      <ProjectOverview
+        data={makeProjectData({ proposalTemplate: 'mono' })}
+        summary={summary}
+        form={{ id: PID, name: '御翠园独栋 8-101' }}
+        readOnly={false}
+        twin3dEnabled
+      />,
+    )
+
+    // 方案预览卡使用项目指定的 mono 模板直出真实方案书 iframe
+    expect(
+      dom.q('[data-slot="overview-proposal-iframe-host"]')?.getAttribute('data-iframe-src'),
+    ).toBe(`/print/projects/${PID}/proposal?template=mono&quoteId=q-780&embed=1`)
+
+    // 1F 左右外引线卡片：已匹配商品展示型号与真实商品缩略图，未选型展示品类与「待选型」
+    const leftCards = dom.qa(
+      '[data-slot="overview-callout-col-left"] [data-slot="overview-callout-card"]',
+    )
+    const rightCards = dom.qa(
+      '[data-slot="overview-callout-col-right"] [data-slot="overview-callout-card"]',
+    )
+    expect(leftCards).toHaveLength(1)
+    expect(rightCards).toHaveLength(2)
+    expect(leftCards[0]?.textContent).toContain('极光筒灯 T2')
+    expect(leftCards[0]?.textContent).toContain('×2')
+    expect(leftCards[0]?.querySelector('img')?.getAttribute('src')).toBe(
+      '/api/media/file/dl-t2.png',
+    )
+    expect(rightCards.some((c) => c.textContent?.includes('妙控屏 S1 Plus'))).toBe(true)
+    expect(rightCards.some((c) => c.textContent?.includes('待选型'))).toBe(true)
+
+    // 点选左侧「极光筒灯 T2」卡片 -> 平面图上 2 个筒灯点位全部同步高亮
+    await dom.clickAsync(leftCards[0]!)
+    const highlighted = dom.qa('[data-slot="overview-stage-2d"] [data-plan-highlighted="true"]')
+    expect(highlighted).toHaveLength(2)
+
+    // 点击 2D 平面图打开高清放大 Lightbox
+    await dom.clickAsync(dom.slot('overview-2d-plan-trigger')!)
+    const lightbox = dom.slot('overview-2d-lightbox')!
+    expect(lightbox).toBeTruthy()
+    expect(dom.slot('lightbox-zoom-value')?.textContent).toBe('100%')
+
+    // 放大两次 -> 150%，复位 -> 100%
+    await dom.clickAsync(dom.slot('lightbox-zoom-in')!)
+    await dom.clickAsync(dom.slot('lightbox-zoom-in')!)
+    expect(dom.slot('lightbox-zoom-value')?.textContent).toBe('150%')
+    await dom.clickAsync(dom.slot('lightbox-zoom-reset')!)
+    expect(dom.slot('lightbox-zoom-value')?.textContent).toBe('100%')
+
+    // 切换为「商品实图」模式 -> 平面图内渲染真实商品缩略图节点
+    const lightboxModeRadios = dom.qa('[data-slot="lightbox-marker-mode"] [role="radio"]')
+    await dom.clickAsync(lightboxModeRadios[1]!)
+    expect(
+      lightbox.querySelectorAll('[data-plan-product-node="true"]').length,
+    ).toBeGreaterThanOrEqual(2)
+
+    // 隐藏外引线 -> Lightbox 内侧栏卡片收起
+    await dom.clickAsync(dom.slot('lightbox-toggle-callouts')!)
+    expect(lightbox.querySelector('[data-slot="overview-callout-col-left"]')).toBeNull()
+
+    // Esc 关闭 Lightbox
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(dom.slot('overview-2d-lightbox')).toBeNull()
+
+    // 切到 0 点位 2F 楼层 -> 无任何空侧栏，保持纯净居中平面图
+    const floorRadios = dom.qa('[data-slot="overview-floor-switcher"] [role="radio"]')
+    await dom.clickAsync(floorRadios[1]!)
+    expect(dom.slot('overview-callout-col-left')).toBeNull()
+    expect(dom.slot('overview-callout-col-right')).toBeNull()
   })
 })
