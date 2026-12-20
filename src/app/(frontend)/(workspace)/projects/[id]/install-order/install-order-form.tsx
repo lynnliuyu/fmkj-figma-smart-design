@@ -73,7 +73,7 @@ export function InstallOrderForm({ draft }: { draft: InstallOrderDraftData }) {
     setError(null)
     setSubmitting(true)
     try {
-      const res = await fetch('/api/install-orders', {
+      const res = await fetch('/api/my/install-orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

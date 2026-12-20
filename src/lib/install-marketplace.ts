@@ -263,6 +263,29 @@ const cleanMultiline = (v: unknown, maxLen: number): string =>
         .slice(0, maxLen)
     : ''
 
+const MOBILE_PHONE_RE = /(?<!\d)1[3-9]\d(?:[\s-]?\d{4}){2}(?!\d)/g
+const ADDRESS_UNIT_RE =
+  /(?:[A-Za-z]?\d+[A-Za-z]?(?:栋|幢|号楼|单元|室)|[一二三四五六七八九十]{1,3}(?:栋|幢|号楼|单元))/g
+const WECHAT_HANDLE_RE = /(?:微信号?|vx|wx|wechat)\s*[:：\-=是为]?\s*[a-zA-Z][a-zA-Z0-9_-]{4,24}/gi
+
+/**
+ * 脱敏自由文本中的手机号、精确门牌单元号与常见微信号写法，
+ * 避免业主或服务商在公开描述、备注或几何标签中误填导致绕单或隐私泄露。
+ */
+export function redactSensitiveFreeText(input: string): string {
+  if (!input) return ''
+  return input
+    .replace(MOBILE_PHONE_RE, '[手机号已隐藏]')
+    .replace(WECHAT_HANDLE_RE, '[微信号已隐藏]')
+    .replace(ADDRESS_UNIT_RE, '[门牌已隐藏]')
+}
+
+const cleanSafeText = (v: unknown, maxLen: number): string =>
+  redactSensitiveFreeText(cleanText(v, maxLen)).slice(0, maxLen)
+
+const cleanSafeMultiline = (v: unknown, maxLen: number): string =>
+  redactSensitiveFreeText(cleanMultiline(v, maxLen)).slice(0, maxLen)
+
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>
   typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : fallback
 
@@ -352,7 +375,7 @@ function sanitizeMaskedSnapshot(raw: unknown): MaskedPointMapSnapshot | null {
       : undefined
     areas.push({
       id: cleanText(ar.id, 64) || `a-${areas.length}`,
-      name: cleanText(ar.name, 24) || '空间',
+      name: cleanSafeText(ar.name, 24) || '空间',
       x: Math.round(ax * 10) / 10,
       y: Math.round(ay * 10) / 10,
       width: Math.round(aw * 10) / 10,
@@ -374,7 +397,7 @@ function sanitizeMaskedSnapshot(raw: unknown): MaskedPointMapSnapshot | null {
     const category = oneOf(pr.category, INSTALL_CATEGORIES, 'other')
     points.push({
       id: cleanText(pr.id, 64) || `p-${points.length}`,
-      code: cleanText(pr.code, 20),
+      code: cleanSafeText(pr.code, 20),
       deviceType: cleanText(pr.deviceType, 40) || 'other',
       category,
       rx: Math.round(clampedRx * 10000) / 10000,
@@ -456,7 +479,7 @@ export function projectPublicOrderSummary(
     includeFirstCommissioning: Boolean(doc.includeFirstCommissioning),
     warrantyPeriod: oneOf(doc.warrantyPeriod, WARRANTY_PERIODS, '1y'),
     city: cleanText(doc.city, 32),
-    district: cleanText(doc.district, 40),
+    district: cleanSafeText(doc.district, 40),
     areaSqm: safePositiveNumber(doc.areaSqm, 10_000),
     pointCount: Math.max(
       0,
@@ -467,8 +490,8 @@ export function projectPublicOrderSummary(
     ),
     categorySummary: sanitizeCategorySummary(doc.categorySummary),
     budgetYuan: Math.max(0, Math.round(Number(doc.budgetYuan ?? 0))),
-    expectedSchedule: cleanText(doc.expectedSchedule, 80) || null,
-    notes: cleanMultiline(doc.notes, 800) || null,
+    expectedSchedule: cleanSafeText(doc.expectedSchedule, 80) || null,
+    notes: cleanSafeMultiline(doc.notes, 800) || null,
     bidCount: Math.max(0, Math.round(bidCount)),
     createdAt: typeof doc.createdAt === 'string' ? doc.createdAt : '',
     updatedAt: typeof doc.updatedAt === 'string' ? doc.updatedAt : '',
@@ -542,7 +565,7 @@ export function projectPartnerProfile(doc: Record<string, unknown>): PartnerProf
     serviceScopes: pickEnumList(doc.serviceScopes, INSTALL_CATEGORIES),
     contactPhone: cleanText(doc.contactPhone, 32) || null,
     contactWechat: cleanText(doc.contactWechat, 64) || null,
-    intro: cleanMultiline(doc.intro, 800) || null,
+    intro: cleanSafeMultiline(doc.intro, 800) || null,
     approvalStatus: oneOf(doc.approvalStatus, PARTNER_APPROVAL_STATUSES, 'pending'),
     createdAt: typeof doc.createdAt === 'string' ? doc.createdAt : '',
     updatedAt: typeof doc.updatedAt === 'string' ? doc.updatedAt : '',
@@ -561,7 +584,7 @@ export function projectPartnerBid(doc: Record<string, unknown>): PartnerBidDTO {
     orderId,
     proposedPriceYuan: Math.max(0, Math.round(Number(doc.proposedPriceYuan ?? 0))),
     canFullManaged: Boolean(doc.canFullManaged),
-    message: cleanMultiline(doc.message, 600) || null,
+    message: cleanSafeMultiline(doc.message, 600) || null,
     status: oneOf(doc.status, INSTALL_BID_STATUSES, 'submitted'),
     createdAt: typeof doc.createdAt === 'string' ? doc.createdAt : '',
     updatedAt: typeof doc.updatedAt === 'string' ? doc.updatedAt : '',
@@ -611,7 +634,7 @@ export function validateInstallOrderInput(
 
   const warrantyPeriod = oneOf(r.warrantyPeriod, WARRANTY_PERIODS, '1y')
   const city = cleanText(r.city, 32)
-  const district = cleanText(r.district, 40)
+  const district = cleanSafeText(r.district, 40)
   if (!city) return { ok: false, error: '请填写所在城市' }
   if (!district) return { ok: false, error: '请填写所在区或片区（勿填精确门牌号）' }
 
@@ -637,8 +660,8 @@ export function validateInstallOrderInput(
       district,
       areaSqm: safePositiveNumber(r.areaSqm, 10_000),
       budgetYuan,
-      expectedSchedule: cleanText(r.expectedSchedule, 80) || null,
-      notes: cleanMultiline(r.notes, 800) || null,
+      expectedSchedule: cleanSafeText(r.expectedSchedule, 80) || null,
+      notes: cleanSafeMultiline(r.notes, 800) || null,
       contactName,
       contactPhone,
       contactWechat,
@@ -703,7 +726,7 @@ export function validateInstallOrderPatch(
     patch.city = city
   }
   if (r.district !== undefined) {
-    const district = cleanText(r.district, 40)
+    const district = cleanSafeText(r.district, 40)
     if (!district) return { ok: false, error: '区/片区不能为空' }
     patch.district = district
   }
@@ -716,10 +739,10 @@ export function validateInstallOrderPatch(
     patch.budgetYuan = b
   }
   if (r.expectedSchedule !== undefined) {
-    patch.expectedSchedule = cleanText(r.expectedSchedule, 80) || null
+    patch.expectedSchedule = cleanSafeText(r.expectedSchedule, 80) || null
   }
   if (r.notes !== undefined) {
-    patch.notes = cleanMultiline(r.notes, 800) || null
+    patch.notes = cleanSafeMultiline(r.notes, 800) || null
   }
   if (r.contactName !== undefined) {
     const cn = cleanText(r.contactName, 40)
@@ -788,7 +811,7 @@ export function validateServicePartnerInput(
       serviceScopes: serviceScopes.length ? serviceScopes : [...INSTALL_CATEGORIES],
       contactPhone,
       contactWechat,
-      intro: cleanMultiline(r.intro, 800) || null,
+      intro: cleanSafeMultiline(r.intro, 800) || null,
     },
   }
 }
@@ -812,7 +835,7 @@ export function validateInstallBidInput(raw: unknown): ValidationResult<Validate
     data: {
       proposedPriceYuan,
       canFullManaged: Boolean(r.canFullManaged),
-      message: cleanMultiline(r.message, 600) || null,
+      message: cleanSafeMultiline(r.message, 600) || null,
     },
   }
 }

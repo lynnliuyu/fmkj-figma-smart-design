@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { InstallBids } from '@/collections/InstallBids'
@@ -9,6 +11,7 @@ import {
   projectPartnerProfile,
   projectPublicOrderDetail,
   projectPublicOrderSummary,
+  redactSensitiveFreeText,
   validateInstallBidInput,
   validateInstallOrderInput,
   validateInstallOrderPatch,
@@ -583,5 +586,67 @@ describe('Issue #787 · L3 隐私隔离、集合权限、IDOR 防护与撮合闭
     expect(isWorkspaceProtectedPath('/login', '?from=/install-hall/../projects')).toBe(true)
     expect(isWorkspacePagePath('/install-orders')).toBe(true)
     expect(isWorkspaceProtectedPath('/install-orders')).toBe(true)
+  })
+
+  it('r2 安全收口：自由文本脱敏、owner 禁重开 closed 单、InstallBids 唯一索引、CSRF 与 API 不遮蔽 Payload 原生路径', async () => {
+    // 1. 自由文本脱敏（手机号 / 门牌 / 微信），不误伤正常户型描述
+    const redacted = redactSensitiveFreeText(
+      '主卧室 三室两厅，联系 138-0013-8999 或微信: wx_test_12345，地址 12栋 3单元 502室 / A2幢 / 三单元',
+    )
+    expect(redacted).toContain('主卧室')
+    expect(redacted).toContain('三室两厅')
+    expect(redacted).not.toContain('138-0013-8999')
+    expect(redacted).not.toContain('wx_test_12345')
+    expect(redacted).not.toContain('12栋')
+    expect(redacted).not.toContain('3单元')
+    expect(redacted).not.toContain('502室')
+    expect(redacted).not.toContain('A2幢')
+    expect(redacted).not.toContain('三单元')
+
+    // 2. 业主不能把已关闭的订单重新改回 open
+    mem.orders.set('ord-closed', {
+      id: 'ord-closed',
+      owner: userOwner.id,
+      project: 'proj-owner',
+      status: 'closed',
+      procurementMode: 'self_buy',
+      installCategories: ['switches'],
+      warrantyPeriod: '1y',
+      city: '上海',
+      district: '静安',
+      budgetYuan: 2000,
+      contactName: '林业主',
+      contactPhone: CANARY.contactPhone,
+      contactWechat: null,
+    })
+    const reopen = await updateOwnerInstallOrder(userOwner, 'ord-closed', { status: 'open' })
+    expect(reopen.ok).toBe(false)
+    if (!reopen.ok) expect(reopen.status).toBe(400)
+
+    // 3. InstallBids 声明联合唯一索引
+    expect(InstallBids.indexes).toEqual([{ fields: ['order', 'partner'], unique: true }])
+
+    // 4. 不遮蔽 Payload 原生 /api/install-orders REST，且写路由均接入 rejectCrossOrigin
+    const root = process.cwd()
+    expect(existsSync(path.join(root, 'src/app/api/install-orders'))).toBe(false)
+    for (const rel of [
+      'src/app/api/my/install-orders/route.ts',
+      'src/app/api/my/install-orders/[id]/route.ts',
+      'src/app/api/partners/me/route.ts',
+      'src/app/api/install-hall/[id]/bids/route.ts',
+    ]) {
+      const src = readFileSync(path.join(root, rel), 'utf8')
+      expect(src, rel).toContain('rejectCrossOrigin(request)')
+    }
+
+    // 5. proxy matcher 覆盖 /install-orders，login-form 使用 isPublicWebLoginPath
+    const proxySrc = readFileSync(path.join(root, 'src/proxy.ts'), 'utf8')
+    expect(proxySrc).toContain("'/install-orders'")
+    expect(proxySrc).toContain("'/install-orders/:path*'")
+    const loginFormSrc = readFileSync(
+      path.join(root, 'src/app/(frontend)/login/login-form.tsx'),
+      'utf8',
+    )
+    expect(loginFormSrc).toContain('isPublicWebLoginPath(redirectTo)')
   })
 })

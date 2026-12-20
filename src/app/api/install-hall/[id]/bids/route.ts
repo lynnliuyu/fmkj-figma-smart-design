@@ -1,5 +1,6 @@
 import { appAuth } from '@/lib/app-auth'
 import { submitInstallBidForPartner } from '@/lib/install-marketplace-server'
+import { rejectCrossOrigin } from '@/lib/same-origin'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,6 +16,8 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  const crossOrigin = rejectCrossOrigin(request)
+  if (crossOrigin) return crossOrigin
   const user = await appAuth.getCurrentUser()
   if (!user)
     return Response.json(

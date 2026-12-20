@@ -3,6 +3,7 @@ import {
   getPartnerProfileForUser,
   upsertPartnerApplication,
 } from '@/lib/install-marketplace-server'
+import { rejectCrossOrigin } from '@/lib/same-origin'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,6 +18,8 @@ export async function GET(): Promise<Response> {
 }
 
 async function handleUpsert(request: Request): Promise<Response> {
+  const crossOrigin = rejectCrossOrigin(request)
+  if (crossOrigin) return crossOrigin
   const user = await appAuth.getCurrentUser()
   if (!user)
     return Response.json({ ok: false, error: '请先登录' }, { status: 401, headers: HEADERS })

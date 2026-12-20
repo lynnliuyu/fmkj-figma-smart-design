@@ -9,6 +9,7 @@ import {
   projectPartnerProfile,
   projectPublicOrderDetail,
   projectPublicOrderSummary,
+  redactSensitiveFreeText,
   validateInstallBidInput,
   validateInstallOrderInput,
   validateInstallOrderPatch,
@@ -82,7 +83,7 @@ export function buildMaskedOrderSnapshot(pointMap: unknown): {
 
     const maskedAreas: MaskedPlanArea[] = sheetAreas.slice(0, 60).map((a) => ({
       id: a.id,
-      name: a.name || '空间',
+      name: redactSensitiveFreeText(a.name || '空间').slice(0, 24) || '空间',
       x: Math.round((a.x - primarySheet.x) * 10) / 10,
       y: Math.round((a.y - primarySheet.y) * 10) / 10,
       width: Math.round(a.width * 10) / 10,
@@ -104,7 +105,7 @@ export function buildMaskedOrderSnapshot(pointMap: unknown): {
 
     const maskedPoints: MaskedPlanPoint[] = sheetPoints.slice(0, 400).map((p) => ({
       id: p.id,
-      code: p.code || '',
+      code: redactSensitiveFreeText(p.code || '').slice(0, 16),
       deviceType: p.deviceType || 'other',
       category: mapDeviceTypeToInstallCategory(p.deviceType),
       rx: Math.min(
@@ -320,7 +321,9 @@ async function loadBidsSummaryForOwner(
       proposedPriceYuan: Math.max(0, Math.round(Number(rawBid.proposedPriceYuan ?? 0))),
       canFullManaged: Boolean(rawBid.canFullManaged),
       message:
-        typeof rawBid.message === 'string' && rawBid.message.trim() ? rawBid.message.trim() : null,
+        typeof rawBid.message === 'string' && rawBid.message.trim()
+          ? redactSensitiveFreeText(rawBid.message.trim()).slice(0, 600)
+          : null,
       status: rawBid.status,
       createdAt: typeof rawBid.createdAt === 'string' ? rawBid.createdAt : '',
     })
@@ -438,6 +441,13 @@ export async function updateOwnerInstallOrder(
   if (!existing) return { ok: false, status: 404, error: '需求单不存在' }
   if (relId(existing.owner) !== String(user.id)) {
     return { ok: false, status: 403, error: '无权修改他人的安装需求单' }
+  }
+  if (existing.status === 'closed' && parsed.data.status === 'open') {
+    return {
+      ok: false,
+      status: 400,
+      error: '需求单已关闭，如需重新开放请联系平台管理员',
+    }
   }
   if (
     existing.status === 'matched' ||
@@ -844,18 +854,30 @@ export async function submitInstallBidForPartner(
     return { ok: true, status: 200, data: projectPartnerBid(asRec(updated)) }
   }
 
-  const created = await payload.create({
-    collection: 'install-bids',
-    overrideAccess: true,
-    depth: 0,
-    data: {
-      order: String(order.id),
-      partner: String(partner.id),
-      proposedPriceYuan: parsed.data.proposedPriceYuan,
-      canFullManaged: parsed.data.canFullManaged,
-      message: parsed.data.message,
-      status: 'submitted',
-    },
-  })
-  return { ok: true, status: 201, data: projectPartnerBid(asRec(created)) }
+  try {
+    const created = await payload.create({
+      collection: 'install-bids',
+      overrideAccess: true,
+      depth: 0,
+      data: {
+        order: String(order.id),
+        partner: String(partner.id),
+        proposedPriceYuan: parsed.data.proposedPriceYuan,
+        canFullManaged: parsed.data.canFullManaged,
+        message: parsed.data.message,
+        status: 'submitted',
+      },
+    })
+    return { ok: true, status: 201, data: projectPartnerBid(asRec(created)) }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    const cause = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined
+    if (
+      cause === '23505' ||
+      /duplicate key|unique constraint|already exists|install_bids_order_partner/i.test(msg)
+    ) {
+      return { ok: false, status: 409, error: '你已对该需求单提交过应标，请刷新页面后修改意向' }
+    }
+    throw err
+  }
 }

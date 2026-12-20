@@ -19,6 +19,7 @@ export const InstallBids: CollectionConfig = {
   authorship: false,
   labels: { singular: '接单报名', plural: '接单报名' },
   defaultSort: '-createdAt',
+  indexes: [{ fields: ['order', 'partner'], unique: true }],
   admin: {
     useAsTitle: 'proposedPriceYuan',
     defaultColumns: [

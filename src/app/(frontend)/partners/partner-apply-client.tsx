@@ -141,7 +141,9 @@ export function PartnerApplyClient({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="max-w-2xl space-y-2">
             <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-              自带清晰 2D 点位图，让每一次上门装调都高效透明
+              自带清晰 2D 点位图，
+              <br className="hidden sm:block" />
+              <span className="whitespace-nowrap">让每一次上门装调都高效透明</span>
             </h1>
             <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
               繁梦空间连接真实全屋智能业主与专业装调师傅。审核通过后即可在接单大厅查看脱敏点位图与业主出价，自主选择顺手好单应标承接。

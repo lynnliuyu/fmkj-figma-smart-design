@@ -49,7 +49,7 @@ export function MyInstallOrdersClient({
   async function patchOrder(orderId: string, payload: Record<string, unknown>, successMsg: string) {
     setBusyId(orderId)
     try {
-      const res = await fetch(`/api/install-orders/${encodeURIComponent(orderId)}`, {
+      const res = await fetch(`/api/my/install-orders/${encodeURIComponent(orderId)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

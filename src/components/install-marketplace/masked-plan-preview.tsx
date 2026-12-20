@@ -104,6 +104,11 @@ export function MaskedPlanPreview({
                     fontSize={labelFont}
                     fill="currentColor"
                     fillOpacity={0.55}
+                    stroke="#FFFFFF"
+                    strokeOpacity={0.9}
+                    strokeWidth={strokeW * 2.2}
+                    strokeLinejoin="round"
+                    paintOrder="stroke"
                     className="select-none"
                   >
                     {area.name}
@@ -132,6 +137,11 @@ export function MaskedPlanPreview({
                   fontSize={labelFont}
                   fill="currentColor"
                   fillOpacity={0.55}
+                  stroke="#FFFFFF"
+                  strokeOpacity={0.9}
+                  strokeWidth={strokeW * 2.2}
+                  strokeLinejoin="round"
+                  paintOrder="stroke"
                   className="select-none"
                 >
                   {area.name}
@@ -159,11 +169,16 @@ export function MaskedPlanPreview({
                 {pt.code ? (
                   <text
                     x={x}
-                    y={y - dotRadius * 1.35}
+                    y={y - dotRadius * 1.45}
                     textAnchor="middle"
                     fontSize={labelFont * 0.62}
                     fill="currentColor"
-                    fillOpacity={0.62}
+                    fillOpacity={0.72}
+                    stroke="#FFFFFF"
+                    strokeOpacity={0.95}
+                    strokeWidth={strokeW * 2.1}
+                    strokeLinejoin="round"
+                    paintOrder="stroke"
                     className="font-mono select-none"
                   >
                     {pt.code}
