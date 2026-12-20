@@ -114,6 +114,9 @@ Page({
 
     const areaNum = Number(f.areaSqm)
     const budgetNum = Number(f.budgetYuan)
+    if (!Number.isFinite(budgetNum) || budgetNum < 50 || budgetNum > 500000) {
+      return toast('请填写自主心理出价（50–500,000 元）')
+    }
 
     this.setData({ submitting: true })
     try {
@@ -126,7 +129,7 @@ Page({
         city: f.city.trim(),
         district: f.district.trim(),
         areaSqm: Number.isFinite(areaNum) && areaNum > 0 ? Math.round(areaNum) : null,
-        budgetYuan: Number.isFinite(budgetNum) && budgetNum > 0 ? Math.round(budgetNum) : null,
+        budgetYuan: Math.round(budgetNum),
         expectedSchedule: f.expectedSchedule.trim() || null,
         notes: f.notes.trim() || null,
         contactName: f.contactName.trim(),

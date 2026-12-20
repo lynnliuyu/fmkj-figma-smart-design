@@ -58,7 +58,8 @@
    - 取消旧「我是业主 / 我是集成商」二选一拦路页（`miniprogram/pages/identity` 与 `pages/home` 均平滑重定向至业主规划首页 `pages/plans/index`）；
    - 保留微信一键登录（`/mp/v1/auth/wechat`）与扫码登录电脑网页版（`/mp/v1/auth/qr-confirm`），网页与小程序账号及方案 100% 互通。
 2. **新增真库 `/mp/v1/` 接口（复用 Stage 1 与 `#787`，零假数据）**：
-   - `GET / PUT /mp/v1/planner/[projectId]`：直接复用 `owner-planner-server.ts`（`wx.request` 使用 `PUT` 代替 `PATCH`），完整支持模块化切换、真库换品、规范 `type: 'image'` 点位、`customData.productId` 同步、`409 QUOTE_LOCKED` / `CONFIRM_OVERWRITE_POINTS` 与原子事务回滚；
+   - `GET / PUT /mp/v1/planner/[projectId]`：响应封装为 `{ ok: true, data: { state, catalog } }`（区别于网页端 `/api/express/planner/[projectId]` 的扁平 `{ ok: true, state, catalog }`）；直接复用 `owner-planner-server.ts`（`wx.request` 使用 `PUT` 代替 `PATCH`），完整支持模块化切换、真库换品、规范 `type: 'image'` 点位、`customData.productId` 同步、`409 QUOTE_LOCKED` / `CONFIRM_OVERWRITE_POINTS` 与原子事务回滚；新项目尚无 `appState.ownerPlannerModules` 且主图纸点位为 `0` 时，首次提交全默认模块也会真实写入 `type: 'image'` 点位与草稿 `quotes` 行；
+   - 配套复用既有接口：`GET /mp/v1/projects/[id]/point-map?scope=all`（底图只读预览）、`POST /mp/v1/projects/[id]/share`（幂等开启脱敏分享链接）、`GET /mp/v1/products/[id]/tb-tpwd`（按需获取淘宝口令）；
    - `GET / POST /mp/v1/install-orders`（支持 `?draftProjectId=` 脱敏概况）与 `GET / PUT /mp/v1/install-orders/[id]`：直接复用 `#787` `install-marketplace-server.ts`，不遮蔽 Payload 原生 `/api/install-orders`，零 `platformFeeYuan` / 未撮合前联系方式泄露。
 3. **业主 5 步页面链路**：
    - ① `pages/plans`：拍照/相册上传户型图 + 模块化配置 → `POST /mp/v1/projects` + `upload /sheets?mode=all` + `PUT /mp/v1/planner/[projectId]`；

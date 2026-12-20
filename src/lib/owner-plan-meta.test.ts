@@ -114,6 +114,7 @@ describe('我的方案卡片摘要', () => {
     )
     expect(wxml).not.toContain("{{project.community || ''}}")
     expect(wxml).not.toContain("' · 预算约 '")
-    expect(wxml).toContain('{{metaText}}')
+    // Issue #791 起 plans 首页升级为 B2C 5 步规划入口，使用装饰后的 metaLine 展示云端方案摘要
+    expect(wxml).toContain('{{item.metaLine}}')
   })
 })

@@ -162,6 +162,14 @@ function extractSheetFrame(pointMap: unknown): {
   }
 }
 
+function hasPersistedPlannerModules(pointMap: unknown): boolean {
+  const appState =
+    pointMap && typeof pointMap === 'object'
+      ? ((pointMap as { appState?: Record<string, unknown> }).appState ?? {})
+      : {}
+  return Boolean(validatePlannerModulesInput(appState.ownerPlannerModules))
+}
+
 function readPersistedModules(pointMap: unknown, platform?: string | null): PlannerModules {
   const appState =
     pointMap && typeof pointMap === 'object'
@@ -581,8 +589,23 @@ async function persistProjectPlannerUpdateUnlocked(
     ownerPlannerModules: modules,
   }
 
+  const hasPersisted = hasPersistedPlannerModules(project.pointMap)
+  const existingPrimaryPoints = pointsFromExistingScene(
+    project.pointMap,
+    frame.sheetId,
+    frame.originX,
+    frame.originY,
+    frame.width,
+    frame.height,
+    frame.rooms,
+  )
+  const isFirstSaveWithoutPoints = Boolean(
+    nextModulesInput && !hasPersisted && existingPrimaryPoints.length === 0,
+  )
   const shouldReplacePoints = Boolean(
-    nextModulesInput && frame.rooms.length > 0 && hasPlannerLayoutChange(prevModules, modules),
+    nextModulesInput &&
+    frame.rooms.length > 0 &&
+    (hasPlannerLayoutChange(prevModules, modules) || isFirstSaveWithoutPoints),
   )
 
   let nextElements: SceneEl[] = scene.elements

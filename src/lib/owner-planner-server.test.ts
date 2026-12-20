@@ -411,4 +411,53 @@ describe('owner-planner-server r3 原子事务与规范点位保护 (#793)', () 
     const swapQuoteItems = mockState.quote?.items as Array<Record<string, unknown>>
     expect(swapQuoteItems.find((r) => r.deviceType === 'spotlight')?.product).toBe('prod-spot')
   })
+
+  it('(f) 新项目首次用全默认 DEFAULT_PLANNER_MODULES 保存时确实写入 type:image 点位与草稿 quotes 行', async () => {
+    const sheetEls = buildSheetElements({
+      index: 0,
+      name: '1F 空白房间',
+      fileId: 'sheet-new',
+      sheetId: 'sh-new',
+      width: 1000,
+      height: 680,
+    })
+    const living = buildAreaElements({
+      name: '客厅',
+      areaType: 'living',
+      x: 100,
+      y: 80,
+      width: 420,
+      height: 300,
+    })
+    mockState.project = {
+      id: 'proj-new',
+      name: '新项目首轮默认配置',
+      platform: '米家',
+      pointMap: compactScene([...sheetEls, ...living], {
+        'sheet-new': { id: 'sheet-new', dataURL: '/blank-sheet.svg', mimeType: 'image/svg+xml' },
+      }),
+      defaultProducts: {},
+      needSummary: '',
+      updatedAt: '2026-12-21T00:00:00.000Z',
+    }
+    mockState.quote = null
+
+    const res = await persistProjectPlannerUpdate(TEST_USER, 'proj-new', {
+      modules: { ...DEFAULT_PLANNER_MODULES },
+    })
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+
+    const savedMap = mockState.project?.pointMap as {
+      elements: SceneEl[]
+      appState?: { ownerPlannerModules?: unknown }
+    }
+    const imagePts = savedMap.elements.filter(isPointElement)
+    expect(imagePts.length).toBeGreaterThan(0)
+    expect(imagePts.every((el) => el.type === 'image')).toBe(true)
+    expect(imagePts.length).toBe(res.data.state.points.length)
+    expect(savedMap.appState?.ownerPlannerModules).toEqual(DEFAULT_PLANNER_MODULES)
+    expect(mockState.quote).not.toBeNull()
+    expect(res.data.state.quoteId).toBe('q-new')
+  })
 })

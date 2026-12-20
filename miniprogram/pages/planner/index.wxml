@@ -92,12 +92,12 @@
       <view style="padding: 28rpx 28rpx 20rpx; border-bottom: 1rpx solid var(--rule)">
         <view class="row between">
           <view>
-            <view class="label">数据库实时总价</view>
+            <view class="label">{{state.quoteId ? '数据库实时总价' : '待保存报价单'}}</view>
             <view class="total-num mt-4">{{totalDisplay}}</view>
           </view>
           <view class="text-right">
-            <text class="badge {{state.quote.pendingLineCount > 0 ? 'badge-warning' : 'badge-success'}}">
-              {{state.quote.pendingLineCount > 0 ? state.quote.pendingLineCount + ' 项待选型' : '全部已匹配'}}
+            <text class="badge {{!state.quoteId ? '' : state.quote.pendingLineCount > 0 ? 'badge-warning' : 'badge-success'}}">
+              {{!state.quoteId ? '待保存报价' : state.quote.pendingLineCount > 0 ? state.quote.pendingLineCount + ' 项待选型' : '全部已匹配'}}
             </text>
             <view class="small muted mt-8">{{state.quote.lines.length}} 类 · {{state.quote.totalDevices}} 件</view>
           </view>

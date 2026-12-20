@@ -119,10 +119,36 @@ Page({
         name: '1F 户型图',
       })
 
-      await api.put('/planner/' + encodeURIComponent(projectId), {
-        modules: this.data.modules,
-        confirmOverwrite: true,
-      })
+      try {
+        await api.put(
+          '/planner/' + encodeURIComponent(projectId),
+          { modules: this.data.modules },
+          { silent: true },
+        )
+      } catch (err) {
+        if (err && err.status === 409 && err.code === 'CONFIRM_OVERWRITE_POINTS') {
+          const confirmed = await new Promise((resolve) => {
+            wx.hideLoading()
+            wx.showModal({
+              title: '确认覆盖已识别点位',
+              content: err.message || '识图已导入点位，是否按当前模块化方案重新布设？',
+              confirmText: '确认覆盖',
+              cancelText: '保留原图点位',
+              success: (r) => resolve(Boolean(r.confirm)),
+              fail: () => resolve(false),
+            })
+          })
+          if (confirmed) {
+            wx.showLoading({ title: '正在生成 2D 点位…', mask: true })
+            await api.put('/planner/' + encodeURIComponent(projectId), {
+              modules: this.data.modules,
+              confirmOverwrite: true,
+            })
+          }
+        } else {
+          throw err
+        }
+      }
 
       getApp().touchData()
       wx.hideLoading()
