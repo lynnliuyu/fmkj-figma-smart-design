@@ -10,6 +10,9 @@
   ],
   "subpackages": [
     { "root": "pages/plans", "pages": ["index"] },
+    { "root": "pages/planner", "pages": ["index"] },
+    { "root": "pages/install-order", "pages": ["index"] },
+    { "root": "pages/install-orders", "pages": ["index"] },
     { "root": "pages/advisor", "pages": ["index"] },
     { "root": "pages/need", "pages": ["index"] },
     { "root": "pages/need-result", "pages": ["index"] },
@@ -42,7 +45,7 @@
       },
       {
         "pagePath": "pages/projects/index",
-        "text": "项目"
+        "text": "我的方案"
       },
       {
         "pagePath": "pages/mine/index",

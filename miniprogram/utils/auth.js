@@ -1,11 +1,10 @@
 const { api, setToken, clearToken, getToken } = require('./request')
-const { getIdentity, homeFor, OWNER } = require('./identity')
 
 /**
- * 登录流程：
- * 1. 微信一键登录：wx.login → /auth/wechat。已绑定直接登录；未绑定返回 bindTicket。
- * 2. 绑定：bindTicket + 账号密码 → /auth/bind（账号由管理员在后台开通，不开放注册）。
- * 3. 账号密码登录：/auth/password（未配置微信登录或调试时使用）。
+ * 业主统一登录流程（网页端与小程序账号 100% 互通）：
+ * 1. 微信一键登录 / 注册：wx.login → /auth/wechat；
+ * 2. 邮箱绑定 / 登录：/auth/bind、/auth/password；
+ * 3. 登录成功后直回规划台，不再划分「业主 / 集成商」双端拦路。
  */
 function wxCode() {
   return new Promise((resolve, reject) => {
@@ -51,7 +50,7 @@ async function logout() {
   }
   clearToken()
   getApp().globalData.me = null
-  wx.reLaunch({ url: '/pages/login/index' })
+  wx.reLaunch({ url: '/pages/plans/index' })
 }
 
 function requireLogin() {
@@ -61,11 +60,6 @@ function requireLogin() {
 }
 
 function guardVendorPage() {
-  const identity = getIdentity()
-  if (!identity || identity === OWNER) {
-    wx.reLaunch({ url: identity === OWNER ? homeFor(OWNER) : '/pages/identity/index' })
-    return false
-  }
   return requireLogin()
 }
 

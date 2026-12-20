@@ -1,0 +1,1 @@
+.bid-card { margin-top: 14rpx; padding: 18rpx 22rpx; border-radius: 18rpx; background: var(--paper-muted); }

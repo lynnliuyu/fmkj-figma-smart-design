@@ -1,32 +1,36 @@
 <view class="page page-pad-bottom">
-  <view class="search">
-    <image class="icon-sm" src="/assets/icons/search-muted.svg" />
-    <input placeholder="{{status === 'unassigned' ? '搜索小区' : '搜索项目、客户、小区'}}" placeholder-class="placeholder" value="{{q}}" confirm-type="search" bindinput="onQuery" bindconfirm="reload" />
-    <view wx:if="{{q}}" class="clear" bindtap="clearQuery"><image class="icon-xs" src="/assets/icons/x-white.svg" /></view>
-  </view>
-  <view class="seg mt-20">
-    <view wx:for="{{filters}}" wx:key="value" class="seg-item {{status === item.value ? 'active' : ''}}" data-value="{{item.value}}" bindtap="onFilter">{{item.label}}</view>
+  <view class="row between">
+    <view>
+      <view class="h1">我的方案</view>
+      <view class="small muted mt-4">云端实时同步，与网页端共用同一份点位与报价</view>
+    </view>
+    <button class="btn btn-primary btn-sm" hover-class="btn-hover" bindtap="startNew">新建规划</button>
   </view>
 
-  <view wx:if="{{loading && !items.length}}" class="card card-flush mt-20">
-    <view wx:for="{{[1,2,3]}}" wx:key="*this" class="sk-card">
-      <view class="skeleton sk-line" style="width: 48%" />
-      <view class="skeleton sk-line" style="width: 78%" />
+  <view wx:if="{{!loggedIn}}" class="card mt-24">
+    <view class="empty">
+      <view class="empty-ring"><image class="icon-lg" src="/assets/icons/folder-muted.svg" /></view>
+      <text class="title">登录后查看云端方案</text>
+      <text class="small">微信一键登录即可同步你在网页端和小程序创建的全部全屋智能方案</text>
+      <button class="btn btn-primary btn-block mt-16" hover-class="btn-hover" bindtap="goLogin">微信一键登录</button>
     </view>
   </view>
 
-  <view wx:elif="{{items.length}}" class="card card-flush mt-20">
-    <block wx:if="{{status === 'unassigned'}}">
-      <view wx:for="{{items}}" wx:key="id" class="list-item" hover-class="list-item-hover" data-id="{{item.id}}" bindtap="open">
-        <view class="icon-tile icon-tile-brand"><image class="icon" src="/assets/icons/building-brand.svg" /></view>
-        <view class="grow">
-          <view class="title truncate">{{item.community || '业主需求'}}</view>
-          <view class="small muted mt-8">{{item.area ? item.area + '㎡ · ' : ''}}{{item.budgetText}} · {{item.pendingPriceCount}} 项待查价</view>
-        </view>
-        <text class="small faint shrink-0">{{item.date}}</text>
+  <block wx:else>
+    <view class="search mt-20">
+      <image class="icon-sm" src="/assets/icons/search-muted.svg" />
+      <input placeholder="搜索方案名称、小区" placeholder-class="placeholder" value="{{q}}" confirm-type="search" bindinput="onQuery" bindconfirm="reload" />
+      <view wx:if="{{q}}" class="clear" bindtap="clearQuery"><image class="icon-xs" src="/assets/icons/x-white.svg" /></view>
+    </view>
+
+    <view wx:if="{{loading && !items.length}}" class="card card-flush mt-20">
+      <view wx:for="{{[1,2,3]}}" wx:key="*this" class="sk-card">
+        <view class="skeleton sk-line" style="width: 48%" />
+        <view class="skeleton sk-line" style="width: 78%" />
       </view>
-    </block>
-    <block wx:else>
+    </view>
+
+    <view wx:elif="{{items.length}}" class="card card-flush mt-20">
       <view wx:for="{{items}}" wx:key="id" class="list-item proj" hover-class="list-item-hover" data-id="{{item.id}}" bindtap="open">
         <view class="grow">
           <view class="row gap-8">
@@ -40,29 +44,19 @@
           <text class="small {{item.budgetText ? 'num proj-budget' : 'faint'}}">{{item.budgetText || item.time}}</text>
         </view>
       </view>
-    </block>
-  </view>
-
-  <view wx:elif="{{!loading}}" class="card mt-20">
-    <view class="empty">
-      <view class="empty-ring"><image class="icon-lg" src="/assets/icons/folder-muted.svg" /></view>
-      <text class="title">{{q ? '没有找到匹配的项目' : status === 'unassigned' ? '暂无待领取的需求' : status === 'archived' ? '还没有已归档项目' : '还没有项目'}}</text>
-      <text class="small">{{q ? '换个关键词试试' : status === 'unassigned' ? '有新的业主需求时会出现在这里' : '在 Eevee 桌面端新建项目后会自动同步'}}</text>
     </view>
-  </view>
 
-  <view wx:if="{{loading && items.length}}" class="small muted text-center mt-24">加载中…</view>
-  <view wx:elif="{{items.length && !hasMore}}" class="small faint text-center mt-20">共 {{total}} 个项目</view>
+    <view wx:elif="{{!loading}}" class="card mt-20">
+      <view class="empty">
+        <view class="empty-ring"><image class="icon-lg" src="/assets/icons/folder-muted.svg" /></view>
+        <text class="title">{{q ? '没有找到匹配的方案' : '还没有云端方案'}}</text>
+        <text class="small">拍照上传户型图，几步生成 2D 智能点位图与实时预算</text>
+        <button class="btn btn-primary btn-block mt-16" hover-class="btn-hover" bindtap="startNew">开始 5 步规划</button>
+      </view>
+    </view>
 
-  <view class="desktop-guide mt-24" hover-class="list-item-hover" bindtap="scanWebLogin">
-    <view class="desktop-guide-icon">
-      <image class="icon-sm" src="/assets/icons/monitor.svg" />
-    </view>
-    <view class="grow">
-      <view class="desktop-guide-title">前往 Eevee 桌面端新建与设计项目</view>
-      <view class="desktop-guide-desc">画图布点、3D 建模与调价请在电脑端完成</view>
-    </view>
-    <view class="guide-pill">扫码登录</view>
-  </view>
+    <view wx:if="{{loading && items.length}}" class="small muted text-center mt-24">加载中…</view>
+    <view wx:elif="{{items.length && !hasMore}}" class="small faint text-center mt-20">共 {{total}} 个方案</view>
+  </block>
 </view>
 <privacy-popup id="privacy-popup" />

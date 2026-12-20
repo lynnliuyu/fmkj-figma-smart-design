@@ -1,0 +1,45 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="card">
+    <view class="sk-card" style="padding: 0">
+      <view class="skeleton sk-line" style="width: 50%" />
+      <view class="skeleton sk-line" />
+    </view>
+  </view>
+
+  <view wx:elif="{{!orders.length}}" class="card">
+    <view class="empty">
+      <view class="empty-ring"><image class="icon-lg" src="/assets/icons/clipboard-list-muted.svg" /></view>
+      <text class="title">还没有安装调试需求单</text>
+      <text class="small">在方案详情页点击「一键匹配安装调试服务商」即可发布</text>
+      <button class="btn btn-primary btn-block mt-16" hover-class="btn-hover" bindtap="goHome">返回我的规划</button>
+    </view>
+  </view>
+
+  <block wx:else>
+    <view wx:for="{{orders}}" wx:key="id" class="card mt-16">
+      <view class="row between gap-12">
+        <text class="title truncate grow">{{item.projectName || '全屋智能安装单'}}</text>
+        <text class="badge {{item.statusBadge}} shrink-0">{{item.statusLabel}}</text>
+      </view>
+      <view class="small muted mt-8">{{item.city}} · {{item.district}} · {{item.modeLabel}} · {{item.pointCount || 0}} 个点位</view>
+      <view class="small muted mt-4">心理出价：{{item.budgetDisplay}}{{item.expectedSchedule ? ' · ' + item.expectedSchedule : ''}}</view>
+
+      <view wx:if="{{item.bids && item.bids.length}}" class="mt-16">
+        <view class="label">已收到 {{item.bids.length}} 条服务商意向（已脱敏）</view>
+        <view wx:for="{{item.bids}}" wx:for-item="bid" wx:key="id" class="bid-card">
+          <view class="row between">
+            <text class="title">{{bid.partnerName}}</text>
+            <text class="num">{{bid.priceDisplay}}</text>
+          </view>
+          <view wx:if="{{bid.message}}" class="small muted mt-4">{{bid.message}}</view>
+        </view>
+      </view>
+      <view wx:else class="small faint mt-16">暂未收到服务商报价意向，请留意后续进展。</view>
+
+      <view class="row gap-12 mt-20">
+        <button wx:if="{{item.projectId}}" class="btn btn-outline btn-sm grow" hover-class="btn-hover" data-project-id="{{item.projectId}}" bindtap="openPlanner">查看关联方案</button>
+        <button wx:if="{{item.canClose}}" class="btn btn-danger btn-sm grow" hover-class="btn-hover" data-id="{{item.id}}" bindtap="closeOrder">关闭需求</button>
+      </view>
+    </view>
+  </block>
+</view>
