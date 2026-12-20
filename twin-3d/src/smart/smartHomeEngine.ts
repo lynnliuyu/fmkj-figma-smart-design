@@ -334,7 +334,22 @@ function sceneLightPatch(l: SmartLightState, sceneId: SmartSceneId, rt: RoomType
     return { ...l, on: lv || rt === 'entry' || rt === 'dining' || rt === 'hallway', brightness: lv ? 26 : 24, kelvin: 2700 };
   }
   const coreLit = isLiving(rt) || rt === 'dining' || rt === 'entry' || rt === 'master_bedroom';
-  if (sceneId === 'home') return isPool ? { ...l, on: true, brightness: 72, kelvin: 4500 } : { ...l, on: coreLit, brightness: rt === 'master_bedroom' ? 54 : rt === 'entry' ? 66 : 74, kelvin: rt === 'master_bedroom' ? 2750 : rt === 'entry' ? 2900 : 3000 };
+  if (sceneId === 'home') {
+    if (isPool) return { ...l, on: true, brightness: 72, kelvin: 4500 };
+    // Issue #778: 归家欢迎分层夜景——客餐/玄关/过厅/主卧/厨房/主卫暖光层次 + 180㎡ 车库 4000K 迎宾柔光 + 户外露台/门廊景观灯（离家 away 仍 100% 熄灭）
+    if (rt === 'garage') return { ...l, on: true, brightness: 72, kelvin: 4000 };
+    if (rt === 'terrace') return { ...l, on: true, brightness: 66, kelvin: 2800 };
+    if (rt === 'porch') return { ...l, on: true, brightness: 60, kelvin: 2800 };
+    if (rt === 'hallway') return { ...l, on: true, brightness: 62, kelvin: 2900 };
+    if (rt === 'kitchen') return { ...l, on: true, brightness: 66, kelvin: 3050 };
+    if (rt === 'bathroom' && l.roomId.includes('master')) return { ...l, on: true, brightness: 70, kelvin: 3050 };
+    return {
+      ...l,
+      on: coreLit,
+      brightness: rt === 'master_bedroom' ? 62 : rt === 'entry' ? 72 : isLiving(rt) ? 82 : 76,
+      kelvin: rt === 'master_bedroom' ? 2750 : rt === 'entry' ? 2900 : 3000,
+    };
+  }
   if (sceneId === 'warm_vibe') return isPool ? { ...l, on: true, brightness: 64, kelvin: 4200 } : { ...l, on: coreLit, brightness: rt === 'dining' ? 56 : isLiving(rt) ? 46 : rt === 'entry' ? 42 : 34, kelvin: 2700 };
   if (isPool) return { ...l, on: true, brightness: 76, kelvin: 4500 };
   return { ...l, on: coreLit || rt === 'study', brightness: rt === 'study' ? 72 : isLiving(rt) ? 66 : rt === 'dining' ? 64 : 54, kelvin: rt === 'master_bedroom' ? 3200 : rt === 'study' ? 3500 : 3400 };

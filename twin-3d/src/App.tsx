@@ -29,7 +29,7 @@ import { FloorPlanViewport, type FocusTargetMm, type RenderQualityProfile, type 
 import { FirstPersonTourHud } from './viewer/FirstPersonTourHud';
 import type { DirectDeviceControls, ShareViewMode } from './viewer/HudOverlay';
 import {
-  computeSceneBounds, normalizeDirectorCameraPose, normalizeStudioOptionsPatch, resolveInitialUrlDirectorFlags,
+  computeSceneBounds, normalizeDirectorCameraPose, normalizeStudioOptionsPatch, parseBooleanUrlParam, resolveInitialUrlDirectorFlags,
   type CarScriptId, type CarScriptTriggerResult, type DirectorCameraPoseInput,
   type NormalizedDirectorCameraPose, type SceneBoundsSnapshot, type StudioOptionsPatch,
 } from './viewer/reelDirector';
@@ -103,7 +103,8 @@ function parseInitialUrlConfig() {
       initialPlan: DEMO_FLOOR_PLANS[0], awaitHostProject: false,
       initialTheme: 'night' as StudioTheme, initialWeather: 'clear' as WeatherType,
       initialSolarHour: undefined as number | undefined, initialTranslucent: false, initialShowAnnotations: true,
-      initialWifiCoverageVisible: true, initialLightingDesignMode: undefined as LightingDesignMode | undefined,
+      initialWallMode: 'cutaway' as WallDisplayMode,
+      initialWifiCoverageVisible: false, explicitWifiParam: false, initialLightingDesignMode: undefined as LightingDesignMode | undefined,
       initialAcDesignMode: undefined as AcDesignMode | undefined, initialQuality: 'auto' as RenderQualityProfile,
       initialViewDimension: '3d' as ViewDimensionMode, autoPlayMorph: true, syncParam: null as string | null,
       syncMode: 'optimistic_confirmed' as EngineSyncMode, sandboxMode: false, rawSearch: '',
@@ -129,6 +130,13 @@ function parseInitialUrlConfig() {
   const parsedHour = p.get('hour') !== null ? Number(p.get('hour')) : NaN;
   const initialViewDimension: ViewDimensionMode = autoTour ? '3d' : viewParam === '2d' || viewParam === '3d' ? viewParam : embedMode === 'hero' ? '2d' : '3d';
   const directorFlags = resolveInitialUrlDirectorFlags(p, embedMode);
+  const rawWallMode = p.get('wallMode');
+  const initialWallMode: WallDisplayMode = autoTour
+    ? 'full'
+    : rawWallMode === 'full' || rawWallMode === 'low' || rawWallMode === 'cutaway'
+      ? rawWallMode
+      : 'cutaway';
+  const wifiParam = parseBooleanUrlParam(p.get('wifi'));
   return {
     shareMode, shareTitle: p.get('title') ?? undefined,
     initialPlan: bootPlan.initialPlan, awaitHostProject: bootPlan.awaitHostProject,
@@ -136,8 +144,10 @@ function parseInitialUrlConfig() {
     initialWeather: (weatherParam && WEATHERS.has(weatherParam) ? weatherParam : 'clear') as WeatherType,
     initialSolarHour: Number.isFinite(parsedHour) && parsedHour >= 0 && parsedHour <= 24 ? parsedHour : autoTour ? 21.3 : undefined,
     ...directorFlags,
+    initialWallMode,
     initialShowAnnotations: autoTour || fpClean ? false : directorFlags.initialShowAnnotations,
-    initialWifiCoverageVisible: autoTour ? false : !shouldHideWifiCoverageByDefault({ embedMode, shareMode }),
+    initialWifiCoverageVisible: autoTour ? false : (wifiParam ?? !shouldHideWifiCoverageByDefault({ embedMode, shareMode })),
+    explicitWifiParam: wifiParam !== undefined,
     initialLightingDesignMode: (lightingParam === 'no_main_light' || lightingParam === 'main_light' ? lightingParam : undefined) as LightingDesignMode | undefined,
     initialAcDesignMode: (acParam === 'central' || acParam === 'wall_split' ? acParam : undefined) as AcDesignMode | undefined,
     initialQuality: (perfParam && PERF_PROFILES.has(perfParam) ? perfParam : 'auto') as RenderQualityProfile,
@@ -171,7 +181,7 @@ export const App: React.FC = () => {
   const engine = engineRef.current;
 
   const [snapshot, setSnapshot] = useState<StudioEngineSnapshot>(() => engine.getSnapshot());
-  const [wallMode, setWallMode] = useState<WallDisplayMode>('full');
+  const [wallMode, setWallMode] = useState<WallDisplayMode>(() => urlConfig.initialWallMode);
   const [showEdges, setShowEdges] = useState(false);
   const [showAnnotations, setShowAnnotations] = useState(() => urlConfig.initialShowAnnotations);
   const [mepHighlight, setMepHighlight] = useState(false);
@@ -182,7 +192,7 @@ export const App: React.FC = () => {
   const [itemColorOverrides, setItemColorOverrides] = useState<Record<string, string>>({});
   const [focusPointMm, setFocusPointMm] = useState<FocusTargetMm | null>(null);
   const userToggledSmartPanelRef = useRef(false);
-  const userToggledWifiRef = useRef(false);
+  const userToggledWifiRef = useRef(urlConfig.explicitWifiParam);
   const [smartCollapsed, setSmartCollapsed] = useState(() =>
     shouldCollapseSmartPanelByDefault({ embedMode: urlConfig.embedMode, shareMode: urlConfig.shareMode, hudMode: urlConfig.hudMode })
   );

@@ -702,9 +702,11 @@ export function buildThreeFloorPlan(
       let visible = resolved.asset.category === 'mep' ? layerState.mep : layerState.furniture;
       if (visible && lightingDesignMode === 'no_main_light' && LIGHTING_ASSET_IDS.has(resolved.asset.id)) visible = false;
       if (visible && acDesignMode === 'central' && resolved.asset.id === 'ac_wall_indoor') visible = false;
-      if (visible && resolved.asset.mountType === 'wall' && resolved.spec.placement.mode === 'wall_attach' && lastCutWalls.has(resolved.spec.placement.wallId)) {
+      if (visible && resolved.spec.placement.mode === 'wall_attach' && lastCutWalls.has(resolved.spec.placement.wallId)) {
         const bottomMm = resolved.asset.pivotY === 'center' ? resolved.elevationMm - resolved.size.height / 2 : resolved.elevationMm;
-        if (bottomMm >= lastCutHeight - 40) visible = false;
+        // Issue #778: 智能前墙半切时，同步隐去贴附在该被切外墙上的高位挂件及通顶高柜（>=1650mm），保留低矮橱柜/沙发/床具，彻底敞开室内视线
+        const isTallWallCabinet = resolved.size.height >= 1650 && resolved.asset.category !== 'mep';
+        if ((resolved.asset.mountType === 'wall' && bottomMm >= lastCutHeight - 40) || isTallWallCabinet) visible = false;
       }
       group.visible = visible;
       syncRecessedCanOverviewVisibility(group, resolved);

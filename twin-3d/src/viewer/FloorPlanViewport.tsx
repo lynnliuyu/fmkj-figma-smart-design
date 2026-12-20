@@ -812,7 +812,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const lmBlendNow = cyclesLightmapRef.current?.uniforms.uLmBlend.value ?? 0;
       const lmHemiScale = 1 - lmBlendNow * 0.32;
       const lmFillScale = 1 - lmBlendNow * 0.42;
-      const lmNightEnvScale = 1 - lmBlendNow * solar.indoorWarmBalance * 0.30;
+      // Issue #778: Cycles 烘焙替换的是漫反射而非镜面反射，保留室内环境反射强度以防止卫浴镜面与金属变暗
+      const lmNightEnvScale = 1 - lmBlendNow * solar.indoorWarmBalance * 0.08;
       const isFreeWalkDark = isTourActive && tourRuntime?.getMode() === 'freewalk' && curState.smartState.lights.every((l) => !l.on || l.brightness <= 8);
       const sleepEnvScale = tourRuntime?.isSleepMoodActive() || isFreeWalkDark ? 0.34 : 1;
       hemi.color.lerp(solar.hemiSkyColor, lightAlpha); hemi.groundColor.lerp(solar.hemiGroundColor, lightAlpha);
@@ -829,7 +830,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         : activeViewMode === '2d' ? 0 : isMorphRunning ? Math.max(0, Math.min(1, ((morph?.getStatus().progress ?? 1) - 0.12) / 0.3)) : 1;
       studioBackdrop.update(solar, cx, cz, backdropOpacity, lightAlpha, elapsed);
       renderer.toneMappingExposure += (solar.exposure - renderer.toneMappingExposure) * lightAlpha;
-      const continuousEnvTarget = Math.max(0.26 + (1 - solar.indoorWarmBalance) * 0.34, solar.envIntensity);
+      const continuousEnvTarget = Math.max(0.318 + (1 - solar.indoorWarmBalance) * 0.34, solar.envIntensity);
       scene.environmentIntensity += (Math.min(resolveStudioEnvIntensity(curState.theme, solar.envIntensity), continuousEnvTarget) * sleepEnvScale * lmNightEnvScale - scene.environmentIntensity) * lightAlpha;
       if (curState.theme !== lastSyncedTheme || built !== lastSyncedBuiltRef) {
         lastSyncedTheme = curState.theme;
@@ -1478,6 +1479,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const overview = computeHeroIsoPose(compiled, camera.aspect);
       snapCameraPose(camera, controls, overview.pos, overview.target, overview.fov);
       applyOrbitRotate(controls, true, directorLockedRef.current, savedDirectorControlsStateRef.current);
+      if (builtRef.current && stateRef.current.wallMode === 'cutaway') {
+        const cutWalls = builtRef.current.architecture.setWallDisplayMode('cutaway', camera.position);
+        cutWallIdsRef.current = cutWalls;
+        builtRef.current.syncCutawayWallAttachments(cutWalls, compiled.standards.architecture.cutawayWallHeight);
+      }
     }
     camera.updateProjectionMatrix();
     if (!isHeroScrubInit && !directorLockedRef.current) controls.update();

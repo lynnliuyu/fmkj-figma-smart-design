@@ -172,7 +172,7 @@ export function createSmartEffectsController(
   roomLightsGroup.name = 'fx_room_lights';
   const roomLightRigs: RoomLightRig[] = [];
 
-  const poolSize = Math.min(compiled.roomMetrics.length, heroMode ? 4 : 7);
+  const poolSize = Math.min(compiled.roomMetrics.length, heroMode ? 6 : 7);
   const roomLightPool: THREE.PointLight[] = [];
   for (let i = 0; i < poolSize; i++) {
     const pl = new THREE.PointLight(0xffcf94, 0, 5.2, 1.65);

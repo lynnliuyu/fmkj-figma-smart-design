@@ -252,19 +252,20 @@ describe('Issue #527 · D3 3D 沙盒零回写 + 真实项目 6s 零回滚 + 精�
     engine.dispose();
   });
 
-  it('collapses panel on share/design/mobile <= 768px, shows Wi-Fi by default, upgrades desktop design/share quality, and centers framing', () => {
+  it('collapses panel on share/design/mobile <= 768px, hides Wi-Fi clutter by default (#778), upgrades desktop design/share quality, and centers framing', () => {
     expect(shouldCollapseSmartPanelByDefault({ embedMode: 'share', shareMode: 'sandbox', viewportWidth: 1280 })).toBe(true);
     expect(shouldCollapseSmartPanelByDefault({ embedMode: 'design', shareMode: 'none', viewportWidth: 1280 })).toBe(true);
     expect(shouldCollapseSmartPanelByDefault({ embedMode: 'standalone', shareMode: 'none', viewportWidth: 390 })).toBe(true);
     expect(shouldCollapseSmartPanelByDefault({ embedMode: 'standalone', shareMode: 'none', viewportWidth: 768 })).toBe(true);
     expect(shouldCollapseSmartPanelByDefault({ embedMode: 'standalone', shareMode: 'none', viewportWidth: 1280 })).toBe(false);
 
-    expect(shouldHideWifiCoverageByDefault({ embedMode: 'design', shareMode: 'none' })).toBe(false);
+    // Issue #778: 默认首屏隐藏半空白色 Wi-Fi 波纹环，仅在用户手动点击「Wi-Fi 覆盖」/进入网络幕或 ?wifi=1 时展开
+    expect(shouldHideWifiCoverageByDefault({ embedMode: 'design', shareMode: 'none' })).toBe(true);
     for (const shareMode of ['sandbox', 'control', 'view'] as const) {
-      expect(shouldHideWifiCoverageByDefault({ embedMode: 'share', shareMode })).toBe(false);
+      expect(shouldHideWifiCoverageByDefault({ embedMode: 'share', shareMode })).toBe(true);
     }
-    expect(shouldHideWifiCoverageByDefault({ embedMode: 'hero', shareMode: 'none' })).toBe(false);
-    expect(shouldHideWifiCoverageByDefault({ embedMode: 'standalone', shareMode: 'none' })).toBe(false);
+    expect(shouldHideWifiCoverageByDefault({ embedMode: 'hero', shareMode: 'none' })).toBe(true);
+    expect(shouldHideWifiCoverageByDefault({ embedMode: 'standalone', shareMode: 'none' })).toBe(true);
 
     // Desktop design & share quality alignment
     for (const embedMode of ['design', 'share'] as const) {

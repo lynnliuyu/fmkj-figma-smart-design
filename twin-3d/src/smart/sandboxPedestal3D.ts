@@ -32,7 +32,7 @@ interface PedestalThemeStyle {
 const PEDESTAL_THEME_STYLES: Record<StudioTheme, PedestalThemeStyle> = {
   night: { deckColor: 0x2d333e, lowerColor: 0x191d26, collarColor: 0x090b10, rimColor: 0xf6d89e, rimBaseOpacity: 0.64, rimPulseAmp: 0.08, lineColor: 0xb4bcc8, lineOpacity: 0.24, compassColor: 0xebe6dc, compassOpacity: 0.64, plaqueTint: 0xf2ece0, edgeVignetteStrength: 0.28 },
   mist: { deckColor: 0x8c929a, lowerColor: 0x646a73, collarColor: 0x2d323a, rimColor: 0xf4e8d6, rimBaseOpacity: 0.28, rimPulseAmp: 0.08, lineColor: 0xf0efeb, lineOpacity: 0.34, compassColor: 0xfaf9f5, compassOpacity: 0.68, plaqueTint: 0xf7f5f0, edgeVignetteStrength: 0.16 },
-  sunny: { deckColor: 0xcac6bd, lowerColor: 0x918c83, collarColor: 0x42403c, rimColor: 0xfaf5eb, rimBaseOpacity: 0.22, rimPulseAmp: 0.06, lineColor: 0xf7f5f0, lineOpacity: 0.38, compassColor: 0xffffff, compassOpacity: 0.72, plaqueTint: 0xffffff, edgeVignetteStrength: 0.14 },
+  sunny: { deckColor: 0xd9d4cb, lowerColor: 0x7b7770, collarColor: 0x2e2d2b, rimColor: 0xfaf5eb, rimBaseOpacity: 0.22, rimPulseAmp: 0.06, lineColor: 0xf7f5f0, lineOpacity: 0.38, compassColor: 0xffffff, compassOpacity: 0.72, plaqueTint: 0xffffff, edgeVignetteStrength: 0.18 },
   sunset: { deckColor: 0x6b5c50, lowerColor: 0x443931, collarColor: 0x1a1410, rimColor: 0xf6c37d, rimBaseOpacity: 0.62, rimPulseAmp: 0.14, lineColor: 0xf5dcba, lineOpacity: 0.32, compassColor: 0xfae7ca, compassOpacity: 0.72, plaqueTint: 0xfcf2e0, edgeVignetteStrength: 0.22 },
 };
 
@@ -145,8 +145,8 @@ export function createPedestalShadow() {
       .replace('#include <common>', '#include <common>\nvarying vec4 vDeck;')
       .replace('#include <tonemapping_fragment>', `vec2 q = abs(vDeck.xy) - vDeck.zw;
         float dist = length(max(q, vec2(0.0)));
-        float ambient = clamp(0.62 * exp(-dist * 7.5) + 0.34 * exp(-dist * dist * 1.15) + 0.16 * exp(-dist * dist * 0.24), 0.0, 0.96);
-        gl_FragColor.a = clamp(opacity * ambient + gl_FragColor.a * 0.26 * exp(-dist * 1.45), 0.0, 0.92);
+        float ambient = clamp(0.78 * exp(-dist * 8.2) + 0.42 * exp(-dist * dist * 1.25) + 0.20 * exp(-dist * dist * 0.28), 0.0, 0.98);
+        gl_FragColor.a = clamp(opacity * ambient + gl_FragColor.a * 0.38 * exp(-dist * 1.15), 0.0, 0.94);
         #include <tonemapping_fragment>`);
   };
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);

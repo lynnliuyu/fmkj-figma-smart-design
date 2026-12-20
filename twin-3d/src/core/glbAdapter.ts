@@ -307,19 +307,20 @@ function tuneAutomotiveMaterial(
       } else if (isTranslucentGlass) {
         cloned.transparent = true;
         cloned.depthWrite = false;
-        cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 1.25, 1.35);
+        cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 1.45, 1.55);
       } else if (name.includes('mirror_glass')) {
         cloned.metalness = Math.max(cloned.metalness, 0.96);
         cloned.roughness = Math.min(cloned.roughness, 0.04);
-        cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 1.55, 1.55);
-        cloned.emissive.setHex(0x323b46);
-        cloned.emissiveIntensity = 0.3;
+        cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 1.85, 1.85);
+        cloned.emissive.setHex(0x4a453e);
+        cloned.emissiveIntensity = 0.16;
       } else {
         if (cloned.aoMap) {
           cloned.aoMapIntensity = Math.min(cloned.aoMapIntensity ?? 1.0, 0.85);
         }
         const isHighClearcoat = cloned instanceof THREE.MeshPhysicalMaterial && cloned.clearcoat > 0.5;
-        cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? (isHighClearcoat ? 1.25 : 0.95), isHighClearcoat ? 1.35 : 0.95);
+        // Issue #778: 提升 preserve PBR（如双盆浴室柜 Atelier 椭圆镜与五金）室内环境反射增益，消灭镜面「黑铁片」
+        cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? (isHighClearcoat ? 1.45 : 1.35), isHighClearcoat ? 1.55 : 1.35);
       }
       cloned.userData.glbPreservedMultiMaterial = true;
       cloned.needsUpdate = true;

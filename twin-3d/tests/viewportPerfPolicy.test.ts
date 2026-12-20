@@ -454,6 +454,7 @@ describe('Issue #464: Camera FOV zero-alloc LUT, zero batch teardown & shader-in
         wallMode: 'full',
       })
     ).toBe(false);
+    // Issue #778: cutaway mode also stays batched cleanly (syncCutawayWallAttachments invalidates on cut-wall set change); low mode disables batching
     expect(
       shouldEnableSettledBatch({
         isHeroScrub: true,
@@ -467,6 +468,21 @@ describe('Issue #464: Camera FOV zero-alloc LUT, zero batch teardown & shader-in
         activePulseCount: 0,
         glbFadeInCount: 0,
         wallMode: 'cutaway',
+      })
+    ).toBe(true);
+    expect(
+      shouldEnableSettledBatch({
+        isHeroScrub: true,
+        smoothedHeroProgress: 1,
+        isMorphRunning: false,
+        activeViewMode: '3d',
+        selectedItemId: null,
+        mepHighlight: false,
+        showEdges: false,
+        translucentMoving: false,
+        activePulseCount: 0,
+        glbFadeInCount: 0,
+        wallMode: 'low',
       })
     ).toBe(false);
 

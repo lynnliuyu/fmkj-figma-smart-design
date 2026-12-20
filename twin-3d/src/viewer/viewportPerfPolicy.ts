@@ -92,7 +92,9 @@ export function shouldEnableSettledBatch(input: SettledBatchDecisionInput): bool
   const isSettled3d = input.isHeroScrub
     ? input.smoothedHeroProgress >= 0.985
     : !input.isMorphRunning && input.activeViewMode === '3d' && !input.selectedItemId && !input.mepHighlight && !input.showEdges;
-  return Boolean(isSettled3d && !input.translucentMoving && input.activePulseCount === 0 && input.glbFadeInCount === 0 && input.wallMode === 'full');
+  // Issue #778: 智能半切墙模式（cutaway）同样享受静态合批（syncCutawayWallAttachments 仅在切墙集合变化时自动清空重建），稳住 ~115 Draw Calls 与 >=60fps
+  const wallBatchable = input.wallMode === 'full' || input.wallMode === 'cutaway';
+  return Boolean(isSettled3d && !input.translucentMoving && input.activePulseCount === 0 && input.glbFadeInCount === 0 && wallBatchable);
 }
 
 export interface ShadowBakeThrottleState { lastBakeMs: number; framesSinceLastBake: number; pendingFinalBake: boolean; }

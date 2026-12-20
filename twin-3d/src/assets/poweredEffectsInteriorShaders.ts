@@ -40,7 +40,7 @@ vec2 p=(vUv*2.-1.)*vec2(1.52,1.88),q=abs(p)-vec2(.94,.89);
 float d=max(0.,length(max(q*vec2(1.74,1.),0.))-.095);
 vec3 rad=textureLod(uFilm,clamp(.5+.42*p,vec2(.12,.24),vec2(.88,.76)),6.25).rgb;
 vec3 wash=mix(vec3(.73,.42,.23),vec3(.19,.36,.425),smoothstep(-.75,.55,p.y))+.48*sqrt(rad);
-gl_FragColor=vec4(wash,uOpacity*(.34*bell(2.8*d)+.095*bell(1.85*d))*(1.-smoothstep(.59,.81,d)));}`;
+gl_FragColor=vec4(wash,uOpacity*(.46*bell(2.5*d)+.16*bell(1.65*d))*(1.-smoothstep(.62,.86,d)));}`;
 
 export const nightlight = `void main(){float r=length(vUv*2.-1.),spill=.38*bell((r-.24)*3.4)+.13*bell((r-.2)*2.4);gl_FragColor=vec4(mix(vec3(1.,.78,.54),vec3(1.,.57,.24),smoothstep(.24,.72,r)),uOpacity*(.33+.67*smoothstep(.02,.35,r))*spill*(1.-smoothstep(.78,1.,r)));}`;
 
