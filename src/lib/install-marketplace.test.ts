@@ -591,7 +591,7 @@ describe('Issue #787 · L3 隐私隔离、集合权限、IDOR 防护与撮合闭
   it('r2 安全收口：自由文本脱敏、owner 禁重开 closed 单、InstallBids 唯一索引、CSRF 与 API 不遮蔽 Payload 原生路径', async () => {
     // 1. 自由文本脱敏（手机号 / 邮箱 / 门牌 / 微信），不误伤正常户型描述（含「4室2厅」「3室1厅2卫」）
     const redacted = redactSensitiveFreeText(
-      '主卧室 三室两厅 4室2厅 3室1厅2卫，联系 138-0013-8999 或邮箱 test.owner@example.com 或微信: wx_test_12345，地址 5栋3单元 1804室 / 12栋 502室 / A2幢 / 三单元',
+      '主卧室 三室两厅 4室2厅 3室1厅2卫，联系 138-0013-8999 或邮箱 test.owner@example.com 或微信: wx_test_12345，地址 A栋 5栋3单元 1804室 1804室2厅 A502室1卫 12栋 502室 / A2幢 / 三单元',
     )
     expect(redacted).toContain('主卧室')
     expect(redacted).toContain('三室两厅')
@@ -600,9 +600,11 @@ describe('Issue #787 · L3 隐私隔离、集合权限、IDOR 防护与撮合闭
     expect(redacted).not.toContain('138-0013-8999')
     expect(redacted).not.toContain('test.owner@example.com')
     expect(redacted).not.toContain('wx_test_12345')
+    expect(redacted).not.toContain('A栋')
     expect(redacted).not.toContain('5栋')
     expect(redacted).not.toContain('3单元')
     expect(redacted).not.toContain('1804室')
+    expect(redacted).not.toContain('A502室')
     expect(redacted).not.toContain('12栋')
     expect(redacted).not.toContain('502室')
     expect(redacted).not.toContain('A2幢')
@@ -646,6 +648,27 @@ describe('Issue #787 · L3 隐私隔离、集合权限、IDOR 防护与撮合闭
       })
       expect(raceRes.ok).toBe(false)
       if (!raceRes.ok) expect(raceRes.status).toBe(409)
+
+      // 1c. Payload 4 + db-postgres 把 unique(order_id, partner_id) 包装为 ValidationError(400) 时同样返回 409
+      const payloadValErr = Object.assign(new Error('下面的字段是无效的： order_id, partner_id'), {
+        name: 'ValidationError',
+        status: 400,
+        data: {
+          errors: [
+            { path: 'order', message: 'unique' },
+            { path: 'partner', message: 'unique' },
+          ],
+        },
+      })
+      mockPayload.create = vi.fn(async (args: any) => {
+        if (args.collection === 'install-bids') throw payloadValErr
+        return origCreate(args)
+      })
+      const valRes = await submitInstallBidForPartner(userApproved, 'ord-race', {
+        proposedPriceYuan: 2700,
+      })
+      expect(valRes.ok).toBe(false)
+      if (!valRes.ok) expect(valRes.status).toBe(409)
     } finally {
       mockPayload.create = origCreate
       mem.partners.delete('partner-race')

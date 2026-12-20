@@ -72,7 +72,7 @@ export const PLANNER_MODULE_COLORS: Record<PlannerModuleKey, string> = {
   camera: '#EF4444',
   wifi: '#0D9488',
   curtain: '#10B981',
-  lock: '#18181B',
+  lock: '#64748B',
   sensor: '#8B5CF6',
   gateway: '#0284C7',
 }

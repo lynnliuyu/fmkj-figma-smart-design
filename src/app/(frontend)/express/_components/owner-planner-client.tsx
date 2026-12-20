@@ -249,7 +249,7 @@ export function OwnerPlannerClient({
   }
 
   const installOrderHref = activeProjectId
-    ? `/projects/${encodeURIComponent(activeProjectId)}/install-order?area=${SAMPLE_PLAN_SIZE.areaSqm}&cats=${encodeURIComponent(plannerCategoriesForInstallOrder(modules).join(','))}`
+    ? `/projects/${encodeURIComponent(activeProjectId)}/install-order?area=${SAMPLE_PLAN_SIZE.areaSqm}&cats=${encodeURIComponent(plannerCategoriesForInstallOrder(modules).join(','))}&from=${encodeURIComponent('/express')}`
     : isLoggedIn
       ? '/projects'
       : '/login?from=/express'
@@ -716,7 +716,7 @@ export function OwnerPlannerClient({
                     </div>
                   </div>
                 </div>
-                <div className="shrink-0 text-right">
+                <div className="flex shrink-0 items-center justify-between gap-2 sm:flex-col sm:items-end sm:justify-center sm:gap-0.5 sm:text-right">
                   {line.subtotalYuan !== null ? (
                     <p className="text-sm font-semibold text-foreground tabular-nums">
                       {formatYuan(line.subtotalYuan)}
@@ -724,7 +724,9 @@ export function OwnerPlannerClient({
                   ) : (
                     <Badge variant="warning" label="待选型" />
                   )}
-                  <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">{line.sku}</p>
+                  {line.sku && line.sku !== '待选型' ? (
+                    <p className="font-mono text-[10px] text-muted-foreground">{line.sku}</p>
+                  ) : null}
                 </div>
               </li>
             ))}
@@ -836,13 +838,21 @@ export function OwnerPlannerClient({
               </p>
             </div>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <Button as={Link} href="/install-hall" variant="ghost" size="sm" label="先逛接单大厅" />
+          <div className="flex w-full shrink-0 flex-wrap items-center gap-2 sm:w-auto">
+            <Button
+              as={Link}
+              href="/install-hall"
+              variant="ghost"
+              size="sm"
+              className="w-full justify-center sm:w-auto"
+              label="先逛接单大厅"
+            />
             <Button
               as={Link}
               href={installOrderHref}
               variant="primary"
               size="sm"
+              className="w-full justify-center sm:w-auto"
               data-slot="planner-match-partner-btn"
               endContent={<ArrowRight className="size-3.5" />}
               label="按此方案匹配安装调试服务商"

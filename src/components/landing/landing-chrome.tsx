@@ -193,6 +193,8 @@ export function LandingFooter({
                 width={888}
                 height={1131}
                 unoptimized
+                loading="eager"
+                decoding="sync"
                 className="h-auto w-28 rounded-lg object-contain sm:w-32"
               />
             </div>

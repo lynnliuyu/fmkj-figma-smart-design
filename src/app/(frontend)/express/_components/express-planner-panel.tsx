@@ -386,7 +386,7 @@ export function ExpressPlannerPanel({
                       </div>
                     </div>
                   </div>
-                  <div className="shrink-0 text-right">
+                  <div className="flex shrink-0 items-center justify-between gap-2 sm:flex-col sm:items-end sm:justify-center sm:gap-0.5 sm:text-right">
                     {line.subtotalYuan !== null ? (
                       <p className="text-sm font-semibold text-foreground tabular-nums">
                         {formatYuan(line.subtotalYuan)}
@@ -394,7 +394,9 @@ export function ExpressPlannerPanel({
                     ) : (
                       <Badge variant="warning" label="待选型" />
                     )}
-                    <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">{line.sku}</p>
+                    {line.sku && line.sku !== '待选型' ? (
+                      <p className="font-mono text-[10px] text-muted-foreground">{line.sku}</p>
+                    ) : null}
                   </div>
                 </li>
               ))}

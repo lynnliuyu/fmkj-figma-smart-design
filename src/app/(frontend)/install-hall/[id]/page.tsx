@@ -175,7 +175,7 @@ export default async function InstallHallDetailPage({
           </div>
 
           {/* 右：接单应标区 */}
-          <aside className="space-y-4">
+          <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
             <Card
               padding={0}
               className="rounded-2xl border-0 bg-card p-6 shadow-2xs ring-1 ring-border/80"

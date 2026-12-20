@@ -38,19 +38,35 @@ export type InstallOrderDraftData = {
   maskedPointMapSnapshot: MaskedPointMapSnapshot | null
 }
 
-export function InstallOrderForm({ draft }: { draft: InstallOrderDraftData }) {
+export function InstallOrderForm({
+  draft,
+  initialAreaSqm = '',
+  initialCategories = [],
+  backHref,
+}: {
+  draft: InstallOrderDraftData
+  initialAreaSqm?: string
+  initialCategories?: InstallCategory[]
+  backHref?: string
+}) {
   const router = useRouter()
   const showToast = useToast()
+  const safeBackHref = backHref || `/projects/${encodeURIComponent(draft.projectId)}`
+  const backLabel = safeBackHref.startsWith('/express') ? '返回规划台' : '返回我家'
 
   const [procurementMode, setProcurementMode] = useState<ProcurementMode>('self_buy')
   const [installCategories, setInstallCategories] = useState<InstallCategory[]>(
-    draft.suggestedCategories.length > 0 ? draft.suggestedCategories : ['switches', 'network'],
+    initialCategories.length > 0
+      ? initialCategories
+      : draft.suggestedCategories.length > 0
+        ? draft.suggestedCategories
+        : ['switches', 'network'],
   )
   const [includeFirstCommissioning, setIncludeFirstCommissioning] = useState(true)
   const [warrantyPeriod, setWarrantyPeriod] = useState<WarrantyPeriod>('1y')
   const [city, setCity] = useState('')
   const [district, setDistrict] = useState('')
-  const [areaSqm, setAreaSqm] = useState('')
+  const [areaSqm, setAreaSqm] = useState(initialAreaSqm)
   const [budgetYuan, setBudgetYuan] = useState('')
   const [expectedSchedule, setExpectedSchedule] = useState('')
   const [notes, setNotes] = useState('')
@@ -155,11 +171,11 @@ export function InstallOrderForm({ draft }: { draft: InstallOrderDraftData }) {
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <Link
-              href={`/projects/${encodeURIComponent(draft.projectId)}`}
+              href={safeBackHref}
               className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
             >
               <ArrowLeft className="size-3.5" />
-              返回我家
+              {backLabel}
             </Link>
           </div>
           <h1 className={WORKBENCH_SECTION_HEADING_CLASS}>发布安装调试单 · 自主出价</h1>
@@ -431,13 +447,7 @@ export function InstallOrderForm({ draft }: { draft: InstallOrderDraftData }) {
             ) : null}
 
             <div className="flex items-center justify-end gap-3 pt-1">
-              <Button
-                as={Link}
-                href={`/projects/${encodeURIComponent(draft.projectId)}`}
-                variant="secondary"
-                size="sm"
-                label="取消"
-              />
+              <Button as={Link} href={safeBackHref} variant="secondary" size="sm" label="取消" />
               <Button
                 type="submit"
                 variant="primary"

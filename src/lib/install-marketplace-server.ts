@@ -139,6 +139,47 @@ function asRec(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
 }
 
+function isDuplicateBidError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const errObj = err as {
+    name?: unknown
+    status?: unknown
+    code?: unknown
+    message?: unknown
+    cause?: unknown
+    data?: { errors?: Array<{ path?: unknown; message?: unknown }> }
+  }
+  const msg = err instanceof Error ? err.message : String(errObj.message ?? '')
+  const causeObj =
+    errObj.cause && typeof errObj.cause === 'object'
+      ? (errObj.cause as { code?: unknown; message?: unknown })
+      : null
+  const causeMsg = causeObj ? String(causeObj.message ?? '') : ''
+
+  if (errObj.code === '23505' || causeObj?.code === '23505') return true
+  if (
+    /duplicate key|unique constraint|already exists|install_bids_order_partner/i.test(
+      `${msg} ${causeMsg}`,
+    )
+  ) {
+    return true
+  }
+
+  // Payload 4 + @payloadcms/db-postgres wraps (order_id, partner_id) unique 23505 into ValidationError(400)
+  const isValidation = errObj.name === 'ValidationError' || errObj.status === 400
+  if (isValidation) {
+    const fieldPaths = Array.isArray(errObj.data?.errors)
+      ? errObj.data.errors.map((e) => String(e?.path ?? '').toLowerCase())
+      : []
+    const hitsOrderAndPartner =
+      (fieldPaths.some((p) => p.includes('order')) &&
+        fieldPaths.some((p) => p.includes('partner'))) ||
+      (/order(_id)?/i.test(msg) && /partner(_id)?/i.test(msg))
+    if (hitsOrderAndPartner) return true
+  }
+  return false
+}
+
 export async function getProjectInstallOrderDraft(
   user: User,
   projectId: string,
@@ -870,22 +911,7 @@ export async function submitInstallBidForPartner(
     })
     return { ok: true, status: 201, data: projectPartnerBid(asRec(created)) }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    const errObj =
-      err && typeof err === 'object' ? (err as { code?: unknown; cause?: unknown }) : null
-    const code = errObj?.code
-    const causeCode =
-      errObj?.cause && typeof errObj.cause === 'object'
-        ? (errObj.cause as { code?: unknown }).code
-        : undefined
-    const causeMsg = errObj?.cause instanceof Error ? errObj.cause.message : ''
-    if (
-      code === '23505' ||
-      causeCode === '23505' ||
-      /duplicate key|unique constraint|already exists|install_bids_order_partner/i.test(
-        `${msg} ${causeMsg}`,
-      )
-    ) {
+    if (isDuplicateBidError(err)) {
       return { ok: false, status: 409, error: '你已对该需求单提交过应标，请刷新页面后修改意向' }
     }
     throw err

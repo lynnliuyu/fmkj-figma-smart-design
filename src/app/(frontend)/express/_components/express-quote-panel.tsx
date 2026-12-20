@@ -228,7 +228,7 @@ export function ExpressQuotePanel({
             variant="secondary"
             icon={<FileSpreadsheet />}
             onClick={() => onOpenDesktopPro('export')}
-            label="导出正式方案与合同"
+            label="导出方案与报价"
           />
         </div>
       </div>
