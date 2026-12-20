@@ -33,6 +33,13 @@ export async function setProjectArchived(
       depth: 0,
       select: { status: true },
     })
+    try {
+      revalidatePath(`/projects/${projectId}`)
+      revalidatePath(`/projects/${projectId}/proposal`)
+      revalidatePath('/projects')
+    } catch {
+      // 单测或非请求上下文中忽略 revalidatePath
+    }
     return { ok: true }
   } catch (error) {
     if (error instanceof APIError && error.status < 500) return { ok: false, error: error.message }
@@ -52,7 +59,16 @@ export async function setDeliverables(
   if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   if (!user) return { ok: false, error: '登录已过期，请重新登录' }
-  return saveDeliverables(user, projectId, patch)
+  const res = await saveDeliverables(user, projectId, patch)
+  if (res.ok) {
+    try {
+      revalidatePath(`/projects/${projectId}`)
+      revalidatePath(`/projects/${projectId}/proposal`)
+    } catch {
+      // 单测或非请求上下文中忽略 revalidatePath
+    }
+  }
+  return res
 }
 
 /** 保存业主分享链接设置（有效期 / 访问密码 / 开关）。规则见 lib/services/share-settings-service.ts。 */
@@ -69,6 +85,7 @@ export async function setShareSettings(
     if (res.ok) {
       try {
         revalidatePath(`/projects/${projectId}`)
+        revalidatePath(`/projects/${projectId}/proposal`)
         revalidatePath(`/projects/${projectId}/archive`)
       } catch {
         // 单测或非请求上下文中忽略 revalidatePath

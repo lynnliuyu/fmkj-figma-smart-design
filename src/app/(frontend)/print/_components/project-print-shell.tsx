@@ -16,6 +16,7 @@ import {
 } from '@/documents/parts'
 import type { DocStyle } from '@/documents/types'
 import type { CompanyInfo } from '@/lib/cached-data'
+import { resolveContextualBack } from '@/lib/safe-return-to'
 import { cn } from '@/lib/utils'
 
 import type { PrintToolbarGroup } from './project-print-loader'
@@ -122,6 +123,7 @@ export function ProjectSheetFrame({
  */
 export function ProjectArticlePrintShell({
   projectId,
+  from,
   back,
   exportName,
   groups,
@@ -145,6 +147,7 @@ export function ProjectArticlePrintShell({
   children,
 }: {
   projectId: string
+  from?: string | null
   back?: { href: string; label: string }
   exportName: string
   groups: PrintToolbarGroup[]
@@ -167,10 +170,15 @@ export function ProjectArticlePrintShell({
   footerCenter: ReactNode
   children: ReactNode
 }) {
+  const resolvedBack = resolveContextualBack({
+    from,
+    fallbackHref: back?.href ?? `/projects/${projectId}/proposal`,
+    fallbackLabel: back?.label ?? '返回方案页',
+  })
   return (
     <div className="min-h-screen bg-muted/40 pb-8 print:bg-white print:pb-0">
       <PrintToolbar
-        back={back ?? { href: `/projects/${projectId}/archive`, label: '返回归档' }}
+        back={resolvedBack}
         exportName={exportName}
         groups={groups}
         extra={toolbarExtra}

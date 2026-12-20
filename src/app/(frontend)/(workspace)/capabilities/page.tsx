@@ -28,7 +28,7 @@ export default async function PluginsPage({
   const stage = isStage(sp.stage) ? sp.stage : null
 
   const items: (PluginViewItem & { category: PluginCategory | undefined })[] = PLUGINS.filter(
-    (p) => p.status === 'ready',
+    (p) => p.status === 'ready' && p.category !== 'template',
   ).map((p) => ({
     id: p.id,
     name: p.name,
@@ -43,15 +43,17 @@ export default async function PluginsPage({
     (p) => !stage || PLUGINS.find((x) => x.id === p.id)?.stage === stage,
   )
 
-  // 按能力中心的三类分组：AI 能力 / 模板 / 工具（分类判定见 PROJECT-ARCHITECTURE §4.6.3）
-  const sections: PluginViewSection[] = PLUGIN_CATEGORIES.map((c) => ({
-    key: c.key,
-    label: c.label,
-    hint: c.hint,
-    items: filtered
-      .filter((p) => p.category === c.key)
-      .map(({ category: _category, ...item }) => item),
-  })).filter((s) => s.items.length > 0)
+  // 下线历史「模板」售卖分类：全部方案高定风格免费内置于项目「方案」页，能力中心仅保留 AI 能力与实用工具（Issue #783）
+  const sections: PluginViewSection[] = PLUGIN_CATEGORIES.filter((c) => c.key !== 'template')
+    .map((c) => ({
+      key: c.key,
+      label: c.label,
+      hint: c.hint,
+      items: filtered
+        .filter((p) => p.category === c.key)
+        .map(({ category: _category, ...item }) => item),
+    }))
+    .filter((s) => s.items.length > 0)
 
   return (
     <section className={WORKBENCH_PAGE_CLASS}>

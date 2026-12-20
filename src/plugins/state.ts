@@ -7,7 +7,8 @@ export type PluginFlags = Record<PluginId, boolean>
 
 /**
  * 各插件当前是否启用（服务端读取；设置里关闭的插件为 false，新安装的插件默认开启）。
- * 平台已取消会员分级，插件是否可用只取决于账号自己的开关，不再有等级门槛。
+ * - 平台已取消会员分级，不再售卖模板，统一按 AI 积分按量收费；
+ * - 「方案（proposal）」作为项目主链路核心标配，始终默认全量开启。
  */
 export async function getPluginFlags(userId?: string | number | null): Promise<PluginFlags> {
   let resolvedUserId = userId
@@ -17,5 +18,9 @@ export async function getPluginFlags(userId?: string | number | null): Promise<P
   }
   const { disabledPlugins } = await getCompanyInfo(resolvedUserId)
   const disabled = new Set(disabledPlugins)
-  return Object.fromEntries(READY_PLUGIN_IDS.map((id) => [id, !disabled.has(id)])) as PluginFlags
+  const flags = Object.fromEntries(
+    READY_PLUGIN_IDS.map((id) => [id, !disabled.has(id)]),
+  ) as PluginFlags
+  flags.proposal = true
+  return flags
 }

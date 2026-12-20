@@ -7,6 +7,7 @@ import { docToolbarGroups } from '@/documents/registry'
 import { deviceTypeOf, DEVICE_TYPE_ORDER } from '@/lib/device-types'
 import { planAreaOf } from '@/lib/point-scene'
 import { docNumber, scopeTitle, type DocPoint } from '@/lib/project-docs'
+import { appendReturnTo, resolveContextualBack } from '@/lib/safe-return-to'
 import { cn } from '@/lib/utils'
 
 import {
@@ -31,7 +32,13 @@ export default async function PlansPrintPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ style?: string; layout?: string; scope?: string; quoteId?: string }>
+  searchParams: Promise<{
+    style?: string
+    layout?: string
+    scope?: string
+    quoteId?: string
+    from?: string
+  }>
 }) {
   const { id } = await params
   const sp = await searchParams
@@ -82,7 +89,15 @@ export default async function PlansPrintPage({
   const kind = scopeTitle(scope) ? `${scopeTitle(scope)}点位图` : '点位图'
   const base = `/print/projects/${id}/plans`
   const href = (patch: { style?: string; layout?: string; scope?: string }) =>
-    `${base}?${new URLSearchParams({ style: patch.style ?? style.id, layout: patch.layout ?? layout, scope: patch.scope ?? scope }).toString()}`
+    appendReturnTo(
+      `${base}?${new URLSearchParams({ style: patch.style ?? style.id, layout: patch.layout ?? layout, scope: patch.scope ?? scope }).toString()}`,
+      sp.from,
+    )
+  const resolvedBack = resolveContextualBack({
+    from: sp.from,
+    fallbackHref: `/projects/${id}/proposal`,
+    fallbackLabel: '返回方案页',
+  })
   const frameCommon = {
     style,
     company,
@@ -95,7 +110,7 @@ export default async function PlansPrintPage({
     <div className="min-h-screen bg-muted/40 print:bg-white">
       <A4LandscapeStyle />
       <PrintToolbar
-        back={{ href: `/projects/${id}/archive`, label: '返回归档' }}
+        back={resolvedBack}
         exportName={`${d.project.name}-${kind}`}
         groups={[
           ...projectSwitchGroup(

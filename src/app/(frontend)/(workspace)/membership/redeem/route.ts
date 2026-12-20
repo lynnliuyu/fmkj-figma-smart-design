@@ -3,7 +3,7 @@ import { redeemCodeForUser } from '@/lib/services/membership-service'
 
 const fail = (status: number, error: string) => Response.json({ ok: false, error }, { status })
 
-/** 网页端核销兑换码（充值 AI 积分或激活/顺延会员等级）。 */
+/** 网页端核销兑换码（纯 AI 积分按量收费，兑换充值 AI 积分）。 */
 export async function POST(request: Request) {
   const user = await appAuth.getCurrentUser()
   if (!user) return fail(401, '登录已过期，请重新登录')

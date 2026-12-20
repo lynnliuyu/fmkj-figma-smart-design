@@ -1,4 +1,5 @@
 import type { AiPageAction } from './ai-bridge'
+import { appendReturnTo } from './safe-return-to'
 
 export type AiPageSuggestion = {
   label: string
@@ -63,7 +64,10 @@ export function aiPageSuggestions(pathname: string): AiPageSuggestion[] {
       {
         label: '强弱电布线',
         description: '打开施工交底单据（Beta）',
-        href: `/print/projects/${projectId}/wiring`,
+        href: appendReturnTo(
+          `/print/projects/${projectId}/wiring`,
+          `/projects/${projectId}/point-map`,
+        ),
       },
       {
         label: '同步点位到报价单',
@@ -113,7 +117,9 @@ export function aiPageSuggestions(pathname: string): AiPageSuggestion[] {
   if (projectId) {
     if (section === 'contract') return [contract, proposal, handover]
     if (section === 'after-sales') return [afterSale, handover]
-    if (section === 'archive' || section === 'delivery') return [handover, proposal, afterSale]
+    if (section === 'proposal' || section === 'archive' || section === 'delivery') {
+      return [handover, proposal, afterSale]
+    }
     return [proposal, contract, handover, afterSale]
   }
   if (pathname === '/products') return [productLookup, needList, newProject]

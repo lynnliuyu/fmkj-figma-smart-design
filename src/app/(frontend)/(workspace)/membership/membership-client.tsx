@@ -195,7 +195,7 @@ export function MembershipClient({
     <section className={WORKBENCH_PAGE_CLASS}>
       <PageHeader
         title="积分与账单"
-        description="AI 积分按次扣费，支持捐赠返 3 倍积分与兑换码充值"
+        description="全站纯 AI 积分按量收费，方案与高定风格全免费，支持捐赠返 3 倍积分与兑换码充值"
       />
 
       <AstryxCard

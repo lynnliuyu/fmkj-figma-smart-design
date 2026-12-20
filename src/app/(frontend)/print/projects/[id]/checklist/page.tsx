@@ -12,6 +12,7 @@ import {
   type DocPoint,
   type ProjectDocsData,
 } from '@/lib/project-docs'
+import { appendReturnTo } from '@/lib/safe-return-to'
 import { cn } from '@/lib/utils'
 
 import {
@@ -69,7 +70,13 @@ export default async function ChecklistPrintPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ style?: string; layout?: string; scope?: string; quoteId?: string }>
+  searchParams: Promise<{
+    style?: string
+    layout?: string
+    scope?: string
+    quoteId?: string
+    from?: string
+  }>
 }) {
   const { id } = await params
   const sp = await searchParams
@@ -98,7 +105,10 @@ export default async function ChecklistPrintPage({
   const title = scopeTitle(scope) ? `点位交底清单（${scopeTitle(scope)}）` : '点位交底清单'
   const base = `/print/projects/${id}/checklist`
   const href = (patch: { style?: string; layout?: string; scope?: string }) =>
-    `${base}?${new URLSearchParams({ style: patch.style ?? style.id, layout: patch.layout ?? layout, scope: patch.scope ?? scope }).toString()}`
+    appendReturnTo(
+      `${base}?${new URLSearchParams({ style: patch.style ?? style.id, layout: patch.layout ?? layout, scope: patch.scope ?? scope }).toString()}`,
+      sp.from,
+    )
   const location = (p: DocPoint) => {
     const room = p.areaId ? areaName.get(p.areaId) : null
     const sheet = p.sheetId ? sheetName.get(p.sheetId) : null
@@ -108,6 +118,7 @@ export default async function ChecklistPrintPage({
   return (
     <ProjectArticlePrintShell
       projectId={id}
+      from={sp.from}
       exportName={`${d.project.name}-${title}`}
       groups={[
         ...projectSwitchGroup(

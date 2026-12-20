@@ -44,9 +44,11 @@ export function ProjectHeader({
       ? 'points'
       : segment === 'quotes'
         ? 'quotes'
-        : segment === null
-          ? 'info'
-          : null
+        : segment === 'proposal' || segment === 'archive'
+          ? 'proposal'
+          : segment === null
+            ? 'info'
+            : null
 
   useEffect(() => {
     setProjectChrome({

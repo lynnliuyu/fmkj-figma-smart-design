@@ -29,6 +29,7 @@ import {
   Trash2,
   Undo2,
   Wand2,
+  Wrench,
 } from 'lucide-react'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
@@ -41,6 +42,7 @@ import type { useBoardHistory } from '@/board/core/history'
 import type { BoardTool, SheetObj, SymbolTemplate, ViewSettings } from '@/board/core/types'
 import type { SheetBackdropMeta, SheetBackdropMode } from '@/lib/floorplan-backdrop'
 import { inPointScope, POINT_SCOPES, type PointScope } from '@/lib/point-scopes'
+import { appendReturnTo } from '@/lib/safe-return-to'
 import { cn } from '@/lib/utils'
 import { PointMapAuditBadge } from './audit-badge'
 import { BOARD_TOOLS, BoardViewPopover } from './board-toolbar'
@@ -767,6 +769,22 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                 ),
                 onClick: () => openCadPreview?.(),
               },
+              {
+                id: 'wiring',
+                label: (
+                  <span data-slot="point-map-open-wiring" className="flex items-center gap-2">
+                    <Wrench className="size-4" />
+                    水电交底单（含 BOM）
+                  </span>
+                ),
+                onClick: () =>
+                  void openLinkedPage(
+                    appendReturnTo(
+                      `/print/projects/${projectId}/wiring`,
+                      `/projects/${projectId}/point-map`,
+                    ),
+                  ),
+              },
               { type: 'divider' as const },
               {
                 id: 'png',
@@ -799,7 +817,12 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                         </span>
                       ),
                       onClick: () =>
-                        void openLinkedPage(`/print/projects/${projectId}/proposal?scope=${scope}`),
+                        void openLinkedPage(
+                          appendReturnTo(
+                            `/print/projects/${projectId}/proposal?scope=${scope}`,
+                            `/projects/${projectId}/point-map`,
+                          ),
+                        ),
                     },
                   ]
                 : []),

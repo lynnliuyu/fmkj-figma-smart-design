@@ -9,6 +9,7 @@ it.each([
   ['/projects/p1/quotes/q1', '从点位同步报价'],
   ['/projects/p1/quote', '从点位同步报价'],
   ['/quotes', '从点位同步报价'],
+  ['/projects/p1/proposal', '生成交付验收清单'],
   ['/projects/p1/archive', '生成交付验收清单'],
   ['/projects/p1/after-sales', '登记售后记录'],
 ])('shows the relevant capability on %s', (pathname, label) => {
@@ -20,7 +21,7 @@ it('uses the visited project for local actions and excludes the new-project rout
   expect(aiPageSuggestions('/projects/p2/point-map')).toContainEqual(
     expect.objectContaining({
       label: '强弱电布线',
-      href: '/print/projects/p2/wiring',
+      href: '/print/projects/p2/wiring?from=%2Fprojects%2Fp2%2Fpoint-map',
     }),
   )
 })

@@ -1,17 +1,31 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
-import { ArrowUpRight, BookOpen, Pencil, ReceiptText } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowUpRight,
+  BookOpen,
+  MoreHorizontal,
+  Pencil,
+  ReceiptText,
+} from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
+import { IconButton } from '@astryxdesign/core/IconButton'
+import { useToast } from '@astryxdesign/core/Toast'
 import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 import { ScaledDeckIframe } from '@/components/scaled-deck-iframe'
+import { appendReturnTo } from '@/lib/safe-return-to'
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
 
+import { setProjectArchived } from './archive/actions'
 import { ProjectForm, type ProjectFormValues } from '../project-form'
 // ⚠️ 仅作 type-only 导入：overview-summary.ts 依赖服务端模块（mcp-floor-media），客户端不得运行时引入。
 import type { ProjectVisualOverview } from './overview-summary'
@@ -81,6 +95,8 @@ export function ProjectOverview({
   form,
   owners,
   readOnly,
+  archived = false,
+  canArchive = false,
   twin3dEnabled = false,
   proposalEnabled = true,
   danger,
@@ -91,15 +107,33 @@ export function ProjectOverview({
   form: ProjectFormValues
   owners?: { value: string; label: string }[]
   readOnly: boolean
+  archived?: boolean
+  canArchive?: boolean
   twin3dEnabled?: boolean
   proposalEnabled?: boolean
   danger?: React.ReactNode
 }) {
+  const router = useRouter()
+  const showToast = useToast()
   const [editing, setEditing] = useState(false)
+  const [archiving, startArchive] = useTransition()
   const editButton = useRef<HTMLButtonElement>(null)
   const closeEditor = () => {
     setEditing(false)
     requestAnimationFrame(() => editButton.current?.focus())
+  }
+
+  function handleToggleArchive() {
+    if (archiving) return
+    startArchive(async () => {
+      const res = await setProjectArchived(data.id, !archived)
+      if (!res.ok) {
+        showToast({ body: res.error, type: 'error' })
+        return
+      }
+      showToast({ body: archived ? '项目已恢复为进行中' : '项目已归档' })
+      router.refresh()
+    })
   }
 
   const effectiveSummary = useMemo(
@@ -121,14 +155,18 @@ export function ProjectOverview({
     `更新于 ${data.updated}`
 
   const primaryQuote = effectiveSummary.quotes.primary
+  const selfOverviewPath = `/projects/${data.id}`
   const quoteDetailHref = primaryQuote
     ? `/projects/${data.id}/quotes/${primaryQuote.id}`
     : `/projects/${data.id}/quotes`
-  const archiveHref = `/projects/${data.id}/archive`
+  const proposalPageHref = `/projects/${data.id}/proposal`
   const proposalTemplate = data.proposalTemplate?.trim() || 'qixu'
   const proposalQuery = new URLSearchParams({ template: proposalTemplate })
   if (primaryQuote) proposalQuery.set('quoteId', primaryQuote.id)
-  const proposalPrintHref = `/print/projects/${data.id}/proposal?${proposalQuery.toString()}`
+  const proposalPrintHref = appendReturnTo(
+    `/print/projects/${data.id}/proposal?${proposalQuery.toString()}`,
+    selfOverviewPath,
+  )
   const proposalEmbedHref = `/print/projects/${data.id}/proposal?${proposalQuery.toString()}&embed=1`
   const canPreviewProposal = proposalEnabled && effectiveSummary.pointCount > 0
 
@@ -147,18 +185,53 @@ export function ProjectOverview({
           <p className="truncate text-sm text-muted-foreground">{metaLine}</p>
         </div>
 
-        {readOnly ? null : (
-          <div className="shrink-0">
-            <Button
-              ref={editButton}
-              variant="secondary"
-              size="sm"
-              onClick={() => setEditing(true)}
-              icon={<Pencil />}
-              label="编辑信息"
-            />
+        {!readOnly || canArchive ? (
+          <div className="flex shrink-0 items-center gap-2">
+            {readOnly ? null : (
+              <Button
+                ref={editButton}
+                variant="secondary"
+                size="sm"
+                onClick={() => setEditing(true)}
+                icon={<Pencil />}
+                label="编辑信息"
+              />
+            )}
+            {canArchive ? (
+              <DropdownMenu
+                placement="below"
+                alignment="end"
+                menuWidth="10rem"
+                items={[
+                  {
+                    id: archived ? 'restore-project' : 'archive-project',
+                    label: (
+                      <span className="flex items-center gap-2">
+                        {archived ? (
+                          <ArchiveRestore className="size-4 text-muted-foreground" />
+                        ) : (
+                          <Archive className="size-4 text-muted-foreground" />
+                        )}
+                        <span>{archived ? '恢复项目' : '归档项目'}</span>
+                      </span>
+                    ),
+                    onClick: handleToggleArchive,
+                  },
+                ]}
+                renderTrigger={(triggerProps) => (
+                  <IconButton
+                    {...triggerProps}
+                    size="sm"
+                    variant="secondary"
+                    label="更多项目操作"
+                    icon={<MoreHorizontal />}
+                    data-slot="overview-more-menu"
+                  />
+                )}
+              />
+            ) : null}
           </div>
-        )}
+        ) : null}
       </header>
 
       {/* 2. 首屏主视觉舞台（2D 平面与点位 / 3D 空间视图） */}
@@ -301,11 +374,11 @@ export function ProjectOverview({
           <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-4">
             <h2 className="text-sm font-medium tracking-[-0.01em] text-foreground">方案预览</h2>
             <Link
-              href={canPreviewProposal ? proposalPrintHref : archiveHref}
+              href={canPreviewProposal ? proposalPrintHref : proposalPageHref}
               data-slot="overview-proposal-full-link"
               className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
             >
-              <span>{canPreviewProposal ? '完整方案书' : '方案与交付'}</span>
+              <span>{canPreviewProposal ? '完整方案书' : '方案页'}</span>
               <ArrowUpRight className="size-3.5" />
             </Link>
           </div>
@@ -324,10 +397,10 @@ export function ProjectOverview({
               </div>
 
               <Link
-                href={archiveHref}
+                href={proposalPageHref}
                 className="mt-auto flex items-center justify-between border-t border-border/60 bg-subtle/35 px-6 py-3.5 text-xs font-medium text-foreground transition-colors outline-none hover:bg-subtle/75 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
               >
-                <span>进入完整方案与交付中心</span>
+                <span>进入完整方案页</span>
                 <ArrowUpRight className="size-3.5 text-muted-foreground" />
               </Link>
             </>

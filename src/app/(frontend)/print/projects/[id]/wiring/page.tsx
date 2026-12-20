@@ -3,6 +3,7 @@ import { deviceTypeOf } from '@/lib/device-types'
 import { computeWiringBom } from '@/lib/dxf-construction-bom'
 import type { StoredScene } from '@/lib/point-scene'
 import type { DocPoint } from '@/lib/project-docs'
+import { appendReturnTo } from '@/lib/safe-return-to'
 import { cn } from '@/lib/utils'
 
 import {
@@ -97,7 +98,7 @@ export default async function WiringSchedulePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ style?: string; layout?: string }>
+  searchParams: Promise<{ style?: string; layout?: string; from?: string }>
 }) {
   const { id } = await params
   const sp = await searchParams
@@ -119,7 +120,10 @@ export default async function WiringSchedulePage({
   const t = docTable(style)
   const base = `/print/projects/${id}/wiring`
   const href = (patch: { style?: string; layout?: string }) =>
-    `${base}?${new URLSearchParams({ layout: patch.layout ?? layout, style: patch.style ?? style.id }).toString()}`
+    appendReturnTo(
+      `${base}?${new URLSearchParams({ layout: patch.layout ?? layout, style: patch.style ?? style.id }).toString()}`,
+      sp.from,
+    )
 
   const byCategory = new Map<WiringSpec['category'], DocPoint[]>()
   for (const pt of d.points) {
@@ -137,6 +141,7 @@ export default async function WiringSchedulePage({
   return (
     <ProjectArticlePrintShell
       projectId={id}
+      from={sp.from}
       exportName={`${projectName}-强弱电水电交底单`}
       toolbarExtra={
         d.points.length > 0 ? (

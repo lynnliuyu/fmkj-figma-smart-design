@@ -6,6 +6,7 @@ import { docToolbarGroups, resolveDocSetup } from '@/documents/registry'
 import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
 import { getPayloadClient } from '@/lib/payload'
+import { appendReturnTo, resolveContextualBack } from '@/lib/safe-return-to'
 import { findPopulatedContract } from '@/lib/services/contract-service'
 import type { Project, Quote } from '@/payload-types'
 
@@ -20,7 +21,7 @@ export default async function PrintContractPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ style?: string; layout?: string }>
+  searchParams: Promise<{ style?: string; layout?: string; from?: string }>
 }) {
   const { id } = await params
   const sp = await searchParams
@@ -40,15 +41,20 @@ export default async function PrintContractPage({
   const confirm = layout === 'confirm'
   const base = `/print/contracts/${id}`
   const href = (patch: { style?: string; layout?: string }) =>
-    `${base}?${new URLSearchParams({ style: patch.style ?? style.id, layout: patch.layout ?? layout }).toString()}`
+    appendReturnTo(
+      `${base}?${new URLSearchParams({ style: patch.style ?? style.id, layout: patch.layout ?? layout }).toString()}`,
+      sp.from,
+    )
+  const resolvedBack = resolveContextualBack({
+    from: sp.from,
+    fallbackHref: project ? `/projects/${project.id}/contract` : '/projects',
+    fallbackLabel: project ? '返回合同' : '返回项目列表',
+  })
 
   return (
     <div className="min-h-screen bg-muted/40 pb-8 print:bg-white print:pb-0">
       <PrintToolbar
-        back={{
-          href: project ? `/projects/${project.id}/archive` : '/projects',
-          label: '返回归档',
-        }}
+        back={resolvedBack}
         exportName={`${project?.name ?? '项目'}-${confirm ? '订单确认书' : '合同'}-${contract.number}`}
         groups={docToolbarGroups(setup, href)}
       />

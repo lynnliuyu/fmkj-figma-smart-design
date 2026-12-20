@@ -23,6 +23,7 @@ import type { StoredScene } from '@/lib/point-scene'
 import { quoteShortTitle } from '@/lib/project-name'
 import { buildQuoteFloorGroups } from '@/lib/quote-areas'
 import { isEmptyDraftQuote, isPendingQuotePrice, quoteTotals, yuan } from '@/lib/quotes'
+import { appendReturnTo, resolveContextualBack } from '@/lib/safe-return-to'
 import { cn } from '@/lib/utils'
 import type { Media, Project, User } from '@/payload-types'
 import {
@@ -44,6 +45,7 @@ type Search = {
   style?: string
   markers?: string
   plans?: string
+  from?: string
 }
 
 /** 给客户的报价单：A4 纵向，版式（分区 / 标准 / 图文 / 精简 / 按系统 / 预算概览）× 风格，可打印、导出 PDF 或图片。 */
@@ -223,8 +225,13 @@ export default async function PrintQuotePage({
     for (const [k, v] of Object.entries(patch))
       if (v === undefined) q.delete(k)
       else q.set(k, v)
-    return `${base}?${q.toString()}`
+    return appendReturnTo(`${base}?${q.toString()}`, sp.from)
   }
+  const resolvedBack = resolveContextualBack({
+    from: sp.from,
+    fallbackHref: project ? `/projects/${project.id}/quotes/${quote.id}` : '/projects',
+    fallbackLabel: '返回报价单',
+  })
   const address = [project?.community, project?.address].filter(Boolean).join(' ')
   const projectLabel = project?.name ?? null
   const quoteLabel = quoteShortTitle(quote.title, project?.name)
@@ -247,10 +254,7 @@ export default async function PrintQuotePage({
   return (
     <div className="min-h-screen bg-muted/40 pb-8 print:bg-white print:pb-0">
       <PrintToolbar
-        back={{
-          href: project ? `/projects/${project.id}/quotes/${quote.id}` : '/projects',
-          label: '返回报价',
-        }}
+        back={resolvedBack}
         exportName={`${projectLabel ? `${projectLabel}-` : ''}${quoteLabel}-${setup.layouts.find((l) => l.value === layout)?.label ?? ''}`}
         groups={[
           ...(siblingQuotes.length > 1

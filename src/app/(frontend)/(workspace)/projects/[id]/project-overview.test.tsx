@@ -2,6 +2,15 @@
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}))
+vi.mock('@astryxdesign/core/Toast', () => ({
+  useToast: () => vi.fn(),
+}))
+vi.mock('./archive/actions', () => ({
+  setProjectArchived: vi.fn(async () => ({ ok: true as const })),
+}))
 vi.mock('next/link', () => ({
   default: ({ href, children, ...r }: any) => (
     <a href={href} {...r}>
@@ -346,8 +355,13 @@ describe('Issue #619 项目总览页极简三块布局（overview-summary & Proj
     expect(proposalCard).toBeTruthy()
     fx.expectTexts(
       proposalCard.textContent,
-      '方案预览|完整方案书|进入完整方案与交付中心',
+      '方案预览|完整方案书|进入完整方案页',
       '已开启 · 密码锁|HT20261214-01|楼层图纸|设备点位|3D 空间|业主免登录分享|合同状态|覆盖空间',
+    )
+    expect(
+      proposalCard.querySelector('[data-slot="overview-proposal-full-link"]')?.getAttribute('href'),
+    ).toBe(
+      `/print/projects/${PID}/proposal?template=qixu&quoteId=q-1&from=${encodeURIComponent(`/projects/${PID}`)}`,
     )
     const proposalHost = proposalCard.querySelector<HTMLElement>(
       '[data-slot="overview-proposal-iframe-host"]',

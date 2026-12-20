@@ -403,7 +403,7 @@ export function PointMapCanvasPane({
                   </p>
                   {aiCopilot && (
                     <p className="text-xs text-muted-foreground">
-                      也可以按 ⌘I 打开右侧 AI 副驾助手。
+                      也可以按 ⌘I 打开右下角 AI 助手。
                     </p>
                   )}
                 </div>
