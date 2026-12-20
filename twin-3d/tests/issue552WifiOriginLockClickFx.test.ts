@@ -50,8 +50,10 @@ describe('#552 origin-centred Wi-Fi waves, ghost-lock removal and refined click 
         centre.fromBufferAttribute(discs[0].geometry.getAttribute('position'), 0).applyMatrix4(discs[0].matrixWorld);
         const horiz = Math.hypot(centre.x - item.xMm / 1000, centre.z - item.yMm / 1000);
         expect(horiz).toBeLessThan(Math.max(item.size.width, item.size.depth) / 1000 + 0.02);
-        // ...and at the device's own height band (not dropped onto the floor or bowed into a dome)
-        expect(Math.abs(centre.y - item.elevationMm / 1000)).toBeLessThan(item.size.height / 1000 + 0.02);
+        // Issue #778: projected cleanly to floor-hugging plane (~55mm above its room floor) so waves never float mid-air slicing through walls
+        const roomFloorM = (reference.spec.rooms.find((r) => r.id === item.spec.roomId)?.floorElevationMm ?? 0) / 1000;
+        expect(centre.y - roomFloorM).toBeGreaterThanOrEqual(0.03);
+        expect(centre.y - roomFloorM).toBeLessThan(0.1);
         // Disc spans a full revolution of angles around the emitter (complete circles, no 178° fan)
         const pos = discs[0].geometry.getAttribute('position');
         const quadrants = new Set<number>();

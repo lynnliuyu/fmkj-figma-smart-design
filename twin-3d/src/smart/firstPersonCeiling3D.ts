@@ -373,7 +373,7 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
   const makeCofferMat = () => new THREE.MeshStandardMaterial({ color: 0xf9f5ee, ...(cofferWashTex ? { map: cofferWashTex, emissiveMap: cofferWashTex } : {}), emissive: new THREE.Color(0xffe9c8), emissiveIntensity: 0.62, roughness: 0.88, metalness: 0.01, envMapIntensity: 0.38 });
   const publicCofferMat = makeCofferMat(), masterCofferMat = makeCofferMat();
   const blackTrimMat = new THREE.MeshStandardMaterial({ color: 0x24262b, roughness: 0.58, metalness: 0.32, envMapIntensity: 0.45 });
-  const makeGlowMat = () => new THREE.MeshStandardMaterial({ color: 0xfff3dc, emissive: new THREE.Color(0xffca7a), emissiveIntensity: 1.5, roughness: 0.28, metalness: 0, toneMapped: false });
+  const makeGlowMat = () => new THREE.MeshStandardMaterial({ color: 0xfff3dc, emissive: new THREE.Color(0xffce82), emissiveIntensity: 1.85, roughness: 0.24, metalness: 0, toneMapped: false });
   const publicGlowMat = makeGlowMat(), masterGlowMat = makeGlowMat();
 
   const ownedGeos: THREE.BufferGeometry[] = [];
@@ -406,14 +406,17 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
     soffitMat.color.setHex(theme === 'night' ? 0xf2ede6 : theme === 'sunset' ? 0xf6f0e8 : 0xfaf8f5);
     soffitMat.envMapIntensity = theme === 'night' ? 0.34 : theme === 'sunset' ? 0.42 : 0.54;
   };
-  const applyZoneLighting = (cofferMat: THREE.MeshStandardMaterial, glowMesh: THREE.Mesh | null, glowMat: THREE.MeshStandardMaterial, mainFrac: number, coveFrac: number) => {
+  const applyZoneLighting = (
+    cofferMat: THREE.MeshStandardMaterial, glowMesh: THREE.Mesh | null, glowMat: THREE.MeshStandardMaterial, mainFrac: number, coveFrac: number
+  ) => {
     const combined = clamp(Math.max(mainFrac * 0.92, coveFrac * 0.85), 0, 1), isDay = currentTheme !== 'night';
     if (combined > 0.04) {
       const dim = mainFrac < 0.12 && coveFrac > 0.04;
       cofferMat.color.setHex(dim ? 0xd8d5d0 : 0xf9f5ee);
-      cofferMat.emissive.setHex(dim ? 0xf2dfc8 : 0xffebd0);
-      cofferMat.emissiveIntensity = isDay ? 0.46 + combined * 0.22 : dim ? 0.14 + coveFrac * 0.18 : 0.24 + combined * 0.44;
-      if (glowMesh) { glowMesh.visible = true; glowMat.emissiveIntensity = dim ? 0.35 + coveFrac * 0.55 : 0.62 + combined * 1.05; glowMat.color.setHex(dim ? 0xffd79e : 0xfff4de); }
+      cofferMat.emissive.setHex(dim ? 0xf4dcba : 0xffe4be);
+      // Issue #778: 零额外 Draw Call 强化内凹灯槽边缘暖色漫反射辉光（与 cofferWashTex 协同，关灯严格熄灭）
+      cofferMat.emissiveIntensity = isDay ? 0.48 + combined * 0.24 : dim ? 0.22 + coveFrac * 0.24 : 0.34 + combined * 0.54;
+      if (glowMesh) { glowMesh.visible = true; glowMat.emissiveIntensity = dim ? 0.48 + coveFrac * 0.72 : 0.85 + combined * 1.35; glowMat.color.setHex(dim ? 0xffd79e : 0xfff5e0); }
     } else {
       cofferMat.color.setHex(isDay ? 0xebe7e0 : 0xbcbab6); cofferMat.emissive.setHex(0xdfd8cf); cofferMat.emissiveIntensity = isDay ? 0.34 : 0.025;
       if (glowMesh) glowMesh.visible = false;

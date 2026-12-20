@@ -149,8 +149,8 @@ export function createCyclesLightmapSharedUniforms(): {
     uLmBlend: { value: 0 },
     uLmNightMix: { value: 1 },
     uLmIrradianceScale: { value: LIGHTMAP_IRRADIANCE_SCALE },
-    uLmFloorStrength: { value: 1.12 },
-    uLmWallStrength: { value: 1.04 },
+    uLmFloorStrength: { value: 1.18 },
+    uLmWallStrength: { value: 1.12 },
   };
   sharedUniformFallbacks.set(uniforms, fallbacks);
 
@@ -236,8 +236,8 @@ if ( uLmBlend > 0.001 ) {
     float cycAo = texture2D( uLmFloorAo, cycUv ).r;
     float cycAoRich = pow( clamp( cycAo, 0.0, 1.0 ), 1.36 );
     vec3 cycDay = texture2D( uLmFloorDay, cycUv ).rgb * uLmIrradianceScale * 0.94;
-    vec3 cycNightLin = texture2D( uLmFloorNight, cycUv ).rgb * uLmIrradianceScale * 1.62;
-    vec3 cycNightRaw = cycNightLin / ( vec3( 1.0 ) + cycNightLin * 0.14 );
+    vec3 cycNightLin = texture2D( uLmFloorNight, cycUv ).rgb * uLmIrradianceScale * 1.82;
+    vec3 cycNightRaw = cycNightLin / ( vec3( 1.0 ) + cycNightLin * 0.16 );
     vec4 cycRm = texture2D( uRoomLightMask, cycUv );
     vec3 cycLunar = vec3( 0.015, 0.023, 0.042 ) * mix( 0.34, 1.0, cycAoRich );
     float cycNightPow = cycRm.r;
@@ -297,7 +297,7 @@ export function computeRoomLightPowerTargets(
       stripBoost = coveStripPower * 0.24;
     } else if (room.type === 'master_bedroom' || room.type === 'bedroom') {
       stripBoost = Math.max(bedStripPower * 0.24, cabStripPower * 0.16);
-    } else if (room.type === 'kitchen' || room.type === 'study') {
+    } else if (room.type === 'kitchen' || room.type === 'study' || room.type === 'closet') {
       stripBoost = cabStripPower * 0.18;
     }
     // When main lights AND strips are OFF (e.g. 'away'), target is strictly 0.0 -> zero fake glowing floors/walls!

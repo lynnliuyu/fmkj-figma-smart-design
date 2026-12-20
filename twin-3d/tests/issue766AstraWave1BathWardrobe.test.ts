@@ -398,13 +398,14 @@ describe('Issue #766 · Astra Wave 1 五款卫浴与衣柜展厅精模外置实�
           expect(g.mesh.layers.isEnabled(0)).toBe(true);
         }
 
-        // 3) Home scene: master_bedroom wardrobe glows warm; unlit rooms stay cleanly OFF (cross-room isolation!)
+        // 3) Home scene: master_bedroom wardrobe & master_bath double_vanity (#778) glow warm; unlit rooms stay cleanly OFF (cross-room isolation!)
         const homeState = deriveSmartHomeState(villaCompiled, 'home');
         villaBuilt.syncFixtureLights(homeState.lights, 'night', false);
         const masterHomeIntensity = masterWard.mat.emissiveIntensity;
         expect(masterHomeIntensity).toBeGreaterThan(0.9);
+        expect(mbVanity.mat.emissiveIntensity).toBeGreaterThan(0.9);
         expect(closetWard.mat.emissiveIntensity).toBe(0);
-        expect(mbVanity.mat.emissiveIntensity).toBe(0);
+        expect(utilSink.mat.emissiveIntensity).toBe(0);
 
         // 4) Night scene: bathroom double_vanity glows soft warm (2700K), while bedroom wardrobes stay cleanly OFF!
         const nightState = applySmartScene(homeState, 'night', villaCompiled);

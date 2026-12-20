@@ -735,11 +735,12 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
 
     stripStateById.clear();
     for (const s of state.lightStrips) stripStateById.set(s.id, s);
-    const stripEmissiveGain = isNight ? 2.35 : isSunset ? 1.82 : isMist ? 0.72 : 0.4;
-    const stripBloomGain = (isNight ? 0.28 : isSunset ? 0.24 : isMist ? 0.11 : 0.06) * (1 - lmBlend * 0.58);
-    const stripWashGain = (isNight ? 0.30 : isSunset ? 0.24 : isMist ? 0.12 : 0.07) * (1 - lmBlend * 0.72);
-    const stripLightGain = (isNight ? 1.24 : isSunset ? 0.62 : isMist ? 0.16 : 0.08) * (1 - lmBlend * 0.30);
-    const tvHaloThemeGain = (isNight ? 0.36 : isSunset ? 0.24 : isMist ? 0.09 : 0.05) * (1 - lmBlend * 0.38);
+    // Issue #778: 轻量 60fps 暖色柔和光学辉光（离家全关灯时 effectiveLevel === 0 严格零发光）
+    const stripEmissiveGain = isNight ? 2.75 : isSunset ? 2.05 : isMist ? 0.78 : 0.42;
+    const stripBloomGain = (isNight ? 0.44 : isSunset ? 0.32 : isMist ? 0.12 : 0.06) * (1 - lmBlend * 0.24);
+    const stripWashGain = (isNight ? 0.36 : isSunset ? 0.26 : isMist ? 0.12 : 0.07) * (1 - lmBlend * 0.58);
+    const stripLightGain = (isNight ? 1.32 : isSunset ? 0.66 : isMist ? 0.16 : 0.08) * (1 - lmBlend * 0.26);
+    const tvHaloThemeGain = (isNight ? 0.52 : isSunset ? 0.34 : isMist ? 0.1 : 0.05) * (1 - lmBlend * 0.18);
 
     resetRoomStripBounce();
 

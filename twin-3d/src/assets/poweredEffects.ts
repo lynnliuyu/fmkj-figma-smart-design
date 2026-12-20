@@ -512,8 +512,11 @@ export function createPoweredResidenceFxController(compiled: CompiledFloorPlan, 
           const ac = acByItem.get(e.itemId) ?? acByRoom.get(e.roomId);
           isOn = state.acDesignMode !== 'central' && Boolean(ac?.on);
           mode = ac?.mode ?? 'cool';
-        } else if (e.assetId === 'smart_panel_10' || e.assetId === 'smart_panel_4' || e.assetId === 'smart_speaker') {
+        } else if (e.assetId === 'smart_panel_10' || e.assetId === 'smart_panel_4') {
           isOn = state.activeScene !== 'away';
+        } else if (e.assetId === 'smart_speaker') {
+          // Issue #778: 默认归家首屏不展开半空音箱波纹环，仅在影院/暖居等氛围演示幕展开
+          isOn = state.activeScene === 'cinema' || state.activeScene === 'warm_vibe';
         } else {
           const app = appByItem.get(e.itemId);
           isOn = Boolean(app?.on); mode = app?.mode === 'boost' ? 'boost' : 'auto'; pm25 = app?.pm25;

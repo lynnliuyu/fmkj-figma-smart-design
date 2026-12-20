@@ -82,7 +82,8 @@ function buildClippedWifiOriginDiscGeometry(
   floorYM: number, ceilYM: number, segments: readonly ExteriorSeg2DMm[]
 ): THREE.BufferGeometry {
   const cosR = Math.cos(rotYRad), sinR = Math.sin(rotYRad);
-  const localY = clamp(0, floorYM - emitterWorldYM, ceilYM - emitterWorldYM);
+  // Issue #778: 投影至贴地平面（floorYM ≈ 地面 +55mm），绝不在 2.6m 半空横穿多面室内墙遮挡建筑光影
+  const localY = clamp(floorYM - emitterWorldYM, floorYM - emitterWorldYM, ceilYM - emitterWorldYM);
   const angularSteps = 64, radialRings = 4, ringCount = angularSteps + 1;
   const positions: number[] = [0, localY, 0], uvs: number[] = [0, 0.5], indices: number[] = [];
   for (let ri = 1; ri <= radialRings; ri++) {
@@ -126,8 +127,8 @@ float r=length(vLocal),n=r/uRadius,fwd=r>1e-4?vLocal.y/r:1.;
 float lobe=mix(1.,mix(.4,1.,smoothstep(uPanelCos-.32,uPanelCos+.18,fwd)),uPanel),edge=1.-smoothstep(.8,1.,vEdge),waves=0.;
 for(int i=0;i<${WIFI_WAVE_RING_COUNT};i++){
 float c=fract(uTime*${WIFI_WAVE_CYCLE_HZ.toFixed(6)}+uPhase+float(i)/${WIFI_WAVE_RING_COUNT}.);
-float d=r-mix(.06,uRadius,c),env=smoothstep(0.,.12,c)*(1.-smoothstep(.46,.88,c)),trail=d<0.?exp(d*4.5)*.09:0.;
-waves+=(line(d,.011)+.2*exp(-abs(d)*18.)+trail)*env;
+float d=r-mix(.06,uRadius,c),env=smoothstep(0.,.12,c)*(1.-smoothstep(.46,.88,c)),trail=d<0.?exp(d*5.5)*.05:0.;
+waves+=(line(d,.0065)+.11*exp(-abs(d)*24.)+trail)*env;
 }
 float veil=.55*(1.-smoothstep(0.,1.,n))+.45*exp(-n*n*10.);
 float emitBeat=fract(uTime*${WIFI_WAVE_EMIT_HZ.toFixed(6)}+uPhase*${WIFI_WAVE_RING_COUNT}.);
@@ -426,9 +427,10 @@ export function createWifiCoverageFxSubsystem(opts: {
 
     offline.clear();
     for (const a of appliances) if (a.kind === 'network_node' && !a.on) offline.add(a.itemId);
-    const primaryHex = isLightBg ? 0x4f7884 : 0xbfe3ea, fieldHex = isLightBg ? 0x85a7ad : 0xa8c6ce, coreHex = isLightBg ? 0x2f6573 : 0xf1fcff;
-    const peakWaveOp = isLightBg ? 0.5 : 0.56, baseFieldOp = isLightBg ? 0.075 : 0.085, coreOp = isLightBg ? 0.78 : 0.92;
-    const haloBase = isLightBg ? 0.11 : 0.15;
+    const primaryHex = isLightBg ? 0x4f7884 : 0x9fc9d4, fieldHex = isLightBg ? 0x85a7ad : 0x7ea6b2, coreHex = isLightBg ? 0x2f6573 : 0xdaf4fa;
+    // Issue #778: 开启 Wi-Fi 覆盖时保持极克制的贴地低透明建筑光波，不抢夺室内灯光与墙体层次
+    const peakWaveOp = isLightBg ? 0.3 : 0.34, baseFieldOp = isLightBg ? 0.038 : 0.044, coreOp = isLightBg ? 0.44 : 0.52;
+    const haloBase = isLightBg ? 0.08 : 0.11;
 
     for (let pIdx = 0; pIdx < 2; pIdx++) {
       const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * WIFI_LED_BREATH_RAD_PER_SEC + pIdx * Math.PI);

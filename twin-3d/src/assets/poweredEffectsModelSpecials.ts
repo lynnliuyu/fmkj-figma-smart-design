@@ -103,6 +103,7 @@ export function createModelSpecialsFxSubsystem(opts: {
   const lightsByRoom = new Map<string, SmartHomeState['lights'][number]>();
   const applianceByItemId = new Map<string, SmartHomeState['appliances'][number]>();
   const activeTvIds = new Set<string>(), apertureMatByRoom = new Map<string, THREE.MeshBasicMaterial>();
+  const apertureHaloMatByRoom = new Map<string, THREE.MeshBasicMaterial>();
   let firstPersonCeilingActive = false;
   const batchedSwitchEntries: Array<{ group: THREE.Group; slotIndices: number[]; matrices: THREE.Matrix4[]; lastOp: number }> = [];
   const switchZeroMat = new THREE.Matrix4().makeScale(0, 0, 0), switchKeyMatrices: THREE.Matrix4[] = [];
@@ -124,19 +125,42 @@ export function createModelSpecialsFxSubsystem(opts: {
       let mat = apertureMatByRoom.get(roomId);
       const isRoomLead = !mat;
       if (!mat) { mat = fxBasicMat(0xffe8cb, 0, { blending: THREE.AdditiveBlending }); apertureMatByRoom.set(roomId, mat); }
+      let haloMat = isRecessedSpot && radialGlowTex ? apertureHaloMatByRoom.get(roomId) : undefined;
+      if (isRecessedSpot && radialGlowTex && !haloMat) {
+        haloMat = fxBasicMat(0xffd699, 0, { map: radialGlowTex, blending: THREE.AdditiveBlending });
+        apertureHaloMatByRoom.set(roomId, haloMat);
+      }
       for (const x of track ? [-w * 0.26, w * 0.26] : [0]) {
         const geo = panel
           ? new THREE.PlaneGeometry(w - 0.014, d - 0.014)
           : new THREE.CircleGeometry(isRecessedSpot ? 0.017 : Math.min(w, d) * (track ? 0.31 : 0.355), 24);
         fxMesh(g, geo, mat, 4, [x, apertureY, 0], { rotX: Math.PI / 2 });
+        if (haloMat) {
+          // Issue #778: 防眩深杯筒射灯口极柔暖光晕（仅第一人称亮灯态显示，关灯严格 0 发光）
+          fxMesh(g, new THREE.PlaneGeometry(0.15, 0.15), haloMat, 5, [x, -0.0025, 0], { rotX: Math.PI / 2 });
+        }
       }
-      const lifecycle = createPoweredFxLifecycleTracker(), sharedMat = mat;
+      const lifecycle = createPoweredFxLifecycleTracker(), sharedMat = mat, sharedHaloMat = haloMat;
       g.visible = false;
-      updates.push((_s, dt, _e, _t, _c, _h, _f, _sm, first) => {
+      updates.push((_s, dt, _e, theme, _c, _h, _f, _sm, first) => {
         const light = lightsByRoom.get(roomId);
         lifecycle.setActive(Boolean(light?.on), first);
         const { powerLevel } = lifecycle.step(dt);
-        if (isRoomLead && light && powerLevel > 0) { sharedMat.color.setHex(kelvinToHex(light.kelvin)); sharedMat.opacity = 0.58 * powerLevel * light.brightness / 100; }
+        if (isRoomLead) {
+          if (light && powerLevel > 0) {
+            const hex = kelvinToHex(light.kelvin);
+            const lvl = powerLevel * light.brightness / 100;
+            sharedMat.color.setHex(hex);
+            sharedMat.opacity = 0.58 * lvl;
+            if (sharedHaloMat) {
+              sharedHaloMat.color.setHex(hex);
+              sharedHaloMat.opacity = (theme === 'night' ? 0.34 : theme === 'sunset' ? 0.22 : 0.08) * lvl;
+            }
+          } else {
+            sharedMat.opacity = 0;
+            if (sharedHaloMat) sharedHaloMat.opacity = 0;
+          }
+        }
         g.visible = powerLevel > 0 && (!isRecessedSpot || firstPersonCeilingActive);
       });
       continue;

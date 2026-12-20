@@ -191,21 +191,21 @@ describe('Issue #739 · 180㎡ 双车位人车家别墅（villa_garage_180）Cyc
       expect(sampleRoomByte('villa_living_dining')).toBeGreaterThan(150);
       expect(sampleRoomByte('villa_entry')).toBeGreaterThan(140);
       expect(sampleRoomByte('villa_master_bed')).toBeGreaterThan(110);
-      // 默认回家情景未开露台与车库灯时，露台与车库严格处于熄灭态；单独打开后立即亮起
-      expect(sampleRoomByte('villa_terrace')).toBe(0);
-      expect(sampleRoomByte('villa_garage')).toBe(0);
+      // Issue #778: 默认归家欢迎情景点亮 180㎡ 车库 4000K 迎宾光、露台景观灯、门厅过厅与主卫；单独关闭单房后立即归零
+      expect(sampleRoomByte('villa_terrace')).toBeGreaterThan(130);
+      expect(sampleRoomByte('villa_garage')).toBeGreaterThan(140);
 
-      const terraceGarageOn = {
+      const terraceGarageOff = {
         ...homeState,
         lights: homeState.lights.map((l) =>
-          l.roomId === 'villa_terrace' || l.roomId === 'villa_garage' ? { ...l, on: true, brightness: 85 } : l
+          l.roomId === 'villa_terrace' || l.roomId === 'villa_garage' ? { ...l, on: false } : l
         ),
       };
       for (let i = 0; i < 60; i++) {
-        ctrl.update({ dtSec: 0.032, indoorWarmBalance: 1.0, theme: 'night', smartState: terraceGarageOn });
+        ctrl.update({ dtSec: 0.032, indoorWarmBalance: 1.0, theme: 'night', smartState: terraceGarageOff });
       }
-      expect(sampleRoomByte('villa_terrace')).toBeGreaterThan(180);
-      expect(sampleRoomByte('villa_garage')).toBeGreaterThan(180);
+      expect(sampleRoomByte('villa_terrace')).toBe(0);
+      expect(sampleRoomByte('villa_garage')).toBe(0);
 
       // 离家全关灯：全部 15 房 + 外缘均归零（绝不死亮！）
       for (let i = 0; i < 60; i++) {

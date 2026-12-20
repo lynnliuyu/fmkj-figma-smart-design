@@ -32,8 +32,8 @@ interface ThemePalette {
 
 const PALETTES: Record<StudioTheme, ThemePalette> = {
   night: {
-    wallSolid: 0xd1c8bb, wallGlass: 0x626e80, wallSheen: 0xa69f94,
-    floor: 0xbdb6ac, floorWood: 0xb6afa6, floorWet: 0xadb1b7, floorGarage: 0x626670, floorDeck: 0x706c66, floorPorch: 0x7d7871,
+    wallSolid: 0xd5ccc0, wallGlass: 0x626e80, wallSheen: 0xa69f94,
+    floor: 0xc2bbb0, floorWood: 0xbab4ac, floorWet: 0xb6bac0, floorGarage: 0x8a909b, floorDeck: 0x90877c, floorPorch: 0x969087,
     plinth: 0x1d1e21, baseboard: 0x3b312a, windowFrame: 0x343840, windowFrameUtility: 0x52565e,
     doorEntry: 0x5c6066, doorInterior: 0xede6da, lightingMetal: 0xc8ae84, lightingDiffuser: 0xd6cfc3,
     sanitaryCeramic: 0xb6b2aa, sanitaryMetal: 0x9c9ea4, fridgeBody: 0x63666d, fridgeTrim: 0x32353b,

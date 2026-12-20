@@ -286,12 +286,13 @@ export function getRecessedCofferWashTexture(): THREE.CanvasTexture | null {
     for (let x = 0; x < size; x++) {
       const u = (x + 0.5) / size, qx = Math.abs(u - 0.5) - 0.38;
       const inset = Math.max(0, -(Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 0.12));
-      const rim = Math.exp(-inset * 8.8), mid = Math.exp(-inset * 2.6) * 0.34;
-      const grain = (fbmTile(grid, 24, u * 10, v * 10, 3) - 0.5) * 6.5;
+      const rim = Math.exp(-inset * 7.2), mid = Math.exp(-inset * 2.2) * 0.42;
+      const grain = (fbmTile(grid, 24, u * 10, v * 10, 3) - 0.5) * 5.5;
       const idx = (y * size + x) * 4;
-      img.data[idx] = clampByte(226 + mid * 18 + rim * 29 + grain, 0, 255);
-      img.data[idx + 1] = clampByte(220 + mid * 15 + rim * 21 + grain * 0.96, 0, 255);
-      img.data[idx + 2] = clampByte(211 + mid * 9 + rim * 5 + grain * 0.9, 0, 255);
+      // Issue #778: 柔和边缘高光晕染 → 温润内凹中心，零额外 Draw Call 呈现真实暗藏灯槽泛光层次
+      img.data[idx] = clampByte(192 + mid * 28 + rim * 63 + grain, 0, 255);
+      img.data[idx + 1] = clampByte(184 + mid * 23 + rim * 52 + grain * 0.96, 0, 255);
+      img.data[idx + 2] = clampByte(174 + mid * 14 + rim * 26 + grain * 0.9, 0, 255);
       img.data[idx + 3] = 255;
     }
   }

@@ -59,7 +59,7 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
   compiled, smartState, theme = 'night', hidden = false, hideOwnTrigger = false, activeRoomId, onSelectRoom, onApplyScene,
   onToggleLightStrip, onChangeLightStrip, onToggleAllLights, onToggleLight, onChangeLight, onChangeCurtain, onToggleAllCurtains,
   onToggleAc, onChangeAc, onToggleFloorHeating, onChangeFloorHeatingTemp, onToggleAllFloorHeating, onToggleAppliance,
-  wifiCoverageVisible = true, onToggleWifiCoverage, translucentMode = true, onToggleTranslucent, onToggleTv, onSetArmMode,
+  wifiCoverageVisible = false, onToggleWifiCoverage, translucentMode = false, onToggleTranslucent, onToggleTv, onSetArmMode,
   onToggleLock, onToggleCamera, onClearAlert, onChangeGarageDoor, onToggleEvCharger, collapsed, onToggleCollapsed,
   ecoStyle: controlledEcoStyle, defaultEcoStyle, onEcoStyleChange, initialTab = 'overview', readOnly = false, sandboxMode = false, pendingCount = 0,
 }) => {

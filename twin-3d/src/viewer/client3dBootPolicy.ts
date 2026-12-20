@@ -115,4 +115,5 @@ export function shouldCollapseSmartPanelByDefault(opts: { embedMode: EeveeEmbedM
   return w <= MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX;
 }
 
-export const shouldHideWifiCoverageByDefault = (_opts: { embedMode: EeveeEmbedMode; shareMode: ShareModePolicy }): boolean => false;
+/** Issue #778 方案 A：默认首屏隐藏半空白色 Wi-Fi 波纹环，仅在用户主动点击「Wi-Fi 覆盖」/进入网络演示幕或显式 ?wifi=1 时展开 */
+export const shouldHideWifiCoverageByDefault = (_opts: { embedMode: EeveeEmbedMode; shareMode: ShareModePolicy }): boolean => true;

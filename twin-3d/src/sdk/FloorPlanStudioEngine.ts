@@ -163,7 +163,7 @@ export class FloorPlanStudioEngine {
   private weather: WeatherType;
   private solarHour: number;
   private translucentMode: boolean;
-  private wifiCoverageVisible = true;
+  private wifiCoverageVisible = false;
   private activeRoomId: string | 'all' = 'all';
   private cameraPreset: CameraPreset = 'iso';
   private cameraRequestSeq = 0;
@@ -216,7 +216,7 @@ export class FloorPlanStudioEngine {
     this.theme = options.initialTheme ?? 'night';
     this.weather = options.initialWeather ?? 'clear';
     this.solarHour = options.initialSolarHour ?? defaultSolarHourForTheme(this.theme);
-    this.translucentMode = options.initialTranslucent ?? true;
+    this.translucentMode = options.initialTranslucent ?? false;
     if (options.initialWifiCoverageVisible !== undefined) this.wifiCoverageVisible = options.initialWifiCoverageVisible;
     if (options.initialShowAnnotations !== undefined) this.showAnnotations = options.initialShowAnnotations;
     this.syncMode = options.syncMode ?? 'optimistic';
@@ -663,7 +663,8 @@ export class FloorPlanStudioEngine {
         this.theme = msg.theme;
         this.solarHour = msg.solarHour !== undefined ? msg.solarHour : defaultSolarHourForTheme(msg.theme);
         if (msg.weather !== undefined) this.weather = msg.weather;
-        if (msg.translucentMode !== undefined) this.translucentMode = msg.translucentMode;
+        // Issue #778: 忽略旧宿主页时间/天气同步里遗留的 translucentMode: true 覆盖，保持默认实体厚墙 + 智能半切；显式切换请走 eevee:set_mood 或用户墙体开关
+        if (msg.translucentMode === false) this.translucentMode = false;
         this.notify(); return;
       case 'eevee:set_weather': this.weather = msg.weather; this.notify(); return;
       case 'eevee:set_backdrop_style': return;
