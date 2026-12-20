@@ -9,6 +9,7 @@ import { getFloorplanStandardizeCost } from '@/lib/floorplan-backdrop'
 import { loadPlannerCatalog } from '@/lib/owner-planner-server'
 import { getPayloadClient } from '@/lib/payload'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
+import { canRequestAccessWorkspace } from '@/lib/workspace-access-server'
 
 import { OwnerPlannerClient, type RecentPlannerRun } from './_components/owner-planner-client'
 
@@ -21,7 +22,11 @@ export const metadata: Metadata = {
 }
 
 export default async function ExpressWizardPage() {
-  const [user, catalog] = await Promise.all([appAuth.getCurrentUser(), loadPlannerCatalog()])
+  const [user, catalog, desktopAllowed] = await Promise.all([
+    appAuth.getCurrentUser(),
+    loadPlannerCatalog(),
+    canRequestAccessWorkspace(),
+  ])
 
   const recentRuns: RecentPlannerRun[] = []
   if (user) {
@@ -75,7 +80,7 @@ export default async function ExpressWizardPage() {
 
   return (
     <div data-landing className="min-h-svh overflow-x-clip bg-background text-foreground">
-      <LandingNav desktopAllowed={Boolean(user)} />
+      <LandingNav desktopAllowed={desktopAllowed} />
       <main>
         <OwnerPlannerClient
           isLoggedIn={Boolean(user)}

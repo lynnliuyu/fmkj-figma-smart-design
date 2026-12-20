@@ -182,6 +182,7 @@ const DEVICE_LABELS: Record<string, string> = {
   'track-light': '磁吸轨道灯',
   'light-strip': '线性氛围灯带',
   'ceiling-light': '智能吸顶主灯',
+  'panel-light': '面板灯',
   'switch-3': '三键智能开关',
   'switch-2': '双键智能开关',
   camera: '智能安防摄像头',
@@ -193,6 +194,8 @@ const DEVICE_LABELS: Record<string, string> = {
   'water-sensor': '水浸报警传感器',
   'smoke-sensor': '烟雾报警器',
   gateway: '多模中枢网关',
+  'touch-panel': '触控面板',
+  speaker: '智能音箱',
 }
 
 const deviceTypeToCategoryAliases: Record<string, string[]> = {

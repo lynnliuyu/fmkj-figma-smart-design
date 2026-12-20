@@ -22,6 +22,7 @@
 ## 二、业主 5 步一站式规划台：真实数据全链路连通
 
 ### 1. 共享纯函数规则引擎
+
 - **路径**：`src/lib/owner-planner.ts`（零 React / DOM / Node / Payload 依赖，供网页端与 Stage 2 小程序 100% 同口径共用）
 - **职责**：
   - `buildModularPlanPoints(rooms, modules, width, height)`：根据 `无主灯 ↔ 有主灯`、安防监控、全屋 Wi-Fi、电动窗帘、智能门锁、传感安防与生态平台，使用 `src/lib/device-types.ts` 规范键（如 `spotlight`、`downlight`、`track-light`、`ceiling-light`、`ap-node`、`ac-router`、`curtain-track`、`motion-sensor` 等）确定性生成 2D 点位；
@@ -30,16 +31,18 @@
 
 ### 2. 真实数据表与读写接口
 
-| 层级 | 真实表 / 接口 | 读写职责与权限 |
-| --- | --- | --- |
-| 产品库 | `products`（经 `getCatalog()` 读取，按 `status === 'active'` 全量投影） | 仅下发白名单字段与 `hasJdLink` / `hasTaobaoUrl` / `hasTaobaoTpwd` 布尔标记，零原链接/口令/成本泄露 |
-| 项目与点位 | `projects`（`pointMap`、`defaultProducts`、`platform`、`needSummary`） | `pointMap.elements` 存真实房间区域与点位；`pointMap.appState.ownerPlannerModules` 存模块化选项（已在 `compactScene()` 中保留）；`defaultProducts` 存用户行内更换商品的真实 `productId` 绑定 |
-| 报价单 | `quotes`（`items`、`productTotal`、`feeTotal`、`total`） | 总额始终由 `Quotes` 集合 `beforeChange` 钩子在服务端重算，已签约合同报价自动锁定不可改 |
-| 规划持久化 API | `GET / PATCH /api/express/planner/[projectId]`（`src/app/api/express/planner/[projectId]/route.ts`） | 强制登录（`401`）+ `rejectCrossOrigin` CSRF（`403`）+ `withProjectLock` 并发锁 + `overrideAccess: false, user` 行级归属校验；`PATCH` 同时更新 `projects` 与 `quotes`，返回 Postgres 最新真值 |
-| 装调撮合闭环 | `install-orders` / `service-partners` / `install-bids`（`#787`） | `/projects/[id]/install-order` 读取同一份 `projects` 真实面积/点位/品类；自定义业主接口位于 `/api/my/install-orders/**`（不遮蔽 Payload 原生 `/api/install-orders`） |
+| 层级           | 真实表 / 接口                                                                                        | 读写职责与权限                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 产品库         | `products`（经 `getCatalog()` 读取，按 `status === 'active'` 全量投影）                              | 仅下发白名单字段与 `hasJdLink` / `hasTaobaoUrl` / `hasTaobaoTpwd` 布尔标记，零原链接/口令/成本泄露                                                                                                                                                                                                                                                                               |
+| 项目与点位     | `projects`（`pointMap`、`defaultProducts`、`platform`、`needSummary`）                               | `pointMap.elements` 存真实房间区域与规范 `type: 'image'` 点位（复用 `buildPointElements` 与 `isPointElement`，兼容 `customData.kind` 为空的历史/AI 点位）；`pointMap.appState.ownerPlannerModules` 存模块化选项（已在 `compactScene()` 与点位图保存接口中保留）；`defaultProducts` 存用户行内更换商品的真实 `productId` 绑定；`needSummary` 仅在为空或以「规划配置：」开头时更新 |
+| 报价单         | `quotes`（`items`、`productTotal`、`feeTotal`、`total`、`status`、`notes`）                          | 总额始终由 `Quotes` 集合 `beforeChange` 钩子在服务端重算；仅允许同步 `status === 'draft'` 的草稿报价，非草稿或已签合同报价直接拒绝并原子回滚；合并草稿时完整保留无 `product` 的手工报价行、非托管设备行与已有 `notes`                                                                                                                                                            |
+| 规划持久化 API | `GET / PATCH /api/express/planner/[projectId]`（`src/app/api/express/planner/[projectId]/route.ts`） | 强制登录（`401`）+ `rejectCrossOrigin` CSRF（`403`）+ `withProjectLock` 事务并发锁 + `overrideAccess: false, user` 行级归属校验；`PATCH` 校验 `isDeviceType()` 白名单；主图纸含手工/AI 点位且未传 `confirmOverwrite: true` 时返回 `409`（`CONFIRM_OVERWRITE_POINTS`）并由前端二次确认；任何写入失败均在事务内抛错，原子回滚 `projects` 与 `quotes`                               |
+| 装调撮合闭环   | `install-orders` / `service-partners` / `install-bids`（`#787`）                                     | `/projects/[id]/install-order` 读取同一份 `projects` 真实面积/点位/品类；自定义业主接口位于 `/api/my/install-orders/**`（不遮蔽 Payload 原生 `/api/install-orders`）                                                                                                                                                                                                             |
 
 ### 3. 五端同源一致路径
+
 当业主在 `/express/[projectId]` 切换 `无主灯 ↔ 有主灯`、开关功能模块或「更换商品」时：
+
 1. 调用 `PATCH /api/express/planner/[projectId]` 写回 Postgres `projects`（`pointMap` + `defaultProducts` + `platform` + `needSummary`）与 `quotes`；
 2. **F5 刷新 `/express/[projectId]`** → 从 Postgres 重读完全相同的模块、点位、选型商品与总价；
 3. **导出 CSV / 2D SVG / 打印** → 直接基于同一份真值导出；
@@ -50,6 +53,7 @@
 ---
 
 ## 三、严禁红线（给后续 Agent 的约束）
+
 - 严禁在 `src/lib/owner-planner.ts` 或任何页面内重新引入 `FALLBACK_CATALOG_BY_TYPE`、`REF-*` 或任何硬编码假单价/假商品；
 - 严禁在登录态项目页只改前端 `useState` 而不调用服务端写库接口；
 - 严禁将游客示例布局与用户上传的真实户型图片拼贴成假识别结果；

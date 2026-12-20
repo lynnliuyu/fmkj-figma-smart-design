@@ -24,7 +24,11 @@ export async function GET(
   const outcome = await loadProjectPlannerState(user, String(projectId ?? '').trim())
   if (!outcome.ok) {
     return Response.json(
-      { ok: false, error: outcome.error },
+      {
+        ok: false,
+        error: outcome.error,
+        ...(outcome.code ? { code: outcome.code } : {}),
+      },
       { status: outcome.status, headers: HEADERS },
     )
   }
@@ -46,7 +50,11 @@ export async function PATCH(
   const outcome = await persistProjectPlannerUpdate(user, String(projectId ?? '').trim(), body)
   if (!outcome.ok) {
     return Response.json(
-      { ok: false, error: outcome.error },
+      {
+        ok: false,
+        error: outcome.error,
+        ...(outcome.code ? { code: outcome.code } : {}),
+      },
       { status: outcome.status, headers: HEADERS },
     )
   }

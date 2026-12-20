@@ -1,0 +1,344 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { CatalogProduct } from '@/lib/cached-data'
+import { markerFileId } from '@/lib/point-markers'
+import {
+  buildAreaElements,
+  buildPointElements,
+  buildSheetElements,
+  compactScene,
+  isPointElement,
+  markerFile,
+  sceneAreas,
+  scenePoints,
+  sceneSheets,
+  type SceneEl,
+} from '@/lib/point-scene'
+import type { User } from '@/payload-types'
+
+const mockState = {
+  project: null as Record<string, unknown> | null,
+  quote: null as Record<string, unknown> | null,
+  catalog: [] as CatalogProduct[],
+  quoteUpdateError: null as (Error & { status?: number }) | null,
+  transactionRolledBack: false,
+}
+
+function clone<T>(v: T): T {
+  return structuredClone(v)
+}
+
+vi.mock('@/lib/cached-data', () => ({
+  getCatalog: vi.fn(async () => mockState.catalog),
+}))
+
+vi.mock('@/lib/project-lock', () => ({
+  withProjectLock: vi.fn(
+    async (
+      _payload: unknown,
+      _id: string,
+      run: (req: { transactionID: string }) => Promise<unknown>,
+    ) => {
+      const projectSnap = clone(mockState.project)
+      const quoteSnap = clone(mockState.quote)
+      mockState.transactionRolledBack = false
+      try {
+        return await run({ transactionID: 'tx-test' })
+      } catch (err) {
+        mockState.project = projectSnap
+        mockState.quote = quoteSnap
+        mockState.transactionRolledBack = true
+        throw err
+      }
+    },
+  ),
+}))
+
+vi.mock('@/lib/payload', () => ({
+  getPayloadClient: vi.fn(async () => ({
+    findByID: vi.fn(async ({ collection }: { collection: string }) => {
+      if (collection === 'projects') return clone(mockState.project)
+      return null
+    }),
+    find: vi.fn(async ({ collection }: { collection: string }) => {
+      if (collection === 'quotes') return { docs: mockState.quote ? [clone(mockState.quote)] : [] }
+      return { docs: [] }
+    }),
+    update: vi.fn(
+      async ({ collection, data }: { collection: string; data: Record<string, unknown> }) => {
+        if (collection === 'projects') {
+          mockState.project = { ...mockState.project, ...clone(data) }
+          return clone(mockState.project)
+        }
+        if (collection === 'quotes') {
+          if (mockState.quoteUpdateError) throw mockState.quoteUpdateError
+          const items = Array.isArray(data.items)
+            ? (data.items as Array<{ price?: number; quantity?: number; pricePending?: boolean }>)
+            : []
+          const productTotal = items.reduce(
+            (sum, row) => sum + (row.pricePending ? 0 : (row.price ?? 0) * (row.quantity ?? 0)),
+            0,
+          )
+          mockState.quote = {
+            ...mockState.quote,
+            ...clone(data),
+            productTotal,
+            total: productTotal,
+          }
+          return clone(mockState.quote)
+        }
+        return null
+      },
+    ),
+    create: vi.fn(
+      async ({ collection, data }: { collection: string; data: Record<string, unknown> }) => {
+        if (collection === 'quotes') {
+          mockState.quote = { id: 'q-new', ...clone(data), total: 0 }
+          return clone(mockState.quote)
+        }
+        return null
+      },
+    ),
+  })),
+}))
+
+import { mergePlannerQuoteItems, persistProjectPlannerUpdate } from './owner-planner-server'
+import { DEFAULT_PLANNER_MODULES } from './owner-planner'
+
+const TEST_USER = { id: 'u-owner', name: '业主甲', email: 'owner@example.com' } as User
+
+function makeLegacyImageProject() {
+  const sheetEls = buildSheetElements({
+    index: 0,
+    name: '1F 湖山赋',
+    fileId: 'sheet-1',
+    sheetId: 'sh-1',
+    width: 1000,
+    height: 680,
+  })
+  const living = buildAreaElements({
+    name: '客厅',
+    areaType: 'living',
+    x: 100,
+    y: 80,
+    width: 420,
+    height: 300,
+  })
+  const master = buildAreaElements({
+    name: '主卧',
+    areaType: 'master',
+    x: 560,
+    y: 80,
+    width: 340,
+    height: 300,
+  })
+  const [aiSpot, aiSpotLabel] = buildPointElements({
+    deviceType: 'spotlight',
+    cx: 280,
+    cy: 200,
+    code: 'L1',
+    productId: 'prod-spot',
+  })
+  // 模拟真实数据库「湖山赋」历史点位：type === 'image' 但 customData.kind 为 null/缺失
+  const legacySpot: SceneEl = {
+    ...aiSpot,
+    id: 'ai-legacy-spot-1',
+    customData: { deviceType: 'spotlight', pointCode: 'L1', productId: 'prod-spot' },
+  }
+  const files = {
+    'sheet-1': { id: 'sheet-1', dataURL: '/demo-plans/gy-1f-light.png', mimeType: 'image/png' },
+    [markerFileId('spotlight')]: markerFile('spotlight'),
+  }
+  return compactScene([...sheetEls, ...living, ...master, legacySpot, aiSpotLabel], files)
+}
+
+function makeCatalog(): CatalogProduct[] {
+  return [
+    {
+      id: 'prod-spot',
+      name: '防眩射灯',
+      shortName: '防眩射灯',
+      sku: 'SP-100',
+      deviceType: 'spotlight',
+      price: 120,
+      unit: '盏',
+      status: 'active',
+      brand: { id: 'b1', name: '米家' },
+      image: null,
+      hasJdLink: true,
+      hasTaobaoUrl: false,
+      hasTaobao: false,
+    } as CatalogProduct,
+    {
+      id: 'prod-ceil',
+      name: '智能吸顶主灯',
+      shortName: '吸顶灯',
+      sku: 'CL-200',
+      deviceType: 'ceiling-light',
+      price: 499,
+      unit: '盏',
+      status: 'active',
+      brand: { id: 'b1', name: '米家' },
+      image: null,
+      hasJdLink: true,
+      hasTaobaoUrl: false,
+      hasTaobao: false,
+    } as CatalogProduct,
+    {
+      id: 'prod-ceil-pro',
+      name: '全光谱吸顶主灯 Pro',
+      shortName: '吸顶灯 Pro',
+      sku: 'CL-PRO',
+      deviceType: 'ceiling-light',
+      price: 799,
+      unit: '盏',
+      status: 'active',
+      brand: { id: 'b2', name: 'Aqara' },
+      image: null,
+      hasJdLink: false,
+      hasTaobaoUrl: true,
+      hasTaobao: true,
+    } as CatalogProduct,
+  ]
+}
+
+describe('owner-planner-server r3 原子事务与规范点位保护 (#793)', () => {
+  beforeEach(() => {
+    mockState.catalog = makeCatalog()
+    mockState.quoteUpdateError = null
+    mockState.transactionRolledBack = false
+    mockState.project = {
+      id: 'proj-1',
+      name: '湖山赋测试项目',
+      platform: '米家',
+      pointMap: makeLegacyImageProject(),
+      defaultProducts: {},
+      needSummary: '业主原始手写备注：客厅需要保留背景墙洗墙槽',
+      updatedAt: '2026-12-21T00:00:00.000Z',
+    }
+    mockState.quote = {
+      id: 'q-1',
+      title: '湖山赋报价',
+      status: 'draft',
+      notes: '定制施工说明：请务必保留人工开槽项',
+      items: [
+        { product: 'prod-spot', deviceType: 'spotlight', name: '旧射灯', price: 120, quantity: 1 },
+        { product: 'prod-socket', deviceType: 'socket', name: '五孔插座', price: 45, quantity: 6 },
+        { name: '人工布线开槽费', sku: 'MANUAL-01', unit: '项', price: 1500, quantity: 1 },
+      ],
+      total: 1890,
+    }
+  })
+
+  it('(a) 非草稿报价返回 409 且不修改 projects；签合同 403 触发事务原子回滚', async () => {
+    const beforeProject = clone(mockState.project)
+    mockState.quote = { ...mockState.quote, status: 'sent' }
+
+    const lockedRes = await persistProjectPlannerUpdate(TEST_USER, 'proj-1', {
+      modules: { ...DEFAULT_PLANNER_MODULES, lightingMode: 'main_light' },
+      confirmOverwrite: true,
+    })
+    expect(lockedRes.ok).toBe(false)
+    if (!lockedRes.ok) {
+      expect(lockedRes.status).toBe(409)
+      expect(lockedRes.code).toBe('QUOTE_LOCKED')
+    }
+    expect(mockState.project).toEqual(beforeProject)
+    expect(mockState.transactionRolledBack).toBe(true)
+
+    // 即使报价状态仍为 draft，但 Quotes.beforeChange 因已签合同抛 403 → projects 必须原子回滚
+    mockState.quote = { ...mockState.quote, status: 'draft' }
+    const signedErr = Object.assign(new Error('这份报价已用于已签订的合同，撤销签订后才能修改'), {
+      status: 403,
+    })
+    mockState.quoteUpdateError = signedErr
+
+    const rollbackRes = await persistProjectPlannerUpdate(TEST_USER, 'proj-1', {
+      modules: { ...DEFAULT_PLANNER_MODULES, lightingMode: 'main_light' },
+      confirmOverwrite: true,
+    })
+    expect(rollbackRes.ok).toBe(false)
+    if (!rollbackRes.ok) expect(rollbackRes.status).toBe(403)
+    expect(mockState.transactionRolledBack).toBe(true)
+    expect(mockState.project).toEqual(beforeProject)
+  })
+
+  it('(b) 合并草稿报价时保留无 product 手工行、非托管设备行与已有 notes', () => {
+    const merged = mergePlannerQuoteItems(mockState.quote?.items, [
+      {
+        product: 'prod-ceil',
+        deviceType: 'ceiling-light',
+        name: '智能吸顶主灯',
+        price: 499,
+        quantity: 2,
+      },
+    ])
+    expect(merged.some((r) => r.name === '智能吸顶主灯')).toBe(true)
+    expect(merged.some((r) => r.name === '旧射灯')).toBe(false)
+    expect(merged.some((r) => r.name === '五孔插座')).toBe(true)
+    expect(merged.some((r) => r.name === '人工布线开槽费')).toBe(true)
+  })
+
+  it('(c) 含 kind:null 历史 image 点位时：无 confirmOverwrite 返回 409；确认后写规范 image 点位且无 ellipse，并保留手工行/notes/needSummary', async () => {
+    const res409 = await persistProjectPlannerUpdate(TEST_USER, 'proj-1', {
+      modules: { ...DEFAULT_PLANNER_MODULES, lightingMode: 'main_light' },
+    })
+    expect(res409.ok).toBe(false)
+    if (!res409.ok) {
+      expect(res409.status).toBe(409)
+      expect(res409.code).toBe('CONFIRM_OVERWRITE_POINTS')
+    }
+
+    const res200 = await persistProjectPlannerUpdate(TEST_USER, 'proj-1', {
+      modules: { ...DEFAULT_PLANNER_MODULES, lightingMode: 'main_light' },
+      confirmOverwrite: true,
+    })
+    expect(res200.ok).toBe(true)
+    if (!res200.ok) return
+
+    const savedMap = mockState.project?.pointMap as {
+      elements: SceneEl[]
+      files: Record<string, { id: string; dataURL: string }>
+      appState?: Record<string, unknown>
+    }
+    expect(savedMap.elements.some((el) => el.type === 'ellipse')).toBe(false)
+    expect(savedMap.elements.some((el) => el.id === 'ai-legacy-spot-1')).toBe(false)
+
+    const pointEls = savedMap.elements.filter(isPointElement)
+    expect(pointEls.length).toBe(res200.data.state.points.length)
+    expect(pointEls.every((el) => el.type === 'image')).toBe(true)
+    expect(pointEls.every((el) => el.customData?.plannerManaged === true)).toBe(true)
+    expect(
+      pointEls.every((el) => typeof el.fileId === 'string' && Boolean(savedMap.files[el.fileId])),
+    ).toBe(true)
+
+    const sheets = sceneSheets(savedMap.elements, savedMap.files as never)
+    const areas = sceneAreas(savedMap.elements, sheets)
+    expect(scenePoints(savedMap.elements, sheets, areas).length).toBe(
+      res200.data.state.points.length,
+    )
+
+    // 保留业主原始手写 needSummary、手工报价行、非托管设备行与自定义 notes
+    expect(mockState.project?.needSummary).toBe('业主原始手写备注：客厅需要保留背景墙洗墙槽')
+    expect(mockState.quote?.notes).toBe('定制施工说明：请务必保留人工开槽项')
+    const quoteItems = mockState.quote?.items as Array<Record<string, unknown>>
+    expect(quoteItems.some((r) => r.name === '人工布线开槽费' && r.price === 1500)).toBe(true)
+    expect(quoteItems.some((r) => r.name === '五孔插座' && r.quantity === 6)).toBe(true)
+    expect(quoteItems.some((r) => r.deviceType === 'ceiling-light')).toBe(true)
+  })
+
+  it('(d) swap.deviceType 校验 isDeviceType() 白名单，且仅切换生态不误覆盖手工点位', async () => {
+    const badSwap = await persistProjectPlannerUpdate(TEST_USER, 'proj-1', {
+      swap: { deviceType: 'not-a-real-device', productId: 'prod-ceil' },
+    })
+    expect(badSwap.ok).toBe(false)
+    if (!badSwap.ok) expect(badSwap.status).toBe(400)
+
+    const ecoOnly = await persistProjectPlannerUpdate(TEST_USER, 'proj-1', {
+      modules: { ...DEFAULT_PLANNER_MODULES, ecosystem: 'aqara' },
+    })
+    expect(ecoOnly.ok).toBe(true)
+    const savedMap = mockState.project?.pointMap as { elements: SceneEl[] }
+    expect(savedMap.elements.some((el) => el.id === 'ai-legacy-spot-1')).toBe(true)
+  })
+})

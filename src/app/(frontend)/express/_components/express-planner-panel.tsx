@@ -15,6 +15,7 @@ import {
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
+import { Dialog } from '@astryxdesign/core/Dialog'
 import { Switch } from '@astryxdesign/core/Switch'
 import { useToast } from '@astryxdesign/core/Toast'
 import { ProductBuyLinks } from '@/components/product-buy-links'
@@ -72,6 +73,11 @@ export function ExpressPlannerPanel({
   const [activeLayer, setActiveLayer] = useState<PlannerModuleKey | 'all'>('all')
   const [selectedPoint, setSelectedPoint] = useState<PlannerPoint | null>(null)
   const [swapLine, setSwapLine] = useState<PlannerQuoteLine | null>(null)
+  const [confirmOverwriteReq, setConfirmOverwriteReq] = useState<{
+    payload: { modules?: PlannerModules; swap?: { deviceType: string; productId: string } }
+    successMsg: string
+    message: string
+  } | null>(null)
   const [saving, setSaving] = useState(false)
 
   const quote = state.quote
@@ -96,7 +102,11 @@ export function ExpressPlannerPanel({
   )
 
   async function persistPatch(
-    payload: { modules?: PlannerModules; swap?: { deviceType: string; productId: string } },
+    payload: {
+      modules?: PlannerModules
+      swap?: { deviceType: string; productId: string }
+      confirmOverwrite?: boolean
+    },
     successMsg: string,
   ) {
     setSaving(true)
@@ -108,10 +118,25 @@ export function ExpressPlannerPanel({
       })
       const json = (await res.json().catch(() => null)) as {
         ok?: boolean
+        code?: string
         error?: string
         state?: ProjectPlannerState
         catalog?: PlannerCatalogItem[]
       } | null
+      if (
+        res.status === 409 &&
+        json?.code === 'CONFIRM_OVERWRITE_POINTS' &&
+        !payload.confirmOverwrite
+      ) {
+        setConfirmOverwriteReq({
+          payload: { modules: payload.modules, swap: payload.swap },
+          successMsg,
+          message:
+            json.error ||
+            '当前图纸包含手工或 AI 点位，切换方案将重新布设这些点位，请确认是否覆盖。',
+        })
+        return
+      }
       if (!res.ok || !json?.ok || !json.state) {
         showToast({ body: json?.error || '保存到数据库失败，请稍后重试', type: 'error' })
         return
@@ -450,6 +475,55 @@ export function ExpressPlannerPanel({
             )
           }}
         />
+      ) : null}
+
+      {confirmOverwriteReq ? (
+        <Dialog
+          isOpen
+          onOpenChange={(open) => {
+            if (!open && !saving) setConfirmOverwriteReq(null)
+          }}
+          aria-label="确认覆盖现有手工或 AI 点位"
+          width="min(92vw, 440px)"
+          padding={0}
+        >
+          <div
+            data-slot="confirm-overwrite-points-dialog"
+            className="space-y-4 bg-card p-5 text-card-foreground"
+          >
+            <div className="space-y-1.5">
+              <h3 className="text-sm font-semibold text-foreground">确认覆盖现有图纸点位</h3>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {confirmOverwriteReq.message}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                确认后将按当前模块化规则重新生成标准点位图标，并同步更新草稿报价单中的规划设备行（手工报价行与备注予以保留）。
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                isDisabled={saving}
+                label="取消"
+                onClick={() => setConfirmOverwriteReq(null)}
+              />
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                isDisabled={saving}
+                label="确认覆盖"
+                onClick={() => {
+                  const req = confirmOverwriteReq
+                  setConfirmOverwriteReq(null)
+                  void persistPatch({ ...req.payload, confirmOverwrite: true }, req.successMsg)
+                }}
+              />
+            </div>
+          </div>
+        </Dialog>
       ) : null}
     </section>
   )

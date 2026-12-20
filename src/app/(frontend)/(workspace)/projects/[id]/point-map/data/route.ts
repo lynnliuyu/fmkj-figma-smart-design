@@ -89,13 +89,30 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   try {
     return await withPointMapWrite(payload, id, user, revision, async (stored, req) => {
       // 托管数据库合并 JSON 对象，删除的图片键显式写成 null。
-      const oldFiles = (stored as { files?: Record<string, unknown> } | null)?.files ?? {}
+      const storedScene = stored as {
+        appState?: Record<string, unknown>
+        files?: Record<string, unknown>
+      } | null
+      const oldFiles = storedScene?.files ?? {}
       const filesToSave: Record<string, SceneFile | null> = { ...pointMap.files }
       for (const key of Object.keys(oldFiles)) if (!(key in filesToSave)) filesToSave[key] = null
+      const persistedModules = storedScene?.appState?.ownerPlannerModules
+      const nextAppState =
+        pointMap.appState?.ownerPlannerModules === undefined && persistedModules !== undefined
+          ? { ...(pointMap.appState ?? {}), ownerPlannerModules: persistedModules }
+          : pointMap.appState
+      const nextPointMap = { ...pointMap, appState: nextAppState, files: filesToSave }
+      const mergedBytes = Buffer.byteLength(JSON.stringify(nextPointMap))
+      if (mergedBytes > MAX_BYTES) {
+        return fail(
+          413,
+          `点位图数据 ${Math.round(mergedBytes / 1024)}KB，超过 ${Math.round(MAX_BYTES / 1024)}KB 上限。请删除不用的元素，或把不同楼层拆到新项目里`,
+        )
+      }
       const doc = await payload.update({
         collection: 'projects',
         id,
-        data: { pointMap: { ...pointMap, files: filesToSave } as never },
+        data: { pointMap: nextPointMap as never },
         user,
         overrideAccess: false,
         depth: 0,
@@ -106,7 +123,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         ok: true,
         savedAt: doc.updatedAt,
         revision: pointMapRevision(doc.pointMap),
-        bytes,
+        bytes: mergedBytes,
       })
     })
   } catch (error) {
