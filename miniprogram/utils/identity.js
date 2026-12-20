@@ -4,36 +4,31 @@ const VENDOR = 'vendor'
 const NEED_TOKEN_KEY = 'fmkj_need_token'
 const NEED_DRAFT_KEY = 'fmkj_need_draft_v2'
 
-const getIdentity = () => {
-  const value = wx.getStorageSync(IDENTITY_KEY)
-  return value === OWNER || value === VENDOR ? value : ''
+/**
+ * 自 Issue #791 起小程序全面转向纯 B2C 业主 5 步一站式体验：
+ * - 不再弹出身份二选一拦路页，默认即业主视角，网页端与小程序账号 100% 互通。
+ */
+const getIdentity = () => OWNER
+const setIdentity = () => {
+  try {
+    wx.setStorageSync(IDENTITY_KEY, OWNER)
+  } catch (e) {
+    // ignore storage error
+  }
 }
-const setIdentity = (value) => {
-  if (value !== OWNER && value !== VENDOR) throw new Error('INVALID_IDENTITY')
-  wx.setStorageSync(IDENTITY_KEY, value)
-}
-const isOwner = () => getIdentity() === OWNER
+const isOwner = () => true
 
-/** 业主版和集成商版各自的底部导航（原生 tabBar 只有一套，这里按身份渲染）。 */
-const TABS = {
-  [OWNER]: [
-    { pagePath: 'pages/plans/index', text: '我的方案', icon: 'home' },
-    { pagePath: 'pages/need-result/index', text: '看清单', icon: 'list' },
-    { pagePath: 'pages/advisor/index', text: '找顾问', icon: 'chat' },
-    { pagePath: 'pages/mine/index', text: '我的', icon: 'mine' },
-  ],
-  [VENDOR]: [
-    { pagePath: 'pages/ai/index', text: 'AI 助手', icon: 'ai' },
-    { pagePath: 'pages/projects/index', text: '项目', icon: 'projects' },
-    { pagePath: 'pages/mine/index', text: '我的', icon: 'mine' },
-  ],
-}
-const tabsFor = (identity) => TABS[identity] || TABS[VENDOR]
+const OWNER_TABS = [
+  { pagePath: 'pages/plans/index', text: '规划', icon: 'home' },
+  { pagePath: 'pages/projects/index', text: '我的方案', icon: 'projects' },
+  { pagePath: 'pages/advisor/index', text: '顾问', icon: 'chat' },
+  { pagePath: 'pages/mine/index', text: '我的', icon: 'mine' },
+]
 
-/** 各身份的首页；身份页与启动分流都用它，避免两处各写一份路径。 */
-const homeFor = (identity) => (identity === OWNER ? '/pages/plans/index' : '/pages/home/index')
+const tabsFor = () => OWNER_TABS
+const homeFor = () => '/pages/plans/index'
 
-/** 业主的需求单：先取已保存的 token，再看本机草稿有没有更新的版本。 */
+/** 历史需求单 token（平滑兼容老用户）。 */
 const ownerNeedToken = () => {
   const draft = wx.getStorageSync(NEED_DRAFT_KEY)
   if (draft && typeof draft.token === 'string' && draft.token) return draft.token
@@ -49,6 +44,22 @@ const clearOwnerNeedToken = (token) => {
   }
 }
 
-const ownerShare = () => ({ title: '繁梦空间 · 智能家居需求小助手', path: '/pages/need/index' })
+const ownerShare = (opts) => ({
+  title: (opts && opts.title) || '繁梦空间 · 免费生成全屋智能 2D 点位与报价',
+  path: (opts && opts.path) || '/pages/plans/index',
+})
 
-module.exports = { IDENTITY_KEY, OWNER, VENDOR, getIdentity, setIdentity, isOwner, tabsFor, homeFor, ownerNeedToken, clearOwnerNeedToken, ownerShare }
+module.exports = {
+  IDENTITY_KEY,
+  OWNER,
+  VENDOR,
+  OWNER_TABS,
+  getIdentity,
+  setIdentity,
+  isOwner,
+  tabsFor,
+  homeFor,
+  ownerNeedToken,
+  clearOwnerNeedToken,
+  ownerShare,
+}

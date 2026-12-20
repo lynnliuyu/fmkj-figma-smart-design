@@ -1,22 +1,36 @@
 <view class="page page-pad-bottom">
-  <view class="h1">和顾问聊聊</view>
-  <view class="small muted mt-8">需要上门测量、看样板或确认方案，可以直接联系我们。</view>
+  <view class="h1">专属顾问 1 对 1 把关</view>
+  <view class="small muted mt-8">每套房的梁位、吊顶高度与生活动线各不相同，审方案改报价更安心。</view>
 
-  <block wx:if="{{company}}">
-    <view class="hero mt-24">
+  <view class="hero mt-24">
+    <view class="row between">
       <view class="icon-tile adv-icon"><image class="icon" src="/assets/icons/headset.svg" /></view>
-      <view class="h1 mt-24">{{company.name || '繁梦空间'}}</view>
-      <view wx:if="{{company.phone}}" class="adv-phone mt-12">{{company.phone}}</view>
-      <view wx:if="{{company.address}}" class="small muted mt-8 row gap-8"><image class="icon-xs" src="/assets/icons/map-pin-white.svg" /><text>{{company.address}}</text></view>
+      <text class="badge badge-brand">¥20 / 次</text>
     </view>
-  </block>
-  <view wx:elif="{{loading}}" class="card mt-24"><view class="sk-card" style="padding: 0"><view class="skeleton sk-line" style="width: 40%" /><view class="skeleton sk-line" /></view></view>
-
-  <view wx:if="{{error}}" class="notice mt-16">
-    <text class="grow">{{error}}</text>
-    <button class="btn btn-outline btn-sm" hover-class="btn-hover" disabled="{{loading}}" bindtap="load">重试</button>
+    <view class="h1 mt-24">{{advisorReviewHint}}</view>
+    <view class="small muted mt-12">微信添加顾问 <text style="color:#ffffff;font-weight:600">{{advisorWechat}}</text>，发送你的方案即可 1 对 1 复核点位与预算。</view>
   </view>
-  <button wx:if="{{company.phone}}" class="btn btn-primary btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="call"><image class="icon-sm" src="/assets/icons/phone-white.svg" />拨打电话</button>
-  <button wx:elif="{{company || error}}" class="btn btn-primary btn-lg btn-block mt-16" hover-class="btn-hover" open-type="contact"><image class="icon-sm" src="/assets/icons/message-circle-white.svg" />微信客服</button>
+
+  <button class="btn btn-primary btn-lg btn-block mt-20" hover-class="btn-hover" bindtap="copyWechat">
+    <image class="icon-sm" src="/assets/icons/copy.svg" style="filter:invert(1)" />复制微信号：{{advisorWechat}}
+  </button>
+
+  <button class="btn btn-outline btn-lg btn-block mt-16" hover-class="btn-hover" open-type="share">
+    <image class="icon-sm" src="/assets/icons/arrow-up-right-white.svg" style="filter:invert(1)" />转发方案给微信好友 / 顾问
+  </button>
+
+  <view class="card mt-20">
+    <view class="title">顾问审核包含</view>
+    <view class="small muted mt-12">1. 复核各房间开关、射灯、窗帘与中枢网关点位合理性</view>
+    <view class="small muted mt-8">2. 核对设备生态兼容性与预算性价比替换建议</view>
+    <view class="small muted mt-8">3. 协助梳理安装调试范围，对接本地靠谱师傅</view>
+  </view>
+
+  <button wx:if="{{company && company.phone}}" class="btn btn-muted btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="call">
+    <image class="icon-sm" src="/assets/icons/phone.svg" />电话联系：{{company.phone}}
+  </button>
+  <button wx:else class="btn btn-muted btn-lg btn-block mt-16" hover-class="btn-hover" open-type="contact">
+    <image class="icon-sm" src="/assets/icons/message-circle-white.svg" style="filter:invert(1)" />打开微信在线客服
+  </button>
 </view>
 <owner-tabbar id="owner-tabbar" />

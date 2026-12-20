@@ -36,27 +36,60 @@ function loadRequest(wx: Record<string, unknown>) {
   }
 }
 
-/** 真实 pages/plans/index.js，连带它 require 的 request.js 与 format.js。 */
-function loadPlans(wx: Record<string, unknown>, token = 'owner-token-123') {
-  const requestModule = loadRequest(wx)
+/** 真实 pages/plans/index.js（Issue #791 业主 5 步规划首页），连带它 require 的 request.js 与 planner-options.js。 */
+function loadPlans(
+  wx: Record<string, unknown>,
+  opts: { token?: string; legacyToken?: string } = {},
+) {
+  const token = opts.token ?? 'member-token-123'
+  const legacyToken = opts.legacyToken ?? 'owner-token-123'
+  const requestModule = loadRequest({
+    ...wx,
+    getStorageSync: (key: string) =>
+      key === 'fmkj_mp_token'
+        ? token
+        : ((wx.getStorageSync as (k: string) => unknown)?.(key) ?? ''),
+  })
+  const plannerOptions = { exports: {} as Record<string, any> }
+  runInNewContext(read('utils/planner-options.js'), {
+    module: plannerOptions,
+    exports: plannerOptions.exports,
+    wx,
+  })
   const formatModule = { exports: {} as Record<string, any> }
   runInNewContext(read('utils/format.js'), { module: formatModule, exports: formatModule.exports })
+  const decorateModule = { exports: {} as Record<string, any> }
+  runInNewContext(read('utils/decorate.js'), {
+    module: decorateModule,
+    exports: decorateModule.exports,
+    require: () => formatModule.exports,
+  })
   let page: Record<string, any> = {}
   runInNewContext(read('pages/plans/index.js'), {
     Page: (config: Record<string, any>) => {
       page = { ...config, data: { ...(config.data ?? {}) } }
-      page.setData = (patch: Record<string, unknown>) => Object.assign(page.data, patch)
+      page.setData = (patch: Record<string, unknown>) => {
+        for (const [k, v] of Object.entries(patch)) {
+          if (k.includes('.')) {
+            const [head, tail] = k.split('.')
+            page.data[head!] = { ...(page.data[head!] ?? {}), [tail!]: v }
+          } else {
+            page.data[k] = v
+          }
+        }
+      }
     },
     require: (id: string) => {
       if (id.endsWith('/request')) return requestModule
       if (id.endsWith('/identity')) {
         return {
-          ownerNeedToken: () => token,
-          clearOwnerNeedToken: (old: string) =>
-            (wx.removeStorageSync as (key: string) => void)(old),
+          ownerNeedToken: () => legacyToken,
+          ownerShare: () => ({ title: '繁梦空间', path: '/pages/plans/index' }),
         }
       }
-      if (id.endsWith('/format')) return formatModule.exports
+      if (id.endsWith('/tabbar-sync')) return { syncTabBar: () => {} }
+      if (id.endsWith('/planner-options')) return plannerOptions.exports
+      if (id.endsWith('/decorate')) return decorateModule.exports
       return {}
     },
     wx,
@@ -94,15 +127,6 @@ function recorder(reply: (url: string, header: Record<string, string>) => Reply)
 }
 
 const OK = (data: unknown): Reply => ({ statusCode: 200, data: { ok: true, data } })
-const needPayload = (pending: number, equipment: number, total: number) => ({
-  status: 'converted',
-  revision: 'rev-1',
-  projectId: 'proj-1',
-  pricing: {
-    totals: { equipment, install: 3708, total },
-    pendingPrice: Array.from({ length: pending }, (_, i) => ({ deviceType: `d${i}` })),
-  },
-})
 
 describe('我的方案页真实运行时', () => {
   it('真实 request.js 会把调用方传入的 Authorization 头发出去', async () => {
@@ -168,77 +192,106 @@ describe('我的方案页真实运行时', () => {
     expect(sent[0]!.header.Authorization).toBe('Bearer staff-token')
   })
 
-  it('真实 plans/index.js 驱动出三态 metaText，且业主请求带了令牌', async () => {
-    const cases = [
-      { pending: 3, equipment: 0, total: 3708, expected: '人工费约 ¥3,708（不含待查价设备）' },
-      { pending: 1, equipment: 15000, total: 18708, expected: '合计约 ¥18,708（不含待查价设备）' },
-      { pending: 0, equipment: 15500, total: 19208, expected: '预算约 ¥19,208' },
-    ]
-    for (const c of cases) {
-      const { sent, wx } = recorder((url) =>
-        url.includes('/need-leads/')
-          ? OK(needPayload(c.pending, c.equipment, c.total))
-          : OK({
-              project: {
-                id: 'proj-1',
-                name: '需求单 2026-12-01 3室',
-                community: '',
-                budget: c.total,
-              },
-            }),
-      )
-      const page = loadPlans(wx)
-      await page.load()
-      const ownerCall = sent.find((s) => s.url.includes('/owner/project/'))
-      expect(ownerCall, '必须请求业主项目详情').toBeTruthy()
-      expect(ownerCall!.header.Authorization).toBe('Bearer owner-token-123')
-      expect(page.data.project).not.toBeNull()
-      expect(page.data.project.name).toBe('需求单 2026-12-01 3室')
-      expect(page.data.metaText).toBe(c.expected)
-    }
-  })
-
-  it('项目预算被顾问修改后不再使用快照的人工费标签', async () => {
-    const { wx } = recorder((url) =>
-      url.includes('/need-leads/')
-        ? OK(needPayload(3, 0, 3708))
-        : OK({ project: { budget: 8000, community: '青禾花园' } }),
-    )
-    const page = loadPlans(wx)
-    await page.load()
-    expect(page.data.metaText).toBe('青禾花园 · 预算约 ¥8,000')
-  })
-
-  it('草稿显示户型概要，404 清理失效令牌并进入重填状态', async () => {
-    const { wx } = recorder(() =>
+  it('真实 plans/index.js 拉取云端最近方案并携带登录令牌', async () => {
+    const { sent, wx } = recorder(() =>
       OK({
-        status: 'draft',
-        answers: { house: { type: 'flat', bedrooms: 1, livingRooms: 1, area: 60 } },
+        items: [
+          {
+            id: 'proj-1',
+            name: '观云府 118㎡',
+            community: '观云府',
+            budget: 19208,
+            status: 'active',
+          },
+        ],
       }),
     )
     const page = loadPlans(wx)
-    await page.load()
-    expect(page.data.houseText).toBe('平层 · 1 室 · 1 厅 · 60㎡')
-    const expired = recorder(() => ({ statusCode: 404, data: { ok: false } })).wx
-    const removed: string[] = []
-    const expiredPage = loadPlans({
-      ...expired,
-      removeStorageSync: (key: string) => removed.push(key),
-    })
-    await expiredPage.load()
-    expect(removed).toEqual(['owner-token-123'])
-    expect(expiredPage.data).toMatchObject({ expired: true, token: '', error: '' })
+    await page.loadRecentProjects()
+    const projCall = sent.find((s) => s.url.includes('/projects'))
+    expect(projCall, '必须请求云端项目列表').toBeTruthy()
+    expect(projCall!.header.Authorization).toBe('Bearer member-token-123')
+    expect(page.data.recentProjects).toHaveLength(1)
+    expect(page.data.recentProjects[0].displayName).toBe('观云府 118㎡')
   })
 
-  it('反向验证：业主详情 401 时 project 为 null、metaText 为空（旧行为）', async () => {
-    const { wx } = recorder((url) =>
-      url.includes('/need-leads/')
-        ? OK(needPayload(1, 15000, 18708))
-        : { statusCode: 401, data: { ok: false, error: '需求单凭证无效' } },
-    )
+  it('plans/index.js 上传识图后不硬编码 confirmOverwrite，遇 409 弹窗确认后再重试', async () => {
+    const putBodies: unknown[] = []
+    let putCalls = 0
+    const modals: Array<{ title: string }> = []
+    const navigated: string[] = []
+    const wx = {
+      getStorageSync: () => '',
+      setStorageSync: () => {},
+      removeStorageSync: () => {},
+      showLoading: () => {},
+      hideLoading: () => {},
+      showToast: () => {},
+      showModal: (o: any) => {
+        modals.push({ title: o.title })
+        o.success?.({ confirm: true })
+      },
+      navigateTo: (o: any) => navigated.push(o.url),
+      uploadFile: (o: any) => o.success?.({ statusCode: 200, data: JSON.stringify({ ok: true }) }),
+      request: (options: any) => {
+        if (options.url.endsWith('/projects') && options.method === 'POST') {
+          options.success?.(OK({ id: 'proj-new' }))
+          return
+        }
+        if (options.url.includes('/planner/proj-new') && options.method === 'PUT') {
+          putCalls += 1
+          putBodies.push(options.data)
+          if (putCalls === 1) {
+            options.success?.({
+              statusCode: 409,
+              data: {
+                ok: false,
+                code: 'CONFIRM_OVERWRITE_POINTS',
+                error: '识图已导入点位，请确认是否覆盖',
+              },
+            })
+            return
+          }
+          options.success?.(OK({ state: { projectId: 'proj-new', quoteId: 'q-1' } }))
+          return
+        }
+        options.success?.(OK({}))
+      },
+    }
     const page = loadPlans(wx)
-    await page.load()
-    expect(page.data.project).toBeNull()
-    expect(page.data.metaText).toBe('')
+    page.setData({ tempImagePath: '/tmp/plan.png', projectName: '观云府' })
+    await page.createAndGenerate()
+    expect(putCalls).toBe(2)
+    expect((putBodies[0] as Record<string, unknown>).confirmOverwrite).toBeUndefined()
+    expect((putBodies[1] as Record<string, unknown>).confirmOverwrite).toBe(true)
+    expect(modals).toHaveLength(1)
+    expect(navigated).toEqual(['/pages/planner/index?projectId=proj-new'])
+  })
+
+  it('plans/index.js 保留历史快估清单跳转兼容', () => {
+    const navigated: string[] = []
+    const page = loadPlans(
+      {
+        getStorageSync: () => '',
+        setStorageSync: () => {},
+        removeStorageSync: () => {},
+        request: () => {},
+        showToast: () => {},
+        navigateTo: (o: any) => navigated.push(o.url),
+      },
+      { legacyToken: 'legacy-tok-9' },
+    )
+    page.openLegacyList()
+    expect(navigated).toEqual(['/pages/need-result/index?token=legacy-tok-9'])
+  })
+
+  it('反向验证：loadRecentProjects 失败时安全回落空列表不崩溃', async () => {
+    const { wx } = recorder(() => ({
+      statusCode: 500,
+      data: { ok: false, error: 'server error' },
+    }))
+    const page = loadPlans(wx)
+    await page.loadRecentProjects()
+    expect(page.data.recentProjects).toEqual([])
   })
 })

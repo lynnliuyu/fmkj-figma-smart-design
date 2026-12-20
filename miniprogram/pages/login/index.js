@@ -1,15 +1,26 @@
 const { loginWithWechat, bindAccount, loginWithPassword } = require('../../utils/auth')
 const { api, getToken, toast } = require('../../utils/request')
-const { setIdentity } = require('../../utils/identity')
 const config = require('../../config')
 
 Page({
-  data: { mode: 'wechat', wechatReady: true, busy: false, email: '', password: '', ticket: '', serverError: false, host: '', version: config.VERSION },
+  data: {
+    mode: 'wechat',
+    wechatReady: true,
+    busy: false,
+    email: '',
+    password: '',
+    ticket: '',
+    serverError: false,
+    host: '',
+    version: config.VERSION,
+    redirect: '',
+  },
 
-  onLoad() {
-    this.setData({ host: config.BASE_URL.replace(/^https?:\/\//, '') })
+  onLoad(query) {
+    const redirect = query && query.redirect ? decodeURIComponent(query.redirect) : ''
+    this.setData({ host: config.BASE_URL.replace(/^https?:\/\//, ''), redirect })
     if (getToken()) {
-      this.enterVendor()
+      this.done()
       return
     }
     api
@@ -40,7 +51,7 @@ Page({
       const r = await loginWithWechat()
       if (r.needBind) {
         this.setData({ mode: 'bind', ticket: r.ticket })
-        toast('请绑定一次成员账号')
+        toast('请输入已有网页邮箱完成账号互通绑定')
       } else this.done()
     } catch (e) {
       if (!e.status) toast(e.message)
@@ -66,19 +77,17 @@ Page({
     }
   },
 
-  enterOwner() {
-    if (this.data.busy) return
-    setIdentity('owner')
+  backToPlanner() {
     wx.reLaunch({ url: '/pages/plans/index' })
   },
 
-  enterVendor() {
-    setIdentity('vendor')
-    wx.reLaunch({ url: '/pages/home/index' })
-  },
-
   done() {
-    this.enterVendor()
     wx.showToast({ title: '登录成功', icon: 'success' })
+    const target = this.data.redirect
+    if (target && target.indexOf('/pages/') === 0) {
+      wx.reLaunch({ url: target })
+    } else {
+      wx.reLaunch({ url: '/pages/plans/index' })
+    }
   },
 })

@@ -1,46 +1,138 @@
 <view class="page page-pad-bottom">
-  <view class="h1">你的家，正在变聪明</view>
-  <view class="small muted mt-8">在这台手机上继续查看和修改你的需求。</view>
-
-  <view wx:if="{{loading}}" class="card mt-24"><view class="sk-card" style="padding: 0"><view class="skeleton sk-line" style="width: 50%" /><view class="skeleton sk-line" /><view class="skeleton" style="height: 92rpx; border-radius: 999rpx" /></view></view>
-
-  <view wx:elif="{{expired}}" class="card mt-24">
-    <view class="empty">
-      <view class="empty-ring"><image class="icon-lg" src="/assets/icons/clipboard-list-muted.svg" /></view>
-      <text class="title">需求单已失效</text>
-      <text class="small">本机保存的答案可继续使用。</text>
-      <button class="btn btn-primary btn-block mt-16" hover-class="btn-hover" bindtap="startNeed">重新填写需求</button>
+  <!-- 极简业主 5 步入口头 -->
+  <view class="hero">
+    <view class="eyebrow hero-eyebrow">繁梦空间 · 业主一站式规划</view>
+    <view class="h1 mt-8">免费生成全屋智能 2D 点位与报价</view>
+    <view class="small muted mt-8">拍照上传户型图，切换照明与生态模块，随时更换真品并匹配安装师傅。</view>
+    <view class="step-row mt-24">
+      <view class="step-pill">1 传户型</view>
+      <view class="step-pill">2 2D点位</view>
+      <view class="step-pill">3 换商品</view>
+      <view class="step-pill">4 导出审单</view>
+      <view class="step-pill">5 找安装</view>
     </view>
   </view>
 
-  <view wx:elif="{{error}}" class="card mt-24">
-    <view class="empty" style="padding: 24rpx 0">
-      <view class="empty-ring"><image class="icon-lg" src="/assets/icons/alert-muted.svg" /></view>
-      <text class="title">方案没能加载出来</text>
-      <text class="small">{{error}}</text>
-      <button class="btn btn-outline btn-sm mt-8" hover-class="btn-hover" bindtap="retry">重试</button>
+  <!-- Step 1A: 拍照 / 相册上传户型图 -->
+  <view class="card mt-20">
+    <view class="row between">
+      <text class="title">① 上传户型图</text>
+      <text wx:if="{{!loggedIn}}" class="badge badge-brand" bindtap="goLogin">登录云端保存</text>
+      <text wx:else class="small muted">真实识别入库</text>
+    </view>
+
+    <view class="field mt-16">
+      <input class="input" placeholder="给新家起个名字（如：观云府 118㎡）" placeholder-class="placeholder" value="{{projectName}}" bindinput="onNameInput" />
+    </view>
+
+    <view wx:if="{{tempImagePath}}" class="mt-12">
+      <image class="upload-preview" src="{{tempImagePath}}" mode="aspectFit" />
+      <view class="row gap-12 mt-12">
+        <button class="btn btn-outline btn-sm grow" hover-class="btn-hover" bindtap="chooseFloorplan">重新选择</button>
+        <button class="btn btn-muted btn-sm grow" hover-class="btn-hover" bindtap="clearFloorplan">移除</button>
+      </view>
+    </view>
+    <view wx:else class="upload-box mt-12" hover-class="list-item-hover" bindtap="chooseFloorplan">
+      <image class="icon-lg" src="/assets/icons/image-plus-muted.svg" />
+      <view class="title mt-12">拍照或从相册选择户型图</view>
+      <view class="small muted mt-4">支持清晰 JPG / PNG 平面户型图，上传后自动布设点位</view>
     </view>
   </view>
 
-  <block wx:elif="{{token}}">
-    <view class="hero mt-24">
-      <view class="h1">{{project ? project.name : '需求草稿'}}</view>
-      <view wx:if="{{houseText && !project}}" class="small muted mt-8">{{houseText}}</view>
-      <view wx:if="{{metaText}}" class="small muted mt-8">参考估算 · {{metaText}}</view>
-      <view class="row mt-24"><text class="glass-chip">{{status === 'converted' ? '已提交给顾问，可继续修改' : status === 'draft' ? '还在填写中' : '已提交'}}</text></view>
-    </view>
-    <button class="btn btn-primary btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="openList"><image class="icon-sm" src="/assets/icons/list-checks-white.svg" />看清单和估算</button>
-    <button class="btn btn-outline btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="editNeed">修改需求</button>
-    <button wx:if="{{project}}" class="btn btn-outline btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="openQuote">查看正式报价</button>
-  </block>
+  <!-- Step 1B: 模块化方案设计 -->
+  <view class="card mt-20">
+    <view class="title">选择方案配置</view>
+    <view class="small muted mt-4">进入 2D 点位图后仍可随时切换并实时重算报价</view>
 
-  <view wx:else class="card mt-24">
-    <view class="empty">
-      <view class="empty-ring"><image class="icon-lg" src="/assets/icons/clipboard-list-muted.svg" /></view>
-      <text class="title">还没有方案</text>
-      <text class="small">选几个问题，就能看到设备清单和大概预算</text>
-      <button class="btn btn-primary btn-block mt-16" hover-class="btn-hover" bindtap="startNeed">开始填写需求</button>
+    <view class="mode-grid mt-16">
+      <view
+        wx:for="{{lightingOptions}}"
+        wx:key="key"
+        class="mode-card {{modules.lightingMode === item.key ? 'active' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="selectLighting"
+      >
+        <view class="mode-title">{{item.label}}</view>
+        <view class="mode-sub">{{item.subtitle}}</view>
+      </view>
+    </view>
+
+    <view class="toggle-list mt-16">
+      <view
+        wx:for="{{moduleToggles}}"
+        wx:key="key"
+        class="toggle-pill {{modules[item.key] ? 'active' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="toggleModule"
+      >
+        <text>{{item.label}}</text>
+        <text class="small">{{modules[item.key] ? '已选' : '未选'}}</text>
+      </view>
+    </view>
+
+    <view class="eco-row mt-16">
+      <view
+        wx:for="{{ecosystemOptions}}"
+        wx:key="key"
+        class="chip {{modules.ecosystem === item.key ? 'active' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="selectEcosystem"
+      >
+        {{item.label}}
+      </view>
+    </view>
+
+    <button
+      class="btn btn-primary btn-lg btn-block mt-24"
+      hover-class="btn-hover"
+      loading="{{uploading}}"
+      disabled="{{uploading}}"
+      bindtap="createAndGenerate"
+    >
+      {{loggedIn ? '免费生成 2D 点位与实时报价' : '微信登录后开始生成'}}
+    </button>
+    <view class="small faint text-center mt-12">{{twin3dHint}}</view>
+  </view>
+
+  <!-- 最近云端方案（真库同步） -->
+  <view wx:if="{{loggedIn && recentProjects.length}}" class="section-title">
+    <text class="title">继续我的方案</text>
+    <view class="section-link" bindtap="openAllProjects">
+      <text>全部</text>
+      <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
+    </view>
+  </view>
+  <view wx:if="{{loggedIn && recentProjects.length}}" class="card card-flush">
+    <view
+      wx:for="{{recentProjects}}"
+      wx:key="id"
+      class="list-item"
+      hover-class="list-item-hover"
+      data-id="{{item.id}}"
+      bindtap="openProject"
+    >
+      <view class="icon-tile icon-tile-brand"><image class="icon-sm" src="/assets/icons/house-brand.svg" /></view>
+      <view class="grow">
+        <view class="title truncate">{{item.displayName}}</view>
+        <view class="small muted mt-4 truncate">{{item.metaLine}}</view>
+      </view>
+      <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
+    </view>
+  </view>
+
+  <!-- 历史需求向导兼容入口 -->
+  <view class="card mt-20">
+    <view class="row between">
+      <view class="grow">
+        <view class="title">还没拿到户型图？</view>
+        <view class="small muted mt-4">回答几个问题，快速估算全屋设备清单与预算范围</view>
+      </view>
+      <button class="btn btn-outline btn-sm shrink-0 ml-16" hover-class="btn-hover" bindtap="openNeedWizard">文字快估</button>
+    </view>
+    <view wx:if="{{legacyNeedToken}}" class="mt-16">
+      <button class="btn btn-muted btn-sm btn-block" hover-class="btn-hover" bindtap="openLegacyList">查看我此前的快估清单</button>
     </view>
   </view>
 </view>
 <owner-tabbar id="owner-tabbar" />
+<privacy-popup id="privacy-popup" />

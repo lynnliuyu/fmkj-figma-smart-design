@@ -1,19 +1,18 @@
-const { api, toast } = require('../../utils/request')
+const { api, getToken, toast } = require('../../utils/request')
 const { syncTabBar, setTabBarHidden } = require('../../utils/tabbar-sync')
-const { requireLogin, logout } = require('../../utils/auth')
-const { isOwner, ownerShare } = require('../../utils/identity')
+const { logout } = require('../../utils/auth')
+const { ownerShare } = require('../../utils/identity')
 const { captureLaunchTicket, consumePendingWebLogin, scanAndConfirmWebLogin } = require('../../utils/web-login')
-const { getMeta } = require('../../utils/meta')
+const { ADVISOR_WECHAT, copyAdvisorWechat } = require('../../utils/planner-options')
 const config = require('../../config')
 
 Page({
   data: {
     me: {},
-    guest: true,
-    identityLabel: '',
-    initial: '',
-    companyName: '',
+    loggedIn: false,
+    initial: '业',
     version: config.VERSION,
+    advisorWechat: ADVISOR_WECHAT,
     editing: false,
     redeeming: false,
     redeemCode: '',
@@ -21,36 +20,24 @@ Page({
     saving: false,
   },
 
-  /** 编辑资料 / 积分兑换抽屉打开时隐藏悬浮 Dock */
   updateTabBar() {
     setTabBarHidden(this, this.data.editing || this.data.redeeming)
   },
 
-  openNeed() {
-    wx.navigateTo({ url: '/pages/need/index' })
-  },
-
-  switchIdentity() {
-    // 带 switch=1：这是用户主动要换身份，身份页不能按「已存身份」把人送回去。
-    wx.navigateTo({ url: '/pages/identity/index?switch=1' })
-  },
-
   onLoad(options) {
-    this.setData({ guest: isOwner() })
     captureLaunchTicket(options)
   },
 
   onShareAppMessage() {
-    return isOwner() ? ownerShare() : { title: '繁梦空间', path: '/pages/home/index' }
+    return ownerShare()
   },
 
   onShow() {
-    const guest = isOwner()
+    const loggedIn = Boolean(getToken())
     syncTabBar(this)
     this.updateTabBar()
-    this.setData({ guest, identityLabel: guest ? '业主版' : '集成商版' })
-    if (guest) return
-    if (!requireLogin()) return
+    this.setData({ loggedIn })
+    if (!loggedIn) return
     this.load().catch(() => null)
     consumePendingWebLogin()
   },
@@ -58,15 +45,22 @@ Page({
   async load() {
     const me = await api.get('/me')
     getApp().globalData.me = me
-    this.setData({ me, initial: (me.name || '?').slice(0, 1) })
-    getMeta()
-      .then((m) => {
-        this.meta = m
-        this.setData({ companyName: (m.company && m.company.name) || '' })
-      })
-      .catch(() => null)
+    this.setData({ me, initial: (me.name || '业').slice(0, 1) })
   },
 
+  goLogin() {
+    wx.navigateTo({ url: '/pages/login/index' })
+  },
+  openInstallOrders() {
+    if (!getToken()) return wx.navigateTo({ url: '/pages/login/index?redirect=' + encodeURIComponent('/pages/install-orders/index') })
+    wx.navigateTo({ url: '/pages/install-orders/index' })
+  },
+  openPlannerHome() {
+    wx.reLaunch({ url: '/pages/plans/index' })
+  },
+  copyWechat() {
+    copyAdvisorWechat()
+  },
   openEdit() {
     this.setData({ editing: true, form: { name: this.data.me.name || '', phone: this.data.me.phone || '' } })
     this.updateTabBar()
@@ -98,7 +92,7 @@ Page({
       this.updateTabBar()
       await this.load()
     } catch {
-      // 请求层已提示失败，保留兑换抽屉供重试。
+      // 请求层已提示
     } finally {
       this.setData({ saving: false })
     }
@@ -124,21 +118,20 @@ Page({
     try {
       const me = await api.put('/me', this.data.form)
       getApp().globalData.me = me
-      this.setData({ me, initial: (me.name || '?').slice(0, 1), editing: false })
+      this.setData({ me, initial: (me.name || '业').slice(0, 1), editing: false })
       this.updateTabBar()
       toast('已保存')
     } catch {
-      // 请求层已提示失败，保留表单供重试。
+      // 请求层已提示
     } finally {
       this.setData({ saving: false })
     }
   },
-
   wechat() {
     if (!this.data.me.wechatBound) return toast('退出后用「微信一键登录」即可绑定')
     wx.showModal({
       title: '解除微信绑定',
-      content: '解除后需要重新用账号密码绑定，其他用微信登录的设备会退出登录。',
+      content: '解除后需重新用账号密码绑定，其他微信登录设备会退出登录。',
       confirmColor: '#b91c1c',
       success: async (r) => {
         if (!r.confirm) return
@@ -149,20 +142,8 @@ Page({
     })
   },
   scanWebLogin() {
-    if (isOwner()) return
+    if (!getToken()) return this.goLogin()
     scanAndConfirmWebLogin()
-  },
-  company() {
-    const c = this.meta && this.meta.company
-    if (!c) return
-    wx.showModal({
-      title: c.name,
-      content:
-        [c.slogan, c.phone && '电话：' + c.phone, c.email && '邮箱：' + c.email, c.address && '地址：' + c.address]
-          .filter(Boolean)
-          .join('\n') || '在 Eevee 桌面端「设置」里维护公司抬头与联系方式',
-      showCancel: false,
-    })
   },
   privacy() {
     if (wx.openPrivacyContract) {

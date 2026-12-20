@@ -1,9 +1,16 @@
 const { request } = require('../../utils/request')
 const { ownerShare } = require('../../utils/identity')
 const { syncTabBar } = require('../../utils/tabbar-sync')
+const { ADVISOR_WECHAT, ADVISOR_REVIEW_HINT, copyAdvisorWechat } = require('../../utils/planner-options')
 
 Page({
-  data: { company: null, error: '', loading: false },
+  data: {
+    company: null,
+    error: '',
+    loading: false,
+    advisorWechat: ADVISOR_WECHAT,
+    advisorReviewHint: ADVISOR_REVIEW_HINT,
+  },
   onShow() {
     syncTabBar(this)
     return this.load()
@@ -20,6 +27,9 @@ Page({
     } finally {
       this.setData({ loading: false })
     }
+  },
+  copyWechat() {
+    copyAdvisorWechat()
   },
   call() {
     const phone = this.data.company && this.data.company.phone

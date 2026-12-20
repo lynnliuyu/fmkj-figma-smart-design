@@ -1,0 +1,194 @@
+<view class="page page-pad-bar">
+  <view wx:if="{{loading}}" class="card">
+    <view class="sk-card" style="padding: 0">
+      <view class="skeleton" style="height: 380rpx; border-radius: 20rpx" />
+      <view class="skeleton sk-line" style="width: 55%" />
+      <view class="skeleton sk-line" />
+    </view>
+  </view>
+
+  <view wx:elif="{{error}}" class="card">
+    <view class="empty">
+      <view class="empty-ring"><image class="icon-lg" src="/assets/icons/alert-muted.svg" /></view>
+      <text class="title">{{error}}</text>
+      <button class="btn btn-primary btn-sm mt-12" hover-class="btn-hover" bindtap="load">重试</button>
+    </view>
+  </view>
+
+  <block wx:elif="{{state}}">
+    <!-- Step 2: 高清可缩放 2D 点位图 -->
+    <view class="card">
+      <view class="row between">
+        <view>
+          <view class="title">{{state.quote.lightingLabel}} · {{state.quote.ecosystemLabel}}</view>
+          <view class="small muted mt-4">{{state.rooms.length}} 个空间 · {{state.points.length}} 个点位 · 双指缩放看图</view>
+        </view>
+        <text wx:if="{{saving}}" class="badge badge-brand">同步中…</text>
+        <text wx:elif="{{sheetUrl}}" class="mini-btn" bindtap="previewSheet">全屏看图</text>
+      </view>
+
+      <view class="plan-viewport mt-16">
+        <movable-area class="plan-movable" scale-area>
+          <movable-view class="plan-canvas" direction="all" scale scale-min="1" scale-max="4" out-of-bounds>
+            <image wx:if="{{sheetUrl}}" class="plan-bg" src="{{sheetUrl}}" mode="scaleToFill" />
+            <view wx:for="{{roomNodes}}" wx:key="id" class="plan-room" style="{{item.style}}">
+              <text class="plan-room-name">{{item.name}}</text>
+            </view>
+            <view wx:for="{{pointNodes}}" wx:key="id" class="plan-dot" style="{{item.style}}" />
+          </movable-view>
+        </movable-area>
+      </view>
+
+      <scroll-view scroll-x class="layer-scroll mt-16" enable-flex>
+        <view
+          wx:for="{{layerTabs}}"
+          wx:key="key"
+          class="layer-chip {{activeLayer === item.key ? 'active' : ''}}"
+          data-key="{{item.key}}"
+          bindtap="selectLayer"
+        >{{item.label}}</view>
+      </scroll-view>
+    </view>
+
+    <!-- 实时方案切换胶囊（真库落库重算） -->
+    <view class="card mt-20">
+      <view class="row between">
+        <text class="title">快捷方案切换</text>
+        <text class="small faint">自动同步点位与报价</text>
+      </view>
+      <view class="mode-grid mt-12">
+        <view
+          wx:for="{{lightingOptions}}"
+          wx:key="key"
+          class="mode-card {{state.modules.lightingMode === item.key ? 'active' : ''}}"
+          data-key="{{item.key}}"
+          bindtap="onSwitchLighting"
+        >
+          <view class="mode-title">{{item.label}}</view>
+        </view>
+      </view>
+      <scroll-view scroll-x class="mod-scroll mt-12" enable-flex>
+        <view
+          wx:for="{{moduleToggles}}"
+          wx:key="key"
+          class="mod-chip {{state.modules[item.key] ? 'active' : ''}}"
+          data-key="{{item.key}}"
+          bindtap="onToggleModule"
+        >{{item.label}}{{state.modules[item.key] ? ' ✓' : ''}}</view>
+      </scroll-view>
+      <scroll-view scroll-x class="mod-scroll mt-12" enable-flex>
+        <view
+          wx:for="{{ecosystemOptions}}"
+          wx:key="key"
+          class="mod-chip {{state.modules.ecosystem === item.key ? 'active' : ''}}"
+          data-key="{{item.key}}"
+          bindtap="onSwitchEcosystem"
+        >{{item.label}}</view>
+      </scroll-view>
+    </view>
+
+    <!-- Step 3: 实时预算与随时更换商品 -->
+    <view class="card card-flush mt-20">
+      <view style="padding: 28rpx 28rpx 20rpx; border-bottom: 1rpx solid var(--rule)">
+        <view class="row between">
+          <view>
+            <view class="label">{{state.quoteId ? '数据库实时总价' : '待保存报价单'}}</view>
+            <view class="total-num mt-4">{{totalDisplay}}</view>
+          </view>
+          <view class="text-right">
+            <text class="badge {{!state.quoteId ? '' : state.quote.pendingLineCount > 0 ? 'badge-warning' : 'badge-success'}}">
+              {{!state.quoteId ? '待保存报价' : state.quote.pendingLineCount > 0 ? state.quote.pendingLineCount + ' 项待选型' : '全部已匹配'}}
+            </text>
+            <view class="small muted mt-8">{{state.quote.lines.length}} 类 · {{state.quote.totalDevices}} 件</view>
+          </view>
+        </view>
+      </view>
+
+      <view wx:if="{{!quoteLines.length}}" class="empty">
+        <text class="small">暂未检测到有效点位，请切换方案或重新上传清晰户型图。</text>
+      </view>
+
+      <view wx:for="{{quoteLines}}" wx:key="lineKey" class="quote-line">
+        <view class="quote-thumb">
+          <image wx:if="{{item.imageAbs}}" class="quote-thumb-img" src="{{item.imageAbs}}" mode="aspectFill" />
+          <view wx:else class="dot" style="background:{{item.color}}" />
+        </view>
+        <view class="grow">
+          <view class="row between gap-12">
+            <text class="title truncate">{{item.productName}}</text>
+            <text wx:if="{{item.pricePending}}" class="badge badge-warning shrink-0">待选型</text>
+            <text wx:else class="num shrink-0">{{item.subtotalDisplay}}</text>
+          </view>
+          <view class="small muted mt-4">{{item.deviceLabel}} · {{item.roomSummary}} · {{item.quantity}}{{item.unit}} × {{item.unitDisplay}}</view>
+          <view class="row wrap gap-12 mt-12">
+            <text class="mini-btn" data-type="{{item.deviceType}}" bindtap="openSwap">{{item.pricePending ? '选择在售商品' : '更换商品'}}</text>
+            <text wx:if="{{item.hasTaobaoTpwd && item.productId}}" class="mini-btn" data-id="{{item.productId}}" bindtap="copyTaobaoTpwd">复制淘宝口令</text>
+            <text wx:if="{{item.hasJdLink}}" class="mini-btn" bindtap="hintJdWeb">京东参考</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="notice mt-16">
+      <text class="grow small">{{twin3dHint}}</text>
+    </view>
+
+    <!-- Step 4: 导出分享 + 温和 ¥20 专家审核 -->
+    <view class="advisor-soft mt-20">
+      <view class="row between">
+        <text class="title">导出方案与顾问审单</text>
+        <text class="badge badge-brand">建议 ¥20</text>
+      </view>
+      <view class="small muted mt-8">{{advisorReviewHint}}（微信号：{{advisorWechat}}）。</view>
+      <view class="row gap-12 mt-16">
+        <button class="btn btn-outline btn-sm grow" hover-class="btn-hover" bindtap="copySummary">复制摘要</button>
+        <button class="btn btn-outline btn-sm grow" hover-class="btn-hover" bindtap="copyShareLink">复制只读链接</button>
+      </view>
+      <view class="row gap-12 mt-12">
+        <button class="btn btn-brand btn-sm grow" hover-class="btn-hover" open-type="share">微信转发方案</button>
+        <button class="btn btn-muted btn-sm grow" hover-class="btn-hover" bindtap="copyWechat">复制顾问微信</button>
+      </view>
+    </view>
+  </block>
+
+  <!-- Step 5 底部固定主行动 -->
+  <view wx:if="{{state}}" class="bottom-bar">
+    <button class="btn btn-primary btn-lg" hover-class="btn-hover" bindtap="goInstallOrder">一键匹配安装调试服务商</button>
+  </view>
+
+  <!-- 更换商品抽屉 -->
+  <block wx:if="{{swapLine}}">
+    <view class="mask" bindtap="closeSwap" />
+    <view class="sheet">
+      <view class="sheet-head">
+        <view class="grow">
+          <view class="h2">更换「{{swapLine.deviceLabel}}」</view>
+          <view class="small muted mt-4">来自真实在售产品库，选中后同步更新点位与总价</view>
+        </view>
+        <view class="sheet-close" hover-class="btn-hover" bindtap="closeSwap"><image class="icon-sm" src="/assets/icons/x.svg" /></view>
+      </view>
+      <scroll-view scroll-y class="sheet-body swap-body">
+        <view wx:if="{{!swapCandidates.length}}" class="empty">
+          <text class="small">当前产品库暂无该品类其他在售型号。</text>
+        </view>
+        <view
+          wx:for="{{swapCandidates}}"
+          wx:key="id"
+          class="cand-item {{item.selected ? 'selected' : ''}}"
+          data-id="{{item.id}}"
+          bindtap="selectSwapProduct"
+        >
+          <view class="quote-thumb">
+            <image wx:if="{{item.imageAbs}}" class="quote-thumb-img" src="{{item.imageAbs}}" mode="aspectFill" />
+            <view wx:else class="dot" style="background:{{swapLine.color}}" />
+          </view>
+          <view class="grow">
+            <view class="title truncate">{{item.name}}</view>
+            <view class="small muted mt-4 truncate">{{item.brand ? item.brand + ' · ' : ''}}{{item.sku}}</view>
+          </view>
+          <text class="num shrink-0">{{item.priceDisplay}}</text>
+        </view>
+      </scroll-view>
+    </view>
+  </block>
+</view>

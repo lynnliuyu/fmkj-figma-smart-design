@@ -416,7 +416,7 @@ describe('小程序极简重构规范守卫（Issue #638）', () => {
     expect(appJson.window.backgroundColor).toBe('#f8f9fb')
     expect(appJson.tabBar.list).toEqual([
       { pagePath: 'pages/ai/index', text: 'AI 助手' },
-      { pagePath: 'pages/projects/index', text: '项目' },
+      { pagePath: 'pages/projects/index', text: '我的方案' },
       { pagePath: 'pages/mine/index', text: '我的' },
     ])
     const mainPages = new Set<string>(appJson.pages)
