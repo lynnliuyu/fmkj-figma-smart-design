@@ -120,15 +120,16 @@ const WORKSPACE_PROJECT_API_RE =
 
 /**
  * 判断请求是否允许访问工作台前端页面及工作台内部写/数据接口：
- * - 繁梦空间桌面客户端（`FanmengSpaceDesktop/<X.Y.Z>` 严格末尾标记）允许访问；
- * - 仅当显式环境变量 `EEVEE_ALLOW_WEB_WORKSPACE === '1'`（本地开发/测试开关）时放行网页端。
+ * - 自 Issue #790 起全面放开普通电脑与手机浏览器直进完整业主工作台；
+ * - 繁梦空间桌面客户端（`FanmengSpaceDesktop/<X.Y.Z>`）始终放行；
+ * - 仅当运维显式设置 `EEVEE_ALLOW_WEB_WORKSPACE === '0'` 时应急回退为仅桌面端访问。
  */
 export function canAccessWorkspace({
   userAgent,
   allowWebWorkspace,
 }: WorkspaceAccessInput): boolean {
-  if (allowWebWorkspace === '1') return true
-  return isDesktopClient(userAgent)
+  if (allowWebWorkspace === '0') return isDesktopClient(userAgent)
+  return true
 }
 
 /**

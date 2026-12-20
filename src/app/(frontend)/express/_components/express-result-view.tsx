@@ -17,8 +17,10 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
+  Wrench,
 } from 'lucide-react'
 
+import { ExpertReviewEntry } from '@/components/expert-review-dialog'
 import {
   Twin3dFramelessStage,
   useTwin3dFramelessState,
@@ -442,12 +444,48 @@ export function ExpressResultView({
       {/* 身份定制报价单 */}
       <ExpressQuotePanel quote={snapshot.quote} onOpenDesktopPro={setDesktopDialogAction} />
 
+      {/* Step 4 & Step 5 · 温和 ¥20 顾问把关 + 一键匹配安装调试服务商 (#790) */}
+      <ExpertReviewEntry
+        projectId={snapshot.projectId}
+        projectName={snapshot.projectName}
+        variant="banner"
+      />
+
+      <div
+        data-slot="express-match-partner-card"
+        className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6"
+      >
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-subtle text-foreground ring-1 ring-border/75">
+            <Wrench className="size-4" />
+          </span>
+          <div className="space-y-0.5">
+            <p className="text-sm font-semibold text-foreground">
+              需要按此方案帮你匹配靠谱安装调试服务商吗？
+            </p>
+            <p className="text-xs text-muted-foreground">
+              自动带入本项目点位与设备品类，支持设备自购或全托管代买，手机号与微信仅平台撮合可见防骚扰。
+            </p>
+          </div>
+        </div>
+        <Button
+          size="sm"
+          variant="primary"
+          href={`/projects/${encodeURIComponent(snapshot.projectId)}/install-order`}
+          endContent={<ArrowRight className="size-3.5" />}
+          label="按此方案匹配服务商"
+        />
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-muted-foreground">
         <Link href="/express" className="inline-flex items-center gap-1 hover:text-foreground">
-          ← 再新建一套极速方案
+          ← 返回 5 步规划台
         </Link>
-        <Link href="/download" className="inline-flex items-center gap-1 hover:text-foreground">
-          了解 Eevee 桌面专业版全部功能 →
+        <Link
+          href={`/projects/${snapshot.projectId}`}
+          className="inline-flex items-center gap-1 hover:text-foreground"
+        >
+          在网页工作台继续精调点位与报价 →
         </Link>
       </div>
 

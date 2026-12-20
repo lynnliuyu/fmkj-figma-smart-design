@@ -4,7 +4,6 @@ import { Heading } from '@astryxdesign/core/Heading'
 import { HStack, VStack } from '@astryxdesign/core/Stack'
 import { Text } from '@astryxdesign/core/Text'
 import {
-  ArrowDownToLine,
   ArrowUpRight,
   Box,
   ChevronDown,
@@ -25,11 +24,7 @@ import Link from 'next/link'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import { APP_NAME } from '@/lib/brand'
-import {
-  DESKTOP_DOWNLOADS_PATH,
-  pickDesktopAsset,
-  type DesktopReleaseManifest,
-} from '@/lib/desktop-release-shared'
+import { type DesktopReleaseManifest } from '@/lib/desktop-release-shared'
 
 import { TIMES, formatSolarHour, resolveSolarPeriod, type SolarTimePreset } from './solar-time'
 import { SolarTimePopover, STANDARD_SCENE_OPTIONS } from './solar-time-popover'
@@ -316,58 +311,6 @@ export function AmbientAudioButton({
   )
 }
 
-function DownloadLink({ releases }: { releases: DesktopReleaseManifest }) {
-  const platforms = [
-    { asset: pickDesktopAsset(releases.windows, 'x64'), target: 'windows', name: 'Windows' },
-    {
-      asset: pickDesktopAsset(releases.mac, 'arm64', true),
-      target: 'mac-arm64',
-      name: 'Mac · Apple',
-    },
-    { asset: pickDesktopAsset(releases.mac, 'x64', true), target: 'mac-x64', name: 'Mac · Intel' },
-  ].filter(({ asset }) => asset)
-  return (
-    <section id="desktop" aria-label="桌面客户端" className="gallery-download-group">
-      <Link href="/download" className="gallery-link" data-tone="accent">
-        <ArrowDownToLine aria-hidden className="size-3.5" strokeWidth={1.5} />
-        下载桌面端
-      </Link>
-      {platforms.length > 0 && (
-        <>
-          <button
-            type="button"
-            aria-label="选择安装包"
-            title="选择安装包"
-            className="gallery-link gallery-download-caret"
-            data-tone="accent"
-            onClick={() => {
-              const el = document.getElementById('gallery-installers') as
-                | (HTMLElement & { togglePopover?: () => void })
-                | null
-              el?.togglePopover?.()
-            }}
-          >
-            <ChevronDown aria-hidden className="size-3" strokeWidth={1.5} />
-          </button>
-          <nav
-            id="gallery-installers"
-            className="gallery-menu"
-            popover="auto"
-            aria-label="选择安装包"
-          >
-            {platforms.map(({ target, name }) => (
-              <a key={target} href={`${DESKTOP_DOWNLOADS_PATH}/latest/${target}`}>
-                <ArrowDownToLine aria-hidden size={16} strokeWidth={1.5} />
-                {name}
-              </a>
-            ))}
-          </nav>
-        </>
-      )}
-    </section>
-  )
-}
-
 export const WECHAT_CONTACT_QR_URL = '/brand/wechat-contact-qr.jpg'
 export const WECHAT_CONTACT_TITLE = '微信咨询 · 智能玩家-L宇'
 export const WECHAT_CONTACT_SUBTITLE = '扫码加微信 · 方案演示 / 定制合作 / 客户端体验'
@@ -481,7 +424,7 @@ export function GalleryHeader({
   wechatOpen = false,
   onWechatOpenChange,
   desktopAllowed,
-  desktopReleases,
+  desktopReleases: _desktopReleases,
   children,
 }: {
   demo: HomeDemoId
@@ -535,7 +478,10 @@ export function GalleryHeader({
             进入工作台
           </Link>
         ) : (
-          <DownloadLink releases={desktopReleases} />
+          <Link href="/express" className="gallery-link" data-tone="accent">
+            免费画点位图
+            <ArrowUpRight aria-hidden className="size-3.5" strokeWidth={1.5} />
+          </Link>
         )}
       </HStack>
     </header>

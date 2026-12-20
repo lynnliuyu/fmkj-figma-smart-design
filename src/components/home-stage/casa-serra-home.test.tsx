@@ -45,14 +45,14 @@ describe('首页画廊', () => {
     expect(html).not.toMatch(
       /gallery-console|gallery-hint|gallery-touch-hint|参考预算|¥|29,?535|50,?203|proposal-drawer|进入工作台/,
     )
-    expect(html).not.toMatch(
+    expect(html.replace('免费画点位图', '')).not.toMatch(
       /点位|全景沙盘|黄金角|主卧氛围|厨卫特写|透视墙|地暖|Wi-Fi|资产展台|车位快充|home-device-chain|hero-scroll-track|fm-liquid-glass|<filter/,
     )
 
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
     fx.expectTexts(
       header,
-      '时间|天气|点击切换天气|背景|自动播放|报价 / 方案|微信|下载桌面端|data-picker="time"',
+      '时间|天气|点击切换天气|背景|自动播放|报价 / 方案|微信|免费画点位图|data-picker="time"',
       'wechat-contact-popover',
     )
     expect(header).not.toMatch(
@@ -69,11 +69,11 @@ describe('首页画廊', () => {
     )
   })
 
-  it('无 WebGL 仍可查看方案和前往下载页', () => {
+  it('无 WebGL 仍可查看方案和前往 5 步免费规划台', () => {
     renderHome()
     dom.expectAbsent('iframe|a[href="/projects"]')
     expect(dom.el.textContent).toContain('开启硬件加速')
-    expect(dom.q('#desktop a')?.getAttribute('href')).toBe('/download')
+    expect(dom.q('header a[href="/express"]')?.textContent).toContain('免费画点位图')
     dom.click('[aria-haspopup="dialog"]')
     expect(dom.q('dialog')?.textContent).toContain('¥29,535')
     expect(dom.slot('proposal-wechat-strip')?.textContent).toContain('扫码加微信获取完整方案')
@@ -117,15 +117,9 @@ describe('首页画廊', () => {
     expect([dom.slot('proposal-drawer'), Boolean(popover())]).toEqual([null, true])
   })
 
-  it('有安装包时保留 /download 和原生直链，桌面客户端可进工作台', () => {
+  it('顶栏主按钮在网页端引导「免费画点位图」，桌面客户端可直进工作台 (#790)', () => {
     renderHome(false, RELEASED_MANIFEST)
-    const desktop = dom.q('#desktop')!
-    expect(desktop.querySelector('a[href="/download"]')).not.toBeNull()
-    for (const target of ['windows', 'mac-arm64', 'mac-x64']) {
-      const link = desktop.querySelector(`a[href="/downloads/desktop/latest/${target}"]`)
-      expect(link).not.toBeNull()
-      expect(link?.hasAttribute('data-next-link')).toBe(false)
-    }
+    expect(dom.q('header a[href="/express"]')?.textContent).toContain('免费画点位图')
     renderHome(true, RELEASED_MANIFEST)
     expect(dom.q('a[href="/projects"]')?.textContent).toBe('进入工作台')
   })

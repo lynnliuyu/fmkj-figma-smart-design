@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  buildModularPlanPoints,
+  buildPlanSvg,
+  buildQuoteCsv,
+  computeModularQuote,
+  DEFAULT_PLANNER_MODULES,
+  plannerCategoriesForInstallOrder,
+  plannerModulesToExpressSubsystems,
+  SAMPLE_FLOORPLAN_ROOMS,
+  type PlannerCatalogItem,
+} from './owner-planner'
+
+const TEST_CATALOG: PlannerCatalogItem[] = [
+  {
+    id: 'cat-spot-basic',
+    name: '基础防眩射灯 A',
+    sku: 'SP-A',
+    deviceType: 'spotlight',
+    priceYuan: 100,
+    unit: '盏',
+    brand: '米家',
+    hasJdLink: true,
+  },
+  {
+    id: 'cat-spot-pro',
+    name: '高端无频闪射灯 Pro',
+    sku: 'SP-PRO',
+    deviceType: 'spotlight',
+    priceYuan: 250,
+    unit: '盏',
+    brand: 'Aqara',
+    hasTaobaoUrl: true,
+    hasTaobaoTpwd: true,
+  },
+  {
+    id: 'cat-cam-1',
+    name: '云台摄像头 2.5K',
+    sku: 'CAM-1',
+    deviceType: 'camera',
+    priceYuan: 300,
+    unit: '台',
+    brand: '米家',
+    hasJdLink: true,
+  },
+]
+
+describe('owner-planner 共享纯函数模块化引擎 (#790)', () => {
+  it('切换 无主灯 ↔ 有主灯、开关安防监控 / 全屋 Wi-Fi 会确定性重算点位与报价总价', () => {
+    const noMainPts = buildModularPlanPoints(SAMPLE_FLOORPLAN_ROOMS, DEFAULT_PLANNER_MODULES)
+    const noMainQuote = computeModularQuote(noMainPts, TEST_CATALOG, {}, DEFAULT_PLANNER_MODULES)
+
+    const mainLightModules = { ...DEFAULT_PLANNER_MODULES, lightingMode: 'main_light' as const }
+    const mainPts = buildModularPlanPoints(SAMPLE_FLOORPLAN_ROOMS, mainLightModules)
+    const mainQuote = computeModularQuote(mainPts, TEST_CATALOG, {}, mainLightModules)
+
+    expect(noMainPts.some((p) => p.deviceType === 'track-light')).toBe(true)
+    expect(noMainPts.some((p) => p.deviceType === 'light-strip')).toBe(true)
+    expect(mainPts.some((p) => p.deviceType === 'ceiling-light')).toBe(true)
+    expect(mainPts.some((p) => p.deviceType === 'track-light')).toBe(false)
+    expect(noMainQuote.totalPriceYuan).not.toBe(mainQuote.totalPriceYuan)
+
+    // 关闭监控与全屋 Wi-Fi
+    const minimalModules = {
+      ...DEFAULT_PLANNER_MODULES,
+      securityCamera: false,
+      wholeHomeWifi: false,
+    }
+    const minPts = buildModularPlanPoints(SAMPLE_FLOORPLAN_ROOMS, minimalModules)
+    const minQuote = computeModularQuote(minPts, TEST_CATALOG, {}, minimalModules)
+
+    expect(minPts.some((p) => p.moduleKey === 'camera')).toBe(false)
+    expect(minPts.some((p) => p.moduleKey === 'wifi')).toBe(false)
+    expect(minQuote.totalPoints).toBeLessThan(noMainQuote.totalPoints)
+    expect(minQuote.totalPriceYuan).toBeLessThan(noMainQuote.totalPriceYuan)
+  })
+
+  it('行内「更换商品」立即更新单价、小计、总价及购买按钮布尔标记', () => {
+    const pts = buildModularPlanPoints(SAMPLE_FLOORPLAN_ROOMS, DEFAULT_PLANNER_MODULES)
+    const before = computeModularQuote(pts, TEST_CATALOG, {}, DEFAULT_PLANNER_MODULES)
+    const after = computeModularQuote(
+      pts,
+      TEST_CATALOG,
+      { spotlight: 'cat-spot-pro' },
+      DEFAULT_PLANNER_MODULES,
+    )
+
+    const spotBefore = before.lines.find((l) => l.deviceType === 'spotlight')!
+    const spotAfter = after.lines.find((l) => l.deviceType === 'spotlight')!
+    expect(spotBefore.productId).toBe('cat-spot-basic')
+    expect(spotBefore.unitPriceYuan).toBe(100)
+    expect(spotBefore.hasJdLink).toBe(true)
+
+    expect(spotAfter.productId).toBe('cat-spot-pro')
+    expect(spotAfter.unitPriceYuan).toBe(250)
+    expect(spotAfter.hasTaobaoUrl).toBe(true)
+    expect(spotAfter.hasTaobaoTpwd).toBe(true)
+    expect(after.totalPriceYuan - before.totalPriceYuan).toBe(spotBefore.quantity * 150)
+  })
+
+  it('生成可下载 CSV 报价单与 SVG 2D 点位图，并正确映射 #787 安装品类', () => {
+    const pts = buildModularPlanPoints(SAMPLE_FLOORPLAN_ROOMS, DEFAULT_PLANNER_MODULES)
+    const quote = computeModularQuote(pts, TEST_CATALOG, {}, DEFAULT_PLANNER_MODULES)
+    const csv = buildQuoteCsv(quote, '观云府方案')
+    expect(csv.startsWith('\uFEFF')).toBe(true)
+    expect(csv).toContain('观云府方案')
+    expect(csv).toContain('合计')
+    expect(csv).toContain(String(quote.totalPriceYuan))
+
+    const svg = buildPlanSvg(SAMPLE_FLOORPLAN_ROOMS, pts, '观云府方案')
+    expect(svg).toContain('<svg')
+    expect(svg).toContain('客厅')
+    expect(svg).toContain(`共 ${pts.length} 个点位`)
+
+    const cats = plannerCategoriesForInstallOrder(DEFAULT_PLANNER_MODULES)
+    expect(cats).toContain('cameras')
+    expect(cats).toContain('light_strips')
+    expect(cats).toContain('curtain_tracks')
+    expect(cats).toContain('locks')
+
+    const subsNoCam = plannerModulesToExpressSubsystems({
+      ...DEFAULT_PLANNER_MODULES,
+      securityCamera: false,
+      sensors: false,
+      wholeHomeWifi: false,
+    })
+    expect(subsNoCam).not.toContain('sensor')
+    expect(subsNoCam).not.toContain('wifi')
+  })
+})

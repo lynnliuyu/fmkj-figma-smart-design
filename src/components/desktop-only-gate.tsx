@@ -15,12 +15,10 @@ export type DesktopOnlyGateVariant = 'workspace' | 'login'
  */
 export function DesktopOnlyGate({ variant = 'workspace' }: { variant?: DesktopOnlyGateVariant }) {
   const isLogin = variant === 'login'
-  const heading = isLogin
-    ? '工作台仅支持桌面客户端，请下载客户端后登录'
-    : `${APP_NAME}工作台已全面升级为桌面客户端专属体验`
+  const heading = isLogin ? '当前环境暂未开启网页登录' : `${APP_NAME}工作台当前为桌面客户端访问模式`
   const subtitle = isLogin
-    ? '账号登录、项目点位图编辑、报价与交付文档导出均已收口至桌面客户端。下载安装后，一次登录即可长期使用。'
-    : '为提供更稳定的 CAD/图纸缩放渲染、3D 智控空间硬件模拟与本地导出体验，网页端工作台已停用，现仅对桌面客户端开放。'
+    ? '您可以直接使用桌面客户端登录，或通过网页端 5 步规划台先免费体验 2D 点位图与实时报价。'
+    : '当前部署开关限制了网页工作台入口，您仍可通过桌面客户端打开完整工作台，或先在网页端查看分享方案。'
 
   return (
     <div
@@ -91,9 +89,9 @@ export function DesktopOnlyGate({ variant = 'workspace' }: { variant?: DesktopOn
               <div className="space-y-1">
                 <p className="text-sm font-medium text-foreground">我是业主查看分享方案</p>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  业主无需下载安装任何客户端：直接打开设计师发送给您的专属{' '}
+                  无需下载安装任何客户端：直接打开专属{' '}
                   <span className="font-mono text-foreground">/share/...</span> 分享链接，
-                  即可在手机或电脑浏览器中查看点位图、3D 智控空间漫游、方案报价与电子确认。
+                  即可在手机或电脑浏览器中查看 2D 点位图、3D 智控空间漫游、实时报价与确认清单。
                 </p>
                 <div className="pt-1">
                   <Link

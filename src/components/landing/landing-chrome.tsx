@@ -93,12 +93,14 @@ export function LandingFooter({
       links: NAV.map((item) => ({ label: item.label, href: item.href })),
     },
     {
-      title: '工作台入口',
+      title: '业主与服务商入口',
       links: [
-        { label: '创建我的项目', href: '/express' },
+        { label: '5 步免费规划', href: '/express' },
         { label: '产品目录', href: '/catalog' },
-        { label: '桌面客户端下载', href: '/download' },
-        { label: '桌面端账号登录', href: '/login' },
+        { label: '安装接单大厅', href: '/install-hall' },
+        { label: '合作服务商入驻', href: '/partners' },
+        { label: '业主账号登录', href: '/login' },
+        { label: '下载桌面客户端', href: '/download' },
       ],
     },
   ]

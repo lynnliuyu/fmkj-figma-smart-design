@@ -212,8 +212,8 @@ export function ExpressQuotePanel({
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 bg-muted/25 px-5 py-4 sm:px-6">
         <p className="text-xs text-muted-foreground">
           {isOwner
-            ? '以上单价仅供参考。如需微调开关点位、更换型号或导出正式提案 PDF，请前往专业版桌面端。'
-            : '单价列已按集成商工作规范留空。请在 Eevee 专业版桌面端中核价、调毛利并导出正式报价单与施工合同。'}
+            ? '以上单价仅供参考。如需微调开关点位、更换型号或导出正式提案 PDF，可直接在网页工作台打开继续编辑。'
+            : '单价列已按集成商工作规范留空。可在工作台中核价、调毛利并导出正式报价单与施工合同。'}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button
