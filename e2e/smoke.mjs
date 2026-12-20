@@ -1317,10 +1317,11 @@ async function main() {
           }
           if (
             !state.gotoStandardizeLabel.includes('去点位图完成规范复刻') ||
-            !state.gotoStandardizeLabel.includes('2 积分')
+            (!state.gotoStandardizeLabel.includes('首单免费 · 0 积分') &&
+              !state.gotoStandardizeLabel.includes('2 积分'))
           ) {
             problems.push(
-              `未规范复刻门禁缺少「去点位图完成规范复刻（2 积分）」引导：${state.gotoStandardizeLabel}`,
+              `未规范复刻门禁缺少「去点位图完成规范复刻（首单免费 · 0 积分 / 2 积分）」引导：${state.gotoStandardizeLabel}`,
             )
           }
         } else if (!state.generateLabel.includes('30 积分')) {
