@@ -619,7 +619,7 @@ export function OwnerPlannerClient({
           onSelectLayer={setActiveLayer}
           selectedPoint={selectedPoint}
           onSelectPoint={setSelectedPoint}
-          previewUrl={previewUrl}
+          previewUrl={null}
           twin3dCost={twin3dCost}
           onGenerate3d={() => void handleRunCloudAi(true)}
         />
@@ -635,18 +635,30 @@ export function OwnerPlannerClient({
                 <h2 className="text-sm font-semibold text-foreground">实时设备报价明细</h2>
                 <Badge variant="neutral" label={quote.lightingLabel} />
                 <Badge variant="neutral" label={quote.ecosystemLabel} />
+                <Badge
+                  variant={isLoggedIn ? 'info' : 'neutral'}
+                  label={
+                    isLoggedIn
+                      ? '规则试算 · 上传户型图后自动落库'
+                      : '未登录实时查价试算 · 登录后自动保存至我的项目'
+                  }
+                />
               </div>
               <p className="text-xs text-muted-foreground tabular-nums">
-                {quote.lines.length} 类设备 · 共 {quote.totalDevices} 件 · 点「更换商品」即改即算
+                {quote.lines.length} 类设备 · 共 {quote.totalDevices} 件
+                {quote.pendingLineCount > 0 ? ` · 含 ${quote.pendingLineCount} 项待选型` : ''}
+                {' · '}点「更换商品」即改即算
               </p>
             </div>
             <div className="text-left sm:text-right">
-              <p className="text-[11px] text-muted-foreground">参考设备合计</p>
+              <p className="text-[11px] text-muted-foreground">
+                {quote.pendingLineCount > 0 ? '已匹配商品合计（待选型不计入）' : '参考设备合计'}
+              </p>
               <p
                 data-slot="planner-quote-total"
                 className="text-2xl font-semibold tracking-tight text-foreground tabular-nums"
               >
-                {formatYuan(quote.totalPriceYuan)}
+                {quote.totalPriceYuan > 0 ? formatYuan(quote.totalPriceYuan) : '待选型'}
               </p>
             </div>
           </div>
@@ -675,8 +687,10 @@ export function OwnerPlannerClient({
                       </span>
                     </div>
                     <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                      {line.deviceLabel} · {line.roomSummary} · {line.quantity} {line.unit} ×{' '}
-                      {formatYuan(line.unitPriceYuan)}
+                      {line.deviceLabel} · {line.roomSummary} · {line.quantity} {line.unit}
+                      {line.unitPriceYuan !== null
+                        ? ` × ${formatYuan(line.unitPriceYuan)}`
+                        : ' · 暂未定价'}
                     </p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <button
@@ -686,25 +700,31 @@ export function OwnerPlannerClient({
                         className="inline-flex items-center gap-1 rounded-md bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground ring-1 ring-border/70 transition-colors hover:bg-muted"
                       >
                         <ArrowUpDown className="size-3" />
-                        <span>更换商品</span>
+                        <span>{line.pricePending ? '选择在售商品' : '更换商品'}</span>
                       </button>
-                      <ProductBuyLinks
-                        productId={line.productId}
-                        productName={line.productName}
-                        hasJd={line.hasJdLink}
-                        hasTaobaoUrl={line.hasTaobaoUrl}
-                        hasTaobaoTpwd={line.hasTaobaoTpwd}
-                        size="xs"
-                        printHidden
-                      />
+                      {line.productId ? (
+                        <ProductBuyLinks
+                          productId={line.productId}
+                          productName={line.productName}
+                          hasJd={line.hasJdLink}
+                          hasTaobaoUrl={line.hasTaobaoUrl}
+                          hasTaobaoTpwd={line.hasTaobaoTpwd}
+                          size="xs"
+                          printHidden
+                        />
+                      ) : null}
                     </div>
                   </div>
                 </div>
                 <div className="shrink-0 text-right">
-                  <p className="text-sm font-semibold text-foreground tabular-nums">
-                    {formatYuan(line.subtotalYuan)}
-                  </p>
-                  <p className="font-mono text-[10px] text-muted-foreground">{line.sku}</p>
+                  {line.subtotalYuan !== null ? (
+                    <p className="text-sm font-semibold text-foreground tabular-nums">
+                      {formatYuan(line.subtotalYuan)}
+                    </p>
+                  ) : (
+                    <Badge variant="warning" label="待选型" />
+                  )}
+                  <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">{line.sku}</p>
                 </div>
               </li>
             ))}

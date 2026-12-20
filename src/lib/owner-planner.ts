@@ -1,9 +1,9 @@
 /**
  * 业主 5 步一站式全屋智能规划共享纯函数引擎（Issue #790）：
  * - 零 React / DOM / Node / Payload 依赖，网页端与后续 Stage 2 微信小程序可直接 100% 同口径共用；
+ * - 严禁任何假商品、假型号或假价格：仅匹配真实 `Products` 在售库数据；未匹配点位如实标注 `pricePending: true`（「待选型」）；
  * - 切换「无主灯 ↔ 有主灯」、开关「安防监控」「全屋 Wi-Fi」「电动窗帘」「智能门锁」「传感安防」时，
- *   确定性重算 2D 点位列表、分层数量、分品类明细报价与总价；
- * - 支持行内任意设备「更换同品类商品」覆盖并即时刷新单价、小计与总价。
+ *   确定性重算 2D 点位列表、分层数量、分品类明细报价与总价。
  */
 
 export type LightingMode = 'no_main_light' | 'main_light'
@@ -101,7 +101,7 @@ export type PlannerRoom = {
 
 export const SAMPLE_PLAN_SIZE = { width: 1000, height: 680, areaSqm: 118 } as const
 
-/** 内置示例户型（118㎡ 三居两厅），方便未准备图纸的业主一键零门槛体验 5 步全流程。 */
+/** 仅用于未上传图纸时的「空态规则预览布局」（不含任何虚构报价或假商品）。 */
 export const SAMPLE_FLOORPLAN_ROOMS: readonly PlannerRoom[] = [
   { id: 'r-entry', name: '玄关', roomType: 'entry', x: 60, y: 60, width: 170, height: 150 },
   { id: 'r-living', name: '客厅', roomType: 'living', x: 240, y: 60, width: 390, height: 300 },
@@ -148,17 +148,18 @@ export type PlannerQuoteLine = {
   roomSummary: string
   quantity: number
   unit: string
-  productId: string
+  /** 仅当真实匹配到在售 Products 记录时有值；未匹配为 null（严禁虚构 ID/型号/价格） */
+  productId: string | null
   productName: string
   sku: string
   brand: string | null
-  unitPriceYuan: number
-  subtotalYuan: number
+  unitPriceYuan: number | null
+  subtotalYuan: number | null
+  pricePending: boolean
   imageUrl: string | null
   hasJdLink: boolean
   hasTaobaoUrl: boolean
   hasTaobaoTpwd: boolean
-  /** 是否存在真实库商品可点击「更换商品」挑选替代型号 */
   candidateCount: number
 }
 
@@ -166,7 +167,10 @@ export type PlannerQuoteSummary = {
   lines: PlannerQuoteLine[]
   totalPoints: number
   totalDevices: number
+  /** 仅统计真实已定价在售商品的小计之和 */
   totalPriceYuan: number
+  /** 尚未匹配到真实在售商品（或未定价）的品类行数 */
+  pendingLineCount: number
   countsByModule: Record<PlannerModuleKey, number>
   lightingLabel: string
   ecosystemLabel: string
@@ -181,181 +185,90 @@ const DEVICE_LABELS: Record<string, string> = {
   'switch-3': '三键智能开关',
   'switch-2': '双键智能开关',
   camera: '智能安防摄像头',
-  'ap-panel': '全屋 Wi-Fi 6 AP 面板',
-  'mesh-router': '全屋主路由网关',
-  'curtain-motor': '静音电动窗帘套装',
+  'ap-node': '全屋 Wi-Fi 6 AP 节点',
+  'ac-router': '全屋主路由控制器',
+  'curtain-track': '静音电动窗帘电轨',
   'smart-lock': '全自动智能门锁',
-  'presence-sensor': '毫米波人体存在传感器',
+  'motion-sensor': '人体存在传感器',
   'water-sensor': '水浸报警传感器',
   'smoke-sensor': '烟雾报警器',
   gateway: '多模中枢网关',
 }
 
-/** 内置参考兜底 SKU（仅在当前品类暂无已定价库商品时参与估算显示，绝不伪造电商链接）。 */
-const FALLBACK_CATALOG_BY_TYPE: Record<string, PlannerCatalogItem> = {
-  spotlight: {
-    id: 'ref-spotlight',
-    name: '智能防眩射灯 7W（色温可调）',
-    sku: 'REF-SPOT-7W',
-    deviceType: 'spotlight',
-    priceYuan: 129,
-    unit: '盏',
-    brand: '参考选型',
-  },
-  downlight: {
-    id: 'ref-downlight',
-    name: '智能柔光筒灯 9W（色温可调）',
-    sku: 'REF-DOWN-9W',
-    deviceType: 'downlight',
-    priceYuan: 99,
-    unit: '盏',
-    brand: '参考选型',
-  },
-  'track-light': {
-    id: 'ref-track-light',
-    name: '磁吸轨道灯套装（含 2m 轨道）',
-    sku: 'REF-TRACK-2M',
-    deviceType: 'track-light',
-    priceYuan: 699,
-    unit: '套',
-    brand: '参考选型',
-  },
-  'light-strip': {
-    id: 'ref-light-strip',
-    name: 'COB 无频闪线性灯带（5m 含驱动）',
-    sku: 'REF-STRIP-5M',
-    deviceType: 'light-strip',
-    priceYuan: 269,
-    unit: '条',
-    brand: '参考选型',
-  },
-  'ceiling-light': {
-    id: 'ref-ceiling-light',
-    name: '智能全光谱吸顶主灯（调光调色）',
-    sku: 'REF-CEIL-48W',
-    deviceType: 'ceiling-light',
-    priceYuan: 599,
-    unit: '盏',
-    brand: '参考选型',
-  },
-  'switch-3': {
-    id: 'ref-switch-3',
-    name: '零火版三键智能开关面板',
-    sku: 'REF-SW3',
-    deviceType: 'switch-3',
-    priceYuan: 169,
-    unit: '个',
-    brand: '参考选型',
-  },
-  'switch-2': {
-    id: 'ref-switch-2',
-    name: '零火版双键智能开关面板',
-    sku: 'REF-SW2',
-    deviceType: 'switch-2',
-    priceYuan: 149,
-    unit: '个',
-    brand: '参考选型',
-  },
-  camera: {
-    id: 'ref-camera',
-    name: '2.5K 云台安防摄像头',
-    sku: 'REF-CAM-25K',
-    deviceType: 'camera',
-    priceYuan: 249,
-    unit: '台',
-    brand: '参考选型',
-  },
-  'ap-panel': {
-    id: 'ref-ap-panel',
-    name: 'Wi-Fi 6 PoE 入墙 AP 面板',
-    sku: 'REF-AP-WIFI6',
-    deviceType: 'ap-panel',
-    priceYuan: 459,
-    unit: '台',
-    brand: '参考选型',
-  },
-  'mesh-router': {
-    id: 'ref-mesh-router',
-    name: 'AC+PoE 一体主路由控制器',
-    sku: 'REF-AC-POE',
-    deviceType: 'mesh-router',
-    priceYuan: 799,
-    unit: '台',
-    brand: '参考选型',
-  },
-  'curtain-motor': {
-    id: 'ref-curtain-motor',
-    name: '静音智能窗帘电机（含 3m 轨道）',
-    sku: 'REF-CURTAIN-3M',
-    deviceType: 'curtain-motor',
-    priceYuan: 699,
-    unit: '套',
-    brand: '参考选型',
-  },
-  'smart-lock': {
-    id: 'ref-smart-lock',
-    name: '3D 人脸识别全自动智能门锁',
-    sku: 'REF-LOCK-PRO',
-    deviceType: 'smart-lock',
-    priceYuan: 1599,
-    unit: '把',
-    brand: '参考选型',
-  },
-  'presence-sensor': {
-    id: 'ref-presence-sensor',
-    name: '毫米波人体存在传感器',
-    sku: 'REF-PIR-MMW',
-    deviceType: 'presence-sensor',
-    priceYuan: 189,
-    unit: '个',
-    brand: '参考选型',
-  },
-  'water-sensor': {
-    id: 'ref-water-sensor',
-    name: '厨房/卫生间水浸传感器',
-    sku: 'REF-WATER',
-    deviceType: 'water-sensor',
-    priceYuan: 79,
-    unit: '个',
-    brand: '参考选型',
-  },
-  'smoke-sensor': {
-    id: 'ref-smoke-sensor',
-    name: '厨房联网烟雾报警器',
-    sku: 'REF-SMOKE',
-    deviceType: 'smoke-sensor',
-    priceYuan: 119,
-    unit: '个',
-    brand: '参考选型',
-  },
-  gateway: {
-    id: 'ref-gateway',
-    name: '有线多模智能中枢网关',
-    sku: 'REF-GW-HUB',
-    deviceType: 'gateway',
-    priceYuan: 299,
-    unit: '台',
-    brand: '参考选型',
-  },
+const deviceTypeToCategoryAliases: Record<string, string[]> = {
+  spotlight: ['spotlight'],
+  downlight: ['downlight'],
+  'track-light': ['track-light'],
+  'light-strip': ['light-strip'],
+  'ceiling-light': ['ceiling-light'],
+  'switch-3': ['switch-3', 'switch-2', 'switch-4'],
+  'switch-2': ['switch-2', 'switch-3', 'switch-1'],
+  camera: ['camera'],
+  'ap-node': ['ap-node', 'ceiling-ap'],
+  'ceiling-ap': ['ceiling-ap', 'ap-node'],
+  'network-panel': ['network-panel'],
+  'ac-router': ['ac-router'],
+  'curtain-track': ['curtain-track'],
+  'smart-lock': ['smart-lock'],
+  'motion-sensor': ['motion-sensor'],
+  'water-sensor': ['water-sensor'],
+  'smoke-sensor': ['smoke-sensor'],
+  gateway: ['gateway', 'touch-panel'],
 }
 
-const deviceTypeToCategoryAliases: Record<string, string[]> = {
-  spotlight: ['spotlight', 'downlight'],
-  downlight: ['downlight', 'spotlight'],
-  'track-light': ['track-light', 'magnetic-track'],
-  'light-strip': ['light-strip', 'strip', 'led-strip'],
-  'ceiling-light': ['ceiling-light', 'main-light'],
-  'switch-3': ['switch-3', 'switch-2', 'switch-1', 'switch'],
-  'switch-2': ['switch-2', 'switch-3', 'switch-1', 'switch'],
-  camera: ['camera', 'ipc', 'doorbell'],
-  'ap-panel': ['ap-panel', 'ap-node', 'wifi-ap'],
-  'mesh-router': ['mesh-router', 'router', 'ac-poe'],
-  'curtain-motor': ['curtain-motor', 'curtain', 'blind'],
-  'smart-lock': ['smart-lock', 'lock'],
-  'presence-sensor': ['presence-sensor', 'motion-sensor', 'pir'],
-  'water-sensor': ['water-sensor', 'leak'],
-  'smoke-sensor': ['smoke-sensor', 'smoke', 'gas'],
-  gateway: ['gateway', 'hub'],
+/** 严格校验来自请求体或数据库的 `PlannerModules` 对象。 */
+export function validatePlannerModulesInput(raw: unknown): PlannerModules | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  const lightingMode: LightingMode | null =
+    r.lightingMode === 'no_main_light' || r.lightingMode === 'main_light' ? r.lightingMode : null
+  const ecosystem: PlannerEcosystem | null =
+    r.ecosystem === 'mijia' ||
+    r.ecosystem === 'aqara' ||
+    r.ecosystem === 'apple' ||
+    r.ecosystem === 'harmony'
+      ? r.ecosystem
+      : null
+  if (!lightingMode || !ecosystem) return null
+  return {
+    lightingMode,
+    securityCamera: Boolean(r.securityCamera),
+    wholeHomeWifi: Boolean(r.wholeHomeWifi),
+    electricCurtain: Boolean(r.electricCurtain),
+    smartLock: Boolean(r.smartLock),
+    sensors: Boolean(r.sensors),
+    ecosystem,
+  }
+}
+
+/** 根据房间名推断房间语义类型，供真实项目户型区域复用。 */
+export function inferPlannerRoomType(
+  name: string,
+  areaType?: string | null,
+): PlannerRoom['roomType'] {
+  const hint = `${areaType ?? ''} ${name}`.toLowerCase()
+  if (/entry|玄关|门厅|入户/.test(hint)) return 'entry'
+  if (/living|客厅|起居/.test(hint)) return 'living'
+  if (/dining|餐厅|饭厅/.test(hint)) return 'dining'
+  if (/kitchen|厨房/.test(hint)) return 'kitchen'
+  if (/bath|卫|浴|厕/.test(hint)) return 'bath'
+  if (/study|书房|办公/.test(hint)) return 'study'
+  if (/master|主卧/.test(hint)) return 'master'
+  return 'bedroom'
+}
+
+/** 生成可读的模块化需求摘要（写回 `projects.needSummary`）。 */
+export function plannerModulesToSummary(modules: PlannerModules): string {
+  const lighting = modules.lightingMode === 'no_main_light' ? '无主灯方案' : '有主灯方案'
+  const eco =
+    PLANNER_ECOSYSTEM_OPTIONS.find((o) => o.key === modules.ecosystem)?.platformName ?? '米家'
+  const mods: string[] = []
+  if (modules.securityCamera) mods.push('安防监控')
+  if (modules.wholeHomeWifi) mods.push('全屋 Wi-Fi')
+  if (modules.electricCurtain) mods.push('电动窗帘')
+  if (modules.smartLock) mods.push('智能门锁')
+  if (modules.sensors) mods.push('传感安防')
+  return `规划配置：${lighting} · 生态：${eco}\n启用模块：${mods.length ? mods.join('、') : '仅基础照明与开关'}`
 }
 
 /** 按房间布局与模块化开关确定性生成 2D 智能点位列表。 */
@@ -414,11 +327,11 @@ export function buildModularPlanPoints(
         add(room, 'light-strip', 'lighting', 0.5, 0.8, 'L')
         add(room, 'switch-2', 'switch', 0.18, 0.22, 'K')
       } else if (room.roomType === 'entry') {
-        add(room, 'downlight', 'lighting', 0.5, 0.45, 'L')
-        add(room, 'switch-2', 'switch', 0.82, 0.72, 'K')
+        add(room, 'downlight', 'lighting', 0.56, 0.5, 'L')
+        add(room, 'switch-2', 'switch', 0.84, 0.8, 'K')
       } else {
         add(room, 'downlight', 'lighting', 0.5, 0.45, 'L')
-        add(room, 'switch-2', 'switch', 0.16, 0.5, 'K')
+        add(room, 'switch-2', 'switch', 0.16, 0.52, 'K')
       }
     } else {
       if (room.roomType === 'living' || room.roomType === 'master' || room.roomType === 'bedroom') {
@@ -429,22 +342,22 @@ export function buildModularPlanPoints(
         add(room, 'switch-2', 'switch', 0.16, 0.35, 'K')
       } else {
         add(room, 'downlight', 'lighting', 0.5, 0.45, 'M')
-        add(room, 'switch-2', 'switch', 0.2, 0.65, 'K')
+        add(room, 'switch-2', 'switch', 0.18, 0.68, 'K')
       }
     }
 
     // 2. 安防监控（开/关）
     if (modules.securityCamera && (room.roomType === 'entry' || room.roomType === 'living')) {
-      add(room, 'camera', 'camera', room.roomType === 'entry' ? 0.32 : 0.86, 0.18, 'V')
+      add(room, 'camera', 'camera', room.roomType === 'entry' ? 0.55 : 0.86, 0.22, 'V')
     }
 
     // 3. 全屋 Wi-Fi（开/关）
     if (modules.wholeHomeWifi) {
       if (room.roomType === 'living') {
-        add(room, 'mesh-router', 'wifi', 0.14, 0.22, 'N')
-        add(room, 'ap-panel', 'wifi', 0.86, 0.74, 'N')
+        add(room, 'ac-router', 'wifi', 0.14, 0.22, 'N')
+        add(room, 'ap-node', 'wifi', 0.86, 0.74, 'N')
       } else if (room.roomType === 'master' || room.roomType === 'study') {
-        add(room, 'ap-panel', 'wifi', 0.78, 0.72, 'N')
+        add(room, 'ap-node', 'wifi', 0.78, 0.72, 'N')
       }
     }
 
@@ -453,18 +366,20 @@ export function buildModularPlanPoints(
       modules.electricCurtain &&
       (room.roomType === 'living' || room.roomType === 'master' || room.roomType === 'bedroom')
     ) {
-      add(room, 'curtain-motor', 'curtain', 0.5, 0.12, 'C')
+      add(room, 'curtain-track', 'curtain', 0.5, 0.12, 'C')
     }
 
     // 5. 智能门锁（开/关）
     if (modules.smartLock && room.roomType === 'entry') {
-      add(room, 'smart-lock', 'lock', 0.14, 0.5, 'D')
+      add(room, 'smart-lock', 'lock', 0.18, 0.72, 'D')
     }
 
     // 6. 传感安防（开/关）
     if (modules.sensors) {
-      if (room.roomType === 'entry' || room.roomType === 'bath') {
-        add(room, 'presence-sensor', 'sensor', 0.68, 0.28, 'S')
+      if (room.roomType === 'entry') {
+        add(room, 'motion-sensor', 'sensor', 0.82, 0.38, 'S')
+      } else if (room.roomType === 'bath') {
+        add(room, 'motion-sensor', 'sensor', 0.76, 0.28, 'S')
       }
       if (room.roomType === 'kitchen') {
         add(room, 'smoke-sensor', 'sensor', 0.35, 0.35, 'S')
@@ -475,7 +390,7 @@ export function buildModularPlanPoints(
       }
     }
 
-    // 7. 中枢网关（默认玄关或客厅核心必备 1 台）
+    // 7. 中枢网关（客厅核心必备 1 台）
     if (room.roomType === 'living') {
       add(room, 'gateway', 'gateway', 0.28, 0.78, 'G')
     }
@@ -484,7 +399,7 @@ export function buildModularPlanPoints(
   return points
 }
 
-/** 找出某个设备类型在真实商品库中的候选列表（用于行内「更换商品」抽屉）。 */
+/** 找出某个设备类型在真实商品库中的候选列表（严格同品类，零假商品）。 */
 export function getCatalogCandidates(
   deviceType: string,
   catalog: readonly PlannerCatalogItem[],
@@ -506,7 +421,6 @@ export function getCatalogCandidates(
           ? /apple|homekit|aqara/i
           : /华为|鸿蒙|hilink/i
 
-  // 生态匹配商品排在前面，但不剔除通用设备
   return [...matches].sort((a, b) => {
     const am = ecoKeyword.test(`${a.brand ?? ''} ${a.name}`) ? 1 : 0
     const bm = ecoKeyword.test(`${b.brand ?? ''} ${b.name}`) ? 1 : 0
@@ -515,7 +429,10 @@ export function getCatalogCandidates(
   })
 }
 
-/** 根据点位列表 + 真实商品库 + 用户行内换品覆盖，实时计算报价明细与总价。 */
+/**
+ * 根据点位列表 + 真实 `Products` 库 + 用户行内换品覆盖（`defaultProducts`），实时计算报价明细。
+ * 绝不编造任何假商品或假价格：未匹配到在售正价商品的品类如实标记 `pricePending: true`（「待选型」）。
+ */
 export function computeModularQuote(
   points: readonly PlannerPoint[],
   catalog: readonly PlannerCatalogItem[],
@@ -557,25 +474,44 @@ export function computeModularQuote(
   const lines: PlannerQuoteLine[] = []
   let totalDevices = 0
   let totalPriceYuan = 0
+  let pendingLineCount = 0
 
   for (const [deviceType, entry] of grouped.entries()) {
     const candidates = getCatalogCandidates(deviceType, catalog, modules.ecosystem)
     const overrideId = selectedOverrides[deviceType]
-    const chosenFromCatalog =
-      (overrideId ? catalog.find((c) => c.id === overrideId) : undefined) ?? candidates[0]
-    const fallback = FALLBACK_CATALOG_BY_TYPE[deviceType] ?? {
-      id: `ref-${deviceType}`,
-      name: DEVICE_LABELS[deviceType] ?? deviceType,
-      sku: `REF-${deviceType.toUpperCase()}`,
-      deviceType,
-      priceYuan: 199,
-      unit: '个',
-      brand: '参考选型',
-    }
-    const picked = chosenFromCatalog ?? fallback
-    const unitPriceYuan = Math.max(0, Math.round(picked.priceYuan))
-    const subtotalYuan = unitPriceYuan * entry.quantity
+    const chosen =
+      (overrideId ? catalog.find((c) => c.id === overrideId) : undefined) ?? candidates[0] ?? null
+
     totalDevices += entry.quantity
+
+    if (!chosen || !(chosen.priceYuan > 0)) {
+      pendingLineCount += 1
+      lines.push({
+        lineKey: deviceType,
+        deviceType,
+        deviceLabel: DEVICE_LABELS[deviceType] ?? deviceType,
+        moduleKey: entry.moduleKey,
+        roomSummary: Array.from(entry.rooms).slice(0, 4).join(' / '),
+        quantity: entry.quantity,
+        unit: chosen?.unit || '个',
+        productId: chosen?.id ?? null,
+        productName: chosen ? chosen.name : '待选型（暂未匹配在售商品）',
+        sku: chosen?.sku ?? '待选型',
+        brand: chosen?.brand ?? null,
+        unitPriceYuan: null,
+        subtotalYuan: null,
+        pricePending: true,
+        imageUrl: chosen?.imageUrl ?? null,
+        hasJdLink: Boolean(chosen?.hasJdLink),
+        hasTaobaoUrl: Boolean(chosen?.hasTaobaoUrl),
+        hasTaobaoTpwd: Boolean(chosen?.hasTaobaoTpwd),
+        candidateCount: candidates.length,
+      })
+      continue
+    }
+
+    const unitPriceYuan = Math.round(chosen.priceYuan)
+    const subtotalYuan = unitPriceYuan * entry.quantity
     totalPriceYuan += subtotalYuan
 
     lines.push({
@@ -585,17 +521,18 @@ export function computeModularQuote(
       moduleKey: entry.moduleKey,
       roomSummary: Array.from(entry.rooms).slice(0, 4).join(' / '),
       quantity: entry.quantity,
-      unit: picked.unit || '个',
-      productId: picked.id,
-      productName: picked.name,
-      sku: picked.sku,
-      brand: picked.brand ?? null,
+      unit: chosen.unit || '个',
+      productId: chosen.id,
+      productName: chosen.name,
+      sku: chosen.sku,
+      brand: chosen.brand ?? null,
       unitPriceYuan,
       subtotalYuan,
-      imageUrl: picked.imageUrl ?? null,
-      hasJdLink: Boolean(chosenFromCatalog?.hasJdLink),
-      hasTaobaoUrl: Boolean(chosenFromCatalog?.hasTaobaoUrl),
-      hasTaobaoTpwd: Boolean(chosenFromCatalog?.hasTaobaoTpwd),
+      pricePending: false,
+      imageUrl: chosen.imageUrl ?? null,
+      hasJdLink: Boolean(chosen.hasJdLink),
+      hasTaobaoUrl: Boolean(chosen.hasTaobaoUrl),
+      hasTaobaoTpwd: Boolean(chosen.hasTaobaoTpwd),
       candidateCount: candidates.length,
     })
   }
@@ -609,6 +546,7 @@ export function computeModularQuote(
     totalPoints: points.length,
     totalDevices,
     totalPriceYuan,
+    pendingLineCount,
     countsByModule,
     lightingLabel,
     ecosystemLabel,
@@ -642,9 +580,14 @@ export function plannerModulesToExpressSubsystems(modules: PlannerModules): stri
   return list
 }
 
-/** 生成可下载的 CSV 报价单内容（带 UTF-8 BOM，Excel 双击打开不乱码）。 */
+/** 生成可下载的 CSV 报价单内容（带 UTF-8 BOM；未匹配商品如实写「待选型」）。 */
 export function buildQuoteCsv(summary: PlannerQuoteSummary, projectName: string): string {
-  const esc = (v: string | number) => `"${String(v).replaceAll('"', '""')}"`
+  const esc = (v: string | number) => {
+    const raw = String(v)
+    // 防 CSV 公式注入：对以 = / + / - / @ / \t / \r 开头的文本前置单引号
+    const safe = typeof v === 'string' && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw
+    return `"${safe.replaceAll('"', '""')}"`
+  }
   const header = [
     '项目名称',
     '设备分类',
@@ -664,12 +607,14 @@ export function buildQuoteCsv(summary: PlannerQuoteSummary, projectName: string)
     l.roomSummary,
     l.quantity,
     l.unit,
-    l.unitPriceYuan,
-    l.subtotalYuan,
+    l.unitPriceYuan ?? '待选型',
+    l.subtotalYuan ?? '待选型',
   ])
   rows.push([
     projectName,
-    '合计',
+    summary.pendingLineCount > 0
+      ? `已定价合计（另有 ${summary.pendingLineCount} 项待选型）`
+      : '合计',
     `${summary.lightingLabel} · ${summary.ecosystemLabel}`,
     `${summary.totalPoints} 点位`,
     '',

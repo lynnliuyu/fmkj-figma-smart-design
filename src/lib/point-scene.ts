@@ -855,7 +855,12 @@ export function compactScene(
   }
   return {
     elements: out,
-    appState: { viewBackgroundColor: appState?.viewBackgroundColor ?? '#ffffff' },
+    appState: {
+      viewBackgroundColor: appState?.viewBackgroundColor ?? '#ffffff',
+      ...(appState?.ownerPlannerModules !== undefined
+        ? { ownerPlannerModules: appState.ownerPlannerModules }
+        : {}),
+    },
     files: kept,
   }
 }

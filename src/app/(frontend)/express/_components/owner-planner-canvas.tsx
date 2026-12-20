@@ -11,6 +11,7 @@ import {
   SAMPLE_PLAN_SIZE,
   type PlannerModuleKey,
   type PlannerPoint,
+  type PlannerRoom,
 } from '@/lib/owner-planner'
 import { cn } from '@/lib/utils'
 
@@ -20,6 +21,9 @@ import { cn } from '@/lib/utils'
  */
 export function OwnerPlannerCanvas({
   lightingLabel,
+  rooms = SAMPLE_FLOORPLAN_ROOMS,
+  canvasWidth = SAMPLE_PLAN_SIZE.width,
+  canvasHeight = SAMPLE_PLAN_SIZE.height,
   points,
   visiblePoints,
   presentModules,
@@ -33,6 +37,9 @@ export function OwnerPlannerCanvas({
   onGenerate3d,
 }: {
   lightingLabel: string
+  rooms?: readonly PlannerRoom[]
+  canvasWidth?: number
+  canvasHeight?: number
   points: PlannerPoint[]
   visiblePoints: PlannerPoint[]
   presentModules: PlannerModuleKey[]
@@ -43,7 +50,7 @@ export function OwnerPlannerCanvas({
   onSelectPoint: (point: PlannerPoint | null) => void
   previewUrl: string | null
   twin3dCost: number
-  onGenerate3d: () => void
+  onGenerate3d?: () => void
 }) {
   return (
     <Card
@@ -117,12 +124,12 @@ export function OwnerPlannerCanvas({
           />
         ) : null}
         <svg
-          viewBox={`0 0 ${SAMPLE_PLAN_SIZE.width} ${SAMPLE_PLAN_SIZE.height}`}
+          viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
           className="relative z-10 h-auto w-full"
           role="img"
           aria-label={`2D 智能点位图，共 ${visiblePoints.length} 个点位`}
         >
-          {SAMPLE_FLOORPLAN_ROOMS.map((room) => (
+          {rooms.map((room) => (
             <g key={room.id}>
               <rect
                 x={room.x}
@@ -152,8 +159,8 @@ export function OwnerPlannerCanvas({
           ))}
 
           {visiblePoints.map((pt) => {
-            const cx = pt.rx * SAMPLE_PLAN_SIZE.width
-            const cy = pt.ry * SAMPLE_PLAN_SIZE.height
+            const cx = pt.rx * canvasWidth
+            const cy = pt.ry * canvasHeight
             const color = PLANNER_MODULE_COLORS[pt.moduleKey]
             const isSelected = selectedPoint?.id === pt.id
             return (
@@ -203,14 +210,16 @@ export function OwnerPlannerCanvas({
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>点击或悬停任意点位查看房间与设备类型</span>
-        <button
-          type="button"
-          onClick={onGenerate3d}
-          className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-        >
-          <Box className="size-3.5" />
-          <span>生成 3D 实景空间（{twin3dCost} 积分 · 首单免费）</span>
-        </button>
+        {onGenerate3d ? (
+          <button
+            type="button"
+            onClick={onGenerate3d}
+            className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+          >
+            <Box className="size-3.5" />
+            <span>生成 3D 实景空间（{twin3dCost} 积分 · 首单免费）</span>
+          </button>
+        ) : null}
       </div>
     </Card>
   )

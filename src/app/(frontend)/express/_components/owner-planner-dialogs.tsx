@@ -116,7 +116,7 @@ export function SwapProductDialog({
                     </div>
                   </div>
                   <span className="shrink-0 text-sm font-semibold text-foreground tabular-nums">
-                    {formatYuan(cand.priceYuan)}
+                    {cand.priceYuan > 0 ? formatYuan(cand.priceYuan) : '待定价'}
                   </span>
                 </button>
               )

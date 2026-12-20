@@ -4,13 +4,11 @@ import { LandingFooter } from '@/components/landing/landing-chrome'
 import { LandingNav } from '@/components/landing/landing-nav'
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
-import { getCatalog } from '@/lib/cached-data'
 import { readExpressRunMeta } from '@/lib/express-runner'
 import { getFloorplanStandardizeCost } from '@/lib/floorplan-backdrop'
-import type { PlannerCatalogItem } from '@/lib/owner-planner'
+import { loadPlannerCatalog } from '@/lib/owner-planner-server'
 import { getPayloadClient } from '@/lib/payload'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
-import { canRequestAccessWorkspace } from '@/lib/workspace-access-server'
 
 import { OwnerPlannerClient, type RecentPlannerRun } from './_components/owner-planner-client'
 
@@ -23,31 +21,7 @@ export const metadata: Metadata = {
 }
 
 export default async function ExpressWizardPage() {
-  const [user, desktopAllowed, rawCatalog] = await Promise.all([
-    appAuth.getCurrentUser(),
-    canRequestAccessWorkspace(),
-    getCatalog().catch(() => []),
-  ])
-
-  // 严格显式白名单投影：绝不下发任何成本/联盟原链接/淘口令原文或私有字段
-  const catalog: PlannerCatalogItem[] = rawCatalog
-    .filter(
-      (p) => p.status === 'active' && p.deviceType && typeof p.price === 'number' && p.price > 0,
-    )
-    .slice(0, 300)
-    .map((p) => ({
-      id: p.id,
-      name: p.shortName || p.name,
-      sku: p.sku || 'STANDARD',
-      deviceType: p.deviceType!,
-      priceYuan: Math.round(p.price),
-      unit: p.unit || '个',
-      brand: p.brand?.name ?? null,
-      imageUrl: p.image?.url ?? null,
-      hasJdLink: Boolean(p.hasJdLink),
-      hasTaobaoUrl: Boolean(p.hasTaobaoUrl),
-      hasTaobaoTpwd: Boolean(p.hasTaobao),
-    }))
+  const [user, catalog] = await Promise.all([appAuth.getCurrentUser(), loadPlannerCatalog()])
 
   const recentRuns: RecentPlannerRun[] = []
   if (user) {
@@ -65,12 +39,13 @@ export default async function ExpressWizardPage() {
       })
       .catch(() => ({ docs: [] }))
 
-    for (const doc of projectsRes.docs as Array<{
+    const docs = projectsRes.docs as Array<{
       id: string
       name?: string | null
       pointMap?: unknown
       updatedAt?: string | null
-    }>) {
+    }>
+    for (const doc of docs) {
       const meta = readExpressRunMeta(doc.pointMap)
       if (!meta) continue
       recentRuns.push({
@@ -79,6 +54,17 @@ export default async function ExpressWizardPage() {
         status: meta.status,
         updatedAt: doc.updatedAt || meta.updatedAt,
       })
+    }
+    // 兜底：若尚无 expressRun 标记，列出用户最近可编辑项目，确保 Step 5 可直通 #787 发单页
+    if (recentRuns.length === 0) {
+      for (const doc of docs.slice(0, 5)) {
+        recentRuns.push({
+          projectId: String(doc.id),
+          projectName: doc.name || '我的智能家居项目',
+          status: 'active',
+          updatedAt: doc.updatedAt || new Date().toISOString(),
+        })
+      }
     }
   }
 
@@ -89,7 +75,7 @@ export default async function ExpressWizardPage() {
 
   return (
     <div data-landing className="min-h-svh overflow-x-clip bg-background text-foreground">
-      <LandingNav desktopAllowed={desktopAllowed} />
+      <LandingNav desktopAllowed={Boolean(user)} />
       <main>
         <OwnerPlannerClient
           isLoggedIn={Boolean(user)}

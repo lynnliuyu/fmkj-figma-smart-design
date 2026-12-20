@@ -60,6 +60,13 @@ describe('owner-planner 共享纯函数模块化引擎 (#790)', () => {
     expect(mainPts.some((p) => p.deviceType === 'ceiling-light')).toBe(true)
     expect(mainPts.some((p) => p.deviceType === 'track-light')).toBe(false)
     expect(noMainQuote.totalPriceYuan).not.toBe(mainQuote.totalPriceYuan)
+    // 绝不编造假商品/假价格：未匹配真实 Products 的品类必须如实标记 pricePending: true
+    expect(noMainQuote.pendingLineCount).toBeGreaterThan(0)
+    const lockLine = noMainQuote.lines.find((l) => l.deviceType === 'smart-lock')!
+    expect(lockLine.pricePending).toBe(true)
+    expect(lockLine.productId).toBeNull()
+    expect(lockLine.unitPriceYuan).toBeNull()
+    expect(lockLine.sku).toBe('待选型')
 
     // 关闭监控与全屋 Wi-Fi
     const minimalModules = {
@@ -102,11 +109,26 @@ describe('owner-planner 共享纯函数模块化引擎 (#790)', () => {
   it('生成可下载 CSV 报价单与 SVG 2D 点位图，并正确映射 #787 安装品类', () => {
     const pts = buildModularPlanPoints(SAMPLE_FLOORPLAN_ROOMS, DEFAULT_PLANNER_MODULES)
     const quote = computeModularQuote(pts, TEST_CATALOG, {}, DEFAULT_PLANNER_MODULES)
-    const csv = buildQuoteCsv(quote, '观云府方案')
+    const csv = buildQuoteCsv(quote, '=SUM(A1)观云府方案')
     expect(csv.startsWith('\uFEFF')).toBe(true)
-    expect(csv).toContain('观云府方案')
+    expect(csv).toContain("'=SUM(A1)观云府方案")
     expect(csv).toContain('合计')
     expect(csv).toContain(String(quote.totalPriceYuan))
+
+    // 射灯与筒灯严格独立，不互相误兜底
+    const onlyDownlightCatalog: PlannerCatalogItem[] = [
+      {
+        id: 'cat-dl-1',
+        name: '纯筒灯 A',
+        sku: 'DL-1',
+        deviceType: 'downlight',
+        priceYuan: 88,
+        unit: '盏',
+      },
+    ]
+    const strictQuote = computeModularQuote(pts, onlyDownlightCatalog, {}, DEFAULT_PLANNER_MODULES)
+    expect(strictQuote.lines.find((l) => l.deviceType === 'spotlight')?.pricePending).toBe(true)
+    expect(strictQuote.lines.find((l) => l.deviceType === 'downlight')?.pricePending).toBe(false)
 
     const svg = buildPlanSvg(SAMPLE_FLOORPLAN_ROOMS, pts, '观云府方案')
     expect(svg).toContain('<svg')
