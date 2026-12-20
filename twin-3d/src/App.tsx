@@ -867,7 +867,7 @@ export const App: React.FC = () => {
         cinemaCameraPreset={cinemaCameraPreset} cinemaCameraTrigger={cinemaCameraRequestSeq} viewportActive={viewportActive}
         onLoadingProgress={handleLoadingProgress} showEdges={showEdges} showAnnotations={showAnnotations}
         mepHighlight={mepHighlight} showWifiCoverage={wifiCoverageVisible} qualityProfile={qualityProfile}
-        layers={DEFAULT_VIEWPORT_LAYERS} selectedItemId={selectedItem?.spec.id ?? selectedSmartDevice?.itemId ?? null}
+        layers={DEFAULT_VIEWPORT_LAYERS} selectedItemId={selectedItem?.spec.id ?? selectedSmartDevice?.itemId ?? null} activeRoomId={activeRoomId}
         selectedSmartDevice={selectedSmartDevice} itemColorOverrides={itemColorOverrides} focusPointMm={focusPointMm}
         onSelectItem={handleViewportManualSelectItem} onSelectSmartDevice={handleViewportManualSelectSmartDevice}
         onSelectRoom={handleSelectRoom} viewDimension={effectiveViewDimension}

@@ -28,13 +28,32 @@ function makeBathMirrorMat(): THREE.MeshPhysicalMaterial {
   });
 }
 
+function makeShowerGlassMat(): THREE.MeshPhysicalMaterial {
+  // Issue #781: High-clarity architectural low-iron tempered shower glass with crisp warm indoor reflections
+  return new THREE.MeshPhysicalMaterial({
+    name: 'Bath_ShowerTemperedGlass',
+    color: 0xdbe8ec,
+    metalness: 0.06,
+    roughness: 0.045,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
+    reflectivity: 0.95,
+    envMapIntensity: 1.75,
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
+  });
+}
+
 function buildKitchenBaseShell(group: THREE.Group, opts: KitchenBaseShellOpts): void {
   const { w, d, h, materials, edges } = opts;
   const hlp = createFallbackHelpers(group, materials, edges);
-  const toeH = Math.min(95, h * 0.12), counterT = 32, doorT = 18;
-  const carcassD = Math.max(200, d - doorT - 4), bodyH = Math.max(200, h - toeH - counterT), shadowGrooveH = 22;
-  const toeD = Math.max(120, d - 58);
+  const toeH = Math.min(95, h * 0.12), counterT = 34, doorT = 18;
+  const carcassD = Math.max(200, d - doorT - 6), bodyH = Math.max(200, h - toeH - counterT), shadowGrooveH = 26;
+  const toeD = Math.max(120, d - 62);
+  const overhangMm = 12;
 
+  // Grounded deep anodized toe-kick plinth + undercut shadow line
   hlp.box(w - 2, toeH, toeD, 0, toeH / 2, toeD / 2, 'windowFrame', { edges: false, exact: true });
   const recess = opts.counterCutout ? 166 : 0;
   hlp.box(w, bodyH - recess, carcassD, 0, toeH + (bodyH - recess) / 2, carcassD / 2, 'cabinetKitchen', { edges: false, exact: true });
@@ -42,27 +61,40 @@ function buildKitchenBaseShell(group: THREE.Group, opts: KitchenBaseShellOpts): 
     for (const side of [-1, 1]) hlp.box(18, recess, carcassD, side * (w / 2 - 9), h - counterT - recess / 2, carcassD / 2, 'cabinetKitchen', { edges: false });
     hlp.box(w - 36, recess, 16, 0, h - counterT - recess / 2, 8, 'cabinetKitchen', { edges: false });
   }
-  hlp.box(w - 1, shadowGrooveH, 14, 0, toeH + bodyH - shadowGrooveH / 2, carcassD + 3, 'windowFrame', { edges: false, exact: true });
+  // Recessed dark reveal backing behind vertical door seams so every gap reads crisp & dimensional
+  hlp.box(w - 6, bodyH - shadowGrooveH - 4, 6, 0, toeH + (bodyH - shadowGrooveH) / 2, carcassD + 2, 'windowFrame', { edges: false, exact: true });
+  // Continuous anodized aluminum J-channel finger-pull groove + brushed upper grip lip
+  hlp.box(w - 1, shadowGrooveH, 16, 0, toeH + bodyH - shadowGrooveH / 2, carcassD + 4, 'windowFrame', { edges: false, exact: true });
+  hlp.box(w - 4, 3, 12, 0, toeH + bodyH - shadowGrooveH + 2, carcassD + 11, 'sanitaryMetal', { edges: false, exact: true });
 
-  const doorCount = w <= 560 ? 1 : Math.max(2, Math.round(w / 460));
-  const gap = 3, doorW = (w - gap * (doorCount - 1) - 2) / doorCount, doorH = Math.max(120, bodyH - shadowGrooveH - 4);
+  const doorCount = w <= 560 ? 1 : Math.max(2, Math.round(w / 450));
+  const gap = 4, doorW = (w - gap * (doorCount - 1) - 4) / doorCount, doorH = Math.max(120, bodyH - shadowGrooveH - 4);
   for (let i = 0; i < doorCount; i++) {
-    hlp.box(doorW, doorH, doorT, -(w - 2) / 2 + doorW / 2 + i * (doorW + gap), toeH + 2 + doorH / 2, carcassD + doorT / 2, 'cabinetKitchen', { radiusMm: 3, subtleEdges: true, exact: true });
+    const cx = -(w - 4) / 2 + doorW / 2 + i * (doorW + gap);
+    hlp.box(doorW, doorH, doorT, cx, toeH + 2 + doorH / 2, carcassD + 4 + doorT / 2, 'cabinetKitchen', { radiusMm: 3, subtleEdges: true, exact: true });
+    // Subtle dark bevel trim at top edge of each door facing the J-channel groove
+    hlp.box(doorW - 2, 2.5, 4, cx, toeH + 2 + doorH - 1.2, carcassD + 4 + doorT - 1.5, 'windowFrame', { edges: false, exact: true });
   }
 
+  // Seamless sintered Calacatta stone countertop with 12mm architectural front overhang
+  const counterD = d + overhangMm;
   const counterY = h - counterT / 2;
   if (!opts.counterCutout) {
-    hlp.box(w, counterT, d, 0, counterY, d / 2, 'stoneCounter', { edges: false, exact: true });
+    hlp.box(w + 2, counterT, counterD, 0, counterY, counterD / 2, 'stoneCounter', { radiusMm: 2, edges: false, exact: true });
   } else {
     const { cutW, cutD, centerZ } = opts.counterCutout;
-    const zBackEnd = Math.max(24, centerZ - cutD / 2), zFrontStart = Math.min(d - 24, centerZ + cutD / 2);
-    const sideW = Math.max(30, (w - cutW) / 2), frontBridgeD = Math.max(24, d - zFrontStart);
-    for (const s of [-1, 1]) hlp.box(sideW, counterT, d, s * (w / 2 - sideW / 2), counterY, d / 2, 'stoneCounter', { edges: false, exact: true });
+    const zBackEnd = Math.max(24, centerZ - cutD / 2), zFrontStart = Math.min(counterD - 24, centerZ + cutD / 2);
+    const sideW = Math.max(30, (w - cutW) / 2), frontBridgeD = Math.max(24, counterD - zFrontStart);
+    for (const s of [-1, 1]) hlp.box(sideW, counterT, counterD, s * (w / 2 - sideW / 2), counterY, counterD / 2, 'stoneCounter', { edges: false, exact: true });
     hlp.box(cutW, counterT, zBackEnd, 0, counterY, zBackEnd / 2, 'stoneCounter', { edges: false, exact: true });
-    hlp.box(cutW, counterT, frontBridgeD, 0, counterY, d - frontBridgeD / 2, 'stoneCounter', { edges: false, exact: true });
+    hlp.box(cutW, counterT, frontBridgeD, 0, counterY, counterD - frontBridgeD / 2, 'stoneCounter', { edges: false, exact: true });
   }
-  hlp.box(w - 4, 3, 8, 0, h - counterT - 1.5, d - 5, 'windowFrame', { edges: false, exact: true });
-  if (opts.backsplash !== false) hlp.box(w, 44, 14, 0, h + 22, 7, 'stoneCounter', { edges: false, exact: true });
+  // Underside drip shadow line + honed backsplash with brushed metal top cap
+  hlp.box(w - 2, 3.5, 10, 0, h - counterT - 1.75, counterD - 6, 'windowFrame', { edges: false, exact: true });
+  if (opts.backsplash !== false) {
+    hlp.box(w + 2, 56, 15, 0, h + 28, 7.5, 'stoneCounter', { edges: false, exact: true });
+    hlp.box(w + 2, 2.5, 16, 0, h + 57.2, 8, 'sanitaryMetal', { edges: false, exact: true });
+  }
 }
 
 function addRecessedBasin(
@@ -156,16 +188,22 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
     '现代极简无拉手厨房吊柜，按宽度模数细分为平板门板，底部原位内嵌洗台灯槽',
     ({ size: { width: w, depth: d, height: h }, materials, showEdges }) => {
       const group = new THREE.Group(), hlp = createFallbackHelpers(group, materials, showEdges);
-      const doorT = 18, carcassD = Math.max(120, d - doorT - 2), underPullDrop = 14;
+      const doorT = 18, carcassD = Math.max(120, d - doorT - 4), underPullDrop = 16;
       hlp.box(w, h - underPullDrop, carcassD, 0, underPullDrop + (h - underPullDrop) / 2, carcassD / 2, 'cabinetKitchen', { edges: false, exact: true });
+      // Dark architectural reveal backing behind upper door seams & recessed bottom finger-pull shadow lip
+      hlp.box(w - 6, h - 6, 5, 0, h / 2, carcassD + 1.5, 'windowFrame', { edges: false, exact: true });
+      hlp.box(w - 4, 4, 14, 0, underPullDrop - 2, d - doorT - 4, 'windowFrame', { edges: false, exact: true });
       addEmbeddedLedChannel(group, {
         length: Math.max(160, w - 28), x: 0, y: underPullDrop - 2,
         z: Math.min(carcassD - 28, Math.max(46, carcassD * 0.36)),
         facing: 'down', channelWidthMm: 16, channelDepthMm: 9, zone: 'cabinet_under', materials,
       });
-      const doorCount = w <= 560 ? 1 : Math.max(2, Math.round(w / 460));
-      const gap = 3, doorW = (w - gap * (doorCount - 1) - 2) / doorCount;
-      for (let i = 0; i < doorCount; i++) hlp.box(doorW, h, doorT, -(w - 2) / 2 + doorW / 2 + i * (doorW + gap), h / 2, d - doorT / 2, 'cabinetKitchen', { radiusMm: 3, subtleEdges: true, exact: true });
+      const doorCount = w <= 560 ? 1 : Math.max(2, Math.round(w / 450));
+      const gap = 4, doorW = (w - gap * (doorCount - 1) - 4) / doorCount;
+      for (let i = 0; i < doorCount; i++) {
+        const cx = -(w - 4) / 2 + doorW / 2 + i * (doorW + gap);
+        hlp.box(doorW, h, doorT, cx, h / 2, d - doorT / 2, 'cabinetKitchen', { radiusMm: 3, subtleEdges: true, exact: true });
+      }
       return group;
     }, { mountType: 'wall', pivotY: 'bottom', defaultElevationKey: 'ergonomics.kitchenWallCabinetBottom', defaultElevationMm: 1500 }),
 
@@ -259,35 +297,61 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
   defineAsset('shower_enclosure', '玻璃淋浴房', 'Glass Shower Enclosure', 'bathroom',
     [[950, 950, 2100], [800, 800, 1900], [1600, 1400, 2400]],
     ['淋浴房', '玻璃隔断', '淋浴间', '干湿分离', 'shower enclosure', 'shower cabin', 'glass shower'],
-    '直角转角玻璃淋浴房，含低矮石材挡水基座、纤细金属框、半透明玻璃门及长条拉手',
+    '建筑级哑黑阳极铝极窄框玻璃淋浴房，含无缝石材挡水基座、拉丝枪灰线性地漏、高透反射钢化玻璃与极简长拉手',
     ({ size: { width: w, depth: d, height: h }, materials, showEdges }) => {
       const group = new THREE.Group(), hlp = createFallbackHelpers(group, materials, showEdges);
-      const curbH = 52, curbW = 48, frameT = 24, glassH = Math.max(400, h - curbH - 46), glassY = curbH + 20 + glassH / 2;
+      const curbH = 54, curbW = 54, frameT = 32, headerH = 36;
+      const glassH = Math.max(400, h - curbH - headerH - 18), glassY = curbH + 18 + glassH / 2;
       const cornerX = w / 2 - curbW / 2, frontZ = d - curbW / 2;
-      hlp.box(w - 8, 22, d - 8, 0, 11, d / 2, 'furnitureSoft', { subtleEdges: true, exact: true });
-      hlp.box(w * 0.62, 3, 42, 0, 23.5, d * 0.16, 'applianceGunmetal', { edges: false, exact: true });
-      hlp.box(w * 0.60, 3, 30, 0, 24, d * 0.16, 'sanitaryMetal', { edges: false, exact: true });
-      hlp.box(w, curbH, curbW, 0, curbH / 2, d - curbW / 2, 'furnitureAccent', { exact: true });
-      hlp.box(curbW, curbH, d - curbW, w / 2 - curbW / 2, curbH / 2, (d - curbW) / 2, 'furnitureAccent', { exact: true });
+
+      // Honed stone wet-zone tray + recessed brushed gunmetal linear trench drain
+      hlp.box(w - 10, 22, d - 10, 0, 11, d / 2, 'stoneCounter', { subtleEdges: true, exact: true });
+      hlp.box(w * 0.64, 4, 48, 0, 23.5, d * 0.16, 'windowFrame', { edges: false, exact: true });
+      hlp.box(w * 0.61, 4.5, 34, 0, 24, d * 0.16, 'sanitaryMetal', { edges: false, exact: true });
+
+      // Honed sintered stone curb (matches luxury bath finishes instead of raw gray block)
+      hlp.box(w, curbH, curbW, 0, curbH / 2, d - curbW / 2, 'stoneCounter', { radiusMm: 3, exact: true });
+      hlp.box(curbW, curbH, d - curbW, w / 2 - curbW / 2, curbH / 2, (d - curbW) / 2, 'stoneCounter', { radiusMm: 3, exact: true });
+
+      // Bold matte-obsidian anodized aluminum vertical stiles + wall jambs
       for (const [px, pz] of [[-w / 2 + frameT / 2, frontZ], [cornerX, frontZ], [cornerX, frameT / 2]] as Array<[number, number]>) {
-        hlp.box(frameT, h - curbH, frameT, px, curbH + (h - curbH) / 2, pz, 'metal', { exact: true });
+        hlp.box(frameT, h - curbH, frameT, px, curbH + (h - curbH) / 2, pz, 'windowFrame', { exact: true });
       }
       const frontSpan = cornerX + w / 2 - frameT / 2, frontMidX = (-w / 2 + frameT + cornerX - frameT / 2) / 2;
-      for (const barY of [curbH + 10, h - 13]) {
-        const barH = barY < h / 2 ? 20 : 26;
-        hlp.box(frontSpan, barH, frameT, frontMidX, barY, frontZ, 'metal', { exact: true });
-        hlp.box(frameT, barH, frontZ - frameT / 2, cornerX, barY, (frontZ + frameT / 2) / 2, 'metal', { exact: true });
-      }
-      const clearFrontW = Math.max(200, frontSpan - frameT), fixedW = clearFrontW * 0.38, doorW = clearFrontW - fixedW - 8;
+      // Bottom threshold rail + architectural top header bar
+      hlp.box(frontSpan, 20, frameT, frontMidX, curbH + 10, frontZ, 'windowFrame', { exact: true });
+      hlp.box(frameT, 20, frontZ - frameT / 2, cornerX, curbH + 10, (frontZ + frameT / 2) / 2, 'windowFrame', { exact: true });
+      hlp.box(frontSpan, headerH, frameT, frontMidX, h - headerH / 2, frontZ, 'windowFrame', { exact: true });
+      hlp.box(frameT, headerH, frontZ - frameT / 2, cornerX, h - headerH / 2, (frontZ + frameT / 2) / 2, 'windowFrame', { exact: true });
+
+      // Dedicated high-clarity reflective physical tempered glass panels
+      const clearFrontW = Math.max(200, frontSpan - frameT), fixedW = clearFrontW * 0.38, doorW = clearFrontW - fixedW - 10;
       const frontStart = -w / 2 + frameT, sideGlassD = Math.max(200, frontZ - frameT);
-      hlp.box(fixedW, glassH, 10, frontStart + fixedW / 2, glassY, frontZ, 'glass', { subtleEdges: true, exact: true });
-      hlp.box(doorW, glassH, 10, frontStart + fixedW + 8 + doorW / 2, glassY, frontZ, 'glass', { subtleEdges: true, exact: true });
-      hlp.cyl(10, 10, 320, frontStart + fixedW + 46, Math.min(h - 240, 1100), frontZ + 14, 'metal', { segs: 10, subtleEdges: true, exact: true });
-      for (const offset of [-130, 130]) {
-        hlp.box(16, 14, 16, frontStart + fixedW + 46, Math.min(h - 240, 1100) + offset, frontZ + 9, 'metal', { radiusMm: 3 });
-        hlp.box(55, 80, 14, cornerX - 30, glassY + Math.sign(offset) * glassH * 0.36, frontZ, 'metal', { radiusMm: 4 });
+      const showerGlassMat = makeShowerGlassMat();
+      const addTemperedPane = (pw: number, ph: number, pd: number, px: number, py: number, pz: number) => {
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(mm(pw), mm(ph), mm(pd)), showerGlassMat);
+        pane.position.set(mm(px), mm(py), mm(pz));
+        pane.castShadow = false;
+        pane.receiveShadow = false;
+        pane.renderOrder = 4;
+        group.add(pane);
+      };
+      addTemperedPane(fixedW, glassH, 10, frontStart + fixedW / 2, glassY, frontZ);
+      addTemperedPane(doorW, glassH, 10, frontStart + fixedW + 10 + doorW / 2, glassY, frontZ);
+      addTemperedPane(10, glassH, sideGlassD, cornerX, glassY, frameT + sideGlassD / 2);
+      group.userData.ownedMaterials = [showerGlassMat];
+
+      // Subtle vertical seal mullion between fixed glass and hinged door
+      hlp.box(8, glassH, 14, frontStart + fixedW + 5, glassY, frontZ, 'windowFrame', { edges: false, exact: true });
+
+      // Minimalist tall brushed-metal tubular door pull + precision pivot hinges
+      const handleY = Math.min(h - 260, 1080), handleX = frontStart + fixedW + 54;
+      hlp.cyl(9, 9, 380, handleX, handleY, frontZ + 18, 'sanitaryMetal', { segs: 12, edges: false, exact: true });
+      hlp.cyl(9, 9, 380, handleX, handleY, frontZ - 18, 'sanitaryMetal', { segs: 12, edges: false, exact: true });
+      for (const offset of [-155, 155]) {
+        hlp.cyl(6.5, 6.5, 36, handleX, handleY + offset, frontZ, 'sanitaryMetal', { rotX: Math.PI / 2, segs: 10, edges: false, exact: true });
+        hlp.box(46, 68, 16, cornerX - 28, glassY + Math.sign(offset) * glassH * 0.36, frontZ, 'windowFrame', { radiusMm: 3, edges: false, exact: true });
       }
-      hlp.box(10, glassH, sideGlassD, cornerX, glassY, frameT + sideGlassD / 2, 'glass', { subtleEdges: true, exact: true });
       return group;
     }, { clearance: { front: 650 } }),
 

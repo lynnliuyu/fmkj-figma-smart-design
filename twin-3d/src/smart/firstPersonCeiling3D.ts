@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { clamp, mm } from '../core/geometryUtils';
 import { getWallGeometry } from '../core/placementSolver';
 import type { CompiledFloorPlan, RoomSpec, RoomType, StudioTheme, Vec2Mm } from '../core/types';
-import { getGypsumPlasterCeilingTexture, getRecessedCofferWashTexture } from './luxuryPbrMaterials';
+import { getDownlightCupHaloTexture, getGypsumPlasterCeilingTexture, getRecessedCofferWashTexture } from './luxuryPbrMaterials';
 import { computePolygonBounds2D, isPointInPolygon2D } from './roomContourClamp';
 import type { SmartHomeState } from './smartHomeTypes';
 
@@ -182,14 +182,29 @@ function pushCircularCutoutHole(shape: THREE.Shape, cx: number, cy: number, radi
   shape.holes.push(hole);
 }
 
-function pushDeepBaffleDownlight(blackTrimParts: THREE.BufferGeometry[], lensParts: THREE.BufferGeometry[], xM: number, zM: number, soffitY: number) {
+function pushDeepBaffleDownlight(
+  blackTrimParts: THREE.BufferGeometry[],
+  lensParts: THREE.BufferGeometry[],
+  haloParts: THREE.BufferGeometry[],
+  xM: number,
+  zM: number,
+  soffitY: number
+) {
   const pushCyl = (dst: THREE.BufferGeometry[], rt: number, rb: number, h: number, seg: number, dy: number) => {
     const g = new THREE.CylinderGeometry(rt, rb, h, seg).translate(xM, soffitY + dy, zM);
     dst.push(normalizeGeometryForMerge(g, false)); g.dispose();
   };
-  pushCyl(blackTrimParts, 0.043, 0.045, 0.005, 16, -0.0025);
-  pushCyl(blackTrimParts, 0.023, 0.036, 0.008, 16, -0.0055);
-  pushCyl(lensParts, 0.018, 0.018, 0.003, 14, -0.009);
+  // Slim matte-obsidian recessed architectural trim ring + deep anti-glare inner baffle
+  pushCyl(blackTrimParts, 0.044, 0.046, 0.0032, 20, -0.0016);
+  pushCyl(blackTrimParts, 0.021, 0.035, 0.0045, 20, -0.0028);
+  // Recessed warm COB core tucked cleanly inside the anti-glare cup
+  pushCyl(lensParts, 0.017, 0.019, 0.0024, 16, -0.0044);
+  // Restrained feathered warm optical soffit halo ring (faces downward, zero light leak in away mode)
+  const halo = new THREE.PlaneGeometry(0.42, 0.42);
+  halo.rotateX(Math.PI / 2);
+  halo.translate(xM, soffitY - 0.0056, zM);
+  haloParts.push(normalizeGeometryForMerge(halo, true));
+  halo.dispose();
 }
 
 function traceClosedExteriorRoofPolygon(compiled: CompiledFloorPlan): Array<[number, number]> | null {
@@ -241,6 +256,15 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
 
   const soffitParts: THREE.BufferGeometry[] = [], publicCofferParts: THREE.BufferGeometry[] = [], masterCofferParts: THREE.BufferGeometry[] = [];
   const blackTrimParts: THREE.BufferGeometry[] = [], publicGlowParts: THREE.BufferGeometry[] = [], masterGlowParts: THREE.BufferGeometry[] = [];
+  const publicHaloParts: THREE.BufferGeometry[] = [], masterHaloParts: THREE.BufferGeometry[] = [];
+
+  const pushRealLightHalo = (dst: THREE.BufferGeometry[], xM: number, zM: number, yM: number) => {
+    const halo = new THREE.PlaneGeometry(0.44, 0.44);
+    halo.rotateX(Math.PI / 2);
+    halo.translate(xM, yM - 0.0045, zM);
+    dst.push(normalizeGeometryForMerge(halo, true));
+    halo.dispose();
+  };
 
   const ceilingApPoints = compiled.resolvedItems.filter((it) => it.asset.id === 'wifi_ceiling_ap').map((it) => [it.xMm, it.yMm] as const);
   const realRecessedLightPoints = compiled.resolvedItems
@@ -270,6 +294,7 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
         if (outerHoles.some(([hx, hy]) => Math.hypot(lxMm - hx, lyMm - hy) < 84)) continue;
         outerHoles.push([lxMm, lyMm]);
         pushCircularCutoutHole(outerShape, mm(lxMm), -mm(lyMm), RECESSED_CUTOUT_RADIUS_M);
+        pushRealLightHalo(zone.group === 'master' ? masterHaloParts : publicHaloParts, mm(lxMm), mm(lyMm), soffitBottomYM);
       }
       pushExtruded(soffitParts, outerShape, interiorSlabDepthM, 12, soffitBottomYM, true);
 
@@ -287,6 +312,7 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
         cofferHoles.push([lxMm, lyMm]);
         pushCircularCutoutHole(cofferBackShape, mm(lxMm), -mm(lyMm), RECESSED_CUTOUT_RADIUS_M);
         pushCircularCutoutHole(cofferCapShape, mm(lxMm), mm(lyMm), RECESSED_CUTOUT_RADIUS_M);
+        pushRealLightHalo(zone.group === 'master' ? masterHaloParts : publicHaloParts, mm(lxMm), mm(lyMm), recessTopYM - 0.001);
       }
       pushExtruded(soffitParts, cofferBackShape, Math.max(0.012, interiorSlabDepthM - recessDepthM), 10, recessTopYM + 0.001, true);
 
@@ -311,8 +337,9 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
       for (const f of c.hMm >= 5200 ? [-0.34, 0, 0.34] : c.hMm >= 2400 ? [-0.24, 0.24] : [0]) {
         cands.push([c.cxMm - hw, c.cyMm + c.hMm * f], [c.cxMm + hw, c.cyMm + c.hMm * f]);
       }
+      const targetHaloParts = zone.group === 'master' ? masterHaloParts : publicHaloParts;
       for (const [dxMm, dyMm] of cands) {
-        if (isPointInPolygon2D(dxMm, dyMm, zone.polygon) && isClearOfAps(dxMm, dyMm)) pushDeepBaffleDownlight(blackTrimParts, targetGlowParts, mm(dxMm), mm(dyMm), soffitBottomYM);
+        if (isPointInPolygon2D(dxMm, dyMm, zone.polygon) && isClearOfAps(dxMm, dyMm)) pushDeepBaffleDownlight(blackTrimParts, targetGlowParts, targetHaloParts, mm(dxMm), mm(dyMm), soffitBottomYM);
       }
     } else {
       const flatHoles: Array<[number, number]> = [];
@@ -322,6 +349,7 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
         if (flatHoles.some(([hx, hy]) => Math.hypot(lxMm - hx, lyMm - hy) < 84)) continue;
         flatHoles.push([lxMm, lyMm]);
         pushCircularCutoutHole(outerShape, mm(lxMm), -mm(lyMm), RECESSED_CUTOUT_RADIUS_M);
+        pushRealLightHalo(zone.group === 'master' ? masterHaloParts : publicHaloParts, mm(lxMm), mm(lyMm), soffitBottomYM);
       }
       pushExtruded(soffitParts, outerShape, interiorSlabDepthM, flatHoles.length > 0 ? 12 : 1, soffitBottomYM, true);
       if (DOWNLIGHT_ROOM_TYPES.has(zone.type)) {
@@ -329,7 +357,7 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
         const spanX = b.maxX - b.minX, spanY = b.maxY - b.minY, spread = clamp(Math.max(spanX, spanY) * 0.24, 380, 1250);
         const pts: Array<[number, number]> = Math.max(spanX, spanY) >= 1800
           ? (spanX >= spanY ? [[cxMm - spread, cyMm], [cxMm + spread, cyMm]] : [[cxMm, cyMm - spread], [cxMm, cyMm + spread]]) : [[cxMm, cyMm]];
-        for (const [dxMm, dyMm] of pts) if (isPointInPolygon2D(dxMm, dyMm, zone.polygon) && isClearOfAps(dxMm, dyMm)) pushDeepBaffleDownlight(blackTrimParts, publicGlowParts, mm(dxMm), mm(dyMm), soffitBottomYM);
+        for (const [dxMm, dyMm] of pts) if (isPointInPolygon2D(dxMm, dyMm, zone.polygon) && isClearOfAps(dxMm, dyMm)) pushDeepBaffleDownlight(blackTrimParts, publicGlowParts, publicHaloParts, mm(dxMm), mm(dyMm), soffitBottomYM);
       }
     }
   }
@@ -368,16 +396,21 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
     }
   }
 
-  const gypsumTex = getGypsumPlasterCeilingTexture(), cofferWashTex = getRecessedCofferWashTexture();
-  const soffitMat = new THREE.MeshStandardMaterial({ color: 0xf4f0ea, ...(gypsumTex ? { map: gypsumTex } : {}), emissive: new THREE.Color(0xffe9cd), emissiveIntensity: 0.24, roughness: 0.9, metalness: 0.01, envMapIntensity: 0.36 });
-  const makeCofferMat = () => new THREE.MeshStandardMaterial({ color: 0xf9f5ee, ...(cofferWashTex ? { map: cofferWashTex, emissiveMap: cofferWashTex } : {}), emissive: new THREE.Color(0xffe9c8), emissiveIntensity: 0.62, roughness: 0.88, metalness: 0.01, envMapIntensity: 0.38 });
+  const gypsumTex = getGypsumPlasterCeilingTexture(), cofferWashTex = getRecessedCofferWashTexture(), cupHaloTex = getDownlightCupHaloTexture();
+  const soffitMat = new THREE.MeshStandardMaterial({ color: 0xebe6df, ...(gypsumTex ? { map: gypsumTex } : {}), emissive: new THREE.Color(0xffe9cd), emissiveIntensity: 0.16, roughness: 0.92, metalness: 0.01, envMapIntensity: 0.3 });
+  const makeCofferMat = () => new THREE.MeshStandardMaterial({ color: 0xf9f3e8, ...(cofferWashTex ? { map: cofferWashTex, emissiveMap: cofferWashTex } : {}), emissive: new THREE.Color(0xffd8a2), emissiveIntensity: 0.62, roughness: 0.88, metalness: 0.01, envMapIntensity: 0.34 });
   const publicCofferMat = makeCofferMat(), masterCofferMat = makeCofferMat();
-  const blackTrimMat = new THREE.MeshStandardMaterial({ color: 0x24262b, roughness: 0.58, metalness: 0.32, envMapIntensity: 0.45 });
+  const blackTrimMat = new THREE.MeshStandardMaterial({ color: 0x202227, roughness: 0.56, metalness: 0.34, envMapIntensity: 0.42 });
   const makeGlowMat = () => new THREE.MeshStandardMaterial({ color: 0xfff3dc, emissive: new THREE.Color(0xffce82), emissiveIntensity: 1.85, roughness: 0.24, metalness: 0, toneMapped: false });
   const publicGlowMat = makeGlowMat(), masterGlowMat = makeGlowMat();
+  const makeHaloMat = () => new THREE.MeshBasicMaterial({
+    color: 0xffd596, ...(cupHaloTex ? { map: cupHaloTex } : {}), transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  });
+  const publicHaloMat = makeHaloMat(), masterHaloMat = makeHaloMat();
 
   const ownedGeos: THREE.BufferGeometry[] = [];
-  const addMergedMesh = (parts: THREE.BufferGeometry[], mat: THREE.Material, name: string, receiveShadow = true, renderOrder = 2) => {
+  const addMergedMesh = (parts: THREE.BufferGeometry[], mat: THREE.Material, name: string, receiveShadow = true, renderOrder = 2, parent: THREE.Object3D = root) => {
     if (parts.length === 0) return null;
     const merged = mergeGeometries(parts, false);
     for (const p of parts) p.dispose();
@@ -385,7 +418,7 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
     ownedGeos.push(merged);
     const mesh = new THREE.Mesh(merged, mat);
     mesh.name = name; mesh.castShadow = false; mesh.receiveShadow = receiveShadow; mesh.renderOrder = renderOrder; mesh.raycast = () => {};
-    root.add(mesh);
+    parent.add(mesh);
     return mesh;
   };
 
@@ -395,6 +428,9 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
   addMergedMesh(blackTrimParts, blackTrimMat, 'first_person_ceiling_black_trim', false, 3);
   const publicGlowMesh = addMergedMesh(publicGlowParts, publicGlowMat, 'first_person_tray_cove_glow', false, 3);
   const masterGlowMesh = addMergedMesh(masterGlowParts, masterGlowMat, 'first_person_master_cove_glow', false, 3);
+  // Attach merged soffit cup halos under their respective glow meshes so ceiling.root stays <= 6 children & inherits away-mode visibility automatically
+  const publicHaloMesh = publicGlowMesh ? addMergedMesh(publicHaloParts, publicHaloMat, 'first_person_public_cup_halos', false, 4, publicGlowMesh) : (publicHaloParts.forEach((p) => p.dispose()), null);
+  const masterHaloMesh = masterGlowMesh ? addMergedMesh(masterHaloParts, masterHaloMat, 'first_person_master_cup_halos', false, 4, masterGlowMesh) : (masterHaloParts.forEach((p) => p.dispose()), null);
 
   root.updateMatrixWorld(true);
   root.traverse((o) => { o.matrixAutoUpdate = false; });
@@ -403,23 +439,36 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
   const updateTheme = (theme: StudioTheme) => {
     if (theme === currentTheme) return;
     currentTheme = theme;
-    soffitMat.color.setHex(theme === 'night' ? 0xf2ede6 : theme === 'sunset' ? 0xf6f0e8 : 0xfaf8f5);
-    soffitMat.envMapIntensity = theme === 'night' ? 0.34 : theme === 'sunset' ? 0.42 : 0.54;
+    soffitMat.color.setHex(theme === 'night' ? 0xe4dfd7 : theme === 'sunset' ? 0xf0e9df : 0xf7f4ef);
+    soffitMat.envMapIntensity = theme === 'night' ? 0.28 : theme === 'sunset' ? 0.38 : 0.5;
   };
   const applyZoneLighting = (
-    cofferMat: THREE.MeshStandardMaterial, glowMesh: THREE.Mesh | null, glowMat: THREE.MeshStandardMaterial, mainFrac: number, coveFrac: number
+    cofferMat: THREE.MeshStandardMaterial,
+    glowMesh: THREE.Mesh | null,
+    glowMat: THREE.MeshStandardMaterial,
+    haloMesh: THREE.Mesh | null,
+    haloMat: THREE.MeshBasicMaterial,
+    mainFrac: number,
+    coveFrac: number
   ) => {
     const combined = clamp(Math.max(mainFrac * 0.92, coveFrac * 0.85), 0, 1), isDay = currentTheme !== 'night';
     if (combined > 0.04) {
       const dim = mainFrac < 0.12 && coveFrac > 0.04;
-      cofferMat.color.setHex(dim ? 0xd8d5d0 : 0xf9f5ee);
-      cofferMat.emissive.setHex(dim ? 0xf4dcba : 0xffe4be);
-      // Issue #778: 零额外 Draw Call 强化内凹灯槽边缘暖色漫反射辉光（与 cofferWashTex 协同，关灯严格熄灭）
-      cofferMat.emissiveIntensity = isDay ? 0.48 + combined * 0.24 : dim ? 0.22 + coveFrac * 0.24 : 0.34 + combined * 0.54;
-      if (glowMesh) { glowMesh.visible = true; glowMat.emissiveIntensity = dim ? 0.48 + coveFrac * 0.72 : 0.85 + combined * 1.35; glowMat.color.setHex(dim ? 0xffd79e : 0xfff5e0); }
+      cofferMat.color.setHex(dim ? 0xcac6bf : 0xf4eee4);
+      cofferMat.emissive.setHex(dim ? 0xeecda0 : 0xffd9a4);
+      // Issue #781: Rich multi-tier warm cove wash contrast (luminous perimeter lip -> softly shaded mineral coffer center)
+      cofferMat.emissiveIntensity = isDay ? 0.4 + combined * 0.24 : dim ? 0.2 + coveFrac * 0.24 : 0.26 + combined * 0.48;
+      if (glowMesh) { glowMesh.visible = true; glowMat.emissiveIntensity = dim ? 0.52 + coveFrac * 0.78 : 0.95 + combined * 1.45; glowMat.color.setHex(dim ? 0xffd79e : 0xfff5e0); }
+      if (haloMesh) {
+        const haloLevel = clamp(mainFrac, 0, 1);
+        haloMesh.visible = haloLevel > 0.06;
+        haloMat.opacity = haloLevel > 0.06 ? clamp((isDay ? 0.12 : 0.22) + haloLevel * (isDay ? 0.2 : 0.42), 0, 0.64) : 0;
+        haloMat.color.setHex(dim ? 0xffc982 : 0xffd79a);
+      }
     } else {
-      cofferMat.color.setHex(isDay ? 0xebe7e0 : 0xbcbab6); cofferMat.emissive.setHex(0xdfd8cf); cofferMat.emissiveIntensity = isDay ? 0.34 : 0.025;
+      cofferMat.color.setHex(isDay ? 0xe5e0d8 : 0x908e8a); cofferMat.emissive.setHex(0xd8d1c7); cofferMat.emissiveIntensity = isDay ? 0.28 : 0.012;
       if (glowMesh) glowMesh.visible = false;
+      if (haloMesh) { haloMesh.visible = false; haloMat.opacity = 0; }
     }
   };
   const updateSmartState = (state: SmartHomeState) => {
@@ -434,19 +483,19 @@ export function createFirstPersonCeilingController(compiled: CompiledFloorPlan):
       if (l.roomId.includes('master')) masterMax = Math.max(masterMax, lvl);
       else publicMax = Math.max(publicMax, lvl);
     }
-    applyZoneLighting(publicCofferMat, publicGlowMesh, publicGlowMat, publicMax, coveFrac);
-    applyZoneLighting(masterCofferMat, masterGlowMesh, masterGlowMat, masterMax, coveFrac);
+    applyZoneLighting(publicCofferMat, publicGlowMesh, publicGlowMat, publicHaloMesh, publicHaloMat, publicMax, coveFrac);
+    applyZoneLighting(masterCofferMat, masterGlowMesh, masterGlowMat, masterHaloMesh, masterHaloMat, masterMax, coveFrac);
     const overallLit = Math.max(publicMax, masterMax), isDay = currentTheme !== 'night';
-    if (overallLit > 0.08) { soffitMat.emissive.setHex(0xfff0dc); soffitMat.emissiveIntensity = isDay ? 0.34 : 0.14 + overallLit * 0.18; }
-    else if (coveFrac > 0.06) { soffitMat.emissive.setHex(0xebe5dc); soffitMat.emissiveIntensity = isDay ? 0.28 : 0.06 + coveFrac * 0.08; }
-    else { soffitMat.emissive.setHex(0xd4d0ca); soffitMat.emissiveIntensity = isDay ? 0.24 : 0.018; }
+    if (overallLit > 0.08) { soffitMat.emissive.setHex(0xffe8cb); soffitMat.emissiveIntensity = isDay ? 0.28 : 0.08 + overallLit * 0.12; }
+    else if (coveFrac > 0.06) { soffitMat.emissive.setHex(0xe8dfd3); soffitMat.emissiveIntensity = isDay ? 0.24 : 0.04 + coveFrac * 0.06; }
+    else { soffitMat.emissive.setHex(0xc8c4be); soffitMat.emissiveIntensity = isDay ? 0.2 : 0.01; }
   };
 
   return {
     root, setActive(next) { active = next; root.visible = next; }, updateTheme, updateSmartState, isActive: () => active,
     dispose() {
       for (const g of ownedGeos) g.dispose();
-      for (const m of [soffitMat, publicCofferMat, masterCofferMat, blackTrimMat, publicGlowMat, masterGlowMat]) m.dispose();
+      for (const m of [soffitMat, publicCofferMat, masterCofferMat, blackTrimMat, publicGlowMat, masterGlowMat, publicHaloMat, masterHaloMat]) m.dispose();
       root.clear();
     },
   };

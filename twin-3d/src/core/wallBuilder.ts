@@ -93,6 +93,19 @@ interface WallTrimInfo {
 export function computeVisualProfile(geo: WallGeometryInfo): WallVisualProfile {
   const origHalfMm = geo.thickness / 2;
   if (geo.wall.type === 'exterior') {
+    // Issue #781: Architectural solid exterior profile (118mm, inner face locked to origHalfMm so zero furniture/devices shift)
+    const visualThickMm = Math.min(geo.thickness, 118);
+    return { visualThickMm, zCenterMm: origHalfMm - visualThickMm / 2, outerInsetMm: origHalfMm - visualThickMm, origHalfMm };
+  }
+  // Issue #781: Thicken paper-thin interior partitions (60 -> 96mm, half 88 -> 108mm) while staying strictly <= structural thickness
+  const visualThickMm = Math.min(geo.thickness, geo.wall.type === 'half' ? 108 : 96);
+  return { visualThickMm, zCenterMm: 0, outerInsetMm: -visualThickMm / 2, origHalfMm };
+}
+
+/** Canonical wall profile used when the static Cycles WebP lightmaps were baked (bit-exact UV2 atlas alignment). */
+function computeCyclesCanonicalProfile(geo: WallGeometryInfo): WallVisualProfile {
+  const origHalfMm = geo.thickness / 2;
+  if (geo.wall.type === 'exterior') {
     const visualThickMm = Math.min(geo.thickness, 92);
     return { visualThickMm, zCenterMm: origHalfMm - visualThickMm / 2, outerInsetMm: origHalfMm - visualThickMm, origHalfMm };
   }
@@ -176,15 +189,18 @@ export function buildArchitecture(
 
   const wallGeos = new Map<string, WallGeometryInfo>();
   const profiles = new Map<string, WallVisualProfile>();
+  const canonicalProfiles = new Map<string, WallVisualProfile>();
   for (const w of plan.walls) {
     const geo = getWallGeometry(w, standards);
     wallGeos.set(w.id, geo);
     profiles.set(w.id, computeVisualProfile(geo));
+    canonicalProfiles.set(w.id, computeCyclesCanonicalProfile(geo));
   }
   const wallTrims = computeWallTrims(plan.walls, wallGeos, profiles);
   const useCyclesLightmap = isCyclesLightmapPlan(plan.meta.id);
+  const cyclesAtlasTrims = useCyclesLightmap ? computeWallTrims(plan.walls, wallGeos, canonicalProfiles) : null;
   const floorLightmapDomain = useCyclesLightmap ? computeFloorLightmapDomain(boundsMm) : null;
-  const wallLightmapAtlas = useCyclesLightmap ? buildWallLightmapAtlas(plan.walls, wallGeos, wallTrims) : null;
+  const wallLightmapAtlas = useCyclesLightmap ? buildWallLightmapAtlas(plan.walls, wallGeos, cyclesAtlasTrims!) : null;
   for (const role of ['floor', 'floorWood', 'floorWet', 'floorGarage', 'floorDeck', 'floorPorch', 'wall'] as const) {
     materials.get(role).userData.requiresUv1 = useCyclesLightmap;
   }
@@ -246,7 +262,8 @@ export function buildArchitecture(
     const wallOpenings = (openingsByWall.get(wall.id) ?? []).sort((a, b) => a.offsetAlongWall - b.offsetAlongWall);
     const handle = buildSingleSeamlessWall(
       wall, wallGeos.get(wall.id)!, profiles.get(wall.id)!, wallTrims.get(wall.id)!,
-      wallOpenings, standards, boundsMm, plan.rooms, materials, skipCutGroup, wallLightmapAtlas
+      wallOpenings, standards, boundsMm, plan.rooms, materials, skipCutGroup, wallLightmapAtlas,
+      cyclesAtlasTrims?.get(wall.id)
     );
     wallsGroup.add(handle.fullGroup, handle.cutGroup);
     wallHandles.push(handle);
@@ -376,11 +393,13 @@ function buildSingleSeamlessWall(
   wall: WallSpec, geo: WallGeometryInfo, profile: WallVisualProfile, trim: WallTrimInfo,
   openings: OpeningSpec[], standards: ResidentialStandards, boundsMm: { centerX: number; centerY: number },
   rooms: RoomSpec[], materials: WhiteModelMaterials, skipCutGroup = false,
-  wallLightmapAtlas: WallLightmapAtlas | null = null
+  wallLightmapAtlas: WallLightmapAtlas | null = null,
+  atlasTrim?: WallTrimInfo
 ): WallRuntimeHandle {
   const fullHeight = wall.height ?? (wall.type === 'half' ? geo.height : Math.min(geo.height, RENDERED_FULL_WALL_MAX_HEIGHT_MM));
   const cutHeight = Math.min(fullHeight, standards.architecture.cutawayWallHeight);
   const xStart = -trim.startExtMm, xEnd = geo.length + trim.endExtMm;
+  const uvXStart = -(atlasTrim ?? trim).startExtMm, uvXEnd = geo.length + (atlasTrim ?? trim).endExtMm;
 
   const populateShell = (g: THREE.Group, targetHeight: number, isCutMode: boolean): THREE.Group => {
     g.name = `wall_${wall.id}_${isCutMode ? 'cut' : 'full'}`;
@@ -402,7 +421,7 @@ function buildSingleSeamlessWall(
 
     for (const m of buildSeamlessExtrudedWallMeshes(xStart, xEnd, targetHeight, profile.visualThickMm, profile.zCenterMm, clipped, materials)) {
       if (wallLightmapAtlas) {
-        assignWallAtlasUv2(m.geometry, wall.id, mm(xStart), mm(xEnd), mm(fullHeight), wallLightmapAtlas);
+        assignWallAtlasUv2(m.geometry, wall.id, mm(uvXStart), mm(uvXEnd), mm(fullHeight), wallLightmapAtlas);
       }
       g.add(m);
     }

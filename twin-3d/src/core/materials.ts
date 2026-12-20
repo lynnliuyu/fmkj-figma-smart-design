@@ -4,6 +4,7 @@ import {
   getBedroomOakPlankFloorTextures,
   getCarraraMarbleTextures,
   getLuxuryLinenFabricTextures,
+  getSeamlessStoneCounterTextures,
   getWalnutWidePlankFloorTextures,
   getWarmMicroCementWallTextures,
 } from '../smart/luxuryPbrMaterials';
@@ -56,7 +57,7 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     bedFrame: 0x9c9892, bedLinens: 0xf4f1eb, bedThrowMaster: 0xaea89e, bedThrowGuest: 0x9ca29f,
     sofaFabric: 0xe6e3dc, sofaPillow: 0xa7a298, rugFabric: 0x9a9791, stoneCounter: 0xebe8e1,
     woodLight: 0xc4beb4, woodWalnut: 0x7a756e,
-    cabinet: 0x8d8c89, cabinetKitchen: 0x85888e, cabinetWardrobe: 0x9d9993, cabinetWood: 0x8b867f, cabinetAccent: 0x747476,
+    cabinet: 0x8d8c89, cabinetKitchen: 0x4b4e54, cabinetWardrobe: 0x9d9993, cabinetWood: 0x8b867f, cabinetAccent: 0x747476,
     furniture: 0xd0cdc6, furnitureSoft: 0xd9d6cf, furnitureAccent: 0x8d8a85, plant: 0x7c8c7a,
     device: 0xebeae6, deviceAccent: 0x24262b, metal: 0xbabcc0, windowGlass: 0x2a2c30, mep: 0xedece8,
     edge: 0xffffff, edgeOpacity: 0.14,
@@ -71,7 +72,7 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     bedFrame: 0xa5a09a, bedLinens: 0xf8f5ef, bedThrowMaster: 0xb6b0a6, bedThrowGuest: 0xa4aaa7,
     sofaFabric: 0xedeae3, sofaPillow: 0xaea99f, rugFabric: 0xbdb7ac, stoneCounter: 0xf1eee7,
     woodLight: 0xccc6bc, woodWalnut: 0x827d75,
-    cabinet: 0x969592, cabinetKitchen: 0x8e9197, cabinetWardrobe: 0xa6a29c, cabinetWood: 0x948f88, cabinetAccent: 0x7e7e80,
+    cabinet: 0x969592, cabinetKitchen: 0x5d6168, cabinetWardrobe: 0xa6a29c, cabinetWood: 0x948f88, cabinetAccent: 0x7e7e80,
     furniture: 0xd6d3cc, furnitureSoft: 0xdfdcd5, furnitureAccent: 0x94918c, plant: 0x81917f,
     device: 0x3b4048, deviceAccent: 0x1a1d22, metal: 0xa7aaaf, windowGlass: 0x2c2e33, mep: 0x383e47,
     edge: 0xffffff, edgeOpacity: 0.14,
@@ -86,7 +87,7 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     bedFrame: 0x968f88, bedLinens: 0xf2ece3, bedThrowMaster: 0xa79e95, bedThrowGuest: 0x949894,
     sofaFabric: 0xe4ddd4, sofaPillow: 0x9e978e, rugFabric: 0x918c87, stoneCounter: 0xe9e2d9,
     woodLight: 0xc1b8ac, woodWalnut: 0x756f68,
-    cabinet: 0x7f7973, cabinetKitchen: 0x76767a, cabinetWardrobe: 0x8d8680, cabinetWood: 0x7b746d, cabinetAccent: 0x64605c,
+    cabinet: 0x7f7973, cabinetKitchen: 0x4d4c50, cabinetWardrobe: 0x8d8680, cabinetWood: 0x7b746d, cabinetAccent: 0x64605c,
     furniture: 0xcdc6be, furnitureSoft: 0xd7d0c8, furnitureAccent: 0x88827c, plant: 0x7b8876,
     device: 0x363a42, deviceAccent: 0x181a1f, metal: 0xa2a2a4, windowGlass: 0x292420, mep: 0x343840,
     edge: 0xffecd2, edgeOpacity: 0.14,
@@ -451,7 +452,10 @@ export function createWhiteModelMaterials(
   const wallFootAoUniforms = applyWallFootMicroAoShader(wallMat, cyclesLightmapUniforms);
 
   const cabinetMat = makeCabinetMat(p.cabinet, 0.23);
-  const cabinetKitchenMat = makeCabinetMat(p.cabinetKitchen, 0.24);
+  const cabinetKitchenMat = new THREE.MeshPhysicalMaterial({
+    color: p.cabinetKitchen, roughness: 0.34, metalness: 0.08, clearcoat: 0.32, clearcoatRoughness: 0.28,
+    envMapIntensity: 0.65, transparent: true, opacity: 0.24, depthWrite: false, side: THREE.FrontSide,
+  });
   const cabinetWardrobeMat = makeCabinetMat(p.cabinetWardrobe, 0.22);
   const cabinetWoodMat = makeCabinetMat(p.cabinetWood, 0.26);
   const cabinetAccentMat = new THREE.MeshPhysicalMaterial({
@@ -577,7 +581,7 @@ export function createWhiteModelMaterials(
 
     for (const [mat, hex, opNight, opDay, keepRough] of [
       [cabinetMat, palette.cabinet, 0.23, 0.27, false],
-      [cabinetKitchenMat, palette.cabinetKitchen, 0.24, 0.28, false],
+      [cabinetKitchenMat, palette.cabinetKitchen, 0.24, 0.28, true],
       [cabinetWardrobeMat, palette.cabinetWardrobe, 0.22, 0.26, false],
       [cabinetWoodMat, palette.cabinetWood, 0.26, 0.3, false],
       [cabinetAccentMat, palette.cabinetAccent, 0.3, 0.34, true],
@@ -586,7 +590,11 @@ export function createWhiteModelMaterials(
       const prevTrans = mat.transparent;
       mat.transparent = isTrans;
       mat.opacity = THREE.MathUtils.lerp(1, isNight ? opNight : opDay, t);
-      if (!keepRough) mat.roughness = THREE.MathUtils.lerp(0.48, 0.22, t);
+      if (!keepRough) mat.roughness = THREE.MathUtils.lerp(0.46, 0.22, t);
+      else if (mat === cabinetKitchenMat) {
+        mat.roughness = THREE.MathUtils.lerp(0.34, 0.2, t);
+        mat.clearcoat = THREE.MathUtils.lerp(0.32, 0.45, t);
+      }
       mat.depthWrite = !isTrans || t < 0.35;
       if (prevTrans !== mat.transparent) mat.needsUpdate = true;
     }
@@ -612,7 +620,7 @@ export function createWhiteModelMaterials(
     if ((role === 'wall' || role === 'wallCutCap') && !wallMicroTexLoaded) {
       wallMicroTexLoaded = true;
       const micro = getWarmMicroCementWallTextures();
-      if (micro) applyPbrMaps(wallMat, micro, 0.009);
+      if (micro) applyPbrMaps(wallMat, micro, 0.011);
     }
     if (!linenTexApplied && (LINEN_ROLES as readonly string[]).includes(role)) {
       linenTexApplied = true;
@@ -638,9 +646,9 @@ export function createWhiteModelMaterials(
       }
     } else if (role === 'stoneCounter' && !stoneTexLoaded) {
       stoneTexLoaded = true;
-      const carrara = getCarraraMarbleTextures();
-      if (carrara) {
-        applyPbrMaps(stoneCounterMat, carrara, 0.004);
+      const seamlessStone = getSeamlessStoneCounterTextures();
+      if (seamlessStone) {
+        applyPbrMaps(stoneCounterMat, seamlessStone, 0.0032);
       } else {
         if (!cachedStoneCounter) cachedStoneCounter = createStoneCounterTexture() ?? undefined;
         if (cachedStoneCounter) { stoneCounterMat.map = cachedStoneCounter; stoneCounterMat.needsUpdate = true; }

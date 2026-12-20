@@ -73,7 +73,7 @@ export interface FloorPlanViewportProps {
   onLoadingProgress?: (snapshot: GlbLoadingProgressSnapshot) => void;
   showEdges: boolean; showAnnotations: boolean; mepHighlight: boolean; showWifiCoverage?: boolean;
   qualityProfile?: RenderQualityProfile; layers: { architecture: boolean; furniture: boolean; mep: boolean };
-  selectedItemId: string | null; selectedSmartDevice?: SelectedSmartDevice | null;
+  selectedItemId: string | null; activeRoomId?: string; selectedSmartDevice?: SelectedSmartDevice | null;
   itemColorOverrides?: Record<string, string>; focusPointMm?: FocusTargetMm | null;
   onSelectItem: (item: ResolvedItem | null) => void; onSelectSmartDevice?: (device: SelectedSmartDevice | null) => void;
   onSelectRoom?: (roomId: string) => void; viewDimension?: ViewDimensionMode; onViewDimensionChange?: (mode: ViewDimensionMode) => void;
@@ -100,7 +100,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   compiled, smartState, theme, weather = 'clear', solarHour, translucentMode, wallMode,
   cameraPreset, cameraTrigger, cinemaCameraPreset = null, cinemaCameraTrigger = 0,
   viewportActive = true, onLoadingProgress, showEdges, showAnnotations, mepHighlight,
-  showWifiCoverage = true, qualityProfile = 'auto', layers, selectedItemId,
+  showWifiCoverage = true, qualityProfile = 'auto', layers, selectedItemId, activeRoomId = 'all',
   selectedSmartDevice = null, itemColorOverrides, focusPointMm, onSelectItem,
   onSelectSmartDevice, onSelectRoom, viewDimension = '3d', onViewDimensionChange,
   morphTrigger = 0, morphDurationSec, autoPlayMorph = true, onRegisterExportPng,
@@ -247,7 +247,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
   const latestState = {
     compiled, smartState, theme, weather, solarHour: effectiveSolarHour, translucentMode, wallMode,
-    showEdges, showAnnotations, mepHighlight, showWifiCoverage, layers, selectedItemId,
+    showEdges, showAnnotations, mepHighlight, showWifiCoverage, layers, selectedItemId, activeRoomId,
     selectedSmartDevice, focusPointMm, onSelectItem, onSelectSmartDevice, onSelectRoom,
     onViewDimensionChange, embedHero, heroProgress, standby, warmupBeforeMorph,
   };
@@ -925,7 +925,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           svg: svgOverlayRef.current, labelRoot: labelsContainerRef.current, camera, target: controls.target,
           compiled: curState.compiled, smartState: curState.smartState, built, morph, viewportW: cachedVpW, viewportH: cachedVpH,
           showAnnotations: curState.showAnnotations, mepHighlight: curState.mepHighlight, selectedItemId: curState.selectedItemId,
-          isHeroScrub, isOrbitDragging: isOrbitDraggingRef.current,
+          activeRoomId: curState.activeRoomId, isHeroScrub, isOrbitDragging: isOrbitDraggingRef.current,
         });
       }
     };
@@ -1569,7 +1569,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     markShadowsDirty(); markNeedsRender(heroBurstMs(900));
   }, [translucentMode, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
-  useEffect(() => { materialsRef.current?.setMepHighlight(mepHighlight); markNeedsRender(heroBurstMs(600)); }, [mepHighlight, markNeedsRender, heroBurstMs]);
+  useEffect(() => { materialsRef.current?.setMepHighlight(mepHighlight); markNeedsRender(heroBurstMs(600)); }, [mepHighlight, activeRoomId, markNeedsRender, heroBurstMs]);
 
   useEffect(() => {
     const built = builtRef.current, camera = cameraRef.current;

@@ -89,27 +89,31 @@ let cachedMicroCement: LuxuryPbrTextureSet | null | undefined;
 let cachedWalnutPlank: LuxuryPbrTextureSet | null | undefined;
 let cachedBedroomOakPlank: LuxuryPbrTextureSet | null | undefined;
 let cachedCarraraMarble: LuxuryPbrTextureSet | null | undefined;
+let cachedSeamlessStoneCounter: LuxuryPbrTextureSet | null | undefined;
 let cachedWalnutFluted: LuxuryPbrTextureSet | null | undefined;
 let cachedLinenWeave: LuxuryPbrTextureSet | null | undefined;
 let cachedContactShadow: THREE.CanvasTexture | null | undefined;
 let cachedTwilightSky: THREE.CanvasTexture | null | undefined;
 let cachedCofferWash: THREE.CanvasTexture | null | undefined;
+let cachedDownlightCupHalo: THREE.CanvasTexture | null | undefined;
 let cachedGypsumPlaster: THREE.CanvasTexture | null | undefined;
 const cachedArtworks = new Map<number, THREE.CanvasTexture | null>();
 
 export function getWarmMicroCementWallTextures(): LuxuryPbrTextureSet | null {
   if (cachedMicroCement !== undefined) return cachedMicroCement;
-  const size = 256, gridA = buildNoiseGrid(32, 67101), gridB = buildNoiseGrid(64, 67102);
-  return (cachedMicroCement = buildPbrTextureSet(size, 0.58, 0.58, (x, y, out) => {
+  // Issue #781: 512px crisp fine-troweled warm limestone / micro-cement plaster (zero horizontal stripe banding or muddy low-res blobs)
+  const size = 512, gridA = buildNoiseGrid(32, 67101), gridB = buildNoiseGrid(64, 67102), gridC = buildNoiseGrid(128, 67109);
+  return (cachedMicroCement = buildPbrTextureSet(size, 0.82, 0.82, (x, y, out) => {
     const u = (x / size) * 8, v = (y / size) * 8;
-    const trowel = fbmTile(gridA, 32, u * 0.52, v * 0.82, 3);
-    const micro = fbmTile(gridB, 64, u * 4.2, v * 4.2, 3);
-    const strata = Math.sin((v * 2.2 + trowel * 1.4) * Math.PI) * 0.5 + 0.5;
-    const jointLine = y % 64 < 2 ? -6 : 0;
-    const base = 232 + (trowel - 0.5) * 16 + (micro - 0.5) * 12 + (strata - 0.5) * 7 + jointLine;
-    out[0] = clampByte(base + 5, 204, 252); out[1] = clampByte(base + 1, 198, 247); out[2] = clampByte(base - 6, 189, 240);
-    out[3] = clampByte(226 + (0.5 - trowel) * 18 + (micro - 0.5) * 18, 198, 248);
-    out[4] = clampByte(128 + (trowel - 0.5) * 48 + (micro - 0.5) * 44 + jointLine * 2, 68, 208);
+    const trowel = fbmTile(gridA, 32, u * 0.58 + v * 0.14, v * 0.64 - u * 0.12, 3);
+    const finePlaster = fbmTile(gridB, 64, u * 2.8, v * 2.8, 3);
+    const mineralGrain = fbmTile(gridC, 128, u * 8.5, v * 8.5, 2);
+    const base = 234 + (trowel - 0.5) * 9.5 + (finePlaster - 0.5) * 7.5 + (mineralGrain - 0.5) * 6.5;
+    out[0] = clampByte(base + 4, 212, 250);
+    out[1] = clampByte(base + 1, 207, 246);
+    out[2] = clampByte(base - 5, 198, 239);
+    out[3] = clampByte(228 + (0.5 - trowel) * 12 + (mineralGrain - 0.5) * 16, 206, 246);
+    out[4] = clampByte(128 + (trowel - 0.5) * 26 + (finePlaster - 0.5) * 32 + (mineralGrain - 0.5) * 34, 84, 184);
   }));
 }
 
@@ -171,6 +175,27 @@ export function getCarraraMarbleTextures(): LuxuryPbrTextureSet | null {
     out[2] = clampByte(226 + cloud - vein * 66 - grout * 25, 110, 240);
     out[3] = clampByte(74 + vein * 46 + (fine - 0.5) * 20 + grout * 92, 54, 198);
     out[4] = clampByte(132 - vein * 18 - grout * 68 + (fine - 0.5) * 14, 48, 200);
+  }));
+}
+
+export function getSeamlessStoneCounterTextures(): LuxuryPbrTextureSet | null {
+  if (cachedSeamlessStoneCounter !== undefined) return cachedSeamlessStoneCounter;
+  // Issue #781: Seamless sintered Calacatta stone slab for kitchen & bath countertops (ZERO tile grout lines!)
+  const size = 512, gridA = buildNoiseGrid(64, 67811), gridB = buildNoiseGrid(64, 67819), gridC = buildNoiseGrid(128, 67829);
+  return (cachedSeamlessStoneCounter = buildPbrTextureSet(size, 0.52, 0.52, (x, y, out) => {
+    const u = (x / size) * 4, v = (y / size) * 4;
+    const warp = fbmTile(gridA, 64, u * 0.95, v * 0.95, 4);
+    const detail = fbmTile(gridB, 64, u * 2.6, v * 2.6, 3);
+    const sparkle = fbmTile(gridC, 128, u * 7.2, v * 7.2, 2);
+    const primaryVein = Math.pow(1 - Math.abs(Math.sin((u * 0.72 + v * 0.48 + warp * 2.6) * Math.PI)), 8);
+    const wispyVein = Math.pow(1 - Math.abs(Math.sin((u * 1.35 - v * 0.82 + detail * 2.2) * Math.PI)), 12);
+    const cloud = (warp - 0.5) * 11 + (sparkle - 0.5) * 4;
+    const vein = Math.min(1, primaryVein * 0.52 + wispyVein * 0.34);
+    out[0] = clampByte(241 + cloud - vein * 42, 168, 250);
+    out[1] = clampByte(237 + cloud - vein * 45, 162, 246);
+    out[2] = clampByte(230 + cloud - vein * 49, 154, 240);
+    out[3] = clampByte(66 + vein * 34 + (detail - 0.5) * 14 + (sparkle - 0.5) * 10, 48, 128);
+    out[4] = clampByte(130 - vein * 12 + (detail - 0.5) * 10 + (sparkle - 0.5) * 8, 96, 168);
   }));
 }
 
@@ -278,26 +303,52 @@ export function getBlueHourTwilightTexture(): THREE.CanvasTexture | null {
 
 export function getRecessedCofferWashTexture(): THREE.CanvasTexture | null {
   if (cachedCofferWash !== undefined) return cachedCofferWash;
-  const size = 256, res = createCanvas2D(size, size);
+  // Issue #781: 512px high-contrast indirect tray ceiling cove light-wash (warm incandescent perimeter lip -> softly shaded mineral center)
+  const size = 512, res = createCanvas2D(size, size);
   if (!res) return (cachedCofferWash = null);
-  const { canvas, ctx } = res, img = ctx.createImageData(size, size), grid = buildNoiseGrid(24, 67701);
+  const { canvas, ctx } = res, img = ctx.createImageData(size, size), grid = buildNoiseGrid(48, 67701);
   for (let y = 0; y < size; y++) {
     const v = (y + 0.5) / size, qy = Math.abs(v - 0.5) - 0.38;
     for (let x = 0; x < size; x++) {
       const u = (x + 0.5) / size, qx = Math.abs(u - 0.5) - 0.38;
       const inset = Math.max(0, -(Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 0.12));
-      const rim = Math.exp(-inset * 7.2), mid = Math.exp(-inset * 2.2) * 0.42;
-      const grain = (fbmTile(grid, 24, u * 10, v * 10, 3) - 0.5) * 5.5;
+      // Subtle 1.5% crisp shadow reveal right inside the physical lip before the warm cove bounce peaks
+      const lipShadow = inset < 0.014 ? 0.84 + (inset / 0.014) * 0.16 : 1;
+      const hotRim = Math.exp(-Math.max(0, inset - 0.008) * 13.5);
+      const midBounce = Math.exp(-inset * 4.4) * 0.44;
+      const softFill = Math.exp(-inset * 1.9) * 0.12;
+      const grain = (fbmTile(grid, 48, u * 14, v * 14, 3) - 0.5) * 4.2;
       const idx = (y * size + x) * 4;
-      // Issue #778: 柔和边缘高光晕染 → 温润内凹中心，零额外 Draw Call 呈现真实暗藏灯槽泛光层次
-      img.data[idx] = clampByte(192 + mid * 28 + rim * 63 + grain, 0, 255);
-      img.data[idx + 1] = clampByte(184 + mid * 23 + rim * 52 + grain * 0.96, 0, 255);
-      img.data[idx + 2] = clampByte(174 + mid * 14 + rim * 26 + grain * 0.9, 0, 255);
+      // Neutral-shaded mineral plaster coffer center -> luminous warm golden cove perimeter lip
+      img.data[idx] = clampByte((118 + softFill * 22 + midBounce * 72 + hotRim * 112) * lipShadow + grain, 0, 255);
+      img.data[idx + 1] = clampByte((116 + softFill * 20 + midBounce * 58 + hotRim * 92) * lipShadow + grain * 0.96, 0, 255);
+      img.data[idx + 2] = clampByte((114 + softFill * 16 + midBounce * 34 + hotRim * 52) * lipShadow + grain * 0.9, 0, 255);
       img.data[idx + 3] = 255;
     }
   }
   ctx.putImageData(img, 0, 0);
   return (cachedCofferWash = finalizeTexture(canvas, 1, 1, true, true));
+}
+
+export function getDownlightCupHaloTexture(): THREE.CanvasTexture | null {
+  if (cachedDownlightCupHalo !== undefined) return cachedDownlightCupHalo;
+  // Issue #781: Restrained warm optical cup-edge soffit halo around recessed anti-glare downlights/spotlights
+  const size = 128, res = createCanvas2D(size, size);
+  if (!res) return (cachedDownlightCupHalo = null);
+  const { canvas, ctx } = res;
+  ctx.clearRect(0, 0, size, size);
+  const half = size * 0.5;
+  const g = ctx.createRadialGradient(half, half, size * 0.04, half, half, half);
+  // Subtle luminous warm core transitioning smoothly across the anti-glare bezel onto the plaster soffit
+  g.addColorStop(0.0, 'rgba(255, 240, 210, 0.92)');
+  g.addColorStop(0.16, 'rgba(255, 224, 172, 0.72)');
+  g.addColorStop(0.32, 'rgba(255, 206, 140, 0.36)');
+  g.addColorStop(0.56, 'rgba(255, 194, 120, 0.11)');
+  g.addColorStop(0.80, 'rgba(255, 186, 110, 0.025)');
+  g.addColorStop(1.0, 'rgba(255, 180, 100, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  return (cachedDownlightCupHalo = finalizeTexture(canvas, 1, 1, true, true));
 }
 
 export function getGypsumPlasterCeilingTexture(): THREE.CanvasTexture | null {

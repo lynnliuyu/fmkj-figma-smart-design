@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { clamp, mm } from '../core/geometryUtils';
 import { buildNonDestructiveMergedBatch } from '../core/meshMerge';
 import { facingToRotationY, getOpeningDimensions, getWallGeometry } from '../core/placementSolver';
+import { computeVisualProfile } from '../core/wallBuilder';
 import type { CompiledFloorPlan, ResolvedItem, RoomType, StudioTheme } from '../core/types';
 import { getFirstPersonCeilingHeightAtM } from './firstPersonCeiling3D';
 import { getBlueHourTwilightTexture, getContactShadowTexture, getMorandiArtworkTexture, getWalnutFlutedPanelTextures } from './luxuryPbrMaterials';
@@ -149,16 +150,19 @@ export function createFirstPersonLuxuryStageController(compiled: CompiledFloorPl
     let cur = 25;
     for (const [s0, s1] of cuts) { if (s0 > cur + 140) spans.push([cur, Math.min(geo.length - 25, s0)]); cur = Math.max(cur, s1); }
     if (geo.length - 25 > cur + 140) spans.push([cur, geo.length - 25]);
-    const outOff = geo.thickness * 0.5 + 7, probe = geo.thickness * 0.5 + 190;
+    const profile = computeVisualProfile(geo);
+    const probe = geo.thickness * 0.5 + 190;
     for (const [s0, s1] of spans) {
       const midS = (s0 + s1) * 0.5, bx = wall.start[0] + geo.tx * midS, by = wall.start[1] + geo.ty * midS;
-      for (const n of [geo.normalRight, geo.normalLeft]) {
+      for (const [n, sideSign] of [[geo.normalRight, 1], [geo.normalLeft, -1]] as const) {
         if (!isIndoorPt(bx + n[0] * probe, by + n[1] * probe)) continue;
-        pushTransformed(baseboardParts, new THREE.BoxGeometry(mm(s1 - s0), 0.074, 0.014), [mm(bx + n[0] * outOff), 0.037, mm(by + n[1] * outOff)], geo.rotationY, false);
+        // Issue #781: Snap minimalist baseboard 100% flush onto the actual rendered wall face (zero floating gap!)
+        const outOff = profile.visualThickMm * 0.5 + profile.zCenterMm * sideSign + 4.5;
+        pushTransformed(baseboardParts, new THREE.BoxGeometry(mm(s1 - s0), 0.068, 0.011), [mm(bx + n[0] * outOff), 0.034, mm(by + n[1] * outOff)], geo.rotationY, false);
       }
     }
   }
-  const baseboardMat = new THREE.MeshStandardMaterial({ color: 0x352b24, roughness: 0.62, metalness: 0.06 });
+  const baseboardMat = new THREE.MeshStandardMaterial({ color: 0x332922, roughness: 0.54, metalness: 0.1 });
   ownedMats.push(baseboardMat);
   const baseboardMesh = addMerged(alwaysGroup, baseboardParts, baseboardMat, 'luxury_baseboard_trim');
 
@@ -175,8 +179,8 @@ export function createFirstPersonLuxuryStageController(compiled: CompiledFloorPl
   const masterBed = compiled.resolvedItems.find((it) => it.asset.id === 'bed_master_king');
   if (masterBed) {
     const bedW = mm(masterBed.size.width), bedD = mm(masterBed.size.depth), panelW = clamp(bedW + 1.4, 2.8, 3.6);
-    const [fx, fz] = localToWorldXZ(masterBed, 0, -bedD * 0.5 + 0.012);
-    pushFlutedBox(panelW, 2.66, 0.022, panelW * 1.15, [fx, 1.33, fz], masterBed.rotationRad);
+    const [fx, fz] = localToWorldXZ(masterBed, 0, -bedD * 0.5 + 0.018);
+    pushFlutedBox(panelW, 2.66, 0.036, panelW * 1.15, [fx, 1.33, fz], masterBed.rotationRad);
 
     const throwW = Math.max(1.2, bedW - 0.16), throwD = bedD * 0.24;
     const [tx, tz] = localToWorldXZ(masterBed, 0, bedD * 0.24);
