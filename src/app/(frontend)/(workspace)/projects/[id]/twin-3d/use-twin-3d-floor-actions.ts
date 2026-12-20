@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import {
   FLOORPLAN_NOT_STANDARDIZED_CODE,
+  FLOORPLAN_STANDARDIZE_DEFAULT_COST,
   FLOORPLAN_STANDARDIZE_REQUIRED_FOR_3D_ERROR,
 } from '@/lib/floorplan-backdrop'
 import type { EeveeProjectTwinPayload, Twin3dFloorSummary } from '@/lib/twin3d-payload'
@@ -86,6 +87,7 @@ export function useTwin3dFloorActions({
   const [payload, setPayload] = useState<EeveeProjectTwinPayload | null>(initialPayload)
   const [preview, setPreview] = useState<FloorplanPreviewSummary>(sheetPreview)
   const [credits, setCredits] = useState<number>(initialCredits)
+  const [effectiveStandardizeCost, setEffectiveStandardizeCost] = useState<number>(standardizeCost)
 
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [confirmMode, setConfirmMode] = useState<'create' | 'regenerate'>('create')
@@ -197,6 +199,7 @@ export function useTwin3dFloorActions({
         balanceAfter?: number | null
         currentBalance?: number
         charged?: number
+        nextStandardizeCost?: number
       } | null
 
       if (!res.ok || !json?.ok || !(json.standardizedImageUrl ?? json.url)) {
@@ -212,10 +215,17 @@ export function useTwin3dFloorActions({
         return
       }
 
+      const actualCharged =
+        typeof json.charged === 'number' ? json.charged : effectiveStandardizeCost
       if (typeof json.balanceAfter === 'number') {
         setCredits(json.balanceAfter)
       } else {
-        setCredits((prev) => Math.max(0, prev - (json.charged ?? standardizeCost)))
+        setCredits((prev) => Math.max(0, prev - actualCharged))
+      }
+      if (typeof json.nextStandardizeCost === 'number') {
+        setEffectiveStandardizeCost(json.nextStandardizeCost)
+      } else if (effectiveStandardizeCost === 0) {
+        setEffectiveStandardizeCost(FLOORPLAN_STANDARDIZE_DEFAULT_COST)
       }
       const nextUrl = json.standardizedImageUrl ?? json.url ?? preview.imageUrl
       setPreview((prev) => ({
@@ -234,7 +244,10 @@ export function useTwin3dFloorActions({
       }
       setStandardizeOpen(false)
       showToast({
-        body: `底图规范复刻完成（已扣 ${json.charged ?? standardizeCost} 积分），现在可以直接生成 3D 空间`,
+        body:
+          actualCharged <= 0
+            ? '底图规范复刻完成（首单免费 · 0 积分，不消耗 30 积分 3D 体验额度），现在可以直接生成 3D 空间'
+            : `底图规范复刻完成（已扣 ${actualCharged} 积分），现在可以直接生成 3D 空间`,
       })
       onRefresh()
     } catch {
@@ -365,6 +378,8 @@ export function useTwin3dFloorActions({
     payload,
     preview,
     credits,
+    setCredits,
+    effectiveStandardizeCost,
     isStandardized,
     needsStandardize,
     confirmOpen,

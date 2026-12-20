@@ -135,6 +135,7 @@ type UserRow = {
   name: string
   status: 'active' | 'disabled'
   aiCredits: number
+  createdAt?: string
   collection?: 'users'
 }
 type LedgerRow = { id: string; user: string; delta: number; balanceAfter: number; reason: string }
@@ -410,7 +411,7 @@ export function createInMemoryAuthCreditEnv(opts: { explicitLoginOnly?: boolean 
     id: string,
     name: string,
     email: string,
-    extra: Partial<Pick<UserRow, 'status' | 'aiCredits'>> = {},
+    extra: Partial<Pick<UserRow, 'status' | 'aiCredits' | 'createdAt'>> = {},
   ) => {
     const u: UserRow = {
       id,
@@ -418,6 +419,7 @@ export function createInMemoryAuthCreditEnv(opts: { explicitLoginOnly?: boolean 
       email,
       status: extra.status ?? 'active',
       aiCredits: extra.aiCredits ?? 0,
+      ...(extra.createdAt ? { createdAt: extra.createdAt } : {}),
     }
     state.users.set(id, u)
     return u

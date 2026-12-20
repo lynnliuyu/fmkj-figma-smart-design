@@ -4,6 +4,17 @@ import type { SceneEl, SceneFile, StoredScene } from '@/lib/point-scene'
 
 export const FLOORPLAN_STANDARDIZE_DEFAULT_COST = 2
 export const FLOORPLAN_STANDARDIZE_REASON = '户型图规范复刻'
+export const FLOORPLAN_STANDARDIZE_FIRST_FREE_REASON = '新用户首单规范复刻免费体验'
+
+export function formatStandardizeCostLabel(cost: number): string {
+  return cost <= 0 ? '首单免费 · 0 积分' : `${cost} 积分`
+}
+
+export function formatStandardizeTooltip(cost: number): string {
+  return cost <= 0
+    ? '首单免费（0 积分）：一键复刻为繁梦标准建筑白底图（保留原图可随时切回）'
+    : `消耗 ${cost} 积分：一键复刻为繁梦标准建筑白底图（保留原图可随时切回，失败全额退还）`
+}
 
 export function getFloorplanStandardizeCost(): number {
   const raw = process.env.FLOORPLAN_STANDARDIZE_CREDITS?.trim()

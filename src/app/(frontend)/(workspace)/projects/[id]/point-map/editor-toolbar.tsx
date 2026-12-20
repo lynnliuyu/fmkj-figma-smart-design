@@ -40,7 +40,12 @@ import { Kbd } from '@astryxdesign/core/Kbd'
 import { Tooltip } from '@astryxdesign/core/Tooltip'
 import type { useBoardHistory } from '@/board/core/history'
 import type { BoardTool, SheetObj, SymbolTemplate, ViewSettings } from '@/board/core/types'
-import type { SheetBackdropMeta, SheetBackdropMode } from '@/lib/floorplan-backdrop'
+import {
+  formatStandardizeCostLabel,
+  formatStandardizeTooltip,
+  type SheetBackdropMeta,
+  type SheetBackdropMode,
+} from '@/lib/floorplan-backdrop'
 import { inPointScope, POINT_SCOPES, type PointScope } from '@/lib/point-scopes'
 import { appendReturnTo } from '@/lib/safe-return-to'
 import { cn } from '@/lib/utils'
@@ -471,40 +476,29 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                       aria-label="底图版本"
                       className="flex shrink-0 items-center rounded-lg bg-muted p-0.5"
                     >
-                      <button
-                        type="button"
-                        data-slot="point-map-backdrop-standardized"
-                        aria-pressed={activeBackdrop.activeBackdrop === 'standardized'}
-                        onClick={() => switchSheetBackdrop('standardized')}
-                        className={cn(
-                          'h-7 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors',
-                          activeBackdrop.activeBackdrop === 'standardized'
-                            ? 'bg-background text-foreground shadow-xs dark:bg-accent'
-                            : 'text-muted-foreground hover:text-foreground',
-                        )}
-                      >
-                        规范底图
-                      </button>
-                      <button
-                        type="button"
-                        data-slot="point-map-backdrop-original"
-                        aria-pressed={activeBackdrop.activeBackdrop === 'original'}
-                        onClick={() => switchSheetBackdrop('original')}
-                        className={cn(
-                          'h-7 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors',
-                          activeBackdrop.activeBackdrop === 'original'
-                            ? 'bg-background text-foreground shadow-xs dark:bg-accent'
-                            : 'text-muted-foreground hover:text-foreground',
-                        )}
-                      >
-                        原图
-                      </button>
+                      {(['standardized', 'original'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          data-slot={`point-map-backdrop-${mode}`}
+                          aria-pressed={activeBackdrop.activeBackdrop === mode}
+                          onClick={() => switchSheetBackdrop(mode)}
+                          className={cn(
+                            'h-7 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors',
+                            activeBackdrop.activeBackdrop === mode
+                              ? 'bg-background text-foreground shadow-xs dark:bg-accent'
+                              : 'text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          {mode === 'standardized' ? '规范底图' : '原图'}
+                        </button>
+                      ))}
                     </div>
                   ) : null}
                   <Tooltip
                     placement="below"
                     focusTrigger="never"
-                    content={`消耗 ${standardizeCost} 积分：一键复刻为繁梦标准建筑白底图（保留原图可随时切回，失败全额退还）`}
+                    content={formatStandardizeTooltip(standardizeCost)}
                   >
                     <Button
                       data-slot="point-map-standardize-button"
@@ -520,7 +514,7 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                       label={
                         activeBackdrop?.standardizedImageUrl
                           ? '重新复刻'
-                          : `规范复刻（${standardizeCost} 积分）`
+                          : `规范复刻（${formatStandardizeCostLabel(standardizeCost)}）`
                       }
                     />
                   </Tooltip>
@@ -532,7 +526,7 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                   focusTrigger="never"
                   content={
                     activeSheet && !activeSheetIsBlank && !activeBackdrop?.standardizedImageUrl
-                      ? `请先规范复刻底图（${standardizeCost} 积分）再使用 AI 点位生成`
+                      ? `请先规范复刻底图（${formatStandardizeCostLabel(standardizeCost)}）再使用 AI 点位生成`
                       : snap.points.length > 0
                         ? '根据房间区域一键智能生成点位（覆盖当前点位，支持撤销）'
                         : '根据房间区域一键智能生成点位（支持撤销）'

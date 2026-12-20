@@ -12,6 +12,7 @@ import { AI_PAGE_ACTION, type AiPageActionDetail } from '@/lib/ai-bridge'
 import { deviceTypeLabel } from '@/lib/device-types'
 import {
   applyBackdropUpdateToBoard,
+  FLOORPLAN_STANDARDIZE_DEFAULT_COST,
   FLOORPLAN_STANDARDIZE_REQUIRED_FOR_AI_ERROR,
   getSheetBackdropFromObj,
   isSheetObjStandardized,
@@ -123,6 +124,7 @@ export function usePointMapSession({
   const [syncingQuote, setSyncingQuote] = useState(false)
   const [quotePickerOpen, setQuotePickerOpen] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
+  const [effectiveStandardizeCost, setEffectiveStandardizeCost] = useState<number>(standardizeCost)
 
   const [autoGenOpen, setAutoGenOpen] = useState(false)
   const [allowOriginalFallback, setAllowOriginalFallback] = useState(false)
@@ -624,6 +626,8 @@ export function usePointMapSession({
         pointMap?: StoredScene
         revision?: string
         savedAt?: string | null
+        charged?: number
+        nextStandardizeCost?: number
       }
       if (!res.ok || !data.ok || !data.pointMap) {
         if (res.status === 401) setSmartGenAuthExpired(true)
@@ -705,6 +709,8 @@ export function usePointMapSession({
         standardizedMediaId?: string | null
         revision?: string
         savedAt?: string | null
+        charged?: number
+        nextStandardizeCost?: number
       }
       if (!res.ok || !data.ok || !data.url || !data.sheetId) {
         if (res.status === 401) setStandardizeAuthExpired(true)
@@ -733,7 +739,19 @@ export function usePointMapSession({
       setStandardizeConfirmSheetId(null)
       setStandardizeBannerSheet(null)
       setAllowOriginalFallback(false)
-      showToast({ body: '已规范复刻为繁梦标准建筑白底图，可随时 0 扣费切回原图' })
+      setEffectiveStandardizeCost((prev) =>
+        typeof data.nextStandardizeCost === 'number'
+          ? data.nextStandardizeCost
+          : prev === 0
+            ? FLOORPLAN_STANDARDIZE_DEFAULT_COST
+            : prev,
+      )
+      showToast({
+        body:
+          data.charged === 0
+            ? '已规范复刻为繁梦标准建筑白底图（首单免费 · 0 积分），可随时 0 扣费切回原图'
+            : '已规范复刻为繁梦标准建筑白底图，可随时 0 扣费切回原图',
+      })
     } catch (error) {
       setStandardizeError(error instanceof Error ? error.message : '户型图规范复刻失败，请稍后重试')
     } finally {
@@ -893,6 +911,7 @@ export function usePointMapSession({
     standardizeAuthExpired,
     standardizeBannerSheet,
     setStandardizeBannerSheet,
+    effectiveStandardizeCost,
     activeSheetIsBlank,
     activeBackdrop,
     openStandardizeConfirm,

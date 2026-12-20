@@ -11,14 +11,8 @@ import type { ProjectRole } from '@/lib/project-access'
 import { PROJECT_NAV_SECTIONS, sectionHref } from '@/lib/projects'
 import { cn } from '@/lib/utils'
 
-import { ProjectShareDialog } from './project-share-dialog'
-
 /**
- * 项目上下文同步 + 窄屏二级阶段条。
- *
- * 桌面端（md+）项目名、三项核心主线导航（点位/报价/项目信息）与分享按钮全部
- * 融合进 40px 全局顶栏（WorkspaceShell），彻底消除双层叠高问题；
- * 窄屏（< md）由于顶栏收窄，这里保留紧凑横向阶段条以便切换。
+ * 项目上下文同步 + 窄屏二级阶段条（纯业主视角：点位 · 预算 · 方案 · 我家；顶栏隐藏 B2B 协作入口）。
  */
 export function ProjectHeader({
   projectId,
@@ -81,12 +75,6 @@ export function ProjectHeader({
           ) : null}
           {archived ? <Badge variant="neutral" label="归档" icon={<Archive />} /> : null}
         </div>
-        <ProjectShareDialog
-          projectId={projectId}
-          projectName={name}
-          initialRole={role}
-          initialCollaboratorCount={collaboratorCount}
-        />
       </div>
       <nav
         aria-label="项目板块"

@@ -45,17 +45,17 @@ const qrConfirm = (id: string, ticket: string, user: string) => {
 
 beforeEach(() => env.reset())
 
-describe('全通道新用户注册自动发放 +100 赠送积分（邮箱 / 小程序 / 网页微信扫码）', () => {
-  it('通道 1（邮箱注册）：真实邮箱获赠 +100 欢迎礼 + 10 绑定邮箱 = 110 积分，占位邮箱仅获 +100', async () => {
+describe('全通道新用户注册自动发放 30 积分首单 3D 体验（20 欢迎礼 + 10 绑定，邮箱 / 小程序 / 网页微信扫码，#786）', () => {
+  it('通道 1（邮箱注册）：真实邮箱获赠 +20 欢迎礼 + 10 绑定邮箱 = 30 积分，占位邮箱仅获 +20', async () => {
     const res = await appAuth.register(
-      { name: '新设计师', email: 'designer@studio.cn', password: 'password123' },
+      { name: '新业主', email: 'owner@home.cn', password: 'password123' },
       { writeToJar: false },
     )
     expect(res.ok).toBe(true)
-    const user = [...state.users.values()].find((u) => u.email === 'designer@studio.cn')!
-    expect(user.aiCredits).toBe(110)
+    const user = [...state.users.values()].find((u) => u.email === 'owner@home.cn')!
+    expect(user.aiCredits).toBe(30)
     expect(state.ledger.filter((l) => l.user === user.id).map((l) => [l.delta, l.reason])).toEqual([
-      [100, WELCOME_BONUS_LEDGER_REASON],
+      [20, WELCOME_BONUS_LEDGER_REASON],
       [10, '任务奖励 · 绑定电子邮箱'],
     ])
 
@@ -64,10 +64,10 @@ describe('全通道新用户注册自动发放 +100 赠送积分（邮箱 / 小�
       { writeToJar: false },
     )
     expect(res2.ok).toBe(true)
-    expect([...state.users.values()].find((u) => u.email === 'qa@example.com')!.aiCredits).toBe(100)
+    expect([...state.users.values()].find((u) => u.email === 'qa@example.com')!.aiCredits).toBe(20)
   })
 
-  it('通道 2（微信小程序一键注册）：自动获赠 +100 欢迎礼 + 10 微信绑定 = 110 积分，并发不双发', async () => {
+  it('通道 2（微信小程序一键注册）：自动获赠 +20 欢迎礼 + 10 微信绑定 = 30 积分，并发不双发', async () => {
     process.env.WECHAT_MP_APPID = 'wx-test-appid'
     process.env.WECHAT_MP_SECRET = 'wx-test-secret'
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
@@ -90,11 +90,11 @@ describe('全通道新用户注册自动发放 +100 赠送积分（邮箱 / 小�
         data: { isNewUser: boolean; user: { id: string; aiCredits: number } }
       }
       expect(resp.status).toBe(200)
-      expect(json).toMatchObject({ ok: true, data: { isNewUser: true, user: { aiCredits: 110 } } })
+      expect(json).toMatchObject({ ok: true, data: { isNewUser: true, user: { aiCredits: 30 } } })
 
       const userLedger = state.ledger.filter((l) => l.user === json.data.user.id)
       expect(userLedger.filter((l) => l.reason === WELCOME_BONUS_LEDGER_REASON)).toHaveLength(1)
-      expect(userLedger.reduce((sum, l) => sum + l.delta, 0)).toBe(110)
+      expect(userLedger.reduce((sum, l) => sum + l.delta, 0)).toBe(30)
 
       const [dup1, dup2] = await Promise.all([
         grantWelcomeBonusIfEligible(json.data.user.id),
@@ -102,22 +102,22 @@ describe('全通道新用户注册自动发放 +100 赠送积分（邮箱 / 小�
       ])
       expect(dup1.granted).toBe(false)
       expect(dup2.granted).toBe(false)
-      expect(state.users.get(json.data.user.id)!.aiCredits).toBe(110)
+      expect(state.users.get(json.data.user.id)!.aiCredits).toBe(30)
     } finally {
       fetchSpy.mockRestore()
     }
   })
 
-  it('通道 3（网页微信扫码注册/首登）：确认票据后幂等发放 +100 欢迎礼，且绝不与已有欢迎礼/老用户回馈叠加', async () => {
+  it('通道 3（网页微信扫码注册/首登）：确认票据后幂等发放 +20 欢迎礼（合计 30），且绝不与存量老用户 +100 叠加', async () => {
     seedUser('u-qr-new', '扫码新客', 'wx_qrnew@wx.fmkj.local', { aiCredits: 10 })
     expect((await qrConfirm('t-1', 'qr-ticket-newuser-24chars-a', 'u-qr-new')).status).toBe(200)
-    expect(state.users.get('u-qr-new')!.aiCredits).toBe(110)
+    expect(state.users.get('u-qr-new')!.aiCredits).toBe(30)
     expect(
       state.ledger.filter((l) => l.user === 'u-qr-new' && l.reason === WELCOME_BONUS_LEDGER_REASON),
     ).toHaveLength(1)
 
     expect((await qrConfirm('t-2', 'qr-ticket-newuser-24chars-b', 'u-qr-new')).status).toBe(200)
-    expect(state.users.get('u-qr-new')!.aiCredits).toBe(110)
+    expect(state.users.get('u-qr-new')!.aiCredits).toBe(30)
 
     seedUser('u-qr-old', '老客户', 'old@studio.cn', { aiCredits: 100 })
     state.ledger.push({
@@ -129,6 +129,29 @@ describe('全通道新用户注册自动发放 +100 赠送积分（邮箱 / 小�
     })
     expect((await qrConfirm('t-3', 'qr-ticket-olduser-24chars-c', 'u-qr-old')).status).toBe(200)
     expect(state.users.get('u-qr-old')!.aiCredits).toBe(100)
+
+    // 历史曾获「新用户注册赠送 +100 积分」的老用户扫码登录：余额 110 原样不动，绝不双发 +20
+    seedUser('u-qr-legacy', '历史新客', 'legacy@studio.cn', { aiCredits: 110 })
+    state.ledger.push({
+      id: 'l-legacy-1',
+      user: 'u-qr-legacy',
+      delta: 100,
+      balanceAfter: 100,
+      reason: '新用户注册赠送 +100 积分',
+    })
+    expect((await qrConfirm('t-4', 'qr-ticket-legacy-24chars-d', 'u-qr-legacy')).status).toBe(200)
+    expect(state.users.get('u-qr-legacy')!.aiCredits).toBe(110)
+
+    // 无流水存量老账号（createdAt 远早于 15 分钟前、0 流水、0 积分）扫码登录：严禁被兜底缩水成 +20（#786 r2 🟡-2）
+    seedUser('u-qr-old-empty', '无流水老客', 'old-empty@studio.cn', {
+      aiCredits: 0,
+      createdAt: '2026-10-01T00:00:00.000Z',
+    })
+    expect((await qrConfirm('t-5', 'qr-ticket-oldempty-24chars-e', 'u-qr-old-empty')).status).toBe(
+      200,
+    )
+    expect(state.users.get('u-qr-old-empty')!.aiCredits).toBe(0)
+    expect(state.ledger.filter((l) => l.user === 'u-qr-old-empty')).toHaveLength(0)
   })
 })
 

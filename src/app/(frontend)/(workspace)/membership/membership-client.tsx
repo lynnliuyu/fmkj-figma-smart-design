@@ -56,10 +56,10 @@ export function formatMembershipCredits(credits: number): string {
 }
 
 const DONATION_TIERS = [
-  { amountCny: 10, credits: 30 },
-  { amountCny: 30, credits: 90 },
-  { amountCny: 50, credits: 150 },
-  { amountCny: 100, credits: 300 },
+  { amountCny: '9.9', credits: 30, badge: '1 次 3D 实景生成', featured: true },
+  { amountCny: '29.7', credits: 90, badge: '3 次 3D', featured: false },
+  { amountCny: '49.5', credits: 150, badge: '5 次 3D', featured: false },
+  { amountCny: '99', credits: 300, badge: '10 次 3D', featured: false },
 ] as const
 
 const DONATION_QR_CHANNELS = [
@@ -195,7 +195,7 @@ export function MembershipClient({
     <section className={WORKBENCH_PAGE_CLASS}>
       <PageHeader
         title="积分与账单"
-        description="全站纯 AI 积分按量收费，方案与高定风格全免费，支持捐赠返 3 倍积分与兑换码充值"
+        description={`2D 手动布点、避坑体检、预算与 CAD 导出永久免费 · 首单规范复刻 + 首次 3D 免费体验（${twin3dCost} 积分）· 第 2 次 3D 起 ¥9.9 / 次`}
       />
 
       <AstryxCard
@@ -213,9 +213,8 @@ export function MembershipClient({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span className="rounded-full bg-muted/70 px-3 py-1 tabular-nums ring-1 ring-border/70">
-              3D 空间生成仅需{' '}
-              <strong className="font-semibold text-foreground">{twin3dCost}</strong> 积分 / 次
+            <span className="rounded-full bg-primary/10 px-3 py-1 font-medium text-primary tabular-nums ring-1 ring-primary/20">
+              首单免费体验 1 次 3D · 第 2 次起 ¥9.9 / 次（{twin3dCost} 积分）
             </span>
           </div>
         </div>
@@ -243,40 +242,36 @@ export function MembershipClient({
         </div>
 
         <div className="grid grid-cols-1 gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:items-center">
-          {/* 左：返利参考档位 + 3 步 10 分钟到账指引 + 一键复制账号备注 */}
+          {/* 左：3D 充值参考档位 + 3 步 10 分钟到账指引 + 一键复制账号备注 */}
           <div className="flex flex-col gap-5">
             <div className="space-y-2.5">
               <p className="text-xs font-medium text-muted-foreground">
-                参考档位（任意金额均按 3 倍返）
+                3D 实景参考档位（首档 ¥9.9 → 30 积分，任意金额均按 3 倍返）
               </p>
               <div className="grid grid-cols-2 gap-2" data-slot="donation-tier-grid">
-                {DONATION_TIERS.map((tier) => {
-                  const runs3d =
-                    twin3dCost > 0 && tier.credits % twin3dCost === 0
-                      ? tier.credits / twin3dCost
-                      : null
-                  const runNote = runs3d === 1 ? '1 次 3D 生成' : runs3d === 3 ? '3 次 3D' : null
-                  return (
-                    <div
-                      key={tier.amountCny}
-                      className="flex items-baseline justify-between gap-2 rounded-xl bg-muted/40 px-3.5 py-2.5 ring-1 ring-border/70"
-                    >
-                      <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
-                        ¥{tier.amountCny}
+                {DONATION_TIERS.map((tier) => (
+                  <div
+                    key={tier.amountCny}
+                    className={cn(
+                      'flex items-baseline justify-between gap-2 rounded-xl px-3.5 py-2.5 ring-1',
+                      tier.featured
+                        ? 'bg-primary/[0.06] ring-primary/35'
+                        : 'bg-muted/40 ring-border/70',
+                    )}
+                  >
+                    <span className="font-mono text-sm font-semibold text-foreground tabular-nums">
+                      ¥{tier.amountCny}
+                    </span>
+                    <div className="text-right">
+                      <span className="font-mono text-xs font-semibold text-foreground tabular-nums">
+                        → {tier.credits} 积分
                       </span>
-                      <div className="text-right">
-                        <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
-                          → {tier.credits} 分
-                        </span>
-                        {runNote ? (
-                          <span className="ml-1 text-[11px] text-muted-foreground">
-                            （{runNote}）
-                          </span>
-                        ) : null}
-                      </div>
+                      <span className="ml-1 text-[11px] text-muted-foreground">
+                        （{tier.badge}）
+                      </span>
                     </div>
-                  )
-                })}
+                  </div>
+                ))}
               </div>
             </div>
 

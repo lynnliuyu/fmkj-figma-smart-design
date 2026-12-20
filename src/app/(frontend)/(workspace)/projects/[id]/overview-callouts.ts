@@ -7,7 +7,7 @@ export const MAX_OVERVIEW_CALLOUTS_PER_SIDE = 6
 
 export type OverviewCalloutProductSource = 'point' | 'quote' | 'default'
 
-/** 严控脱敏后的点位商品展示字段：绝不含成本、底价、单价、采购链接或内部敏感字段。 */
+/** 严控脱敏后的点位商品展示字段：绝不含成本、底价、单价、明文链接或内部敏感字段（仅纯布尔电商可达标记）。 */
 export type OverviewCalloutProduct = {
   id: string
   displayName: string
@@ -15,6 +15,9 @@ export type OverviewCalloutProduct = {
   brandName: string | null
   imageUrl: string | null
   source: OverviewCalloutProductSource
+  hasJdLink?: boolean
+  hasTaobaoUrl?: boolean
+  hasTaobaoTpwd?: boolean
 }
 
 export type OverviewPointCalloutItem = {
@@ -47,6 +50,9 @@ export type OverviewCatalogProductInput = {
   status?: string | null
   brandName?: string | null
   imageUrl?: string | null
+  hasJdLink?: boolean
+  hasTaobaoUrl?: boolean
+  hasTaobaoTpwd?: boolean
 }
 
 export type OverviewCalloutQuoteItemInput = {
@@ -128,6 +134,9 @@ function buildDesensitizedProduct(
     brandName,
     imageUrl,
     source,
+    ...(prod.hasJdLink ? { hasJdLink: true } : {}),
+    ...(prod.hasTaobaoUrl ? { hasTaobaoUrl: true } : {}),
+    ...(prod.hasTaobaoTpwd ? { hasTaobaoTpwd: true } : {}),
   }
 }
 

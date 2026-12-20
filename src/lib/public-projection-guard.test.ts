@@ -92,7 +92,11 @@ import {
   presentQuoteSummary,
 } from '@/lib/mp/present'
 import { deriveHasJdLink } from '@/lib/product-jd'
-import { deriveHasTaobao, handleMpProductTaobaoTpwd } from '@/lib/product-tb'
+import {
+  deriveHasTaobao,
+  handleMpProductTaobaoTpwd,
+  TB_CATALOG_SELECT_FIELDS,
+} from '@/lib/product-tb'
 import { parseShareConfig, presentShareConfig } from '@/lib/project-access'
 import type { ProjectDocsData } from '@/lib/project-docs'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
@@ -102,7 +106,7 @@ import type { Product } from '@/payload-types'
 
 const K = {
   catProd:
-    'id name shortName sku price marketPrice priceCheckedAt unit stock description platforms status deviceType jdPriceSyncedAt hasJdLink hasTaobao tags updatedAt brand category image searchText categorySlug',
+    'id name shortName sku price marketPrice priceCheckedAt unit stock description platforms status deviceType jdPriceSyncedAt hasJdLink hasTaobao hasTaobaoUrl tags updatedAt brand category image searchText categorySlug',
   mpProd:
     'id name shortName sku price unit status type brand brandLogo image platforms hasTaobao description stock tags',
   mpType: 'value name category color marker',
@@ -464,6 +468,11 @@ describe('公开载荷默认拒绝键白名单 + 3 组差分无干涉（Non-Inte
   })
 
   it('loadCatalog & toCatalogProduct 满足 3 组差分无干涉与键级默认拒绝', async () => {
+    expect(TB_CATALOG_SELECT_FIELDS).toStrictEqual({
+      tbItemId: true,
+      tbUrl: true,
+      tbTpwd: true,
+    })
     const loadOutputs = []
     const directOutputs = []
     for (const secret of SECRET_PAIRS) {
@@ -471,7 +480,12 @@ describe('公开载荷默认拒绝键白名单 + 3 组差分无干涉（Non-Inte
       mocks.productsDocs = [doc]
       const loaded = await cachedData.loadCatalog()
       expect(loaded).toHaveLength(1)
-      expect(loaded[0]).toMatchObject({ id: 'prod-guard-1', hasJdLink: true, hasTaobao: true })
+      expect(loaded[0]).toMatchObject({
+        id: 'prod-guard-1',
+        hasJdLink: true,
+        hasTaobao: true,
+        hasTaobaoUrl: true,
+      })
       loadOutputs.push(loaded)
       directOutputs.push(cachedData.toCatalogProduct(doc))
     }

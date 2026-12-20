@@ -57,6 +57,10 @@ export type DeckPoint = DocPoint & {
 }
 export type DeckItem = {
   ref: string
+  productId?: string | null
+  hasJdLink?: boolean
+  hasTaobaoUrl?: boolean
+  hasTaobaoTpwd?: boolean
   deviceType: string
   typeName: string
   name: string
@@ -290,6 +294,10 @@ export function buildDeck(d: ProjectDocsData) {
       }
       items.push({
         ref,
+        productId: pid,
+        hasJdLink: Boolean(product?.hasJdLink),
+        hasTaobaoUrl: Boolean(product?.hasTaobaoUrl),
+        hasTaobaoTpwd: Boolean(product?.hasTaobao),
         deviceType,
         typeName: typeName(deviceType),
         name: item.name,
@@ -312,6 +320,10 @@ export function buildDeck(d: ProjectDocsData) {
       const matched = pointsByProductId.get(r.product.id) ?? []
       items.push({
         ref,
+        productId: r.product.id,
+        hasJdLink: Boolean(r.product.hasJdLink),
+        hasTaobaoUrl: Boolean(r.product.hasTaobaoUrl),
+        hasTaobaoTpwd: Boolean(r.product.hasTaobao),
         deviceType: r.deviceType,
         typeName: typeName(r.deviceType),
         name: r.product.name,

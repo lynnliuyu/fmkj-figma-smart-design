@@ -28,6 +28,7 @@ import { DropdownMenu, type DropdownMenuOption } from '@astryxdesign/core/Dropdo
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { useToast } from '@astryxdesign/core/Toast'
+import { ExpertReviewEntry } from '@/components/expert-review-dialog'
 import { ScaledDeckIframe } from '@/components/scaled-deck-iframe'
 import type { presentShareConfig } from '@/lib/project-access'
 import { cn } from '@/lib/utils'
@@ -150,7 +151,7 @@ export function ProposalWorkspace({
         showToast({ body: res.error, type: 'error' })
         return
       }
-      showToast({ body: next ? '已开启业主免登录分享链接' : '已关闭业主分享链接' })
+      showToast({ body: next ? '已开启免登录只读分享链接' : '已关闭分享链接' })
       router.refresh()
     })
   }
@@ -315,17 +316,17 @@ export function ProposalWorkspace({
                 <SegmentedControl
                   size="sm"
                   layout="hug"
-                  label="切换业主方案书与施工交底版"
+                  label="切换我的智能家方案与水电施工交底版"
                   value={mode}
                   onChange={(v) => setMode(v === 'construction' ? 'construction' : 'owner')}
                 >
-                  <SegmentedControlItem value="owner" label="业主方案书" />
-                  <SegmentedControlItem value="construction" label="施工交底版" />
+                  <SegmentedControlItem value="owner" label="我的智能家方案" />
+                  <SegmentedControlItem value="construction" label="水电施工交底版" />
                 </SegmentedControl>
               </div>
             ) : (
               <span className="text-sm font-medium tracking-[-0.01em] text-foreground">
-                业主方案书
+                我的智能家方案
               </span>
             )}
 
@@ -401,7 +402,7 @@ export function ProposalWorkspace({
               size="sm"
               onClick={() => setShareOpen(true)}
               icon={<Share2 className="size-3.5" />}
-              label="分享给业主"
+              label="分享给家人 / 电工"
               data-slot="proposal-share-trigger"
             />
 
@@ -432,7 +433,7 @@ export function ProposalWorkspace({
             <ScaledDeckIframe
               src={activeEmbedUrl}
               nativeWidth={isConstruction ? 1160 : 1480}
-              title={`${projectName} · ${isConstruction ? '施工交底版' : (activeStyle?.label ?? '业主方案书')}`}
+              title={`${projectName} · ${isConstruction ? '水电施工交底版' : (activeStyle?.label ?? '我的智能家方案')}`}
               dataSlot="proposal-deck-iframe-host"
               className="h-[calc(100svh-11.5rem)] min-h-[540px] max-h-[860px] rounded-xl"
               loadingText="正在加载本项目实时方案书画册…"
@@ -447,7 +448,7 @@ export function ProposalWorkspace({
               </span>
               <p className="mt-4 text-base font-medium text-foreground">尚未布置设备点位</p>
               <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                完成户型底图上传与点位布置后，这里将实时生成高清业主方案书与施工交底版，支持免费切换全部高定风格并一键导出。
+                完成户型底图上传与点位布置后，这里将实时生成高清「我的智能家方案」与「水电施工交底版」，支持免费切换全部高定风格并一键导出。
               </p>
               <div className="mt-6">
                 <Button
@@ -463,11 +464,21 @@ export function ProposalWorkspace({
         </div>
       </Card>
 
-      {/* 「分享给业主」轻弹窗：免登录开关 + 一键复制链接 + 有效期与密码锁 */}
+      {/* 克制融入的「¥20 专家 1 对 1 审方案改报价」私域转化入口 */}
+      <ExpertReviewEntry
+        projectId={projectId}
+        projectName={projectName}
+        shareToken={shareToken}
+        shareEnabled={shareEnabled}
+        editable={editable}
+        variant="banner"
+      />
+
+      {/* 「分享给家人 / 电工」轻弹窗：免登录开关 + 一键复制链接 + 有效期与密码锁 */}
       <Dialog
         isOpen={shareOpen}
         onOpenChange={(open) => setShareOpen(open)}
-        aria-label="分享给业主"
+        aria-label="分享给家人 / 电工"
         width="min(92vw, 520px)"
         padding={0}
       >
@@ -477,7 +488,7 @@ export function ProposalWorkspace({
         >
           <div className="flex items-center justify-between gap-3 border-b border-border/70 px-5 py-4">
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-foreground">分享给业主</h2>
+              <h2 className="text-sm font-semibold text-foreground">分享给家人 / 电工</h2>
               <Badge
                 variant={shareEnabled ? 'success' : 'neutral'}
                 label={shareEnabled ? '已开启' : '已关闭'}
@@ -494,9 +505,9 @@ export function ProposalWorkspace({
           <div className="space-y-4 p-5">
             <div className="flex items-center justify-between gap-3 rounded-xl bg-subtle/55 px-4 py-3 ring-1 ring-border/70">
               <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground">业主免登录只读链接</p>
+                <p className="text-sm font-medium text-foreground">免登录只读分享链接</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  开启后发给微信即可在线浏览 2D 点位、3D 展厅与方案书
+                  发给家人商量方案，或直接发给电工 / 工长查看 2D 点位、预算与水电交底
                 </p>
               </div>
               {editable ? (
@@ -504,7 +515,7 @@ export function ProposalWorkspace({
                   type="button"
                   role="switch"
                   aria-checked={shareEnabled}
-                  aria-label="开启或关闭业主免登录分享"
+                  aria-label="开启或关闭免登录分享"
                   data-slot="proposal-share-toggle"
                   disabled={togglingShare}
                   onClick={handleToggleShareEnabled}

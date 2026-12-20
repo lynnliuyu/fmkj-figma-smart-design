@@ -137,13 +137,13 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
     points > 0
       ? [
           ...(tpl
-            ? [{ key: 'proposal', title: '业主方案书', url: buildProposalUrl(tpl.value) }]
+            ? [{ key: 'proposal', title: '我的智能家方案', url: buildProposalUrl(tpl.value) }]
             : []),
           ...(construction
             ? [
                 {
                   key: 'construction',
-                  title: '施工交底版',
+                  title: '水电施工交底版',
                   url: `/print/projects/${pid}/proposal?template=${encodeURIComponent(construction.value)}`,
                 },
               ]

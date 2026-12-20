@@ -15,7 +15,7 @@ import {
 } from '@/lib/cached-data'
 import { getPayloadClient } from '@/lib/payload'
 import { deriveHasJdLink } from '@/lib/product-jd'
-import { deriveHasTaobao, TB_CATALOG_SELECT_FIELDS } from '@/lib/product-tb'
+import { deriveHasTaobao, deriveHasTaobaoUrl, TB_CATALOG_SELECT_FIELDS } from '@/lib/product-tb'
 import {
   canQuickEditProduct,
   validateQuickEdit,
@@ -77,6 +77,7 @@ export async function updateProductQuick(
     if (linkDoc) {
       catalogProduct.hasJdLink = deriveHasJdLink(linkDoc)
       catalogProduct.hasTaobao = deriveHasTaobao(linkDoc)
+      catalogProduct.hasTaobaoUrl = deriveHasTaobaoUrl(linkDoc)
     }
     return { ok: true, product: catalogProduct }
   } catch (error) {

@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation'
 import {
   FolderKanban,
   Home,
-  IdCard,
   Monitor,
   Moon,
   PackageSearch,
@@ -176,18 +175,6 @@ export function CommandPalette({
                   </span>
                 </CommandItem>
               ) : null}
-              {enabledPlugins.has('business-card') ? (
-                <CommandItem
-                  value="名片 /capabilities/business-card"
-                  onSelect={() => navigateTo('/capabilities/business-card')}
-                  className={ITEM_CLASS}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <IdCard className="size-4 text-muted-foreground" />
-                    <span>名片</span>
-                  </span>
-                </CommandItem>
-              ) : null}
               <CommandItem
                 value="实用小工具 全部工具 /capabilities/tools"
                 onSelect={() => navigateTo('/capabilities/tools')}
@@ -199,13 +186,13 @@ export function CommandPalette({
                 </span>
               </CommandItem>
               <CommandItem
-                value="设置 /settings"
+                value="方案与报价设置 设置 /settings"
                 onSelect={() => navigateTo('/settings')}
                 className={ITEM_CLASS}
               >
                 <span className="flex items-center gap-2.5">
                   <Settings className="size-4 text-muted-foreground" />
-                  <span>公司与报价设置</span>
+                  <span>方案与报价设置</span>
                 </span>
               </CommandItem>
             </CommandGroup>

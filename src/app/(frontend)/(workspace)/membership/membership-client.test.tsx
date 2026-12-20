@@ -197,10 +197,13 @@ describe('MembershipClient 水合一致性与格式化 (#584)', () => {
     }
 
     const ssrHtml = renderToString(<MembershipClient {...props} />)
+    expect(ssrHtml).toContain('2D 手动布点、避坑体检、预算与 CAD 导出永久免费')
+    expect(ssrHtml).toContain('首单规范复刻 + 首次 3D 免费体验')
+    expect(ssrHtml).toContain('¥9.9')
     expect(ssrHtml).toContain('支持与捐赠 · 返 3 倍积分')
     expect(ssrHtml).toContain('每捐赠 ¥1 返 3 积分')
     expect(ssrHtml).toContain('10 分钟内后台手动返还所赠金额 × 3 倍积分')
-    expect(ssrHtml).toContain('1 次 3D 生成')
+    expect(ssrHtml).toContain('1 次 3D 实景生成')
     expect(ssrHtml).toContain('3 次 3D')
     expect(ssrHtml).toContain('/brand/donate-wechat-qr.webp')
     expect(ssrHtml).toContain('/brand/donate-alipay-qr.webp')

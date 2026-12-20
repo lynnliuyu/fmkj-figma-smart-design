@@ -57,7 +57,7 @@ export const POST = mpPublicRoute(async (request: Request) => {
     session.unionid,
     text(body.nickname, 40) || null,
   )
-  // 新用户全通道欢迎礼 +100 积分（幂等防并发双发，与存量老用户回馈互斥）
+  // 新用户全通道欢迎礼 +20 积分（叠加微信绑定 +10 = 30 积分，幂等防并发双发，与存量老用户回馈互斥）
   await grantWelcomeBonusIfEligible(String(newUser.id)).catch(() => null)
   const { token, expiresAt } = await issueToken('session', {
     userId: String(newUser.id),

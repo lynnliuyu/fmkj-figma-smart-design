@@ -89,7 +89,7 @@ const toolNav: readonly SidebarNavEntry[] = [
 
 /** 低频入口不占侧栏：统一收进左下角「头像」菜单里 */
 const settingsNav: readonly SidebarNavEntry[] = [
-  { icon: Settings, label: '公司与报价设置', url: '/settings' },
+  { icon: Settings, label: '方案与报价设置', url: '/settings' },
   { icon: Activity, label: '客户使用报告', url: '/settings/reports' },
 ]
 

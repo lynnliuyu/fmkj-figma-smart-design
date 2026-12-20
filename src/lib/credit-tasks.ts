@@ -7,7 +7,7 @@ import {
   getLaunchBonusSpec,
   LAUNCH_EXISTING_BONUS_ID,
   LAUNCH_EXISTING_BONUS_LEDGER_REASON,
-  WELCOME_BONUS_LEDGER_REASON,
+  WELCOME_BONUS_LEDGER_REASON_PREFIX,
   WELCOME_BONUS_TASK_ID,
   type LaunchBonusKind,
 } from './credit-tasks-constants'
@@ -24,8 +24,11 @@ export {
   LAUNCH_EXISTING_BONUS_LEDGER_REASON,
   LAUNCH_EXISTING_BONUS_PROMO_KEY,
   launchExistingBonusIdempotencyKey,
+  LEGACY_WELCOME_BONUS_LEDGER_REASON,
+  NEW_USER_INITIAL_TOTAL_CREDITS,
   WELCOME_BONUS_CREDITS,
   WELCOME_BONUS_LEDGER_REASON,
+  WELCOME_BONUS_LEDGER_REASON_PREFIX,
   WELCOME_BONUS_TASK_ID,
   welcomeBonusIdempotencyKey,
   type LaunchBonusKind,
@@ -302,7 +305,7 @@ export async function grantLaunchBonusIfEligible(
             { user: { equals: cleanUserId } },
             {
               or: [
-                { reason: { like: `${WELCOME_BONUS_LEDGER_REASON}%` } },
+                { reason: { like: `${WELCOME_BONUS_LEDGER_REASON_PREFIX}%` } },
                 { reason: { like: `${LAUNCH_EXISTING_BONUS_LEDGER_REASON}%` } },
               ],
             },
@@ -321,7 +324,7 @@ export async function grantLaunchBonusIfEligible(
         return {
           granted: false,
           credits: 0,
-          reason: '已领取过 +100 赠送积分',
+          reason: '已领取过新用户赠送积分',
           idempotencyKey: spec.idempotencyKey,
           ...(alreadyClaimedKind ? { alreadyClaimedKind } : {}),
         }
@@ -354,7 +357,7 @@ export async function grantLaunchBonusIfEligible(
   })
 }
 
-/** 新用户全通道注册欢迎礼 +100 积分（幂等，与存量老用户补发互斥） */
+/** 新用户全通道注册欢迎礼 +20 积分（叠加邮箱/微信绑定 +10 = 30 积分，幂等且与存量老用户回馈互斥） */
 export function grantWelcomeBonusIfEligible(
   userId: string,
   opts: { payload?: Payload } = {},

@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 
 import { relId } from '@/lib/access'
-import { getFloorplanStandardizeCost } from '@/lib/floorplan-standardize'
+import { getEffectiveFloorplanStandardizeCost } from '@/lib/floorplan-standardize'
 import { projectDisplayName } from '@/lib/project-name'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
@@ -23,7 +23,7 @@ export default async function ProjectTwin3dPage({
   const requestedSheetId = typeof sp.sheetId === 'string' ? sp.sheetId.trim() : ''
   const { user, payload, project, archived, readOnly } = await getProject(id)
 
-  const [doc, flags, freshUser] = await Promise.all([
+  const [doc, flags, freshUser, stdCost] = await Promise.all([
     payload
       .findByID({
         collection: 'projects',
@@ -49,9 +49,10 @@ export default async function ProjectTwin3dPage({
         id: user.id,
         depth: 0,
         overrideAccess: true,
-        select: { aiCredits: true },
+        select: { aiCredits: true, email: true, name: true },
       })
       .catch(() => null),
+    getEffectiveFloorplanStandardizeCost(payload, String(user.id)),
   ])
 
   if (!doc) notFound()
@@ -95,9 +96,18 @@ export default async function ProjectTwin3dPage({
     sheetId: initialSheetId ?? undefined,
   })
 
-  const userCredits = Number(
-    (freshUser as { aiCredits?: number | null } | null)?.aiCredits ?? user.aiCredits ?? 0,
-  )
+  const freshUserDoc = freshUser as {
+    aiCredits?: number | null
+    email?: string | null
+    name?: string | null
+  } | null
+  const userCredits = Number(freshUserDoc?.aiCredits ?? user.aiCredits ?? 0)
+  const accountRemark =
+    (typeof freshUserDoc?.email === 'string' && freshUserDoc.email.trim()) ||
+    (typeof user.email === 'string' && user.email.trim()) ||
+    (typeof freshUserDoc?.name === 'string' && freshUserDoc.name.trim()) ||
+    (typeof user.name === 'string' && user.name.trim()) ||
+    ''
 
   return (
     <Twin3dWorkspace
@@ -111,8 +121,9 @@ export default async function ProjectTwin3dPage({
       floors={floorMeta.floors}
       initialSheetId={initialSheetId}
       generateCost={getTwin3dGenerateCost()}
-      standardizeCost={getFloorplanStandardizeCost()}
+      standardizeCost={stdCost.effectiveStandardizeCost}
       initialCredits={userCredits}
+      accountRemark={accountRemark}
     />
   )
 }

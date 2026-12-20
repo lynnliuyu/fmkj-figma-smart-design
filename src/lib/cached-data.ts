@@ -5,7 +5,7 @@ import { deviceTypeOf } from '@/lib/device-types'
 import { memoize } from '@/lib/memo-cache'
 import { getPayloadClient } from '@/lib/payload'
 import { deriveHasJdLink } from '@/lib/product-jd'
-import { deriveHasTaobao, TB_CATALOG_SELECT_FIELDS } from '@/lib/product-tb'
+import { deriveHasTaobao, deriveHasTaobaoUrl, TB_CATALOG_SELECT_FIELDS } from '@/lib/product-tb'
 import type { Brand, Category, Media, Product, User } from '@/payload-types'
 import type { AiModelConfig } from '@/plugins/ai-copilot/templates'
 
@@ -48,6 +48,8 @@ export type CatalogProduct = {
   hasJdLink?: boolean
   /** 是否配置了有效淘口令（派生布尔标记，对外绝不下发 tbItemId / tbUrl / tbTpwd / tbSyncedAt） */
   hasTaobao?: boolean
+  /** 是否配置了有效淘宝同域跳转链接（派生布尔标记，统一走 /go/tb/[id] 安全跳转） */
+  hasTaobaoUrl?: boolean
   tags: string[]
   updatedAt: string
   brand: { id: string; name: string; slug: string; logo: string | null } | null
@@ -76,6 +78,7 @@ export function toCatalogProduct(p: Product): CatalogProduct {
     jdSkuId: p.jdSkuId,
   })
   const hasTaobao = deriveHasTaobao({ tbTpwd: p.tbTpwd })
+  const hasTaobaoUrl = deriveHasTaobaoUrl({ tbUrl: p.tbUrl, tbItemId: p.tbItemId })
   return {
     id: String(p.id),
     name: p.name,
@@ -93,6 +96,7 @@ export function toCatalogProduct(p: Product): CatalogProduct {
     jdPriceSyncedAt: p.jdPriceSyncedAt ?? null,
     hasJdLink,
     hasTaobao,
+    hasTaobaoUrl,
     tags: (p.tags ?? []) as string[],
     updatedAt: p.updatedAt,
     brand: b ? { id: String(b.id), name: b.name, slug: b.slug, logo: logoUrl } : null,

@@ -93,6 +93,8 @@ export default async function QuotePage({
     platforms: p.platforms,
     image: p.image?.url ?? null,
     hasJdLink: Boolean(p.hasJdLink),
+    hasTaobaoUrl: Boolean(p.hasTaobaoUrl),
+    hasTaobaoTpwd: Boolean(p.hasTaobao),
   }))
 
   const contract = deals.contract

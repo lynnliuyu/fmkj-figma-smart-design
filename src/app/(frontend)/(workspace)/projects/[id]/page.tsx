@@ -83,6 +83,8 @@ export default async function ProjectInfoPage({ params }: { params: Promise<{ id
       canArchive={canArchive}
       twin3dEnabled={twin3dEnabled}
       proposalEnabled={proposalEnabled}
+      shareToken={visuals.shareToken}
+      shareEnabled={visuals.shareEnabled}
       form={{
         id: pid,
         name: project.name,

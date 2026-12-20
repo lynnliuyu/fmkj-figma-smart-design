@@ -6,6 +6,7 @@ import { AlertTriangle, ArrowLeft, Box, Coins, Lock, Sparkles } from 'lucide-rea
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { WORKBENCH_PAGE_CLASS } from '@/components/page-header'
+import { formatStandardizeCostLabel } from '@/lib/floorplan-backdrop'
 
 import type { FloorplanPreviewSummary } from './twin-3d-workspace'
 
@@ -80,7 +81,10 @@ export function Twin3dEmptyState({
           <div className="space-y-4">
             <div className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/40 px-3 py-1 text-xs font-medium text-muted-foreground">
               <Box className="size-3.5 text-primary" />
-              <span>真实户型 3D 空间建模 · 需主动触发，不自动扣费</span>
+              <span>
+                2D 手动布点、避坑体检与预算永久免费 · 首单规范复刻 + 首次 3D 免费体验（
+                {generateCost} 积分）· 第 2 次 3D 起 ¥9.9 / 次
+              </span>
             </div>
             <h2 className="text-lg font-semibold tracking-tight sm:text-xl">
               {needsStandardize
@@ -105,13 +109,15 @@ export function Twin3dEmptyState({
                 <p className="flex items-center gap-1.5 font-semibold">
                   <AlertTriangle className="size-3.5 shrink-0 text-warning" />
                   <span>
-                    生成 3D 前置要求：必须先完成底图「规范复刻（{standardizeCost} 积分）」
+                    生成 3D 前置要求：必须先完成底图「规范复刻（
+                    {formatStandardizeCostLabel(standardizeCost)}）」
                   </span>
                 </p>
                 <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
                   <li>
-                    前往 2D 点位图（或点击下方「就地一键规范复刻」）消耗 {standardizeCost}{' '}
-                    积分，将原始图纸洗净为标准建筑白底图；
+                    {standardizeCost <= 0
+                      ? '前往 2D 点位图（或点击下方「就地一键规范复刻」）免费体验首单规范复刻（0 积分，不消耗你的 30 积分 3D 额度），将原始图纸洗净为标准建筑白底图；'
+                      : `前往 2D 点位图（或点击下方「就地一键规范复刻」）消耗 ${standardizeCost} 积分，将原始图纸洗净为标准建筑白底图；`}
                   </li>
                   <li>
                     复刻通过后本页立即解锁「生成本项目 3D 空间（{generateCost}{' '}
@@ -122,11 +128,12 @@ export function Twin3dEmptyState({
             ) : (
               <div className="space-y-1 rounded-xl border border-border/80 bg-muted/25 px-4 py-3 text-xs text-muted-foreground">
                 <p className="font-medium text-foreground">
-                  生成本项目 3D 空间（消耗 {generateCost} 积分）
+                  生成本项目 3D 空间（消耗 {generateCost} 积分 · 首单新用户免费体验，第 2 次起 ¥9.9
+                  / 次）
                 </p>
                 <p>
                   失败或校验未通过自动全额退还 {generateCost} 积分；生成成功后再次查看、2D⇄3D
-                  切换、保存 2K 图与业主分享均 0 扣费。
+                  切换、保存 2K 图与分享给家人/电工均 0 扣费。
                 </p>
               </div>
             )}
@@ -147,7 +154,7 @@ export function Twin3dEmptyState({
                     size="sm"
                     data-slot="twin3d-goto-point-map"
                     href={`/projects/${projectId}/point-map?action=standardize`}
-                    label={`去点位图完成规范复刻（${standardizeCost} 积分）→`}
+                    label={`去点位图完成规范复刻（${formatStandardizeCostLabel(standardizeCost)}）→`}
                   />
                   <Button
                     variant="secondary"
@@ -157,7 +164,7 @@ export function Twin3dEmptyState({
                     isLoading={standardizing}
                     onClick={onOpenStandardize}
                     icon={<Sparkles />}
-                    label={`就地一键规范复刻（${standardizeCost} 积分）`}
+                    label={`就地一键规范复刻（${formatStandardizeCostLabel(standardizeCost)}）`}
                   />
                   <Button
                     variant="secondary"

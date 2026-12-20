@@ -227,24 +227,25 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     )
   })
 
-  it('项目页桌面融合顶栏展示 4 个核心板块（点位/报价/方案/项目信息）并正确高亮 /point-map 与 /proposal，左侧主菜单原样保留 (#783)', async () => {
+  it('项目页桌面融合顶栏展示 4 个核心板块（点位/预算/方案/我家）并隐藏 B2B 协作按钮，左侧主菜单原样保留 (#783 / #786)', async () => {
     currentPathname = '/projects/proj-demo-1/point-map'
     await renderShell()
     await dom.clickAsync('[data-testid="set-project-chrome"]')
 
     const topLinks = dom.qa<HTMLAnchorElement>('nav[aria-label="项目阶段"] a')
-    expect(topLinks.map((a) => a.textContent?.trim())).toEqual(['点位', '报价', '方案', '项目信息'])
+    expect(topLinks.map((a) => a.textContent?.trim())).toEqual(['点位', '预算', '方案', '我家'])
     expect(attr(topLinks[0], 'aria-current')).toBe('page')
     expect(topLinks.map((a) => attr(a, 'href'))).toEqual(
       '/projects/proj-demo-1/point-map|/projects/proj-demo-1/quotes|/projects/proj-demo-1/proposal|/projects/proj-demo-1'.split(
         '|',
       ),
     )
+    expect(dom.slot('workspace-topbar')?.textContent).not.toContain('协作')
 
     const sidebar = dom.slot('openui-sidebar')
     fx.expectTexts(
       sidebar?.textContent,
-      '新建项目|AI 对话台|产品库|HomeAssistant|实用小工具|项目|公司与报价设置|积分与账单',
+      '新建项目|AI 对话台|产品库|HomeAssistant|实用小工具|项目|方案与报价设置|积分与账单',
       '模板中心|全部工具|智能家居|名片',
     )
     expect(
@@ -315,7 +316,7 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     }
   })
 
-  it('侧边栏底部仅保留唯一头像入口，网页端头像菜单不含检查更新与废弃桌面项，公司与报价设置走离开守卫与当前标记（#563）', async () => {
+  it('侧边栏底部仅保留唯一头像入口，网页端头像菜单不含检查更新与废弃桌面项，方案与报价设置走离开守卫与当前标记（#563）', async () => {
     currentPathname = '/settings'
     await renderShell(false)
 
@@ -331,14 +332,14 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     )
     fx.expectTexts(
       dom.slot('openui-sidebar')?.textContent,
-      '测试工程师|test@fmkj.local|积分与账单|公司与报价设置|当前|退出登录',
+      '测试工程师|test@fmkj.local|积分与账单|方案与报价设置|当前|退出登录',
       '客户使用报告|检查更新|服务器设置|新建窗口|清除缓存|复制客户端深链|复制分享链接|关于 Eevee',
     )
 
     let allowLeave = false
     const unregister = registerLeaveGuard(() => allowLeave)
     try {
-      const settingsItem = dom.byText('[role="menuitem"]', '公司与报价设置', footer)!
+      const settingsItem = dom.byText('[role="menuitem"]', '方案与报价设置', footer)!
       await dom.clickAsync(settingsItem, 1)
       expect(routerPushMock).not.toHaveBeenCalled()
       allowLeave = true
@@ -375,7 +376,7 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
       e.textContent?.replace(/\s+/g, ' ').trim(),
     )
     expect(labels).toEqual(
-      '积分与账单100|公司与报价设置|客户使用报告|微信联系 · 客服交流|检查更新v1.5.3|退出登录'.split(
+      '积分与账单100|方案与报价设置|客户使用报告|微信联系 · 客服交流|检查更新v1.5.3|退出登录'.split(
         '|',
       ),
     )

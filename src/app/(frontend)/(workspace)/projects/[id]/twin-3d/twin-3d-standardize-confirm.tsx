@@ -74,17 +74,30 @@ export function Twin3dStandardizeConfirmDialog({
                 <div className="flex items-start gap-2 font-medium text-foreground">
                   <Coins className="mt-0.5 size-4 shrink-0 text-primary" />
                   <span>
-                    本次规范复刻将消耗{' '}
-                    <strong className="tabular-nums">{standardizeCost} 积分</strong>
-                    （完成后立即可点击生成 {generateCost} 积分 3D 空间）
+                    {standardizeCost <= 0 ? (
+                      <>
+                        本次享受{' '}
+                        <strong className="text-primary">新用户首单免费体验（0 积分）</strong>
+                        ，不消耗你的 {generateCost} 积分 3D 体验额度（第 2 次起 2 积分 / 次）
+                      </>
+                    ) : (
+                      <>
+                        本次规范复刻将消耗{' '}
+                        <strong className="tabular-nums">{standardizeCost} 积分</strong>
+                        （完成后立即可点击生成 {generateCost} 积分 3D 空间）
+                      </>
+                    )}
                   </span>
                 </div>
                 <div className="flex items-start gap-2">
                   <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
                   <span>
-                    <strong>失败自动全额退还：</strong>
-                    若生成异常系统将自动全额退还 {standardizeCost} 积分；原底图完整保留，可随时在 2D
-                    点位图切换查看。
+                    <strong>
+                      {standardizeCost <= 0 ? '失败不扣次数：' : '失败自动全额退还：'}
+                    </strong>
+                    {standardizeCost <= 0
+                      ? '若生成异常系统不扣除任何积分且完整保留首单免费资格；原底图完整保留，可随时在 2D 点位图切换查看。'
+                      : `若生成异常系统将自动全额退还 ${standardizeCost} 积分；原底图完整保留，可随时在 2D 点位图切换查看。`}
                   </span>
                 </div>
               </div>
@@ -162,7 +175,11 @@ export function Twin3dStandardizeConfirmDialog({
                   onClick={onConfirm}
                   icon={standardizing ? <Loader2 className="animate-spin" /> : <Sparkles />}
                   label={
-                    standardizing ? '正在复刻底图…' : `确认规范复刻（扣 ${standardizeCost} 积分）`
+                    standardizing
+                      ? '正在复刻底图…'
+                      : standardizeCost <= 0
+                        ? '确认规范复刻（首单免费 · 0 积分）'
+                        : `确认规范复刻（扣 ${standardizeCost} 积分）`
                   }
                 />
               </div>

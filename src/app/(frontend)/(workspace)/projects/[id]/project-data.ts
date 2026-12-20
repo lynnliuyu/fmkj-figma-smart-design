@@ -234,7 +234,7 @@ export const getProjectOverviewVisuals = cache(async (id: string) => {
   const defaultProducts =
     (visualDoc as { defaultProducts?: unknown } | null)?.defaultProducts ?? null
 
-  // 仅向总览外引线传递脱敏商品展示字段（绝不透出成本、底价、市场价或采购外链）
+  // 仅向总览外引线传递脱敏商品展示字段与纯布尔电商可达标记（绝不透出成本、底价或明文外链）
   const catalogProducts: OverviewCatalogProductInput[] = catalog.map((p) => ({
     id: p.id,
     name: p.name,
@@ -244,6 +244,9 @@ export const getProjectOverviewVisuals = cache(async (id: string) => {
     status: p.status ?? 'active',
     brandName: p.brand?.name ?? null,
     imageUrl: p.image?.url ?? null,
+    hasJdLink: Boolean(p.hasJdLink),
+    hasTaobaoUrl: Boolean(p.hasTaobaoUrl),
+    hasTaobaoTpwd: Boolean(p.hasTaobao),
   }))
 
   const twinPayloadsBySheetId: Record<string, EeveeProjectTwinPayload> = {}
@@ -331,5 +334,7 @@ export const getProjectOverviewVisuals = cache(async (id: string) => {
     twinPayloadsBySheetId,
     quoteItemsById,
     share: buildShareOverviewState(shareConfig),
+    shareToken: shareConfig.token,
+    shareEnabled: shareConfig.enabled !== false,
   }
 })

@@ -108,7 +108,7 @@ export function ShareSettings({
           containerClassName="max-w-xs"
         />
         <p className="text-xs text-muted-foreground">
-          留空 = 永久有效。到期后业主打开链接会看到「链接已过期」，不影响你自己登录查看。
+          留空 = 永久有效。到期后家人或电工打开链接会看到「链接已过期」，不影响你自己登录查看。
         </p>
       </Field>
 
@@ -127,7 +127,7 @@ export function ShareSettings({
         />
         {hasPassword ? (
           <CheckboxInput
-            label="清除访问密码（业主可直接打开链接）"
+            label="清除访问密码（家人或电工可直接打开链接）"
             value={clearPassword}
             onChange={(checked) => {
               setClearPassword(checked)
@@ -136,7 +136,7 @@ export function ShareSettings({
           />
         ) : (
           <p className="text-xs text-muted-foreground">
-            设置后，业主首次打开链接需要输入密码。密码只保存摘要，无法找回，只能重设。
+            设置后，家人或电工首次打开链接需要输入密码。密码只保存摘要，无法找回，只能重设。
           </p>
         )}
       </Field>
@@ -153,7 +153,7 @@ export function ShareSettings({
           label="保存设置"
         />
         <span className="text-xs text-muted-foreground">
-          只影响业主预览链接，不改变你和协作成员的访问权限。
+          只影响免登录分享链接，不改变你本人的编辑权限。
         </span>
       </div>
     </div>
