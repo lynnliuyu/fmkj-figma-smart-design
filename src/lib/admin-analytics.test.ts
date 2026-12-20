@@ -367,11 +367,11 @@ describe('Payload /admin 中文化与菜单瘦身（零物理删表）护栏', (
 
     expect(visible.map((e) => e.slug).sort()).toEqual(
       words(
-        'admins ai-credit-ledger ai-settings brands categories membership-settings products proposal-templates redemption-codes site-analytics-events users',
+        'admins ai-credit-ledger ai-settings brands categories install-bids install-orders membership-settings products proposal-templates redemption-codes service-partners site-analytics-events users',
       ).sort(),
     )
     expect([...new Set(visible.map((e) => String(e.admin?.group ?? '')))].sort()).toEqual(
-      ['产品与模板', '系统与 AI', '运营与账号', '运维排查'].sort(),
+      ['产品与模板', '系统与 AI', '装调撮合', '运营与账号', '运维排查'].sort(),
     )
     expect(hidden.map((e) => e.slug).sort()).toEqual(
       words(

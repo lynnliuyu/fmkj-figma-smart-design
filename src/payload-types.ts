@@ -106,6 +106,9 @@ export interface Config {
     'pricing-plans': PricingPlan;
     'pricing-versions': PricingVersion;
     'site-analytics-events': SiteAnalyticsEvent;
+    'install-orders': InstallOrder;
+    'service-partners': ServicePartner;
+    'install-bids': InstallBid;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -140,6 +143,9 @@ export interface Config {
     'pricing-plans': PricingPlansSelect<false> | PricingPlansSelect<true>;
     'pricing-versions': PricingVersionsSelect<false> | PricingVersionsSelect<true>;
     'site-analytics-events': SiteAnalyticsEventsSelect<false> | SiteAnalyticsEventsSelect<true>;
+    'install-orders': InstallOrdersSelect<false> | InstallOrdersSelect<true>;
+    'service-partners': ServicePartnersSelect<false> | ServicePartnersSelect<true>;
+    'install-bids': InstallBidsSelect<false> | InstallBidsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -1771,6 +1777,144 @@ export interface SiteAnalyticsEvent {
   createdAt: string;
 }
 /**
+ * 业主自主出价发布的安装调试需求单。contactName/contactPhone/contactWechat 仅平台管理员与业主本人可见，对服务商严格隐藏。
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "install-orders".
+ */
+export interface InstallOrder {
+  id: string;
+  project: string | Project;
+  owner: string | User;
+  status: 'open' | 'matched' | 'in_progress' | 'completed' | 'closed';
+  procurementMode: 'self_buy' | 'full_managed';
+  installCategories: (
+    | 'switches'
+    | 'light_strips'
+    | 'curtain_tracks'
+    | 'cameras'
+    | 'sensors'
+    | 'locks'
+    | 'panels'
+    | 'network'
+    | 'lighting'
+    | 'other'
+  )[];
+  includeFirstCommissioning?: boolean | null;
+  warrantyPeriod: 'none' | '6m' | '1y' | '2y';
+  city: string;
+  district: string;
+  areaSqm?: number | null;
+  pointCount: number;
+  categorySummary?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  /**
+   * 仅含墙框/房间名与设备类别相对坐标，不含图片链接、地址、业主信息或底价。
+   */
+  maskedPointMapSnapshot?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  budgetYuan: number;
+  expectedSchedule?: string | null;
+  notes?: string | null;
+  /**
+   * 严禁对外暴露，仅平台撮合与业主本人可见。
+   */
+  contactName: string;
+  /**
+   * 严禁对外暴露，仅平台撮合与业主本人可见。
+   */
+  contactPhone?: string | null;
+  /**
+   * 严禁对外暴露，仅平台撮合与业主本人可见。
+   */
+  contactWechat?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * 审核合作安装调试服务商。将 approvalStatus 改为 approved 后，该服务商即可查看脱敏大厅 2D 几何图并发起应标。
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "service-partners".
+ */
+export interface ServicePartner {
+  id: string;
+  user?: (string | null) | User;
+  companyOrName: string;
+  /**
+   * 字符串数组，如 ["上海","苏州","杭州"]
+   */
+  cityList:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  ecosystems: ('mijia' | 'aqara' | 'apple_home' | 'home_assistant' | 'tuya' | 'huawei' | 'other')[];
+  experienceYears?: number | null;
+  serviceScopes?:
+    | (
+        | 'switches'
+        | 'light_strips'
+        | 'curtain_tracks'
+        | 'cameras'
+        | 'sensors'
+        | 'locks'
+        | 'panels'
+        | 'network'
+        | 'lighting'
+        | 'other'
+      )[]
+    | null;
+  contactPhone?: string | null;
+  contactWechat?: string | null;
+  intro?: string | null;
+  /**
+   * 仅平台管理员可修改。approved 后方可应标接单。
+   */
+  approvalStatus: 'pending' | 'approved' | 'suspended';
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * 合作服务商对需求单的应标意向。platformFeeYuan 仅平台管理员可见与维护；撮合成功后可将 status 改为 selected 并同步更新需求单状态。
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "install-bids".
+ */
+export interface InstallBid {
+  id: string;
+  order: string | InstallOrder;
+  partner: string | ServicePartner;
+  proposedPriceYuan: number;
+  canFullManaged?: boolean | null;
+  message?: string | null;
+  status: 'submitted' | 'shortlisted' | 'selected' | 'rejected';
+  /**
+   * 仅平台后台管理员可见与记录，绝不透传给业主或服务商。
+   */
+  platformFeeYuan?: number | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv".
  */
@@ -2601,6 +2745,66 @@ export interface SiteAnalyticsEventsSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "install-orders_select".
+ */
+export interface InstallOrdersSelect<T extends boolean = true> {
+  project?: T;
+  owner?: T;
+  status?: T;
+  procurementMode?: T;
+  installCategories?: T;
+  includeFirstCommissioning?: T;
+  warrantyPeriod?: T;
+  city?: T;
+  district?: T;
+  areaSqm?: T;
+  pointCount?: T;
+  categorySummary?: T;
+  maskedPointMapSnapshot?: T;
+  budgetYuan?: T;
+  expectedSchedule?: T;
+  notes?: T;
+  contactName?: T;
+  contactPhone?: T;
+  contactWechat?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "service-partners_select".
+ */
+export interface ServicePartnersSelect<T extends boolean = true> {
+  user?: T;
+  companyOrName?: T;
+  cityList?: T;
+  ecosystems?: T;
+  experienceYears?: T;
+  serviceScopes?: T;
+  contactPhone?: T;
+  contactWechat?: T;
+  intro?: T;
+  approvalStatus?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "install-bids_select".
+ */
+export interface InstallBidsSelect<T extends boolean = true> {
+  order?: T;
+  partner?: T;
+  proposedPriceYuan?: T;
+  canFullManaged?: T;
+  message?: T;
+  status?: T;
+  platformFeeYuan?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv_select".
  */
 export interface PayloadKvSelect<T extends boolean = true> {
@@ -2997,7 +3201,10 @@ export interface CollectionQueryWidget {
       | 'categories'
       | 'ai-credit-ledger'
       | 'redemption-codes'
-      | 'site-analytics-events';
+      | 'site-analytics-events'
+      | 'install-orders'
+      | 'service-partners'
+      | 'install-bids';
     where?:
       | {
           [k: string]: unknown;
@@ -3030,6 +3237,9 @@ export interface ActivityWidget {
           | 'ai-credit-ledger'
           | 'redemption-codes'
           | 'site-analytics-events'
+          | 'install-orders'
+          | 'service-partners'
+          | 'install-bids'
         )[]
       | null;
   };

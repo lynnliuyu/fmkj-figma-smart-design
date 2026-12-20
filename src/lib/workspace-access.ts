@@ -55,6 +55,23 @@ export function isExpressRoutePath(pathname: unknown): boolean {
   return normalized === '/express' || normalized.startsWith('/express/')
 }
 
+/** 判断路径是否属于公开安装调试撮合市场入口（`/partners`、`/install-hall` 及其子路径）。 */
+export function isMarketplaceRoutePath(pathname: unknown): boolean {
+  const normalized = normalizeExpressCandidatePath(pathname)
+  if (!normalized) return false
+  return (
+    normalized === '/partners' ||
+    normalized.startsWith('/partners/') ||
+    normalized === '/install-hall' ||
+    normalized.startsWith('/install-hall/')
+  )
+}
+
+/** 判断路径是否允许普通网页端直接登录/注册后跳回（严格限定极速方案与公开接单市场）。 */
+export function isPublicWebLoginPath(pathname: unknown): boolean {
+  return isExpressRoutePath(pathname) || isMarketplaceRoutePath(pathname)
+}
+
 /** 从 URL search 参数判断登录/注册后的目标是否为站内极速方案路由（防开放重定向及工作台越权）。 */
 export function hasExpressLoginTarget(search?: string | URLSearchParams | null): boolean {
   if (!search) return false
@@ -66,6 +83,17 @@ export function hasExpressLoginTarget(search?: string | URLSearchParams | null):
   return isExpressRoutePath(candidate)
 }
 
+/** 从 URL search 参数判断登录/注册后的目标是否为允许网页登录的公开路径。 */
+export function hasPublicWebLoginTarget(search?: string | URLSearchParams | null): boolean {
+  if (!search) return false
+  const params =
+    typeof search === 'string'
+      ? new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
+      : search
+  const candidate = safeRedirectPath(params.get('from') ?? params.get('next'), '')
+  return isPublicWebLoginPath(candidate)
+}
+
 const WORKSPACE_PAGE_PREFIXES = [
   '/projects',
   '/products',
@@ -75,6 +103,7 @@ const WORKSPACE_PAGE_PREFIXES = [
   '/ai',
   '/quotes',
   '/smart-home',
+  '/install-orders',
 ] as const
 
 const WORKSPACE_API_EXACT = new Set([
@@ -130,9 +159,9 @@ export function isWorkspaceProtectedPath(
   search?: string | URLSearchParams | null,
 ): boolean {
   const cleanPath = pathname.split('?')[0] || '/'
-  if (isExpressRoutePath(cleanPath)) return false
+  if (isPublicWebLoginPath(cleanPath)) return false
   if (cleanPath === '/login' || cleanPath === '/auth/login') {
-    return !hasExpressLoginTarget(search)
+    return !hasPublicWebLoginTarget(search)
   }
   return WORKSPACE_PAGE_PREFIXES.some(
     (prefix) => cleanPath === prefix || cleanPath.startsWith(`${prefix}/`),

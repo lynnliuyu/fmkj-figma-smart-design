@@ -29,6 +29,7 @@ import { IconButton } from '@astryxdesign/core/IconButton'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { useToast } from '@astryxdesign/core/Toast'
 import { ExpertReviewEntry } from '@/components/expert-review-dialog'
+import { InstallOrderEntry } from '@/components/install-marketplace/order-chips'
 import { ScaledDeckIframe } from '@/components/scaled-deck-iframe'
 import type { presentShareConfig } from '@/lib/project-access'
 import { cn } from '@/lib/utils'
@@ -473,6 +474,8 @@ export function ProposalWorkspace({
         editable={editable}
         variant="banner"
       />
+
+      {editable ? <InstallOrderEntry projectId={projectId} variant="banner" /> : null}
 
       {/* 「分享给家人 / 电工」轻弹窗：免登录开关 + 一键复制链接 + 有效期与密码锁 */}
       <Dialog

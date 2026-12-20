@@ -28,6 +28,7 @@ import { TextArea } from '@astryxdesign/core/TextArea'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { GuardedLink } from '@/components/guarded-link'
 import { ExpertReviewEntry } from '@/components/expert-review-dialog'
+import { InstallOrderEntry } from '@/components/install-marketplace/order-chips'
 import { WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 import { PlanFigure } from '@/components/plan-figure'
 import { PointMarker } from '@/components/point-marker'
@@ -216,6 +217,13 @@ export const QuoteOverviewCard = memo(function QuoteOverviewCard({
             variant="button"
             className={TOOLBAR_BTN_CLASS}
           />
+          {!readOnly ? (
+            <InstallOrderEntry
+              projectId={projectId}
+              variant="button"
+              className={TOOLBAR_BTN_CLASS}
+            />
+          ) : null}
           <Button
             variant="secondary"
             size="sm"

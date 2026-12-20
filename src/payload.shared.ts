@@ -14,6 +14,8 @@ import { Contracts } from './collections/Contracts'
 import { Media } from './collections/Media'
 import { McpApiKeys } from './collections/McpApiKeys'
 import { Folders } from './collections/Folders'
+import { InstallBids } from './collections/InstallBids'
+import { InstallOrders } from './collections/InstallOrders'
 import { MpSessions } from './collections/MpSessions'
 import { NeedLeads } from './collections/NeedLeads'
 import { PricingPlans } from './collections/PricingPlans'
@@ -21,6 +23,7 @@ import { PricingVersions } from './collections/PricingVersions'
 import { Products } from './collections/Products'
 import { ProposalTemplates } from './collections/ProposalTemplates'
 import { Scenes } from './collections/Scenes'
+import { ServicePartners } from './collections/ServicePartners'
 import { Projects } from './collections/Projects'
 import { Quotes } from './collections/Quotes'
 import { RedemptionCodes } from './collections/RedemptionCodes'
@@ -89,6 +92,9 @@ export const sharedConfig = {
     PricingPlans,
     PricingVersions,
     SiteAnalyticsEvents,
+    InstallOrders,
+    ServicePartners,
+    InstallBids,
   ],
   globals: [CompanySettings, AiSettings, MembershipSettings],
   typescript: {

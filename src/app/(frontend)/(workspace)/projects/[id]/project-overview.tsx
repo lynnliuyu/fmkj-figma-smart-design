@@ -21,6 +21,7 @@ import { IconButton } from '@astryxdesign/core/IconButton'
 import { useToast } from '@astryxdesign/core/Toast'
 import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 import { ExpertReviewEntry } from '@/components/expert-review-dialog'
+import { InstallOrderEntry } from '@/components/install-marketplace/order-chips'
 import { ProductBuyLinks } from '@/components/product-buy-links'
 import { ScaledDeckIframe } from '@/components/scaled-deck-iframe'
 import { appendReturnTo } from '@/lib/safe-return-to'
@@ -458,6 +459,9 @@ export function ProjectOverview({
         editable={!readOnly}
         variant="banner"
       />
+
+      {/* 克制融入的「自主出价发安装调试单」入口 */}
+      {!readOnly ? <InstallOrderEntry projectId={data.id} variant="banner" /> : null}
     </div>
   )
 }

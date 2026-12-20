@@ -29,6 +29,7 @@ import * as villaDeviceRoomOptions from './20261211_120000_add_villa_device_room
 import * as siteAnalyticsEvents from './20261212_180000_add_site_analytics_events'
 import * as quotePricePendingAndProjectShareIndex from './20261213_103000_quote_price_pending_and_project_share_index'
 import * as seedMissingReferenceProducts from './20261213_235000_seed_missing_reference_products'
+import * as addInstallMarketplace from './20261221_003000_add_install_marketplace'
 
 export const migrations = [
   {
@@ -166,5 +167,9 @@ export const migrations = [
   {
     ...seedMissingReferenceProducts,
     name: '20261213_235000_seed_missing_reference_products',
+  },
+  {
+    ...addInstallMarketplace,
+    name: '20261221_003000_add_install_marketplace',
   },
 ]
