@@ -101,6 +101,7 @@ export function labelForReturnTo(href: string, fallbackLabel = '返回上级'): 
   if (/^\/projects\/[^/]+$/.test(pathname)) return '返回项目信息'
   if (pathname === '/home') return '返回首页'
   if (pathname === '/') return '返回 3D 演示'
+  if (pathname === '/ecosystems' || pathname.startsWith('/ecosystems/')) return '返回生态专题'
   if (pathname === '/projects') return '返回项目列表'
   if (pathname === '/capabilities/cad') return '返回 CAD 编辑'
   if (pathname === '/capabilities/tools') return '返回实用小工具'

@@ -109,7 +109,7 @@ export function sanitizeDemoReturnPath(raw: unknown): { href: string; label: str
   return { href: '/', label: '返回首页' }
 }
 
-/** 解析示例项目详情页（/demo/110、/demo/180）的精确来源返回链接，支持 `/home` 与 `/`。 */
+/** 解析示例项目详情页（/demo/110、/demo/180）的精确来源返回链接，支持 `/home`、`/` 与 `/ecosystems/*`。 */
 export function resolveDemoOverviewBack(
   slug: DemoHouseSlug,
   rawFrom: unknown,
@@ -119,6 +119,13 @@ export function resolveDemoOverviewBack(
     return slug === '180'
       ? { href: `/?demo=${VILLA_PLAN_ID}`, label: '返回 180㎡ 独栋 3D' }
       : { href: '/', label: '返回 3D 演示' }
+  }
+  if (
+    typeof rawFrom === 'string' &&
+    (rawFrom === '/ecosystems' ||
+      /^\/ecosystems\/(?:mijia|aqara|apple-home|harmony|knx)$/.test(rawFrom))
+  ) {
+    return { href: rawFrom, label: '返回生态专题' }
   }
   const spec = DEMO_PROJECT_SPECS[slug]
   return { href: spec.backHref, label: spec.backLabel }

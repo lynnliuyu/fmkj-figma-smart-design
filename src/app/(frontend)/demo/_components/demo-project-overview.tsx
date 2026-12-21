@@ -84,13 +84,15 @@ export function DemoProjectOverview({
   slug,
   catalog,
   returnFrom,
+  initialEcosystem = 'mijia',
 }: {
   slug: DemoHouseSlug
   catalog: PlannerCatalogItem[]
   returnFrom?: string | null
+  initialEcosystem?: PlannerEcosystem
 }) {
   const backLink = resolveDemoOverviewBack(slug, returnFrom)
-  const [ecosystem, setEcosystem] = useState<PlannerEcosystem>('mijia')
+  const [ecosystem, setEcosystem] = useState<PlannerEcosystem>(initialEcosystem)
   const [mode, setMode] = useState<'2d' | '3d'>('2d')
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [expertOpen, setExpertOpen] = useState(false)
