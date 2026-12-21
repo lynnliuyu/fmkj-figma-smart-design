@@ -256,6 +256,7 @@ describe('Issue #807 · 纯业主极简真数据 2D 分品类方案书', () => {
 
     expect(strippedModel.pointCount).toBeLessThan(buildOwnerDeckModel(fullDoc).pointCount)
     expect(strippedModel.deck.finalAmount).toBe(strippedState.quote.totalPriceYuan)
+    expect(strippedModel.deck.layoutText).toBe('三室两卫')
     expect(strippedModel.subsystems.some((s) => s.key === 'wifi-security')).toBe(false)
     expect(strippedHtml).not.toContain('全屋 Wi-Fi 与安防监控 2D 专图')
     expect(strippedHtml).not.toContain('XLSX-CLEAN')

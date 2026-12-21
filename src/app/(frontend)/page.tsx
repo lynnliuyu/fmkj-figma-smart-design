@@ -62,7 +62,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
         url: canonicalUrl,
         description: HOME_DESCRIPTION,
         featureList: [
-          '110㎡ 平层与 180㎡ 三层独栋 3D 全屋智能沉浸展厅',
+          '110㎡ 平层与 180㎡ 单层双车位独栋 3D 全屋智能沉浸展厅',
           '物理日照轨迹、晴阴雨雪四季天气与夜间 3000K 暖光仿真',
           '第一人称 6 幕智能生活漫游与钛金属手机三生态智控',
           '一键进入极简功能首页，上传自家户型图免费生成 2D 点位图与实时在售报价',

@@ -27,7 +27,7 @@ import type { ManagedScene } from '@/lib/scenes'
  * 公开示例项目打印页与方案书单源构建器（Issue #801 r2）：
  * - 100% 由 `loadPublicDemoCatalog()` + `computeDemoProjectState()` 的真实在售产品库结果驱动；
  * - 彻底零硬编码假 SKU / 假单价 / 假总额（无 `proposal-catalog.ts`、`XLSX-CLEAN-*` 或 `MI-SWITCH-*`）；
- * - 完整支持 `110㎡`（单层 58 点位）与 `180㎡`（三层 137 点位）及 `enabledCategories` 无损勾选同步。
+ * - 完整支持 `110㎡`（单层 10 区）与 `180㎡`（单层双车位独栋 15 区）及 `enabledCategories` 无损勾选同步。
  */
 
 export const DEMO_PRINT_HOUSES: ReadonlyArray<{ value: DemoHouseSlug; label: string }> = [
@@ -244,7 +244,7 @@ export function buildDemoQuoteDocsFromState(
     }
   })
 
-  // 按真实楼层与房间统计设备（110㎡ 单层 10 区，180㎡ 三层 1F/2F/3F）
+  // 按真实楼层与房间统计设备（110㎡ 单层 10 区，180㎡ 单层双车位独栋 15 区）
   const floors = state.floors.map((floor, idx) => {
     const summary = state.floorSummaries[idx]
     const rawFloor = state.spec.floors[idx]

@@ -46,8 +46,8 @@ describe('demo print link & state sync (#801 r2)', () => {
     const proposalDoc = buildDemoProposalDocsDataFromState(state)
 
     expect(quoteDoc.house).toBe('180')
-    expect(quoteDoc.floorCount).toBe(3)
-    expect(proposalDoc.sheets).toHaveLength(3)
+    expect(quoteDoc.floorCount).toBe(1)
+    expect(proposalDoc.sheets).toHaveLength(1)
     expect(proposalDoc.quote?.total).toBe(quoteDoc.total)
     expect(quoteDoc.items.every((i) => i.key.startsWith('switch-'))).toBe(true)
     expect(JSON.stringify(quoteDoc)).not.toMatch(/XLSX-CLEAN|MI-SWITCH|29535|50203/)
