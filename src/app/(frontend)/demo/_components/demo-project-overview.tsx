@@ -29,7 +29,7 @@ import { Overview2dLightbox } from '@/app/(frontend)/(workspace)/projects/[id]/o
 import { Overview2dStage } from '@/app/(frontend)/(workspace)/projects/[id]/overview-2d-stage'
 import { OverviewCategoryFilterBar } from '@/app/(frontend)/(workspace)/projects/[id]/overview-planner-bar'
 import { SwapProductDialog } from '@/app/(frontend)/express/_components/owner-planner-dialogs'
-import { WECHAT_CONTACT_QR_URL } from '@/components/home-stage/gallery-controls'
+import { WECHAT_CONTACT_QR_URL } from '@/components/wechat-contact-dialog'
 import { IcpFilingLink } from '@/components/landing/landing-chrome'
 import { ProductBuyLinks } from '@/components/product-buy-links'
 import { ScaledDeckIframe } from '@/components/scaled-deck-iframe'
@@ -44,6 +44,7 @@ import {
 import {
   buildDemoPrintHref,
   computeDemoProjectState,
+  resolveDemoOverviewBack,
   type DemoBackPath,
   type DemoHouseSlug,
 } from '@/lib/demo-project-overview'
@@ -82,10 +83,13 @@ function triggerFileDownload(content: string, filename: string, mime: string) {
 export function DemoProjectOverview({
   slug,
   catalog,
+  returnFrom,
 }: {
   slug: DemoHouseSlug
   catalog: PlannerCatalogItem[]
+  returnFrom?: string | null
 }) {
+  const backLink = resolveDemoOverviewBack(slug, returnFrom)
   const [ecosystem, setEcosystem] = useState<PlannerEcosystem>('mijia')
   const [mode, setMode] = useState<'2d' | '3d'>('2d')
   const [lightboxOpen, setLightboxOpen] = useState(false)
@@ -175,12 +179,12 @@ export function DemoProjectOverview({
           className="flex flex-wrap items-center justify-between gap-3"
         >
           <Link
-            href={state.spec.backHref}
+            href={backLink.href}
             data-slot="demo-back-link"
             className="inline-flex items-center gap-1.5 rounded-full bg-subtle/70 px-3 py-1.5 text-xs font-medium text-foreground ring-1 ring-border/75 transition-colors hover:bg-subtle"
           >
             <ArrowLeft className="size-3.5" />
-            <span>{state.spec.backLabel}</span>
+            <span>{backLink.label}</span>
           </Link>
 
           <Link

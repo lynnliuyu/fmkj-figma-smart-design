@@ -5,13 +5,11 @@ import { CasaSerraHome } from '@/components/home-stage/casa-serra-home'
 import { resolveHomeDemo } from '@/components/home-stage/villa-stage-data'
 import { APP_NAME, COMPANY_NAME } from '@/lib/brand'
 import { isDesktopClient } from '@/lib/desktop-client'
-import { getDesktopReleases } from '@/lib/desktop-releases'
-import type { DesktopReleaseManifest } from '@/lib/desktop-release-shared'
 import { siteUrl } from '@/lib/site-url'
 
-const HOME_TITLE = `${APP_NAME} · 从平面图到 3D 空间与全屋智能报价`
+const HOME_TITLE = `${APP_NAME} · 沉浸式 3D 全屋智能空间演示`
 const HOME_DESCRIPTION =
-  '繁梦空间将原始 2D 户型图自动规范复刻、布局 8 大全屋智能子系统点位、实时升维为可漫游 3D 空间，并单源生成业主估算与集成商留白报价单及整套交付方案。'
+  '繁梦空间 3D 全屋智能沉浸展厅：实时切换 110㎡ 平层与 180㎡ 独栋样板，体验物理日照、四季天气、第一人称漫游与三生态手机智控；点击「开启我的旅程」即可上传自家户型图免费生成 2D 点位图与实时报价。'
 
 export const metadata: Metadata = {
   title: HOME_TITLE,
@@ -36,21 +34,12 @@ export const metadata: Metadata = {
 
 export const dynamic = 'force-dynamic'
 
-const EMPTY_MANIFEST: DesktopReleaseManifest = {
-  app: 'fanmeng-space',
-  windows: null,
-  mac: null,
-}
-
 type HomePageProps = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }
 
 export default async function HomePage({ searchParams }: HomePageProps) {
-  const [desktopReleases, reqHeaders] = await Promise.all([
-    getDesktopReleases().catch(() => EMPTY_MANIFEST),
-    headers(),
-  ])
+  const reqHeaders = await headers()
   const isElectronDesktop = isDesktopClient(reqHeaders.get('user-agent'))
 
   const canonicalUrl = siteUrl()
@@ -73,11 +62,11 @@ export default async function HomePage({ searchParams }: HomePageProps) {
         url: canonicalUrl,
         description: HOME_DESCRIPTION,
         featureList: [
-          '原始 2D 户型图自动纠偏与建筑规范线稿复刻',
-          '覆盖智能灯控、开关、窗帘、传感、暖通、网络、门锁与网关 8 大子系统点位布局',
-          '平面图实时升维 3D 空间与白天自然光 / 夜间 3000K 暖光仿真',
-          '点位单源汇总报价，支持业主参考价与集成商留白报价自由切换',
-          '一键输出客户提案、多版式报价单、施工点位图与交底核对清单',
+          '110㎡ 平层与 180㎡ 三层独栋 3D 全屋智能沉浸展厅',
+          '物理日照轨迹、晴阴雨雪四季天气与夜间 3000K 暖光仿真',
+          '第一人称 6 幕智能生活漫游与钛金属手机三生态智控',
+          '一键进入极简功能首页，上传自家户型图免费生成 2D 点位图与实时在售报价',
+          '支持京东/淘宝透明比价与自主出价预约安装调试',
         ],
       },
       {
@@ -85,18 +74,18 @@ export default async function HomePage({ searchParams }: HomePageProps) {
         mainEntity: [
           {
             '@type': 'Question',
-            name: '繁梦空间如何从一张平面图生成全屋智能 3D 空间与报价单？',
+            name: '无需登录可以直接体验 3D 样板间吗？',
             acceptedAnswer: {
               '@type': 'Answer',
-              text: '上传手机翻拍、物业纸质图或原始 CAD 截图后，系统自动规范化建筑墙体与房间，逐房间落位 8 大全屋智能子系统点位，实时升维生成可交互 3D 空间，并按点位单源汇总为业主参考价或集成商留白报价单。',
+              text: '可以。在 3D 演示页直接切换 110㎡ 平层与 180㎡ 独栋样板，体验时间、天气、智能场景漫游与设备单体 3D 特写；点击右上角「开启我的旅程」进入功能首页查看真实样板报价与方案手册。',
             },
           },
           {
             '@type': 'Question',
-            name: '无需登录可以直接体验 3D 空间吗？',
+            name: '业主如何为自己家免费生成 2D 点位图与报价？',
             acceptedAnswer: {
               '@type': 'Answer',
-              text: '可以。在首页切换平层和独栋样板，选择时间、天气与智能场景，点击设备查看单体 3D 模型。打开「报价 / 方案」可查看和打印平层示例方案。',
+              text: '点击右上角「开启我的旅程」进入首页，再点「开始创作我家 2D 点位图」上传户型图即可免费生成 2D 智能点位与实时在售产品报价清单，新用户还可免费体验 1 次自家 3D 实景。',
             },
           },
         ],
@@ -114,7 +103,6 @@ export default async function HomePage({ searchParams }: HomePageProps) {
       <CasaSerraHome
         initialDemo={resolveHomeDemo(await searchParams)}
         desktopAllowed={isElectronDesktop}
-        desktopReleases={desktopReleases}
       />
     </>
   )

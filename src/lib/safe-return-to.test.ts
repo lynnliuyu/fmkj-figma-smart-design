@@ -109,6 +109,8 @@ describe('Issue #783 · safe-return-to 开放重定向防护与智能来源返�
       }),
     ).toEqual({ href: `/projects/${PID}/proposal`, label: '返回方案页' })
 
+    expect(labelForReturnTo('/home')).toBe('返回首页')
+    expect(labelForReturnTo('/')).toBe('返回 3D 演示')
     expect(labelForReturnTo('/capabilities/tools')).toBe('返回实用小工具')
     expect(labelForReturnTo('/unknown-page', '返回项目')).toBe('返回项目')
   })

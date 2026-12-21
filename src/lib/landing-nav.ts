@@ -6,9 +6,9 @@
  * 代理，服务端拿到的是函数而不是数组（实测构建期 `NAV.slice is not a function`）。
  */
 export const NAV = [
-  { label: '首页', href: '/' },
+  { label: '首页', href: '/home' },
+  { label: '3D 演示', href: '/' },
   { label: '方案手册', href: '/guide' },
-  { label: '智能规划', href: '/express' },
   { label: '接单大厅', href: '/install-hall' },
   { label: '专业版', href: '/download' },
 ] as const

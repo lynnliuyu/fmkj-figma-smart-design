@@ -32,16 +32,16 @@ describe('首页画廊', () => {
   })
   afterEach(() => (dom.unmount(), vi.restoreAllMocks()))
 
-  it('首屏只保留双样板、演示、报价入口、下载和备案', () => {
+  it('首屏保持极简纯净 3D 顶栏，右侧仅留唯一「开启我的旅程」指向 /home 与底部备案 (#809)', () => {
     const html = renderToStaticMarkup(
       <CasaSerraHome desktopAllowed={false} desktopReleases={fx.UNRELEASED_DESKTOP_MANIFEST} />,
     )
     fx.expectTexts(
       html,
-      `繁梦空间|110㎡ 平层|180㎡ 独栋|报价 / 方案|开始创作|专业版|自动播放|点击设备查看 3D|${ICP_FILING_NUMBER}|${ICP_FILING_URL}`,
+      `繁梦空间|110㎡ 平层|180㎡ 独栋|开启我的旅程|href="/home"|自动播放|点击设备查看 3D|${ICP_FILING_NUMBER}|${ICP_FILING_URL}`,
     )
     expect(html).not.toMatch(
-      /gallery-console|gallery-hint|gallery-touch-hint|gallery-rail|参考预算|¥|29,?535|50,?203|proposal-drawer|进入工作台|免费画点位图|桌面端/,
+      /gallery-console|gallery-hint|gallery-touch-hint|gallery-rail|参考预算|¥|29,?535|50,?203|proposal-drawer|进入工作台|免费画点位图|桌面端|方案手册|报价 \/ 方案|wechat-contact-popover|gallery-wechat-trigger/,
     )
     expect(html).not.toMatch(
       /点位|全景沙盘|黄金角|主卧氛围|厨卫特写|透视墙|地暖|Wi-Fi|资产展台|车位快充|home-device-chain|hero-scroll-track|fm-liquid-glass|<filter/,
@@ -50,59 +50,31 @@ describe('首页画廊', () => {
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
     fx.expectTexts(
       header,
-      '时间|天气|点击切换天气|自动播放|漫游|智控|data-picker="smart"|方案手册|href="/guide?from=/"|报价 / 方案|href="/demo/110"|微信|开始创作|专业版|data-picker="time"',
-      'wechat-contact-popover|gallery-rail|gallery-backdrop',
+      '时间|天气|点击切换天气|自动播放|漫游|智控|data-picker="smart"|开启我的旅程|href="/home"|data-picker="time"',
+      '方案手册|报价 / 方案|wechat-contact-toggle|专业版|href="/express"|href="/download"|href="/demo/110"|gallery-rail|gallery-backdrop',
     )
     expect(header).not.toMatch(
       /aria-label="场景"|astryx-button|astryx-icon-button|astryx-segmented-control/,
     )
   })
 
-  it('无 WebGL 仍可直进示例项目详情页和前往极简上传页', () => {
+  it('无 WebGL 仍可通过「开启我的旅程」进入 /home 功能首页', () => {
     renderHome()
-    dom.expectAbsent('iframe|a[href="/projects"]')
+    dom.expectAbsent(
+      'iframe|a[href="/projects"]|header a[href="/express"]|header a[href="/download"]',
+    )
     expect(dom.el.textContent).toContain('开启硬件加速')
-    expect(dom.q('header a[href="/express"]')?.textContent).toContain('开始创作')
-    expect(dom.q('header a[href="/download"]')?.textContent).toContain('专业版')
-    expect(dom.q('header a[href="/demo/110"]')?.textContent).toContain('报价 / 方案')
+    expect(dom.q('header a[href="/home"]')?.textContent).toContain('开启我的旅程')
+    expect(dom.qa('header .gallery-header-actions a')).toHaveLength(1)
   })
 
-  it('顶栏无框「微信」轻弹窗展示二维码并支持 Esc/点外关闭 (#600 / #801)', () => {
-    renderHome()
-    const wechatBtn = dom.q<HTMLButtonElement>('[data-action="wechat-contact-toggle"]')!
-    const popover = () => dom.slot('wechat-contact-popover')
-    const expectOpen = (open: boolean) => {
-      expect(wechatBtn.getAttribute('aria-expanded')).toBe(String(open))
-      expect(Boolean(popover())).toBe(open)
-    }
-
-    expect(wechatBtn.className).toContain('gallery-link')
-    expectOpen(false)
-    dom.click(wechatBtn)
-    expectOpen(true)
-    fx.expectTexts(
-      popover()?.textContent,
-      '微信咨询 · 智能玩家-L宇|扫码加微信 · 方案演示 / 定制合作 / 客户端体验',
-    )
-    expect(popover()?.querySelector('img')?.getAttribute('src')).toBe(
-      '/brand/wechat-contact-qr.jpg',
-    )
-
-    dom.key(document, 'Escape')
-    expectOpen(false)
-
-    dom.click(wechatBtn)
-    expectOpen(true)
-    act(() => void document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })))
-    expect(popover()).toBeNull()
-  })
-
-  it('顶栏主按钮在网页端引导「开始创作」，桌面客户端可直进工作台 (#790 / #801)', () => {
+  it('顶栏唯一行动按钮在网页端为「开启我的旅程」(→ /home)，桌面客户端为「进入工作台」(→ /projects) (#809)', () => {
     renderHome(false, RELEASED_MANIFEST)
-    expect(dom.q('header a[href="/express"]')?.textContent).toContain('开始创作')
-    expect(dom.q('header a[href="/download"]')?.textContent).toContain('专业版')
+    expect(dom.q('header a[href="/home"]')?.textContent).toContain('开启我的旅程')
+    expect(dom.qa('header .gallery-header-actions a')).toHaveLength(1)
     renderHome(true, RELEASED_MANIFEST)
-    expect(dom.q('a[href="/projects"]')?.textContent).toBe('进入工作台')
+    expect(dom.q('header a[href="/projects"]')?.textContent).toContain('进入工作台')
+    expect(dom.qa('header .gallery-header-actions a')).toHaveLength(1)
   })
 
   it('电影级 2D→3D 升维与回落缓动曲线严格单调且覆盖 5 阶段高光节点 (#553)', () => {

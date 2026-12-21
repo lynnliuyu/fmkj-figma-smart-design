@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   computeDemoProjectState,
+  resolveDemoOverviewBack,
   sanitizeDemoAssetUrl,
   sanitizeDemoReturnPath,
 } from '@/lib/demo-project-overview'
@@ -170,7 +171,20 @@ describe('demo-project-overview (#801)', () => {
 
     expect(sanitizeDemoReturnPath('/demo/110').href).toBe('/demo/110')
     expect(sanitizeDemoReturnPath('/demo/180').href).toBe('/demo/180')
+    expect(sanitizeDemoReturnPath('/home')).toEqual({ href: '/home', label: '返回首页' })
+    expect(sanitizeDemoReturnPath('/')).toEqual({ href: '/', label: '返回 3D 演示' })
     expect(sanitizeDemoReturnPath('https://evil.example.com').href).toBe('/')
     expect(sanitizeDemoReturnPath('/projects/secret').href).toBe('/')
+
+    expect(resolveDemoOverviewBack('110', '/home')).toEqual({ href: '/home', label: '返回首页' })
+    expect(resolveDemoOverviewBack('180', '/home')).toEqual({ href: '/home', label: '返回首页' })
+    expect(resolveDemoOverviewBack('180', '/')).toEqual({
+      href: '/?demo=villa_garage_180',
+      label: '返回 180㎡ 独栋 3D',
+    })
+    expect(resolveDemoOverviewBack('110', undefined)).toEqual({
+      href: '/',
+      label: '返回 110㎡ 首页',
+    })
   })
 })

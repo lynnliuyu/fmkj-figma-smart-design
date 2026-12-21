@@ -121,7 +121,7 @@ export function GuideInteractive({
       {/* 顶部智能来源返回 + 轻面包屑 */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <ContextualBackLink from={from} fallbackHref="/" fallbackLabel="返回首页" />
+          <ContextualBackLink from={from} fallbackHref="/home" fallbackLabel="返回首页" />
           <span aria-hidden className="text-border">
             /
           </span>

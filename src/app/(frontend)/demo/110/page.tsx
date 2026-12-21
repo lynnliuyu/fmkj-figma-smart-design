@@ -9,7 +9,15 @@ export const metadata = {
     '10.7m × 10.6m 改善三居全屋智能示例项目，含 2D 点位图、3D 空间视图与实时产品库报价预览。',
 }
 
-export default async function Demo110Page() {
-  const catalog = await loadPublicDemoCatalog()
-  return <DemoProjectOverview slug="110" catalog={catalog} />
+export default async function Demo110Page({
+  searchParams,
+}: {
+  searchParams?: Promise<{ from?: string | string[] }>
+}) {
+  const [sp, catalog] = await Promise.all([
+    searchParams ?? Promise.resolve({} as { from?: string | string[] }),
+    loadPublicDemoCatalog(),
+  ])
+  const rawFrom = Array.isArray(sp?.from) ? sp.from[0] : sp?.from
+  return <DemoProjectOverview slug="110" catalog={catalog} returnFrom={rawFrom} />
 }

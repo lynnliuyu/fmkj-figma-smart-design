@@ -244,9 +244,9 @@ describe('Issue #802 · 《我应该如何制作我的智能家居方案》公�
     })
     const html = renderToStaticMarkup(element)
 
-    // 1. 头部、5 章节、5 生态、7 品类、4 阶段、10 FAQ、转化闭环齐全
+    // 1. 头部、5 章节、5 生态、7 品类、4 阶段、10 FAQ、转化闭环齐全（from=/ 精确返回 3D 演示）
     expect(html).toContain('我应该如何制作我的智能家居方案')
-    expect(html).toContain('返回首页')
+    expect(html).toContain('返回 3D 演示')
     expect(GUIDE_ECOSYSTEMS).toHaveLength(5)
     for (const eco of GUIDE_ECOSYSTEMS) {
       expect(html).toContain(eco.name)
