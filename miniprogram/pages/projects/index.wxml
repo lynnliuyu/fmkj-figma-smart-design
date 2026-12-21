@@ -51,7 +51,7 @@
         <view class="empty-ring"><image class="icon-lg" src="/assets/icons/folder-muted.svg" /></view>
         <text class="title">{{q ? '没有找到匹配的方案' : '还没有云端方案'}}</text>
         <text class="small">拍照上传户型图，几步生成 2D 智能点位图与实时预算</text>
-        <button class="btn btn-primary btn-block mt-16" hover-class="btn-hover" bindtap="startNew">开始 5 步规划</button>
+        <button class="btn btn-primary btn-block mt-16" hover-class="btn-hover" bindtap="startNew">开始智能规划</button>
       </view>
     </view>
 

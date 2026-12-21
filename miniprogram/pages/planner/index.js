@@ -16,8 +16,8 @@ const config = require('../../config')
 
 function matchCandidates(deviceType, catalog, ecosystem) {
   const aliases = {
-    'switch-3': ['switch-3', 'switch-2', 'switch-4'],
-    'switch-2': ['switch-2', 'switch-3', 'switch-1'],
+    'switch-3': ['switch-3'],
+    'switch-2': ['switch-2'],
     'ap-node': ['ap-node', 'ceiling-ap'],
     'ceiling-ap': ['ceiling-ap', 'ap-node'],
     gateway: ['gateway', 'touch-panel'],
@@ -54,8 +54,9 @@ Page({
     sheetUrl: '',
     roomNodes: [],
     pointNodes: [],
-    layerTabs: [],
-    activeLayer: 'all',
+    visiblePointCount: 0,
+    categoryChips: [],
+    enabledCategories: [],
     quoteLines: [],
     totalDisplay: '待选型',
     lightingOptions: LIGHTING_OPTIONS,
@@ -121,30 +122,44 @@ Page({
         '%;',
     }))
 
-    const counts = (state.quote && state.quote.countsByModule) || {}
-    const layerTabs = [{ key: 'all', label: '全部 (' + (state.points || []).length + ')' }]
-    Object.keys(counts).forEach((k) => {
-      if (counts[k] > 0) {
-        layerTabs.push({ key: k, label: (LAYER_LABELS[k] || k) + ' (' + counts[k] + ')' })
-      }
+    const allPoints = state.points || []
+    const allCounts = {}
+    allPoints.forEach((p) => {
+      allCounts[p.moduleKey] = (allCounts[p.moduleKey] || 0) + 1
+    })
+    const presentCategories = Array.isArray(state.presentCategories) && state.presentCategories.length
+      ? state.presentCategories
+      : Object.keys(allCounts).filter((k) => allCounts[k] > 0)
+    const enabledCategories = Array.isArray(state.enabledCategories)
+      ? state.enabledCategories
+      : presentCategories.slice()
+    const enabledSet = {}
+    enabledCategories.forEach((k) => {
+      enabledSet[k] = true
     })
 
-    const activeLayer = this.data.activeLayer
-    const pointNodes = (state.points || [])
-      .filter((p) => activeLayer === 'all' || p.moduleKey === activeLayer)
-      .map((p) => ({
-        id: p.id,
-        code: p.code,
-        moduleKey: p.moduleKey,
-        style:
-          'left:' +
-          (p.rx * 100).toFixed(2) +
-          '%;top:' +
-          (p.ry * 100).toFixed(2) +
-          '%;background:' +
-          (MODULE_COLORS[p.moduleKey] || '#2563eb') +
-          ';',
-      }))
+    const categoryChips = presentCategories.map((k) => ({
+      key: k,
+      label: LAYER_LABELS[k] || k,
+      color: MODULE_COLORS[k] || '#2563eb',
+      count: allCounts[k] || 0,
+      checked: Boolean(enabledSet[k]),
+    }))
+
+    const visiblePoints = allPoints.filter((p) => Boolean(enabledSet[p.moduleKey]))
+    const pointNodes = visiblePoints.map((p) => ({
+      id: p.id,
+      code: p.code,
+      moduleKey: p.moduleKey,
+      style:
+        'left:' +
+        (p.rx * 100).toFixed(2) +
+        '%;top:' +
+        (p.ry * 100).toFixed(2) +
+        '%;background:' +
+        (MODULE_COLORS[p.moduleKey] || '#2563eb') +
+        ';',
+    }))
 
     const quoteLines = ((state.quote && state.quote.lines) || []).map((l) => ({
       ...l,
@@ -162,7 +177,9 @@ Page({
       catalog: catalog || this.data.catalog,
       roomNodes,
       pointNodes,
-      layerTabs,
+      visiblePointCount: visiblePoints.length,
+      categoryChips,
+      enabledCategories,
       quoteLines,
       totalDisplay: state.quoteTotal > 0 ? formatYuan(state.quoteTotal) : '待选型',
     })
@@ -225,6 +242,18 @@ Page({
     }
   },
 
+  onToggleCategory(e) {
+    const key = e.currentTarget.dataset.key
+    if (!this.data.state || !key || this.data.saving) return
+    const prev = this.data.enabledCategories || []
+    const exists = prev.indexOf(key) !== -1
+    const next = exists ? prev.filter((k) => k !== key) : prev.concat([key])
+    this.sendPlannerUpdate(
+      { enabledCategories: next },
+      exists ? '已隐藏该类别并同步报价' : '已恢复显示该类别并同步报价',
+    )
+  },
+
   onSwitchLighting(e) {
     const key = e.currentTarget.dataset.key
     if (!this.data.state || (key !== 'no_main_light' && key !== 'main_light')) return
@@ -232,13 +261,6 @@ Page({
       { modules: Object.assign({}, this.data.state.modules, { lightingMode: key }) },
       '已切换并同步至云端报价',
     )
-  },
-
-  onToggleModule(e) {
-    const key = e.currentTarget.dataset.key
-    if (!this.data.state || !key) return
-    const next = Object.assign({}, this.data.state.modules, { [key]: !this.data.state.modules[key] })
-    this.sendPlannerUpdate({ modules: next }, '已更新模块并同步写库')
   },
 
   onSwitchEcosystem(e) {

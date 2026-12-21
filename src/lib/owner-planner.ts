@@ -18,6 +18,17 @@ export type PlannerModuleKey =
   | 'sensor'
   | 'gateway'
 
+export const PLANNER_MODULE_KEYS: readonly PlannerModuleKey[] = [
+  'lighting',
+  'switch',
+  'camera',
+  'wifi',
+  'curtain',
+  'lock',
+  'sensor',
+  'gateway',
+]
+
 export type PlannerModules = {
   lightingMode: LightingMode
   securityCamera: boolean
@@ -26,6 +37,12 @@ export type PlannerModules = {
   smartLock: boolean
   sensors: boolean
   ecosystem: PlannerEcosystem
+  /**
+   * 无损启用类别集合（Issue #799）：
+   * - 在项目详情页与小程序取消勾选某类别时，绝不删除原有 `pointMap` 点位坐标或已换商品绑定；
+   * - 仅将已勾选类别显示于 2D 图 / 外引线并计入 Postgres 草稿 `Quote`，重新勾选即刻无损恢复。
+   */
+  enabledCategories?: PlannerModuleKey[]
 }
 
 export const DEFAULT_PLANNER_MODULES: PlannerModules = {
@@ -219,6 +236,106 @@ const deviceTypeToCategoryAliases: Record<string, string[]> = {
   gateway: ['gateway', 'touch-panel'],
 }
 
+/** 严格校验来自请求体或数据库的 `enabledCategories` 类别集合。 */
+export function normalizeEnabledCategories(raw: unknown): PlannerModuleKey[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const allowed = new Set<PlannerModuleKey>(PLANNER_MODULE_KEYS)
+  const out: PlannerModuleKey[] = []
+  const seen = new Set<PlannerModuleKey>()
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const key = item.trim() as PlannerModuleKey
+    if (!allowed.has(key) || seen.has(key)) continue
+    seen.add(key)
+    out.push(key)
+  }
+  return out
+}
+
+/** 规范设备类型 → 规划模块类别映射（全站单一事实源）。 */
+export function moduleKeyOfDeviceType(deviceType: string | null | undefined): PlannerModuleKey {
+  const dt = (deviceType || 'other').toLowerCase()
+  if (dt.includes('camera') || dt.includes('ipc')) return 'camera'
+  if (dt.includes('ap') || dt.includes('router') || dt.includes('wifi')) return 'wifi'
+  if (dt.includes('curtain') || dt.includes('blind')) return 'curtain'
+  if (dt.includes('lock')) return 'lock'
+  if (dt.includes('sensor') || dt.includes('pir') || dt.includes('leak') || dt.includes('smoke')) {
+    return 'sensor'
+  }
+  if (dt.includes('gateway') || dt.includes('hub') || dt.includes('touch-panel')) return 'gateway'
+  if (dt.includes('switch')) return 'switch'
+  return 'lighting'
+}
+
+/** 从 `PlannerModules` 派生当前启用的类别集合。 */
+export function getEnabledCategoriesFromModules(modules: PlannerModules): PlannerModuleKey[] {
+  if (Array.isArray(modules.enabledCategories)) {
+    return normalizeEnabledCategories(modules.enabledCategories) ?? [...PLANNER_MODULE_KEYS]
+  }
+  const out: PlannerModuleKey[] = ['lighting', 'switch', 'gateway']
+  if (modules.securityCamera) out.push('camera')
+  if (modules.wholeHomeWifi) out.push('wifi')
+  if (modules.electricCurtain) out.push('curtain')
+  if (modules.smartLock) out.push('lock')
+  if (modules.sensors) out.push('sensor')
+  return out
+}
+
+/** 判断某类别是否在当前无损启用集合内（未设置时默认全选显示）。 */
+export function isPlannerCategoryEnabled(
+  enabledCategories: readonly PlannerModuleKey[] | null | undefined,
+  moduleKey: PlannerModuleKey,
+): boolean {
+  if (!enabledCategories) return true
+  return enabledCategories.includes(moduleKey)
+}
+
+/**
+ * 从 `pointMap.appState.ownerPlannerModules.enabledCategories` 读取项目无损启用类别集合。
+ * 未设置（存量项目）时返回 `null`，表示兼容保留全部点位类别。
+ */
+export function readEnabledCategoriesFromPointMap(pointMap: unknown): PlannerModuleKey[] | null {
+  if (!pointMap || typeof pointMap !== 'object' || Array.isArray(pointMap)) return null
+  const appState = (pointMap as { appState?: unknown }).appState
+  if (!appState || typeof appState !== 'object' || Array.isArray(appState)) return null
+  const rawModules = (appState as { ownerPlannerModules?: unknown }).ownerPlannerModules
+  if (!rawModules || typeof rawModules !== 'object' || Array.isArray(rawModules)) return null
+  const rawEnabled = (rawModules as { enabledCategories?: unknown }).enabledCategories
+  if (!Array.isArray(rawEnabled)) return null
+  return normalizeEnabledCategories(rawEnabled) ?? null
+}
+
+/** 按项目 `enabledCategories` 无损过滤含 `deviceType` 的点位集合（未设置时原样返回）。 */
+export function filterByEnabledCategories<T extends { deviceType?: string | null }>(
+  items: readonly T[],
+  pointMap: unknown,
+): T[] {
+  const enabled = readEnabledCategoriesFromPointMap(pointMap)
+  if (!enabled) return [...items]
+  const set = new Set(enabled)
+  return items.filter((item) => set.has(moduleKeyOfDeviceType(item.deviceType)))
+}
+
+/** 按当前已启用类别过滤映射为 `#787` 安装调试发单品类。 */
+export function plannerEnabledCategoriesToInstallOrder(
+  enabledCategories: readonly PlannerModuleKey[],
+): string[] {
+  const set = new Set(enabledCategories)
+  const cats = new Set<string>()
+  if (set.has('switch')) cats.add('switches')
+  if (set.has('lighting')) {
+    cats.add('lighting')
+    cats.add('light_strips')
+  }
+  if (set.has('camera')) cats.add('cameras')
+  if (set.has('wifi')) cats.add('network')
+  if (set.has('curtain')) cats.add('curtain_tracks')
+  if (set.has('lock')) cats.add('locks')
+  if (set.has('sensor')) cats.add('sensors')
+  if (set.has('gateway')) cats.add('panels')
+  return Array.from(cats)
+}
+
 /** 严格校验来自请求体或数据库的 `PlannerModules` 对象。 */
 export function validatePlannerModulesInput(raw: unknown): PlannerModules | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -233,6 +350,7 @@ export function validatePlannerModulesInput(raw: unknown): PlannerModules | null
       ? r.ecosystem
       : null
   if (!lightingMode || !ecosystem) return null
+  const enabledCategories = normalizeEnabledCategories(r.enabledCategories)
   return {
     lightingMode,
     securityCamera: Boolean(r.securityCamera),
@@ -241,6 +359,7 @@ export function validatePlannerModulesInput(raw: unknown): PlannerModules | null
     smartLock: Boolean(r.smartLock),
     sensors: Boolean(r.sensors),
     ecosystem,
+    ...(enabledCategories !== undefined ? { enabledCategories } : {}),
   }
 }
 

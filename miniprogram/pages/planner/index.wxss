@@ -20,7 +20,8 @@
 .quote-line + .quote-line::before { content: ''; position: absolute; top: 0; left: 28rpx; right: 28rpx; height: 1rpx; background: var(--rule); }
 .quote-thumb { width: 84rpx; height: 84rpx; border-radius: 16rpx; background: var(--paper-muted); flex-shrink: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .quote-thumb-img { width: 84rpx; height: 84rpx; }
-.mini-btn { display: inline-flex; align-items: center; height: 48rpx; padding: 0 18rpx; border-radius: 999rpx; background: var(--paper-muted); border: 1rpx solid var(--rule); font-size: 22rpx; color: var(--ink); }
+.mini-btn { display: inline-flex; align-items: center; height: 48rpx; padding: 0 18rpx; border-radius: 999rpx; background: var(--paper-muted); border: 1rpx solid var(--rule); font-size: 22rpx; color: var(--ink); white-space: nowrap; }
+.mini-btn-active { background: var(--ink); border-color: var(--ink); color: #ffffff; font-weight: 600; }
 .cand-item { display: flex; align-items: center; gap: 18rpx; padding: 22rpx; border-radius: 20rpx; background: var(--paper-muted); border: 2rpx solid transparent; margin-bottom: 14rpx; }
 .cand-item.selected { background: var(--brand-bg); border-color: var(--brand); }
 .advisor-soft { background: var(--paper); border: 1rpx solid var(--rule); border-radius: 28rpx; padding: 28rpx; }

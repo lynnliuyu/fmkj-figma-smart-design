@@ -1,13 +1,16 @@
 'use client'
 
-import { useMemo, useRef, useState, useTransition } from 'react'
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   Archive,
   ArchiveRestore,
+  ArrowUpDown,
   ArrowUpRight,
   BookOpen,
+  Download,
+  FileSpreadsheet,
   MoreHorizontal,
   Pencil,
   ReceiptText,
@@ -16,14 +19,33 @@ import {
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
+import { Dialog } from '@astryxdesign/core/Dialog'
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { useToast } from '@astryxdesign/core/Toast'
+import { SwapProductDialog } from '@/app/(frontend)/express/_components/owner-planner-dialogs'
 import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 import { ExpertReviewEntry } from '@/components/expert-review-dialog'
 import { InstallOrderEntry } from '@/components/install-marketplace/order-chips'
 import { ProductBuyLinks } from '@/components/product-buy-links'
 import { ScaledDeckIframe } from '@/components/scaled-deck-iframe'
+import {
+  buildPlanSvg,
+  buildQuoteCsv,
+  DEFAULT_PLANNER_MODULES,
+  getCatalogCandidates,
+  moduleKeyOfDeviceType,
+  PLANNER_MODULE_KEYS,
+  plannerEnabledCategoriesToInstallOrder,
+  type computeModularQuote,
+  type LightingMode,
+  type PlannerCatalogItem,
+  type PlannerModuleKey,
+  type PlannerModules,
+  type PlannerPoint,
+  type PlannerQuoteLine,
+  type PlannerRoom,
+} from '@/lib/owner-planner'
 import { appendReturnTo } from '@/lib/safe-return-to'
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
@@ -91,9 +113,22 @@ export type ProjectOverviewData = {
  * 2. 首屏主视觉舞台：2D 平面与点位 / 3D 空间视图无缝切换（复用 PlanFigure 与 Twin3dIframeViewport）；
  * 3. 下方双栏极简预览：左卡「报价单预览」+ 右卡「方案预览」，零多余噪音卡。
  */
+function triggerFileDownload(content: string, filename: string, mime: string) {
+  const blob = new Blob([content], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 export function ProjectOverview({
   data,
   summary,
+  plannerCatalog = [],
   twinPayloadsBySheetId = {},
   form,
   owners,
@@ -108,6 +143,7 @@ export function ProjectOverview({
 }: {
   data: ProjectOverviewData
   summary?: ProjectVisualOverview
+  plannerCatalog?: PlannerCatalogItem[]
   twinPayloadsBySheetId?: Record<string, EeveeProjectTwinPayload>
   form: ProjectFormValues
   owners?: { value: string; label: string }[]
@@ -130,6 +166,191 @@ export function ProjectOverview({
     requestAnimationFrame(() => editButton.current?.focus())
   }
 
+  const effectiveSummary = useMemo(
+    () => summary ?? createFallbackOverview(twin3dEnabled),
+    [summary, twin3dEnabled],
+  )
+
+  const initialEnabled =
+    effectiveSummary.planner?.enabledCategories ?? effectiveSummary.planner?.presentCategories ?? []
+  const [enabledCategories, setEnabledCategories] = useState<PlannerModuleKey[]>(initialEnabled)
+  const [lightingMode, setLightingMode] = useState<LightingMode>(
+    effectiveSummary.planner?.lightingMode ?? 'no_main_light',
+  )
+  const [savingPlanner, setSavingPlanner] = useState(false)
+  const [swapLine, setSwapLine] = useState<PlannerQuoteLine | null>(null)
+  const [confirmOverwriteLighting, setConfirmOverwriteLighting] = useState<LightingMode | null>(
+    null,
+  )
+
+  const ecosystem = effectiveSummary.planner?.ecosystem ?? DEFAULT_PLANNER_MODULES.ecosystem
+
+  async function patchPlanner(
+    payload: {
+      enabledCategories?: PlannerModuleKey[]
+      modules?: PlannerModules
+      swap?: { deviceType: string; productId: string }
+      confirmOverwrite?: boolean
+    },
+    successMsg: string,
+    rollback?: () => void,
+  ) {
+    setSavingPlanner(true)
+    try {
+      const res = await fetch(`/api/express/planner/${encodeURIComponent(data.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean
+        error?: string
+        code?: string
+      } | null
+      if (res.status === 409 && json?.code === 'CONFIRM_OVERWRITE_POINTS' && payload.modules) {
+        rollback?.()
+        setConfirmOverwriteLighting(payload.modules.lightingMode)
+        return
+      }
+      if (!res.ok || !json?.ok) {
+        rollback?.()
+        showToast({ body: json?.error || '同步报价单失败，请稍后重试', type: 'error' })
+        return
+      }
+      showToast({ body: successMsg })
+      router.refresh()
+    } catch {
+      rollback?.()
+      showToast({ body: '网络异常，请稍后重试', type: 'error' })
+    } finally {
+      setSavingPlanner(false)
+    }
+  }
+
+  function handleToggleCategory(key: PlannerModuleKey) {
+    if (readOnly || savingPlanner) return
+    const prev = enabledCategories
+    const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    setEnabledCategories(next)
+    void patchPlanner(
+      { enabledCategories: next },
+      prev.includes(key) ? '已隐藏该类别并同步更新报价' : '已恢复显示该类别并同步报价',
+      () => setEnabledCategories(prev),
+    )
+  }
+
+  function handleSwitchLighting(nextMode: LightingMode, confirmOverwrite = false) {
+    if (readOnly || savingPlanner) return
+    const prevMode = lightingMode
+    setLightingMode(nextMode)
+    const nextModules: PlannerModules = {
+      lightingMode: nextMode,
+      securityCamera: true,
+      wholeHomeWifi: true,
+      electricCurtain: true,
+      smartLock: true,
+      sensors: true,
+      ecosystem,
+      enabledCategories,
+    }
+    void patchPlanner(
+      { modules: nextModules, ...(confirmOverwrite ? { confirmOverwrite: true } : {}) },
+      nextMode === 'no_main_light'
+        ? '已切换为无主灯方案并同步报价'
+        : '已切换为有主灯方案并同步报价',
+      () => setLightingMode(prevMode),
+    )
+  }
+
+  function handleOpenSwapForQuoteItem(item: {
+    deviceType?: string | null
+    productId?: string | null
+    name: string
+    quantity: number
+    unit: string
+    pendingPrice: boolean
+  }) {
+    if (!item.deviceType) return
+    const moduleKey = moduleKeyOfDeviceType(item.deviceType)
+    const candidates = getCatalogCandidates(item.deviceType, plannerCatalog, ecosystem)
+    setSwapLine({
+      lineKey: item.deviceType,
+      deviceType: item.deviceType,
+      deviceLabel: item.name,
+      moduleKey,
+      roomSummary: '',
+      quantity: item.quantity,
+      unit: item.unit,
+      productId: item.productId ?? null,
+      productName: item.name,
+      sku: '',
+      brand: null,
+      unitPriceYuan: null,
+      subtotalYuan: null,
+      pricePending: item.pendingPrice,
+      imageUrl: null,
+      hasJdLink: false,
+      hasTaobaoUrl: false,
+      hasTaobaoTpwd: false,
+      candidateCount: candidates.length,
+    })
+  }
+
+  useEffect(() => {
+    if (effectiveSummary.planner?.enabledCategories) {
+      setEnabledCategories(effectiveSummary.planner.enabledCategories)
+    }
+    if (effectiveSummary.planner?.lightingMode) {
+      setLightingMode(effectiveSummary.planner.lightingMode)
+    }
+  }, [effectiveSummary.planner])
+
+  async function handleExportEnabledBundle() {
+    setSavingPlanner(true)
+    try {
+      const res = await fetch(`/api/express/planner/${encodeURIComponent(data.id)}`, {
+        cache: 'no-store',
+      })
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean
+        state?: {
+          projectName: string
+          sheetWidth: number
+          sheetHeight: number
+          rooms: PlannerRoom[]
+          points: PlannerPoint[]
+          enabledCategories: PlannerModuleKey[]
+          quote: ReturnType<typeof computeModularQuote>
+        }
+      } | null
+      if (!res.ok || !json?.ok || !json.state) {
+        showToast({ body: '获取最新方案数据失败，请稍后重试', type: 'error' })
+        return
+      }
+      const st = json.state
+      const enabledSet = new Set(st.enabledCategories)
+      const activePoints = st.points.filter((p) => enabledSet.has(p.moduleKey))
+      const svg = buildPlanSvg(
+        st.rooms,
+        activePoints,
+        st.projectName || data.displayName,
+        st.sheetWidth,
+        st.sheetHeight,
+      )
+      triggerFileDownload(svg, `${data.displayName}-2D点位图.svg`, 'image/svg+xml;charset=utf-8')
+      triggerFileDownload(
+        buildQuoteCsv(st.quote, st.projectName || data.displayName),
+        `${data.displayName}-报价单.csv`,
+        'text/csv;charset=utf-8',
+      )
+      showToast({ body: '已导出当前勾选类别的 2D 点位图（SVG）与报价单（CSV）' })
+    } catch {
+      showToast({ body: '网络异常，导出失败', type: 'error' })
+    } finally {
+      setSavingPlanner(false)
+    }
+  }
+
   function handleToggleArchive() {
     if (archiving) return
     startArchive(async () => {
@@ -142,11 +363,6 @@ export function ProjectOverview({
       router.refresh()
     })
   }
-
-  const effectiveSummary = useMemo(
-    () => summary ?? createFallbackOverview(twin3dEnabled),
-    [summary, twin3dEnabled],
-  )
 
   if (editing) {
     return (
@@ -241,12 +457,18 @@ export function ProjectOverview({
         ) : null}
       </header>
 
-      {/* 2. 首屏主视觉舞台（2D 平面与点位 / 3D 空间视图） */}
+      {/* 2. 首屏主视觉舞台（2D 平面与点位 + 极简类别勾选 / 3D 空间视图） */}
       <OverviewVisualBoard
         projectId={data.id}
         projectName={data.displayName}
         summary={effectiveSummary}
         twinPayloadsBySheetId={twinPayloadsBySheetId}
+        enabledCategories={effectiveSummary.planner ? enabledCategories : undefined}
+        lightingMode={lightingMode}
+        savingCategories={savingPlanner}
+        readOnly={readOnly}
+        onToggleCategory={handleToggleCategory}
+        onSwitchLighting={(next) => handleSwitchLighting(next, false)}
       />
 
       {/* 3. 下方双栏极简预览区（仅报价单预览 + 方案预览 2 张精致大卡） */}
@@ -314,18 +536,31 @@ export function ProjectOverview({
                       >
                         <div className="min-w-0 flex-1">
                           <span className="block truncate text-foreground">{item.name}</span>
-                          {item.productId &&
-                          (item.hasJdLink || item.hasTaobaoUrl || item.hasTaobaoTpwd) ? (
-                            <ProductBuyLinks
-                              productId={item.productId}
-                              productName={item.name}
-                              hasJd={item.hasJdLink}
-                              hasTaobaoUrl={item.hasTaobaoUrl}
-                              hasTaobaoTpwd={item.hasTaobaoTpwd}
-                              size="xs"
-                              className="mt-1"
-                            />
-                          ) : null}
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            {!readOnly && item.deviceType && plannerCatalog.length > 0 ? (
+                              <button
+                                type="button"
+                                data-slot={`overview-swap-product-${item.deviceType}`}
+                                disabled={savingPlanner}
+                                onClick={() => handleOpenSwapForQuoteItem(item)}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground ring-1 ring-border/70 transition-colors hover:bg-muted disabled:opacity-50"
+                              >
+                                <ArrowUpDown className="size-3" />
+                                <span>{item.pendingPrice ? '选择在售商品' : '更换商品'}</span>
+                              </button>
+                            ) : null}
+                            {item.productId &&
+                            (item.hasJdLink || item.hasTaobaoUrl || item.hasTaobaoTpwd) ? (
+                              <ProductBuyLinks
+                                productId={item.productId}
+                                productName={item.name}
+                                hasJd={item.hasJdLink}
+                                hasTaobaoUrl={item.hasTaobaoUrl}
+                                hasTaobaoTpwd={item.hasTaobaoTpwd}
+                                size="xs"
+                              />
+                            ) : null}
+                          </div>
                         </div>
                         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                           ×{item.quantity}
@@ -354,13 +589,25 @@ export function ProjectOverview({
                 ) : null}
               </div>
 
-              <Link
-                href={quoteDetailHref}
-                className="mt-auto flex items-center justify-between border-t border-border/60 bg-subtle/35 px-6 py-3.5 text-xs font-medium text-foreground transition-colors outline-none hover:bg-subtle/75 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
-              >
-                <span>查看完整报价单</span>
-                <ArrowUpRight className="size-3.5 text-muted-foreground" />
-              </Link>
+              <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-subtle/35 px-6 py-3">
+                <button
+                  type="button"
+                  data-slot="overview-export-bundle-btn"
+                  onClick={handleExportEnabledBundle}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+                >
+                  <FileSpreadsheet className="size-3.5" />
+                  <Download className="size-3" />
+                  <span>导出报价与点位图</span>
+                </button>
+                <Link
+                  href={quoteDetailHref}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-foreground transition-colors outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring/40"
+                >
+                  <span>查看完整报价单</span>
+                  <ArrowUpRight className="size-3.5 text-muted-foreground" />
+                </Link>
+              </div>
             </>
           ) : (
             <div
@@ -461,7 +708,73 @@ export function ProjectOverview({
       />
 
       {/* 克制融入的「自主出价发安装调试单」入口 */}
-      {!readOnly ? <InstallOrderEntry projectId={data.id} variant="banner" /> : null}
+      {!readOnly ? (
+        <InstallOrderEntry
+          projectId={data.id}
+          cats={plannerEnabledCategoriesToInstallOrder(
+            enabledCategories.length > 0 ? enabledCategories : PLANNER_MODULE_KEYS,
+          )}
+          from={selfOverviewPath}
+          variant="banner"
+        />
+      ) : null}
+
+      {swapLine ? (
+        <SwapProductDialog
+          swapLine={swapLine}
+          candidates={getCatalogCandidates(swapLine.deviceType, plannerCatalog, ecosystem)}
+          onClose={() => setSwapLine(null)}
+          onSelect={(cand) => {
+            const targetType = swapLine.deviceType
+            setSwapLine(null)
+            void patchPlanner(
+              { swap: { deviceType: targetType, productId: cand.id } },
+              `已更换为「${cand.name}」，点位与报价已同步`,
+            )
+          }}
+        />
+      ) : null}
+
+      {confirmOverwriteLighting ? (
+        <Dialog
+          isOpen
+          onOpenChange={(open) => {
+            if (!open) setConfirmOverwriteLighting(null)
+          }}
+          aria-label="确认重新布设点位"
+          width="min(92vw, 440px)"
+          padding={0}
+        >
+          <div className="space-y-4 p-5">
+            <h3 className="text-sm font-semibold text-foreground">确认重新布设照明点位？</h3>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              当前图纸包含手工或 AI 识别点位。切换为「
+              {confirmOverwriteLighting === 'no_main_light' ? '无主灯' : '有主灯'}
+              」方案将重新布设点位并同步更新草稿报价单。
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                label="取消"
+                onClick={() => setConfirmOverwriteLighting(null)}
+              />
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                label="确认覆盖"
+                onClick={() => {
+                  const target = confirmOverwriteLighting
+                  setConfirmOverwriteLighting(null)
+                  handleSwitchLighting(target, true)
+                }}
+              />
+            </div>
+          </div>
+        </Dialog>
+      ) : null}
     </div>
   )
 }

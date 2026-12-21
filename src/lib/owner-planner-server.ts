@@ -7,11 +7,16 @@ import {
   computeModularQuote,
   DEFAULT_PLANNER_MODULES,
   getCatalogCandidates,
+  getEnabledCategoriesFromModules,
   inferPlannerRoomType,
+  moduleKeyOfDeviceType,
+  normalizeEnabledCategories,
   PLANNER_ECOSYSTEM_OPTIONS,
+  PLANNER_MODULE_KEYS,
   plannerModulesToSummary,
   validatePlannerModulesInput,
   type PlannerCatalogItem,
+  type PlannerModuleKey,
   type PlannerModules,
   type PlannerPoint,
   type PlannerQuoteSummary,
@@ -47,6 +52,10 @@ export type ProjectPlannerState = {
   rooms: PlannerRoom[]
   points: PlannerPoint[]
   modules: PlannerModules
+  /** 无损启用类别集合（Issue #799）：仅启用类别展示于 2D 图并计入草稿报价单 */
+  enabledCategories: PlannerModuleKey[]
+  /** 当前项目 `pointMap` 中实际包含的全部点位类别集合 */
+  presentCategories: PlannerModuleKey[]
   defaults: ProjectDefaults
   quoteId: string | null
   quoteTitle: string | null
@@ -201,26 +210,7 @@ function pointsFromExistingScene(
   )
   const roomById = new Map(rooms.map((r) => [r.id, r]))
   return pts.slice(0, 400).map((p, idx) => {
-    const dt = (p.deviceType || 'other').toLowerCase()
-    const moduleKey =
-      dt.includes('camera') || dt.includes('ipc')
-        ? 'camera'
-        : dt.includes('ap') || dt.includes('router') || dt.includes('wifi')
-          ? 'wifi'
-          : dt.includes('curtain') || dt.includes('blind')
-            ? 'curtain'
-            : dt.includes('lock')
-              ? 'lock'
-              : dt.includes('sensor') ||
-                  dt.includes('pir') ||
-                  dt.includes('leak') ||
-                  dt.includes('smoke')
-                ? 'sensor'
-                : dt.includes('gateway') || dt.includes('hub') || dt.includes('touch-panel')
-                  ? 'gateway'
-                  : dt.includes('switch')
-                    ? 'switch'
-                    : 'lighting'
+    const moduleKey = moduleKeyOfDeviceType(p.deviceType)
     const rx = Math.min(0.98, Math.max(0.02, (p.cx - originX) / width))
     const ry = Math.min(0.98, Math.max(0.02, (p.cy - originY) / height))
     const r = p.areaId ? roomById.get(p.areaId) : undefined
@@ -279,7 +269,17 @@ function buildStateFromDocs(params: {
         ? buildModularPlanPoints(frame.rooms, modules, frame.width, frame.height)
         : []
 
-  const quote = computeModularQuote(points, catalog, defaults, modules)
+  const presentSet = new Set(points.map((p) => p.moduleKey))
+  const presentCategories = PLANNER_MODULE_KEYS.filter((k) => presentSet.has(k))
+  const enabledCategories = Array.isArray(modules.enabledCategories)
+    ? modules.enabledCategories
+    : presentCategories.length > 0
+      ? presentCategories
+      : getEnabledCategoriesFromModules(modules)
+  const enabledSet = new Set(enabledCategories)
+  const activePoints = points.filter((p) => enabledSet.has(p.moduleKey))
+
+  const quote = computeModularQuote(activePoints, catalog, defaults, modules)
   return {
     projectId: String(project.id),
     projectName: project.name || '我的智能家居方案',
@@ -290,6 +290,8 @@ function buildStateFromDocs(params: {
     rooms: frame.rooms,
     points,
     modules,
+    enabledCategories,
+    presentCategories,
     defaults,
     quoteId: quoteDoc ? String(quoteDoc.id) : null,
     quoteTitle: quoteDoc?.title ?? null,
@@ -507,10 +509,18 @@ async function persistProjectPlannerUpdateUnlocked(
     swapReq = { deviceType: dt, productId: pid }
   }
 
+  const nextEnabledCategoriesInput =
+    body.enabledCategories !== undefined
+      ? normalizeEnabledCategories(body.enabledCategories)
+      : undefined
+  if (body.enabledCategories !== undefined && nextEnabledCategoriesInput === undefined) {
+    throw new PlannerHttpError(400, '启用类别参数无效')
+  }
+
   const confirmOverwrite = body.confirmOverwrite === true
 
-  if (!nextModulesInput && !swapReq) {
-    throw new PlannerHttpError(400, '请提供要更新的方案模块或更换的商品')
+  if (!nextModulesInput && !swapReq && nextEnabledCategoriesInput === undefined) {
+    throw new PlannerHttpError(400, '请提供要更新的方案模块、启用类别或更换的商品')
   }
 
   const project = await payload.findByID({
@@ -568,7 +578,29 @@ async function persistProjectPlannerUpdateUnlocked(
 
   const defaults = parseDefaults(project.defaultProducts)
   const prevModules = readPersistedModules(project.pointMap, project.platform)
-  const modules = nextModulesInput ?? prevModules
+  const baseModules = nextModulesInput ?? prevModules
+  const effectiveEnabledCategories =
+    nextEnabledCategoriesInput !== undefined
+      ? nextEnabledCategoriesInput
+      : nextModulesInput?.enabledCategories !== undefined
+        ? nextModulesInput.enabledCategories
+        : prevModules.enabledCategories
+  const modules: PlannerModules =
+    effectiveEnabledCategories !== undefined
+      ? {
+          ...baseModules,
+          enabledCategories: effectiveEnabledCategories,
+          ...(nextEnabledCategoriesInput !== undefined
+            ? {
+                securityCamera: effectiveEnabledCategories.includes('camera'),
+                wholeHomeWifi: effectiveEnabledCategories.includes('wifi'),
+                electricCurtain: effectiveEnabledCategories.includes('curtain'),
+                smartLock: effectiveEnabledCategories.includes('lock'),
+                sensors: effectiveEnabledCategories.includes('sensor'),
+              }
+            : {}),
+        }
+      : baseModules
 
   if (swapReq) {
     const targetProduct = rawCatalogById.get(swapReq.productId)
@@ -618,7 +650,20 @@ async function persistProjectPlannerUpdateUnlocked(
     const primaryPoints = scenePoints(scene.elements, sheets, areas).filter(
       (p) => !frame.sheetId || !p.sheetId || p.sheetId === frame.sheetId,
     )
-    const primaryPointIdSet = new Set(primaryPoints.map((p) => p.id))
+    // Issue #799 r2 (🔴-R2)：若启用了无损 enabledCategories 且仅切换照明模式（无主灯 ↔ 有主灯），
+    // 仅重排 lighting / switch 点位，100% 无损保留 camera / wifi / curtain / lock / sensor / gateway 原坐标与 productId。
+    const onlyLightingChanged = Boolean(
+      effectiveEnabledCategories !== undefined &&
+      prevModules.lightingMode !== modules.lightingMode &&
+      existingPrimaryPoints.length > 0,
+    )
+    const shouldReplacePoint = (deviceType: string | null | undefined) => {
+      if (!onlyLightingChanged) return true
+      const mk = moduleKeyOfDeviceType(deviceType)
+      return mk === 'lighting' || mk === 'switch'
+    }
+    const targetPrimaryPoints = primaryPoints.filter((p) => shouldReplacePoint(p.deviceType))
+    const primaryPointIdSet = new Set(targetPrimaryPoints.map((p) => p.id))
     const hasManualOrAiPoints = scene.elements.some(
       (el) => primaryPointIdSet.has(el.id) && !isPlannerManagedElement(el),
     )
@@ -630,8 +675,29 @@ async function persistProjectPlannerUpdateUnlocked(
       )
     }
 
-    finalPoints = buildModularPlanPoints(frame.rooms, modules, frame.width, frame.height)
-    const previewQuote = computeModularQuote(finalPoints, catalog, defaults, modules)
+    const generatedAll = buildModularPlanPoints(
+      frame.rooms,
+      onlyLightingChanged
+        ? {
+            ...modules,
+            securityCamera: true,
+            wholeHomeWifi: true,
+            electricCurtain: true,
+            smartLock: true,
+            sensors: true,
+          }
+        : modules,
+      frame.width,
+      frame.height,
+    )
+    const generatedToInsert = onlyLightingChanged
+      ? generatedAll.filter((pt) => pt.moduleKey === 'lighting' || pt.moduleKey === 'switch')
+      : generatedAll
+    const preservedExistingPoints = onlyLightingChanged
+      ? existingPrimaryPoints.filter((pt) => !shouldReplacePoint(pt.deviceType))
+      : []
+    finalPoints = [...preservedExistingPoints, ...generatedToInsert]
+    const previewQuote = computeModularQuote(generatedToInsert, catalog, defaults, modules)
     const resolvedProductByType = new Map<string, string>()
     for (const line of previewQuote.lines) {
       if (line.productId) resolvedProductByType.set(line.deviceType, line.productId)
@@ -658,7 +724,7 @@ async function persistProjectPlannerUpdateUnlocked(
 
     const addedPointEls: SceneEl[] = []
     const stamp = Date.now().toString(36)
-    for (const pt of finalPoints) {
+    for (const pt of generatedToInsert) {
       const deviceType = isDeviceType(pt.deviceType) ? pt.deviceType : 'other'
       const mId = markerFileId(deviceType)
       if (!nextFiles[mId]) nextFiles[mId] = markerFile(deviceType)
@@ -750,7 +816,14 @@ async function persistProjectPlannerUpdateUnlocked(
     project.platform ??
     undefined
 
-  const quoteSummary = computeModularQuote(finalPoints, catalog, defaults, modules)
+  const quoteSummary = computeModularQuote(
+    Array.isArray(modules.enabledCategories)
+      ? finalPoints.filter((pt) => modules.enabledCategories!.includes(pt.moduleKey))
+      : finalPoints,
+    catalog,
+    defaults,
+    modules,
+  )
   const quoteItems = buildQuoteItemsFromPlanner(quoteSummary, rawCatalogById)
 
   const existingSummary = typeof project.needSummary === 'string' ? project.needSummary.trim() : ''
@@ -777,7 +850,7 @@ async function persistProjectPlannerUpdateUnlocked(
     const existingNotes = typeof existingQuote.notes === 'string' ? existingQuote.notes.trim() : ''
     const nextNotes = existingNotes
       ? existingNotes
-      : `由 5 步规划台实时同步（${quoteSummary.lightingLabel} · ${quoteSummary.ecosystemLabel}）；${quoteSummary.pendingLineCount > 0 ? `另有 ${quoteSummary.pendingLineCount} 项待选型。` : '全部已匹配在售商品。'}`
+      : `由智能规划实时同步（${quoteSummary.lightingLabel} · ${quoteSummary.ecosystemLabel}）；${quoteSummary.pendingLineCount > 0 ? `另有 ${quoteSummary.pendingLineCount} 项待选型。` : '全部已匹配在售商品。'}`
     syncedQuote = (await payload.update({
       collection: 'quotes',
       id: String(existingQuote.id),
@@ -790,7 +863,7 @@ async function persistProjectPlannerUpdateUnlocked(
         notes: nextNotes,
       },
     })) as { id: string; title?: string | null; total?: number | null }
-  } else if (quoteItems.length > 0) {
+  } else if (existingQuote === null && quoteItems.length > 0) {
     const cleanName = (project.name || '智能家居方案').replace(/^【[^】]*】/, '').trim()
     syncedQuote = (await payload.create({
       collection: 'quotes',
@@ -805,7 +878,7 @@ async function persistProjectPlannerUpdateUnlocked(
         items: quoteItems as never,
         fees: [],
         discount: 0,
-        notes: `由 5 步规划台生成（${quoteSummary.lightingLabel} · ${quoteSummary.ecosystemLabel}）`,
+        notes: `由智能规划生成（${quoteSummary.lightingLabel} · ${quoteSummary.ecosystemLabel}）`,
       },
     })) as { id: string; title?: string | null; total?: number | null }
   }

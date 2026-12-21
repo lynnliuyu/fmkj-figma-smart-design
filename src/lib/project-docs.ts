@@ -15,6 +15,7 @@ import {
   isDeviceType,
 } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
+import { filterByEnabledCategories } from '@/lib/owner-planner'
 import { assignScenes, loadSceneLibrary } from '@/lib/scenes'
 import { resolveFinalQuote } from '@/lib/deliverables'
 import { fillDefaultProducts, parseDefaults, resolvePoint } from '@/lib/point-map-items'
@@ -314,7 +315,10 @@ async function loadDocs(
   const scene = normalizeScene(project.pointMap as never)
   const sheets: SheetInfo[] = sceneSheets(scene.elements, scene.files)
   const areas: AreaInfo[] = sceneAreas(scene.elements, sheets)
-  const points: DocPoint[] = scenePoints(scene.elements, sheets, areas)
+  const points: DocPoint[] = filterByEnabledCategories(
+    scenePoints(scene.elements, sheets, areas),
+    project.pointMap,
+  )
     .map((p) => {
       // 如果报价单对该设备类型替换了型号，且点位自身型号不是报价单中的特殊指定，优先跟随报价单型号
       const overridePid = quoteTypeOverride.get(p.deviceType)

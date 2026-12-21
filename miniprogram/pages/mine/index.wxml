@@ -49,7 +49,7 @@
     </view>
     <view class="list-item" hover-class="list-item-hover" bindtap="openPlannerHome">
       <view class="icon-tile"><image class="icon-sm" src="/assets/icons/sparkles-brand.svg" /></view>
-      <text class="grow">新建 5 步规划</text>
+      <text class="grow">新建智能规划</text>
       <text class="small muted">免费生成 2D 点位图</text>
       <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
