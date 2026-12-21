@@ -19,8 +19,8 @@ import { BrandLogo, type LandingSurfaceTone } from './landing-chrome'
  * - `tone="default"`（默认）：跟随系统浅/深色主题令牌，不串染未 opt-in 页面；
  * - `tone="warm-blueprint"`：用于显式采用暖白建筑图纸美学的公开页（`/catalog`、`/download`）。
  *
- * 精简核心闭环入口：首页 (`/`) · 智能规划 (`/express`) · 接单大厅 (`/install-hall`) · 桌面端 (`/download`)。
- * `<768px` 时导航链接折进可展开移动端抽屉；主按钮面向业主（免费画点位图 / 登录直进工作台）。
+ * 精简核心闭环入口：首页 (`/`) · 智能规划 (`/express`) · 接单大厅 (`/install-hall`) · 专业版 (`/download`)。
+ * `<768px` 时导航链接折进可展开移动端抽屉；主按钮面向业主（开始创作 / 登录直进工作台）。
  */
 export function LandingNav({
   desktopAllowed,
@@ -126,7 +126,7 @@ export function LandingNav({
                   : 'bg-foreground text-background hover:bg-foreground/85',
               )}
               href="/express"
-              label="免费画点位图"
+              label="开始创作"
             />
           )}
           <IconButton
@@ -223,7 +223,7 @@ export function LandingNav({
                       : 'text-muted-foreground hover:bg-muted',
                   )}
                 >
-                  下载桌面客户端
+                  专业版（桌面端）
                 </Link>
               </li>
             ) : null}

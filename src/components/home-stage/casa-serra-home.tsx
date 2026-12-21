@@ -33,7 +33,6 @@ import {
   WeatherCycleButton,
   nextWeather,
 } from './gallery-controls'
-import { ProposalDrawer } from './proposal-drawer'
 import {
   DEFAULT_SOLAR_PRESET,
   clampSolarHour,
@@ -43,13 +42,7 @@ import {
   themeFromSolarHour,
   type SolarTimePreset,
 } from './solar-time'
-import {
-  DEFAULT_QUOTE_ECOSYSTEM_ID,
-  REFERENCE_RESIDENCE_PLAN_ID,
-  type AutomationScriptSpec,
-  type QuoteEcosystemId,
-  type QuoteViewMode,
-} from './stage-data'
+import { REFERENCE_RESIDENCE_PLAN_ID } from './stage-data'
 import {
   GROWTH_STAGE_LOGS,
   appendTriggerLog,
@@ -123,19 +116,15 @@ export function CasaSerraHome({
   const [scene, setScene] = useState(SCENES[0])
   const [playing, setPlaying] = useState(false)
   const [firstPersonTourActive, setFirstPersonTourActive] = useState(false)
-  const [preview, setPreview] = useState<AutomationScriptSpec | null>(null)
-  const [proposalOpen, setProposalOpen] = useState(false)
   const [wechatOpen, setWechatOpen] = useState(false)
   const [activeRailPanel, setActiveRailPanel] = useState<'smart' | 'time' | null>(null)
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d')
-  const [ecosystem, setEcosystem] = useState<QuoteEcosystemId>(DEFAULT_QUOTE_ECOSYSTEM_ID)
-  const [quoteMode, setQuoteMode] = useState<QuoteViewMode>('owner')
   const [triggerLogs, setTriggerLogs] = useState<TriggerLogEntry[]>([])
 
   const smartPanelOpen = activeRailPanel === 'smart'
 
   const ready = status === 'ready'
-  const active = visible && !proposalOpen
+  const active = visible
   const failed = status === 'unsupported' || status === 'timeout'
   const period = resolveSolarPeriod(solarHour)
   const activeTheme = themeFromSolarHour(solarHour)
@@ -155,7 +144,6 @@ export function CasaSerraHome({
     engineReady: ready,
     loadingProgress,
     visible,
-    skipOpening: Boolean(preview),
     onViewModeSync: handleViewModeChanged,
   })
 
@@ -174,7 +162,6 @@ export function CasaSerraHome({
 
   const stopPlayback = useCallback(() => {
     setPlaying(false)
-    setPreview(null)
   }, [])
 
   const stopFirstPersonTour = useCallback(() => {
@@ -218,7 +205,6 @@ export function CasaSerraHome({
     yieldToUser()
     closeAllRailPanels()
     setWechatOpen(false)
-    setProposalOpen(false)
     setFirstPersonTourActive(true)
     engine.current?.controlFirstPersonTour('start')
     pushLog({
@@ -235,7 +221,6 @@ export function CasaSerraHome({
         yieldToUser()
         stopFirstPersonTour()
         closeAllRailPanels()
-        setProposalOpen(false)
       }
       setWechatOpen(next)
     },
@@ -459,26 +444,6 @@ export function CasaSerraHome({
     }
   }, [playing, ready, demo, pushLog])
 
-  useEffect(() => {
-    if (!ready || !preview || demo === VILLA_PLAN_ID) return
-    let delay = 0
-    const timers = preview.steps.map((step) => {
-      const timer = window.setTimeout(() => {
-        engine.current?.sendCommands([...step.commands])
-        pushLog({
-          category: '方案联动',
-          title: `${preview.shortTitle} · ${step.label}`,
-          detail: step.detail,
-          tone: 'scene',
-        })
-      }, delay)
-      delay += step.durationMs
-      return timer
-    })
-    timers.push(window.setTimeout(() => setPreview(null), delay))
-    return () => timers.forEach((timer) => window.clearTimeout(timer))
-  }, [ready, demo, preview, pushLog])
-
   function selectDemo(next: HomeDemoId) {
     if (next === demo) return
     stopPlayback()
@@ -599,7 +564,6 @@ export function CasaSerraHome({
         data-first-person-tour={firstPersonTourActive}
         data-intro-phase={introPhase}
         data-curtain-state={curtainState}
-        data-proposal-open={proposalOpen}
         data-wechat-open={wechatOpen}
         data-time-open={activeRailPanel === 'time'}
         data-smart-panel-open={smartPanelOpen}
@@ -684,24 +648,17 @@ export function CasaSerraHome({
         <GalleryHeader
           demo={demo}
           onDemo={selectDemo}
-          onProposal={() => {
-            yieldToUser()
-            stopFirstPersonTour()
-            closeAllRailPanels()
-            setWechatOpen(false)
-            setProposalOpen(true)
-          }}
           wechatOpen={wechatOpen}
           onWechatOpenChange={handleWechatOpenChange}
           desktopAllowed={desktopAllowed}
           desktopReleases={desktopReleases}
         >
-          <section className="gallery-controls" aria-label="时间、天气、演示与氛围音乐">
+          <section className="gallery-controls" aria-label="时间、天气、演示、漫游、智控与氛围音乐">
             {!failed && (
               <fieldset
                 className="gallery-controls-stage"
                 disabled={!ready}
-                aria-label="时间、天气与演示"
+                aria-label="时间、天气、演示、漫游与智控"
               >
                 <SolarTimePicker
                   solarHour={solarHour}
@@ -723,9 +680,9 @@ export function CasaSerraHome({
                 />
                 <WeatherCycleButton weather={weather} onCycle={cycleWeather} />
                 <PlaybackButton
-                  playing={playing || Boolean(preview)}
+                  playing={playing}
                   onToggle={() => {
-                    if (playing || preview) stopPlayback()
+                    if (playing) stopPlayback()
                     else {
                       interruptIntro()
                       stopFirstPersonTour()
@@ -739,6 +696,7 @@ export function CasaSerraHome({
                   active={firstPersonTourActive}
                   onToggle={toggleFirstPersonTour}
                 />
+                <SmartControlRailButton open={smartPanelOpen} onToggle={toggleSmartPanel} />
               </fieldset>
             )}
             <AmbientAudioButton
@@ -748,25 +706,12 @@ export function CasaSerraHome({
             />
           </section>
         </GalleryHeader>
-        {!failed && (
-          <fieldset
-            className="gallery-rail"
-            data-slot="gallery-rail"
-            disabled={!ready}
-            aria-label="全屋智控"
-            inert={proposalOpen || viewMode === '2d' || smartPanelOpen || firstPersonTourActive}
-          >
-            <section className="gallery-rail-actions">
-              <SmartControlRailButton open={smartPanelOpen} onToggle={toggleSmartPanel} />
-            </section>
-          </fieldset>
-        )}
-        {!failed && <TriggerLogFeed entries={triggerLogs} playing={playing || Boolean(preview)} />}
+        {!failed && <TriggerLogFeed entries={triggerLogs} playing={playing} />}
         {!failed && (
           <section className="sr-only" aria-label="空间演示">
             <p>拖拽旋转 · 滚轮缩放 · 点击设备查看 3D</p>
             <p role="status">
-              {preview ? preview.title : `${scene.label}，${scene.summary}`}
+              {`${scene.label}，${scene.summary}`}
               {playing && '。自动播放从户型图生成 3D 空间，随后约每五秒切换场景。'}
             </p>
           </section>
@@ -774,23 +719,6 @@ export function CasaSerraHome({
         <footer data-slot="home-icp-footer">
           <IcpFilingLink />
         </footer>
-        {proposalOpen && (
-          <ProposalDrawer
-            isDarkChrome={isDarkStage}
-            referenceSample={demo === VILLA_PLAN_ID}
-            ecosystemId={ecosystem}
-            onEcosystemChange={setEcosystem}
-            quoteMode={quoteMode}
-            onQuoteModeChange={setQuoteMode}
-            onClose={() => setProposalOpen(false)}
-            onPreviewAutomationScript={(script) => {
-              setProposalOpen(false)
-              selectDemo(REFERENCE_RESIDENCE_PLAN_ID)
-              setScene(SCENES.find((option) => option.sceneId === script.sceneId) ?? SCENES[0])
-              setPreview(script)
-            }}
-          />
-        )}
       </main>
     </Theme>
   )

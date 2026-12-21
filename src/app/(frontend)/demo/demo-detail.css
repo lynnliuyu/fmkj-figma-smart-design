@@ -1,0 +1,48 @@
+/* 官网公开示例项目详情页（/demo/110、/demo/180）独立样式（Issue #801 r2），避免继续膨胀全局 styles.css。 */
+.demo-detail-shell {
+  min-height: 100vh;
+}
+
+.demo-detail-deck-host {
+  height: 340px;
+}
+
+@media (min-width: 640px) {
+  .demo-detail-deck-host {
+    height: 360px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .demo-detail-deck-host {
+    height: 372px;
+  }
+}
+
+/* 示例项目打印页 A4 排版与嵌入态隔离样式 */
+.demo-print-deck > [data-doc-style] > div {
+  position: relative;
+}
+
+@media print {
+  .demo-print-quote-page {
+    min-height: 0;
+    background: #ffffff;
+    padding-bottom: 0;
+  }
+
+  .demo-print-deck > [data-doc-style] > div {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .demo-print-deck > [data-doc-style] > div > div {
+    width: auto !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
+  .demo-print-deck > [data-doc-style] > div > div > div {
+    width: auto;
+  }
+}

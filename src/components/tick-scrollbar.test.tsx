@@ -4,7 +4,6 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ProposalDrawer } from './home-stage/proposal-drawer'
 import { computeTickMetrics, normalizeTickCount, TickScrollArea } from './tick-scrollbar'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -207,32 +206,17 @@ describe('TickScrollArea / TickScrollbar', () => {
     expect(bar.getAttribute('aria-valuenow')).toBe('0')
   })
 
-  it('首页「报价与方案」抽屉接入 TickScrollArea，内容溢出时展示 21 条横杠刻度', async () => {
-    vi.spyOn(Element.prototype, 'animate').mockReturnValue({
-      cancel() {},
-      finish() {},
-      pause() {},
-      play() {},
-      finished: Promise.resolve(),
-    } as unknown as Animation)
-
+  it('长内容容器接入 TickScrollArea，内容溢出时展示 21 条横杠刻度', async () => {
+    const viewportRef = React.createRef<HTMLDivElement>()
     await act(async () => {
       root.render(
-        <ProposalDrawer
-          isDarkChrome={false}
-          ecosystemId="mijia_practical"
-          quoteMode="owner"
-          onEcosystemChange={() => {}}
-          onQuoteModeChange={() => {}}
-          onClose={() => {}}
-          onPreviewAutomationScript={() => {}}
-        />,
+        <TickScrollArea viewportRef={viewportRef} label="报价明细滚动刻度">
+          <div>长列表内容</div>
+        </TickScrollArea>,
       )
     })
 
-    const viewport = container.querySelector<HTMLElement>(
-      '[data-slot="proposal-tab-quote"] [data-slot="tick-scroll-viewport"]',
-    )!
+    const viewport = viewportRef.current!
     expect(viewport).not.toBeNull()
     expect(viewport.className).toContain('tick-scroll-native-hidden')
 
@@ -241,9 +225,7 @@ describe('TickScrollArea / TickScrollbar', () => {
       viewport.dispatchEvent(new Event('scroll'))
     })
 
-    const bar = container.querySelector<HTMLElement>(
-      '[data-slot="proposal-tab-quote"] [data-slot="tick-scrollbar"]',
-    )!
+    const bar = container.querySelector<HTMLElement>('[data-slot="tick-scrollbar"]')!
     expect(bar).not.toBeNull()
     expect(bar.getAttribute('aria-label')).toBe('报价明细滚动刻度')
     expect(bar.querySelectorAll('[data-slot="tick-scrollbar-mark"]')).toHaveLength(21)

@@ -1,0 +1,15 @@
+import { DemoProjectOverview } from '../_components/demo-project-overview'
+import { loadPublicDemoCatalog } from '../_components/load-demo-catalog'
+
+export const dynamic = 'force-dynamic'
+
+export const metadata = {
+  title: '110㎡ 平层示例项目 · 繁梦空间',
+  description:
+    '10.7m × 10.6m 改善三居全屋智能示例项目，含 2D 点位图、3D 空间视图与实时产品库报价预览。',
+}
+
+export default async function Demo110Page() {
+  const catalog = await loadPublicDemoCatalog()
+  return <DemoProjectOverview slug="110" catalog={catalog} />
+}

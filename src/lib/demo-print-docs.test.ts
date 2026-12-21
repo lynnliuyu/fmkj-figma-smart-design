@@ -1,111 +1,144 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  AUTOMATION_SCRIPTS,
-  LINKABLE_HOME_APPLIANCES,
-  QUOTE_ECOSYSTEM_PLANS,
-  ROUGH_IN_STANDARDS,
-} from '@/components/home-stage/proposal-catalog'
-import { rmbUpper } from '@/lib/contracts'
-import {
-  buildDemoProposalDocsData,
-  buildDemoQuoteDocs,
+  buildDemoProposalDocsDataFromState,
+  buildDemoQuoteDocsFromState,
   DEMO_CONSTRUCTION_STANDARDS,
-  demoEcosystemId,
+  demoQuoteNumber,
 } from '@/lib/demo-print-docs'
+import {
+  buildDemoPrintHref,
+  computeDemoProjectState,
+  parseDemoEcosystem,
+  parseDemoEnabledCategories,
+  parseDemoHouseSlug,
+  sanitizeDemoReturnPath,
+} from '@/lib/demo-project-overview'
+import type { PlannerCatalogItem } from '@/lib/owner-planner'
 
-describe('public demo print documents', () => {
-  it.each(QUOTE_ECOSYSTEM_PLANS)('reconciles quote layouts for $shortName', ({ id, items }) => {
-    const quote = buildDemoQuoteDocs(id, 'owner')
-    expect(quote.number).toBe(id === 'mijia_practical' ? 'FMKJ-Q-DEMO-MJ' : 'FMKJ-Q-DEMO-AQ')
-    expect(quote.total).toBe(id === 'mijia_practical' ? 29535 : 50203)
-    expect(quote.upperTotal).toBe(rmbUpper(quote.total!))
-    expect(quote.rooms).toHaveLength(10)
-    expect(quote.project.areaSqm).toBe(113.4)
-    expect(quote.items).toHaveLength(items.length)
-    expect(quote.appliances).toHaveLength(LINKABLE_HOME_APPLIANCES.length)
-    for (const { key, quantity } of quote.items) {
-      const roomQuantity = quote.rooms
-        .flatMap(({ rows }) => rows)
-        .filter((row) => row.key === key)
-        .reduce((qty, row) => qty + row.quantity, 0)
-      expect(roomQuantity, key).toBe(quantity)
+const REAL_CATALOG: PlannerCatalogItem[] = [
+  {
+    id: 'p-dl',
+    name: 'Yeelight T3 智能筒灯',
+    sku: 'YL-T3',
+    deviceType: 'downlight',
+    priceYuan: 129,
+    unit: '套',
+    brand: 'Yeelight',
+    imageUrl: '/api/media/file/t3.png',
+    hasJdLink: true,
+    hasTaobaoUrl: false,
+    hasTaobaoTpwd: true,
+  },
+  {
+    id: 'p-sw2',
+    name: '米家智能开关双键',
+    sku: 'MJ-SW2',
+    deviceType: 'switch-2',
+    priceYuan: 159,
+    unit: '个',
+    brand: '小米',
+    imageUrl: '/api/media/file/sw2.png',
+    hasJdLink: false,
+    hasTaobaoUrl: false,
+    hasTaobaoTpwd: false,
+  },
+  {
+    id: 'p-dirty-empty-sku',
+    name: '无 SKU 脏商品',
+    sku: '   ',
+    deviceType: 'motion-sensor',
+    priceYuan: 299,
+    unit: '个',
+    brand: '测试',
+  },
+]
+
+describe('public demo print documents (real catalog single-source, #801 r2)', () => {
+  it('reconciles real 110㎡ & 180㎡ quote layouts with zero fake SKUs/prices', () => {
+    for (const house of ['110', '180'] as const) {
+      const state = computeDemoProjectState(house, REAL_CATALOG, 'mijia')
+      const quote = buildDemoQuoteDocsFromState(state, 'owner')
+      expect(quote.house).toBe(house)
+      expect(quote.number).toBe(demoQuoteNumber(house, 'mijia'))
+      expect(quote.floorCount).toBe(house === '180' ? 3 : 1)
+      expect(quote.totalPoints).toBe(state.quote.totalDevices)
+      expect(quote.total).toBe(state.quote.totalPriceYuan)
+      expect(quote.hardware).toBe(state.quote.totalPriceYuan)
+      expect(quote.pendingLineCount).toBe(state.quote.pendingLineCount)
+
+      const raw = JSON.stringify(quote)
+      expect(raw).not.toMatch(
+        /XLSX-CLEAN|MI-SWITCH|referenceUnitPrice|29535|50203|costPrice|jdUrl|tbUrl/,
+      )
+      // 脏商品（空 SKU）与缺失的 switch-3 均须诚实标为「待选型」
+      const sw3 = quote.items.find((i) => i.key === 'switch-3')
+      expect(sw3?.pricePending).toBe(true)
+      expect(sw3?.model).toBe('待选型')
+      const sensor = quote.items.find((i) => i.key === 'motion-sensor')
+      expect(sensor?.pricePending).toBe(true)
+      expect(sensor?.model).toBe('待选型')
     }
-    for (const groups of [quote.systems, quote.rooms]) {
-      expect(groups.reduce((sum, { subtotal }) => sum + (subtotal ?? 0), 0)).toBe(quote.hardware)
-    }
-    expect(quote.payments.map(({ ratio }) => ratio)).toEqual(['30%', '50%', '20%'])
-    expect(quote.payments.reduce((sum, { amount }) => sum + (amount ?? 0), 0)).toBe(quote.total)
   })
 
-  it.each(QUOTE_ECOSYSTEM_PLANS)(
-    'omits every monetary value in the $shortName worksheet',
-    ({ id }) => {
-      const quote = buildDemoQuoteDocs(id, 'integrator')
-      const rows = [
-        ...quote.items,
-        ...[...quote.systems, ...quote.rooms].flatMap(({ rows }) => rows),
-      ]
-      expect([quote.total, quote.upperTotal, quote.service, quote.hardware]).toEqual(
-        Array(4).fill(null),
-      )
-      expect(rows.every(({ unitPrice, subtotal }) => unitPrice === null && subtotal === null)).toBe(
-        true,
-      )
-      expect([...quote.systems, ...quote.rooms].every(({ subtotal }) => subtotal === null)).toBe(
-        true,
-      )
-      expect([...quote.services, ...quote.payments].every(({ amount }) => amount === null)).toBe(
-        true,
-      )
-      expect(JSON.stringify(quote)).not.toMatch(
-        /¥|referenceUnitPrice|referencePrice|roomAllocations|previewCommands/,
-      )
-    },
-  )
-
-  it.each(QUOTE_ECOSYSTEM_PLANS)(
-    'preserves $shortName allocation, scenes and terms for the existing decks',
-    ({ id, items }) => {
-      const data = buildDemoProposalDocsData(id)
-      const quote = buildDemoQuoteDocs(id, 'owner')
-      expect(data.quote?.total).toBe(quote.total)
-      expect(data.quote?.items?.map(({ quantity }) => quantity)).toEqual(
-        items.map(({ qty }) => qty),
-      )
-      expect(data.rooms.map(({ subtotal }) => subtotal)).toEqual(
-        quote.rooms.map(({ subtotal }) => subtotal),
-      )
-      expect(data.sceneLibrary.map(({ steps }) => steps)).toEqual(
-        AUTOMATION_SCRIPTS.map(({ actions }) => actions),
-      )
-      expect(data.rooms.flatMap(({ scenes }) => scenes)).toHaveLength(AUTOMATION_SCRIPTS.length)
-      expect(data.contract?.payments?.map(({ percent }) => percent)).toEqual([30, 50, 20])
-      expect(data.rooms.flatMap(({ warnings }) => warnings)).toEqual([])
-      expect(
-        data.points.every(({ sheetId, rx, ry }) => sheetId === null && rx === null && ry === null),
-      ).toBe(true)
-      expect(JSON.stringify(data)).not.toMatch(
-        /previewCommands|referenceUnitPrice|referencePrice|roomAllocations|customerPhone|jdUrl|tbUrl/,
-      )
-    },
-  )
-
-  it('preserves every specification and pitfall note for the construction pages', () => {
-    expect(DEMO_CONSTRUCTION_STANDARDS).toEqual(
-      ROUGH_IN_STANDARDS.map(({ trade, title, hardSpecs, pitfallNote }) => ({
-        trade,
-        title,
-        hardSpecs,
-        pitfallNote,
-      })),
-    )
+  it('omits every monetary value in integrator worksheet mode', () => {
+    const state = computeDemoProjectState('180', REAL_CATALOG, 'aqara')
+    const quote = buildDemoQuoteDocsFromState(state, 'integrator')
+    expect([quote.total, quote.hardware, quote.upperTotal]).toEqual([null, null, null])
+    expect(quote.items.every((r) => r.unitPrice === null && r.subtotal === null)).toBe(true)
+    expect(quote.systems.every((s) => s.subtotal === null)).toBe(true)
+    expect(quote.floors.flatMap((f) => f.rooms).every((r) => r.subtotal === null)).toBe(true)
   })
 
-  it('allowlists public ecosystem parameters', () => {
-    expect(demoEcosystemId('aqara')).toBe('aqara_flagship')
-    for (const value of [undefined, 'mijia', 'toString', ['aqara', 'mijia']]) {
-      expect(demoEcosystemId(value)).toBe('mijia_practical')
-    }
+  it('builds real 180㎡ 3-floor proposal docs synced with enabledCategories', () => {
+    const fullState = computeDemoProjectState('180', REAL_CATALOG, 'mijia')
+    const fullDoc = buildDemoProposalDocsDataFromState(fullState)
+    expect(fullDoc.sheets).toHaveLength(3)
+    expect(fullDoc.floors).toHaveLength(3)
+    expect(fullDoc.project.name).toContain('180㎡ 独栋')
+    expect(fullDoc.points.length).toBe(fullState.totalRawPoints)
+    expect(fullDoc.quote?.total).toBe(fullState.quote.totalPriceYuan)
+
+    const filteredCats = fullState.presentCategories.filter((c) => c !== 'lighting')
+    const filteredState = computeDemoProjectState('180', REAL_CATALOG, 'mijia', filteredCats)
+    const filteredDoc = buildDemoProposalDocsDataFromState(filteredState)
+    expect(filteredDoc.points.length).toBeLessThan(fullDoc.points.length)
+    expect(filteredDoc.quote?.total).toBe(filteredState.quote.totalPriceYuan)
+    expect(JSON.stringify(filteredDoc)).not.toMatch(/XLSX-CLEAN|MI-SWITCH|costPrice|jdUrl|tbUrl/)
+  })
+
+  it('empty catalog marks all lines pending with null totals and preserves construction standards', () => {
+    const emptyState = computeDemoProjectState('110', [], 'mijia')
+    const quote = buildDemoQuoteDocsFromState(emptyState, 'owner')
+    expect(quote.total).toBeNull()
+    expect(quote.hardware).toBeNull()
+    expect(quote.upperTotal).toBeNull()
+    expect(quote.items.every((i) => i.pricePending && i.model === '待选型')).toBe(true)
+    expect(DEMO_CONSTRUCTION_STANDARDS.length).toBeGreaterThanOrEqual(4)
+  })
+
+  it('parses and builds strict print hrefs and return paths', () => {
+    expect(parseDemoHouseSlug('180')).toBe('180')
+    expect(parseDemoHouseSlug('other')).toBe('110')
+    expect(parseDemoEcosystem('aqara')).toBe('aqara')
+    expect(parseDemoEcosystem('unknown')).toBe('mijia')
+    expect(parseDemoEnabledCategories('switch,wifi,evil')).toEqual(['switch', 'wifi'])
+    expect(parseDemoEnabledCategories('')).toEqual([])
+    expect(parseDemoEnabledCategories(undefined)).toBeUndefined()
+
+    expect(
+      buildDemoPrintHref('quote', {
+        house: '180',
+        eco: 'aqara',
+        mode: 'owner',
+        from: '/demo/180',
+        enabledCategories: ['switch', 'wifi'],
+        presentCategories: ['lighting', 'switch', 'wifi'],
+      }),
+    ).toBe('/demo/print/quote?house=180&eco=aqara&mode=owner&cats=switch%2Cwifi&from=%2Fdemo%2F180')
+
+    expect(sanitizeDemoReturnPath('/demo/110').href).toBe('/demo/110')
+    expect(sanitizeDemoReturnPath('/demo/180').href).toBe('/demo/180')
+    expect(sanitizeDemoReturnPath('https://evil.example').href).toBe('/')
   })
 })

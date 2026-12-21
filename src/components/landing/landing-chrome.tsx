@@ -95,12 +95,12 @@ export function LandingFooter({
     {
       title: '业主与服务商入口',
       links: [
-        { label: '免费画点位图', href: '/express' },
+        { label: '开始创作', href: '/express' },
         { label: '产品目录', href: '/catalog' },
         { label: '安装接单大厅', href: '/install-hall' },
         { label: '合作服务商入驻', href: '/partners' },
         { label: '业主账号登录', href: '/login' },
-        { label: '下载桌面客户端', href: '/download' },
+        { label: '专业版（桌面端）', href: '/download' },
       ],
     },
   ]
