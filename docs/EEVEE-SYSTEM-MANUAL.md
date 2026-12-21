@@ -1,4 +1,4 @@
-# 繁梦空间 / Eevee 系统权威手册（B2C 全链路收官基线 · #792）
+# 繁梦空间 / Eevee 系统权威手册（B2C 极简两页基线 · #799）
 
 > 本手册遵循老板 2026-12-21 01:47 拍板的最高质量红线：
 > **这是真实生产系统，不是 Demo。严禁任何假数据、假方案、假报价、硬编码 Mock 清单（如 `REF-*` / `FALLBACK_CATALOG`）或只改前端 `useState` 不落库的假交互。**
@@ -8,10 +8,12 @@
 
 ## 一、产品定位、网页端解禁与安全防线
 
-1. **主入口转向「网页端 + 微信小程序」双端互通（#790 / #791）**：
+1. **主入口转向「网页端 + 微信小程序」双端极简两页互通（#790 / #791 / #799）**：
+   - **页 1 · 极简上传入口**：网页 `/express`（`src/app/(frontend)/express/_components/express-minimal-upload.tsx`）与小程序 `miniprogram/pages/plans/index.js` 均大留白单焦点聚焦「上传户型图 → 一键先生成全部常见智能类别点位」，生成后直接跳转项目详情页；旧 `/express/[projectId]` 平滑重定向至 `/projects/[projectId]`，消除两套割裂规划页；
+   - **页 2 · 大画幅项目详情页（我家页）**：网页 `/projects/[id]`（`src/app/(frontend)/(workspace)/projects/[id]/project-overview.tsx` + `overview-planner-bar.tsx` + `overview-visual-board.tsx`）与小程序 `miniprogram/pages/planner/index.js` 在 2D 点位图上方提供极简「类别勾选 / 取消勾选」工具条，采用 **无损 `enabledCategories` 落库机制**——取消勾选绝不物理删除 `projects.pointMap` 坐标或已换 `productId` 绑定，仅实时隐藏 2D 点位/外引线并同步重算写入 Postgres 草稿 `Quote`，重新勾选即刻无损恢复；
    - `src/lib/workspace-access.ts` 中的 `canAccessWorkspace()` 默认放行普通电脑与手机浏览器直进完整业主工作台；桌面客户端（`/download`）保留为页脚与首页顶栏次级入口 `#desktop`；
    - 仅当运维显式设置 `EEVEE_ALLOW_WEB_WORKSPACE === '0'` 时应急回退为仅桌面端拦截模式；
-   - 微信小程序已取消「业主 / 集成商」二选一拦路页，`miniprogram/pages/identity/index.js` 与 `miniprogram/pages/home/index.js` 均平滑重定向至业主 5 步规划首页 `miniprogram/pages/plans/index.js`；保留微信一键登录（`/mp/v1/auth/wechat`）与扫码登录网页端（`/mp/v1/auth/qr-confirm`）。
+   - 微信小程序已取消「业主 / 集成商」二选一拦路页，`miniprogram/pages/identity/index.js` 与 `miniprogram/pages/home/index.js` 均平滑重定向至极简上传页 `miniprogram/pages/plans/index.js`；保留微信一键登录（`/mp/v1/auth/wechat`）与扫码登录网页端（`/mp/v1/auth/qr-confirm`）。
 2. **L3 安全与隐私默认拒绝边界**：
    - 受保护页面未登录跳转 `/login`；受保护写接口未登录返回 `401`、跨用户越权返回 `403` / `404`；网页端写接口强制调用 `rejectCrossOrigin()` 同源 CSRF 校验；
    - 公开页与成员/业主侧严禁下发 `cost`、`costPrice`、原始联盟链接（`jdUrl` / `tbUrl`）、淘口令原文（`tbTpwd`）、`platformFeeYuan` 或未撮合前的服务商/业主真实联系方式与精确门牌号。
@@ -33,9 +35,9 @@
 
 ---
 
-## 三、五端 100% 同源连通链路与接口差异
+## 三、六端 100% 同源连通链路与接口差异
 
-当业主在网页端或微信小程序切换 `无主灯 ↔ 有主灯`、开关功能模块、切换生态或「更换商品」时，均写入同一份 Postgres 真库记录（`projects.pointMap`、`projects.defaultProducts`、`projects.platform`、`projects.needSummary` 与 `quotes`）：
+当业主在网页 `/projects/[id]` 或微信小程序 `pages/planner` 勾选/取消勾选 `enabledCategories`、切换 `无主灯 ↔ 有主灯`、切换生态或「更换商品」时，均写入同一份 Postgres 真库记录（`projects.pointMap.appState.ownerPlannerModules`、`projects.defaultProducts`、`projects.platform`、`projects.needSummary` 与 `quotes`），**六端（项目详情页 2D/报价、F5 刷新、完整报价页、一键导出 CSV/SVG、方案书、小程序 + 安装调试发单页）** 实时 100% 同源一致：
 
 | 端 / 入口            | 路由 / 文件                                                                                                           | 请求方式与响应封装                                                          | 核心同步保障                                                                                 |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |

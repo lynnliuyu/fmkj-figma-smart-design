@@ -1,5 +1,6 @@
 import { relId } from '@/lib/access'
 import { categoryOfType, deviceTypeOf, isDeviceType, isWifiApAlias } from '@/lib/device-types'
+import { moduleKeyOfDeviceType, type PlannerModuleKey } from '@/lib/owner-planner'
 import { parseDefaults } from '@/lib/point-map-items'
 import { isCompatibleDeviceType } from '@/plugins/smart-select/auto-select'
 
@@ -27,6 +28,7 @@ export type OverviewPointCalloutItem = {
   count: number
   pointIds: string[]
   deviceType: string
+  moduleKey: PlannerModuleKey
   categoryName: string
   categoryColor: string
   anchorPointId: string
@@ -352,6 +354,7 @@ export function buildFloorCallouts(
       count: g.members.length,
       pointIds: g.members.map((m) => m.id),
       deviceType: g.deviceType,
+      moduleKey: moduleKeyOfDeviceType(g.deviceType),
       categoryName: typeMeta?.name ?? '智能设备',
       categoryColor: catMeta?.color ?? '#525252',
       anchorPointId: anchor.id,

@@ -82,14 +82,22 @@ export function MarketplaceLinkButton({
  */
 export function InstallOrderEntry({
   projectId,
+  cats,
+  from,
   variant = 'button',
   className,
 }: {
   projectId: string
+  cats?: readonly string[]
+  from?: string
   variant?: 'button' | 'banner'
   className?: string
 }) {
-  const href = `/projects/${encodeURIComponent(projectId)}/install-order`
+  const qs = new URLSearchParams()
+  if (cats && cats.length > 0) qs.set('cats', cats.join(','))
+  if (from) qs.set('from', from)
+  const suffix = qs.toString()
+  const href = `/projects/${encodeURIComponent(projectId)}/install-order${suffix ? `?${suffix}` : ''}`
 
   if (variant === 'button') {
     return (

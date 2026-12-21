@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowUpRight, Box, MapPinned, Sparkles, Upload } from 'lucide-react'
 
@@ -15,12 +15,18 @@ import {
   Twin3dIframeViewport,
   type Twin3dIframeHandle,
 } from '@/components/twin-3d/Twin3dIframeViewport'
+import {
+  moduleKeyOfDeviceType,
+  type LightingMode,
+  type PlannerModuleKey,
+} from '@/lib/owner-planner'
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
 
 import { Overview2dLightbox } from './overview-2d-lightbox'
 import { Overview2dStage } from './overview-2d-stage'
-import type { ProjectVisualOverview } from './overview-summary'
+import { OverviewCategoryFilterBar } from './overview-planner-bar'
+import type { OverviewFloorSheet, ProjectVisualOverview } from './overview-summary'
 
 export type OverviewStageMode = '2d' | '3d'
 
@@ -35,11 +41,23 @@ export function OverviewVisualBoard({
   projectName,
   summary,
   twinPayloadsBySheetId = {},
+  enabledCategories,
+  lightingMode,
+  savingCategories = false,
+  readOnly = false,
+  onToggleCategory,
+  onSwitchLighting,
 }: {
   projectId: string
   projectName: string
   summary: ProjectVisualOverview
   twinPayloadsBySheetId?: Record<string, EeveeProjectTwinPayload>
+  enabledCategories?: readonly PlannerModuleKey[]
+  lightingMode?: LightingMode
+  savingCategories?: boolean
+  readOnly?: boolean
+  onToggleCategory?: (key: PlannerModuleKey) => void
+  onSwitchLighting?: (next: LightingMode) => void
 }) {
   const [mode, setMode] = useState<OverviewStageMode>('2d')
   const [lightboxOpen, setLightboxOpen] = useState(false)
@@ -49,7 +67,27 @@ export function OverviewVisualBoard({
   const twinViewportRef = useRef<Twin3dIframeHandle>(null)
   const frameless = useTwin3dFramelessState(twinViewportRef)
 
+  const filteredFloors = useMemo<OverviewFloorSheet[]>(() => {
+    if (!enabledCategories) return summary.floors
+    const enabledSet = new Set(enabledCategories)
+    return summary.floors.map((floor) => {
+      const points = floor.points.filter((pt) =>
+        enabledSet.has(moduleKeyOfDeviceType(pt.deviceType)),
+      )
+      const left = floor.callouts.left.filter((item) => enabledSet.has(item.moduleKey))
+      const right = floor.callouts.right.filter((item) => enabledSet.has(item.moduleKey))
+      return {
+        ...floor,
+        pointCount: points.length,
+        points,
+        callouts: { left, right, totalGroups: left.length + right.length },
+      }
+    })
+  }, [summary.floors, enabledCategories])
+
   const activeFloor =
+    filteredFloors.find((f) => f.id === selectedFloorId) ?? filteredFloors[0] ?? null
+  const activeRawFloor =
     summary.floors.find((f) => f.id === selectedFloorId) ?? summary.floors[0] ?? null
 
   const activeTwinPayload = activeFloor
@@ -60,7 +98,10 @@ export function OverviewVisualBoard({
     summary.twin3d.readyFloors > 0 || Object.keys(twinPayloadsBySheetId).length > 0
   const effectiveMode: OverviewStageMode = summary.twin3d.enabled ? mode : '2d'
   const canHighlight3dUpgrade = Boolean(
-    summary.twin3d.enabled && !activeTwinPayload && activeFloor?.url && activeFloor.pointCount > 0,
+    summary.twin3d.enabled &&
+    !activeTwinPayload &&
+    activeRawFloor?.url &&
+    activeRawFloor.pointCount > 0,
   )
 
   const { resetForReload } = frameless
@@ -174,6 +215,23 @@ export function OverviewVisualBoard({
           </div>
         </div>
 
+        {/* 2D 舞台顶部极简「类别勾选 / 取消勾选」工具条（无损显示隐藏 + 同步草稿报价） */}
+        {effectiveMode === '2d' &&
+        summary.planner &&
+        summary.planner.presentCategories.length > 0 &&
+        onToggleCategory ? (
+          <OverviewCategoryFilterBar
+            presentCategories={summary.planner.presentCategories}
+            enabledCategories={enabledCategories ?? summary.planner.enabledCategories}
+            countsByCategory={summary.planner.countsByCategory}
+            lightingMode={lightingMode ?? summary.planner.lightingMode}
+            saving={savingCategories}
+            readOnly={readOnly}
+            onToggleCategory={onToggleCategory}
+            onSwitchLighting={onSwitchLighting}
+          />
+        ) : null}
+
         {/* 舞台内容区 */}
         {effectiveMode === '2d' ? (
           activeFloor && activeFloor.url ? (
@@ -268,7 +326,7 @@ export function OverviewVisualBoard({
       <Overview2dLightbox
         open={lightboxOpen}
         projectName={projectName}
-        floors={summary.floors}
+        floors={filteredFloors}
         selectedFloorId={activeFloor?.id ?? ''}
         onSelectFloor={setSelectedFloorId}
         onClose={() => setLightboxOpen(false)}

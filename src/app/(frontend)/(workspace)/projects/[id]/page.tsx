@@ -76,6 +76,7 @@ export default async function ProjectInfoPage({ params }: { params: Promise<{ id
     <ProjectOverview
       data={data}
       summary={summary}
+      plannerCatalog={visuals.plannerCatalog}
       twinPayloadsBySheetId={visuals.twinPayloadsBySheetId}
       owners={ownerOptions}
       readOnly={readOnly}

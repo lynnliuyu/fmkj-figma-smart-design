@@ -7,6 +7,15 @@ import {
   isMcpFloorMediaOwnedByProject,
   MCP_FLOOR_PREFIX,
 } from '@/lib/mcp-floor-media'
+import {
+  moduleKeyOfDeviceType,
+  PLANNER_ECOSYSTEM_OPTIONS,
+  PLANNER_MODULE_KEYS,
+  validatePlannerModulesInput,
+  type LightingMode,
+  type PlannerEcosystem,
+  type PlannerModuleKey,
+} from '@/lib/owner-planner'
 import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import {
   normalizeScene,
@@ -177,6 +186,8 @@ export type OverviewRoomStat = {
 export type OverviewQuotePreviewItem = {
   id: string
   productId?: string | null
+  deviceType?: string | null
+  moduleKey?: PlannerModuleKey
   name: string
   quantity: number
   unit: string
@@ -228,6 +239,15 @@ export type ProjectVisualOverview = {
     amount: number | null
   }
   share: OverviewShareState
+  /** Issue #799：无损启用类别、项目实际拥有类别、灯光模式与生态 */
+  planner?: {
+    enabledCategories: PlannerModuleKey[]
+    presentCategories: PlannerModuleKey[]
+    countsByCategory: Record<PlannerModuleKey, number>
+    lightingMode: LightingMode
+    ecosystem: PlannerEcosystem
+    platform: string | null
+  }
 }
 
 export type OverviewQuoteItemInput = {
@@ -454,9 +474,13 @@ function buildOverviewQuoteRow(
       const label = row.shortName?.trim() || row.name?.trim() || '未命名设备'
       const productId = relId(row.product)
       const cat = productId ? catalogById?.get(productId) : undefined
+      const rowDeviceType =
+        (typeof row.deviceType === 'string' && row.deviceType.trim()) || cat?.deviceType || null
       previewItems.push({
         id: row.id?.trim() || `item-${index}`,
         productId,
+        deviceType: rowDeviceType,
+        ...(rowDeviceType ? { moduleKey: moduleKeyOfDeviceType(rowDeviceType) } : {}),
         name: label,
         quantity: qty,
         unit: row.unit?.trim() || '个',
@@ -502,6 +526,15 @@ export function buildProjectVisualOverview(input: {
   catalog?: readonly OverviewCatalogProductInput[] | null
   defaultProducts?: unknown
   share: OverviewShareState
+  /** Issue #799：无损启用类别、项目实际拥有类别、灯光模式与生态 */
+  planner?: {
+    enabledCategories: PlannerModuleKey[]
+    presentCategories: PlannerModuleKey[]
+    countsByCategory: Record<PlannerModuleKey, number>
+    lightingMode: LightingMode
+    ecosystem: PlannerEcosystem
+    platform: string | null
+  }
 }): ProjectVisualOverview {
   const {
     projectId,
@@ -681,6 +714,30 @@ export function buildProjectVisualOverview(input: {
   const contractLabel =
     contractStatus === 'signed' ? '已签订' : contractStatus === 'draft' ? '合同草稿' : '未起草'
 
+  const countsByCategory: Record<PlannerModuleKey, number> = {
+    lighting: 0,
+    switch: 0,
+    camera: 0,
+    wifi: 0,
+    curtain: 0,
+    lock: 0,
+    sensor: 0,
+    gateway: 0,
+  }
+  for (const pt of allPoints) {
+    countsByCategory[moduleKeyOfDeviceType(pt.deviceType)] += 1
+  }
+  const presentCategories = PLANNER_MODULE_KEYS.filter((k) => countsByCategory[k] > 0)
+  const rawAppState =
+    pointMap && typeof pointMap === 'object'
+      ? ((pointMap as { appState?: Record<string, unknown> }).appState ?? {})
+      : {}
+  const persistedModules = validatePlannerModulesInput(rawAppState.ownerPlannerModules)
+  const enabledCategories = persistedModules?.enabledCategories ?? presentCategories
+  const lightingMode: LightingMode = persistedModules?.lightingMode ?? 'no_main_light'
+  const ecosystem: PlannerEcosystem =
+    persistedModules?.ecosystem ?? PLANNER_ECOSYSTEM_OPTIONS[0]!.key
+
   return {
     floors,
     floorCount: totalFloors,
@@ -708,5 +765,13 @@ export function buildProjectVisualOverview(input: {
           : null,
     },
     share,
+    planner: {
+      enabledCategories,
+      presentCategories,
+      countsByCategory,
+      lightingMode,
+      ecosystem,
+      platform: null,
+    },
   }
 }

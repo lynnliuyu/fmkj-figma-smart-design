@@ -5,6 +5,7 @@ import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
 import { getCatalog } from '@/lib/cached-data'
 import { redirectToLogin } from '@/lib/login-redirect'
+import { projectCatalogToPlannerItems } from '@/lib/owner-planner-server'
 import { getPayloadClient } from '@/lib/payload'
 import { countScenePoints } from '@/lib/point-count'
 import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
@@ -326,11 +327,13 @@ export const getProjectOverviewVisuals = cache(async (id: string) => {
       })
       .catch(() => null)
   }
+  const plannerCatalog = projectCatalogToPlannerItems(catalog)
   return {
     pointMap,
     twin3d,
     defaultProducts,
     catalogProducts,
+    plannerCatalog,
     twinPayloadsBySheetId,
     quoteItemsById,
     share: buildShareOverviewState(shareConfig),

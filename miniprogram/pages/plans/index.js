@@ -122,7 +122,26 @@ Page({
       try {
         await api.put(
           '/planner/' + encodeURIComponent(projectId),
-          { modules: this.data.modules },
+          {
+            modules: {
+              ...DEFAULT_MODULES,
+              securityCamera: true,
+              wholeHomeWifi: true,
+              electricCurtain: true,
+              smartLock: true,
+              sensors: true,
+              enabledCategories: [
+                'lighting',
+                'switch',
+                'camera',
+                'wifi',
+                'curtain',
+                'lock',
+                'sensor',
+                'gateway',
+              ],
+            },
+          },
           { silent: true },
         )
       } catch (err) {
@@ -131,7 +150,7 @@ Page({
             wx.hideLoading()
             wx.showModal({
               title: '确认覆盖已识别点位',
-              content: err.message || '识图已导入点位，是否按当前模块化方案重新布设？',
+              content: err.message || '识图已导入点位，是否按全屋智能方案重新布设？',
               confirmText: '确认覆盖',
               cancelText: '保留原图点位',
               success: (r) => resolve(Boolean(r.confirm)),
@@ -141,7 +160,7 @@ Page({
           if (confirmed) {
             wx.showLoading({ title: '正在生成 2D 点位…', mask: true })
             await api.put('/planner/' + encodeURIComponent(projectId), {
-              modules: this.data.modules,
+              modules: { ...DEFAULT_MODULES },
               confirmOverwrite: true,
             })
           }

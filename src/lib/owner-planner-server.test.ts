@@ -537,4 +537,114 @@ describe('owner-planner-server r3 原子事务与规范点位保护 (#793)', () 
       'prod-spot-2',
     )
   })
+
+  it('(h) Issue #799 无损 enabledCategories 勾选/取消勾选：不删点位坐标与商品绑定，草稿报价实时减少并无损恢复', async () => {
+    const sh1 = buildSheetElements({
+      index: 0,
+      name: '1F',
+      fileId: 'sh-1f',
+      sheetId: 's-1',
+      width: 1000,
+      height: 680,
+    })
+    const living = buildAreaElements({
+      name: '客厅',
+      areaType: 'living',
+      x: 100,
+      y: 80,
+      width: 420,
+      height: 300,
+    })
+    const [spotPt, spotLbl] = buildPointElements({
+      deviceType: 'spotlight',
+      cx: 220,
+      cy: 180,
+      code: 'L1',
+      productId: 'prod-spot',
+    })
+    const [camPt, camLbl] = buildPointElements({
+      deviceType: 'camera',
+      cx: 420,
+      cy: 180,
+      code: 'V1',
+      productId: 'prod-cam',
+    })
+    mockState.catalog = [
+      ...makeCatalog(),
+      {
+        id: 'prod-cam',
+        name: '智能摄像头 2.5K',
+        shortName: '摄像头',
+        sku: 'CAM-25K',
+        deviceType: 'camera',
+        price: 229,
+        unit: '台',
+        status: 'active',
+        brand: { id: 'b1', name: '米家' },
+        image: null,
+        hasJdLink: true,
+        hasTaobaoUrl: false,
+        hasTaobao: false,
+      } as CatalogProduct,
+    ]
+    mockState.project = {
+      ...mockState.project,
+      pointMap: compactScene(
+        [
+          ...sh1,
+          ...living,
+          { ...spotPt, id: 'pt-spot-keep' },
+          spotLbl,
+          { ...camPt, id: 'pt-cam-keep' },
+          camLbl,
+        ],
+        {
+          'sh-1f': { id: 'sh-1f', dataURL: '/blank-sheet.svg', mimeType: 'image/svg+xml' },
+          [markerFileId('spotlight')]: markerFile('spotlight'),
+          [markerFileId('camera')]: markerFile('camera'),
+        },
+      ),
+    }
+
+    // 取消勾选 camera：pointMap 中 pt-cam-keep 原样保留，但草稿 Quote 立即剔除 camera 并降低总额
+    const hideRes = await persistProjectPlannerUpdate(TEST_USER, 'proj-1', {
+      enabledCategories: ['lighting', 'switch'],
+    })
+    expect(hideRes.ok).toBe(true)
+    if (!hideRes.ok) return
+    expect(hideRes.data.state.enabledCategories).toEqual(['lighting', 'switch'])
+    expect(hideRes.data.state.presentCategories).toEqual(['lighting', 'camera'])
+    const savedAfterHide = mockState.project?.pointMap as { elements: SceneEl[] }
+    expect(savedAfterHide.elements.find((e) => e.id === 'pt-cam-keep')?.customData?.productId).toBe(
+      'prod-cam',
+    )
+    const itemsAfterHide = mockState.quote?.items as Array<Record<string, unknown>>
+    expect(itemsAfterHide.some((r) => r.deviceType === 'camera')).toBe(false)
+    expect(itemsAfterHide.some((r) => r.deviceType === 'spotlight')).toBe(true)
+    // 保留非托管五孔插座(45×6=270) + 手工开槽费(1500) + 射灯(120) = 1890
+    expect(hideRes.data.state.quoteTotal).toBe(120 + 45 * 6 + 1500)
+
+    // 重新勾选 camera：原坐标与商品绑定 100% 无损恢复进草稿 Quote
+    const restoreRes = await persistProjectPlannerUpdate(TEST_USER, 'proj-1', {
+      enabledCategories: ['lighting', 'switch', 'camera'],
+    })
+    expect(restoreRes.ok).toBe(true)
+    const itemsAfterRestore = mockState.quote?.items as Array<Record<string, unknown>>
+    expect(
+      itemsAfterRestore.some((r) => r.deviceType === 'camera' && r.product === 'prod-cam'),
+    ).toBe(true)
+    // 含保留的非托管/手工行：120 + 229 + 270 + 1500 = 2119
+    expect(restoreRes.ok && restoreRes.data.state.quoteTotal).toBe(120 + 229 + 45 * 6 + 1500)
+
+    // 非草稿报价仍严守 409 QUOTE_LOCKED
+    mockState.quote = { ...mockState.quote, status: 'sent' }
+    const lockedRes = await persistProjectPlannerUpdate(TEST_USER, 'proj-1', {
+      enabledCategories: ['lighting'],
+    })
+    expect(lockedRes.ok).toBe(false)
+    if (!lockedRes.ok) {
+      expect(lockedRes.status).toBe(409)
+      expect(lockedRes.code).toBe('QUOTE_LOCKED')
+    }
+  })
 })
