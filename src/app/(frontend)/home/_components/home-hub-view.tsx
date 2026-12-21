@@ -10,56 +10,79 @@ import {
   FolderKanban,
   Laptop,
   MessageCircle,
-  ShoppingBag,
   Sparkles,
   Wrench,
 } from 'lucide-react'
 
-import { Badge } from '@astryxdesign/core/Badge'
-import { Button } from '@astryxdesign/core/Button'
+import { EcosystemLogoBadge } from '@/components/editorial/ecosystem-logo-badge'
+import { EditorialCtaBand } from '@/components/editorial/editorial-cta-band'
 import {
   WechatContactModal,
   type WechatContactModalVariant,
 } from '@/components/landing/wechat-contact-modal'
-import { yuan } from '@/lib/quotes'
+import { ECOSYSTEMS, type EcosystemSlug } from '@/lib/ecosystems-data'
 
-export type HomeDemoCardData = {
-  slug: '110' | '180'
-  title: string
-  metaLine: string
-  floorCount: number
-  pointCount: number
-  categoryCount: number
-  totalPriceYuan: number | null
-  pendingLineCount: number
-  ecosystemLabel: string
-  thumbnailUrl: string
-  thumbnailWidth: number
-  thumbnailHeight: number
-  detailHref: string
-  proposalHref: string
-  showcaseHref: string
-}
+import { HomeDemoCard, type HomeDemoCardData } from './home-demo-card'
+
+export type { HomeDemoCardData }
 
 export type HomeHubViewProps = {
   activeCatalogCount: number
+  ecosystemCounts: Record<EcosystemSlug, number>
   demos: readonly HomeDemoCardData[]
   desktopAllowed: boolean
 }
 
-const GUIDE_CHAPTER_PREVIEWS = [
-  '五大主流生态对比（米家 / Apple Home / 鸿蒙智家 / KNX / Aqara）',
+const LIVING_SCENES = [
+  {
+    src: '/editorial/photos/eco-harmony-hero.jpg',
+    eyebrow: 'LIGHTING ARCHITECTURE',
+    title: '无主灯层次光影',
+    caption: '昼夜色温随自然光呼吸过渡，归家一瞬从玄关缓缓点亮至客厅幕墙。',
+    span: 'md:col-span-7',
+  },
+  {
+    src: '/editorial/photos/eco-harmony-facade.jpg',
+    eyebrow: 'ARRIVAL & SECURITY',
+    title: '归家迎宾与安防',
+    caption: '门锁、庭院照明与离家布防联动，每一道入户光瀑都在替你守家。',
+    span: 'md:col-span-5',
+  },
+  {
+    src: '/editorial/photos/eco-mijia-kitchen.jpg',
+    eyebrow: 'KITCHEN & SENSING',
+    title: '餐厨与无感传感',
+    caption: '隐形灯带、吸顶音箱与水浸烟雾哨兵各就其位，不用拿起手机也被照顾。',
+    span: 'md:col-span-5',
+  },
+  {
+    src: '/editorial/photos/scene-tea-lighting.jpg',
+    eyebrow: 'QUIET RITUALS',
+    title: '静谧茶室与场景联动',
+    caption: '一键切换会客、阅读与茶歇光氛，让好材质与好灯光一起静下来。',
+    span: 'md:col-span-7',
+  },
+] as const
+
+const GUIDE_HIGHLIGHTS = [
+  '五大主流生态对比（米家 / Aqara / Apple Home / 鸿蒙智家 / KNX）',
   '七大核心品类选型参数与真库在售参考价直连',
   '水电布线 · 木工吊顶 · 调试收尾四阶段避坑清单',
   '10 大业主高频决策 FAQ，免登录随时查阅',
 ] as const
 
 /**
- * 极简白底苹果编辑风功能主首页（`/home`，Issue #809）：
- * 与 `/guide`、`/demo/110`、`/demo/180` 保持 100% 统一视觉语言；
- * 全部商品总数、样板点位数、实时总价均由服务端直读真实 `Products` 目录与 `computeDemoProjectState` 生成（零假价/零假数据）。
+ * 旗舰高定杂志风主首页（`/home`，Issue #813）：
+ * Apple.com × Aqara × Architectural Digest 深浅节奏：
+ * 满幅深色建筑摄影 Hero → 纯白五大生态摄影 Bento 画廊 → 极浅暖灰 `#F6F5F2` 3D⇄2D 样板展厅 →
+ * 四大光影生活摄影墙 → 业主四步闭环 + 手册/专业版双卡 → 深墨行动收尾。
  */
-export function HomeHubView({ activeCatalogCount, demos, desktopAllowed }: HomeHubViewProps) {
+export function HomeHubView({
+  activeCatalogCount,
+  ecosystemCounts,
+  demos,
+  desktopAllowed,
+}: HomeHubViewProps) {
   const [modalOpen, setModalOpen] = useState(false)
   const [modalVariant, setModalVariant] = useState<WechatContactModalVariant>('contact')
 
@@ -68,416 +91,556 @@ export function HomeHubView({ activeCatalogCount, demos, desktopAllowed }: HomeH
     setModalOpen(true)
   }
 
+  const heroEcosystems = ECOSYSTEMS.slice(0, 2)
+  const secondaryEcosystems = ECOSYSTEMS.slice(2, 5)
+
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
-      {/* 1. 首屏 Hero：单焦点清晰表达 + 实时真品库状态 */}
-      <section
-        aria-labelledby="home-hub-title"
-        data-slot="home-hub-hero"
-        className="border-b border-border/60 pt-10 pb-10 sm:pt-14 sm:pb-12"
-      >
-        <div className="max-w-4xl space-y-4 sm:space-y-5">
-          <div className="flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-subtle/70 px-3 py-1 font-medium text-foreground">
-              <Sparkles className="size-3.5 text-primary" aria-hidden />
-              繁梦空间 · 业主自助规划全屋智能
-            </span>
-            <span
-              data-slot="home-live-catalog-count"
-              className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-muted/35 px-3 py-1 tabular-nums"
-            >
-              <ShoppingBag className="size-3.5 text-primary" aria-hidden />
-              {activeCatalogCount > 0
-                ? `${activeCatalogCount} 款在售真品实时连通`
-                : '产品库暂未上架在售商品'}
-            </span>
-          </div>
-
-          <h1
-            id="home-hub-title"
-            className="text-[1.875rem] leading-[1.2] font-semibold tracking-[-0.03em] text-foreground sm:text-[2.75rem] sm:leading-[1.16]"
-          >
-            <span className="inline-block">上传你家户型图，</span>
-            <br className="hidden sm:inline" />
-            <span className="inline-block">免费生成全屋智能</span>{' '}
-            <span className="inline-block">2D 点位图与实时报价</span>
-          </h1>
-
-          <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-            免费 2D · 首单免费体验 3D / 第 2 次起 ¥9.9 · 京东/淘宝透明比价 · 自主出价找师傅装调
-          </p>
-
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            <Button
-              as={Link}
-              href="/express"
-              variant="primary"
-              size="md"
-              className="h-10 rounded-full px-5"
-              icon={<Sparkles className="size-4" />}
-              label="开始创作我家 2D 点位图"
+    <main className="w-full overflow-x-clip bg-white text-[#14151A]">
+      {/* 1. 满幅建筑摄影沉浸首屏（Full-Bleed Editorial Hero） */}
+      <section aria-labelledby="home-hub-title" data-slot="home-hub-hero" className="bg-white">
+        <div className="mx-auto max-w-[1440px] px-3 pt-3 sm:px-5 sm:pt-4 lg:px-6">
+          <div className="relative flex min-h-[540px] w-full flex-col justify-between overflow-hidden rounded-3xl bg-[#111318] text-white shadow-[0_20px_60px_rgb(0_0_0/0.12)] lg:min-h-[600px]">
+            {/* eslint-disable-next-line @next/next/no-img-element -- 满幅高定建筑摄影首屏，object-cover 零拉伸 */}
+            <img
+              src="/editorial/photos/home-hero-villa.jpg"
+              alt="暮色现代玻璃独栋暖光全景"
+              width={1600}
+              height={1067}
+              fetchPriority="high"
+              className="absolute inset-0 size-full object-cover object-center"
             />
-            <Button
-              as={Link}
-              href="/"
-              variant="secondary"
-              size="md"
-              className="h-10 rounded-full px-5"
-              icon={<Box className="size-4" />}
-              label="沉浸看 3D 样板间"
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B0D12]/88 via-[#0B0D12]/54 to-[#0B0D12]/16"
             />
-            <Link
-              href="/guide?from=/home"
-              data-slot="home-guide-inline-link"
-              className="inline-flex items-center gap-1 px-2 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <span>先读《智能家居方案手册》</span>
-              <ArrowRight aria-hidden className="size-3.5" />
-            </Link>
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B0D12]/78 via-transparent to-[#0B0D12]/22"
+            />
+
+            <div className="relative z-10 flex flex-1 flex-col justify-center px-6 pt-14 pb-10 sm:px-12 lg:px-16">
+              <div className="max-w-2xl space-y-6">
+                <p className="inline-flex w-fit items-center gap-2 rounded-full border border-white/25 bg-white/10 px-3.5 py-1.5 text-xs font-medium tracking-[0.06em] text-white/95 backdrop-blur-md">
+                  <Sparkles aria-hidden className="size-3.5" />
+                  <span>繁梦空间 · 业主全屋智能设计台</span>
+                </p>
+
+                <h1
+                  id="home-hub-title"
+                  className="text-3xl leading-[1.16] font-semibold tracking-[-0.03em] text-white sm:text-5xl lg:text-[3.5rem] lg:leading-[1.12]"
+                >
+                  <span className="inline-block">好方案，</span>
+                  <br className="hidden sm:inline" />
+                  <span className="inline-block">先看清光影与账单，</span>
+                  <br />
+                  <span className="inline-block">再动第一锤。</span>
+                </h1>
+
+                <p className="max-w-xl text-sm leading-relaxed text-white/80 sm:text-base">
+                  上传开发商户型图或手机拍图，免费生成全屋 2D 点位图与真实在售商品报价；支持 1:1 3D
+                  实景预览、自购比价与自主出价找装调。
+                </p>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Link
+                    href="/express"
+                    className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-6 text-sm font-medium text-[#111318] shadow-sm transition-all hover:bg-white/92"
+                  >
+                    <Sparkles aria-hidden className="size-4" />
+                    <span>开始创作我家 2D 点位图（免费）</span>
+                  </Link>
+                  <Link
+                    href="/"
+                    className="inline-flex h-11 items-center gap-2 rounded-full border border-white/30 bg-white/12 px-5 text-sm font-medium text-white backdrop-blur-md transition-colors hover:bg-white/20"
+                  >
+                    <Box aria-hidden className="size-4" />
+                    <span>沉浸体验 3D 展厅</span>
+                  </Link>
+                </div>
+              </div>
+            </div>
+
+            {/* 底部玻璃细条：4 项实时真实指标 */}
+            <div className="relative z-10 border-t border-white/14 bg-black/32 px-6 py-4 backdrop-blur-md sm:px-12 lg:px-16">
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-xs sm:grid-cols-4">
+                <div>
+                  <dt className="text-white/60">真实在售商品库</dt>
+                  <dd
+                    data-slot="home-live-catalog-count"
+                    className="mt-0.5 text-sm font-semibold text-white tabular-nums"
+                  >
+                    {activeCatalogCount > 0 ? `${activeCatalogCount} 款在售真品连通` : '待上架同步'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-white/60">深度拆解专题</dt>
+                  <dd className="mt-0.5 text-sm font-semibold text-white tabular-nums">
+                    5 大主流生态全拆解
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-white/60">规划图纸与清单</dt>
+                  <dd className="mt-0.5 text-sm font-semibold text-white">2D 点位与报价免费</dd>
+                </div>
+                <div>
+                  <dt className="text-white/60">3D 实景预览权益</dt>
+                  <dd className="mt-0.5 text-sm font-semibold text-white">新用户首单 3D 免费</dd>
+                </div>
+              </dl>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* 2. 双真实样板示例卡片（实时点位 + 实时在售报价 + 等比零变形 2D 缩略图） */}
+      {/* 2. 五大主流全屋智能生态 Bento 摄影画廊（2 大 + 3 小） */}
       <section
-        aria-labelledby="home-demos-title"
-        data-slot="home-demo-section"
-        className="border-b border-border/60 py-10 sm:py-12"
+        aria-labelledby="home-ecosystems-title"
+        data-slot="home-ecosystems-section"
+        className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8"
       >
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-1.5">
-            <h2
-              id="home-demos-title"
-              className="text-xl font-semibold tracking-[-0.02em] text-foreground sm:text-2xl"
-            >
-              真实样板项目
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              免登录直接进入示例详情页，实时汇总当前产品库公开在售零售价，与上传自家户型后的体验一致。
+        <div className="mb-9 flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold tracking-[0.16em] text-[#6B6E75] uppercase">
+              ECOSYSTEMS
             </p>
+            <h2
+              id="home-ecosystems-title"
+              className="text-2xl font-semibold tracking-[-0.025em] text-[#14151A] sm:text-3xl"
+            >
+              先选对生态，少走一半弯路
+            </h2>
           </div>
           <Link
-            href="/catalog"
-            className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            href="/ecosystems"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#14151A] transition-opacity hover:opacity-65"
           >
-            <span>浏览全部在售设备</span>
-            <ArrowUpRight aria-hidden className="size-3.5" />
+            <span>查看全部生态对比</span>
+            <ArrowRight aria-hidden className="size-4" />
           </Link>
         </div>
 
-        <div className="grid gap-6 md:grid-cols-2">
-          {demos.map((demo) => {
-            const hasPriced = demo.totalPriceYuan !== null && demo.totalPriceYuan > 0
-            return (
-              <article
-                key={demo.slug}
-                data-slot={`home-demo-card-${demo.slug}`}
-                className="group flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border/75 bg-card transition-shadow hover:shadow-sm"
-              >
+        <div className="space-y-5">
+          {/* 上排：2 大旗舰摄影卡 */}
+          <div className="grid gap-5 md:grid-cols-2">
+            {heroEcosystems.map((eco) => {
+              const count = ecosystemCounts[eco.slug] ?? 0
+              return (
                 <Link
-                  href={demo.detailHref}
-                  aria-label={`打开${demo.title}`}
-                  className="flex aspect-[16/10] w-full items-center justify-center overflow-hidden border-b border-border/60 bg-subtle/45 p-4"
+                  key={eco.slug}
+                  href={`/ecosystems/${eco.slug}`}
+                  data-slot={`home-eco-card-${eco.slug}`}
+                  className="group relative flex h-[340px] flex-col justify-between overflow-hidden rounded-3xl bg-[#14151A] p-6 text-white shadow-[0_1px_3px_rgb(0_0_0/0.06)] sm:p-8 lg:h-[400px]"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element -- 静态本地 2D 户型底图，严格按原图横竖比收缩包覆零拉伸 */}
+                  {/* eslint-disable-next-line @next/next/no-img-element -- 生态实景高清摄影 */}
                   <img
-                    src={demo.thumbnailUrl}
-                    alt={`${demo.title} 2D 户型平面图`}
-                    width={demo.thumbnailWidth}
-                    height={demo.thumbnailHeight}
-                    className="h-auto max-h-full w-auto max-w-full rounded-lg object-contain shadow-2xs transition-transform duration-300 group-hover:scale-[1.015]"
+                    src={eco.heroPhoto}
+                    alt={`${eco.name} 实景空间`}
+                    width={1600}
+                    height={1067}
+                    className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                   />
+                  <div
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/84 via-black/30 to-black/14"
+                  />
+
+                  <div className="relative z-10 flex items-center justify-between gap-3">
+                    <EcosystemLogoBadge logos={eco.logos} />
+                    <span className="rounded-full border border-white/20 bg-black/42 px-3 py-1 text-[11px] font-medium text-white/95 tabular-nums backdrop-blur-md">
+                      {count > 0 ? `${count} 款在售` : '前装定制'}
+                    </span>
+                  </div>
+
+                  <div className="relative z-10 space-y-2">
+                    <p className="text-[11px] font-medium tracking-[0.12em] text-white/75 uppercase">
+                      {eco.protocolBadge}
+                    </p>
+                    <h3 className="text-2xl font-semibold tracking-[-0.02em] text-white sm:text-3xl">
+                      {eco.name}
+                    </h3>
+                    <p className="max-w-md text-sm text-white/82">{eco.tagline}</p>
+                    <div className="flex items-center justify-between gap-4 pt-2 text-xs text-white/75">
+                      <span className="tabular-nums">参考预算 {eco.budgetBand}</span>
+                      <span className="inline-flex items-center gap-1 font-medium text-white transition-transform duration-300 group-hover:translate-x-0.5">
+                        <span>深入阅读</span>
+                        <ArrowRight aria-hidden className="size-3.5" />
+                      </span>
+                    </div>
+                  </div>
                 </Link>
+              )
+            })}
+          </div>
 
-                <div className="flex flex-1 flex-col gap-5 p-6">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-lg font-semibold tracking-[-0.015em] text-foreground">
-                          {demo.title}
-                        </h3>
-                        <Badge variant="neutral" label={demo.ecosystemLabel} />
-                      </div>
-                      <p className="text-xs text-muted-foreground">{demo.metaLine}</p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p
-                        data-slot={`home-demo-total-${demo.slug}`}
-                        className="font-mono text-xl leading-none font-semibold tracking-[-0.02em] text-foreground tabular-nums"
-                      >
-                        {hasPriced ? yuan(demo.totalPriceYuan!) : '待选型'}
-                      </p>
-                      <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
-                        {demo.pendingLineCount > 0
-                          ? `含 ${demo.pendingLineCount} 项待选型`
-                          : '全部设备已定价'}
-                      </p>
-                    </div>
+          {/* 下排：3 张精品摄影卡 */}
+          <div className="grid gap-5 md:grid-cols-3">
+            {secondaryEcosystems.map((eco) => {
+              const count = ecosystemCounts[eco.slug] ?? 0
+              return (
+                <Link
+                  key={eco.slug}
+                  href={`/ecosystems/${eco.slug}`}
+                  data-slot={`home-eco-card-${eco.slug}`}
+                  className="group relative flex h-[300px] flex-col justify-between overflow-hidden rounded-3xl bg-[#14151A] p-6 text-white shadow-[0_1px_3px_rgb(0_0_0/0.06)] lg:h-[340px]"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- 生态实景高清摄影 */}
+                  <img
+                    src={eco.heroPhoto}
+                    alt={`${eco.name} 实景空间`}
+                    width={1600}
+                    height={1067}
+                    className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                  />
+                  <div
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/86 via-black/34 to-black/14"
+                  />
+
+                  <div className="relative z-10 flex items-center justify-between gap-2">
+                    <EcosystemLogoBadge logos={eco.logos} size="sm" />
+                    <span className="rounded-full border border-white/20 bg-black/42 px-2.5 py-0.5 text-[11px] font-medium text-white/95 tabular-nums backdrop-blur-md">
+                      {count > 0 ? `${count} 款在售` : '前装定制'}
+                    </span>
                   </div>
 
-                  <p className="text-xs text-muted-foreground tabular-nums">
-                    {demo.pointCount} 个智能点位 · {demo.categoryCount} 大品类 · {demo.floorCount}{' '}
-                    张楼层图纸
-                  </p>
-
-                  <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
-                    <Link
-                      href={demo.detailHref}
-                      className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground transition-colors hover:text-primary"
-                    >
-                      <span>进入项目详情</span>
-                      <ArrowRight aria-hidden className="size-3.5" />
-                    </Link>
-
-                    <div className="flex items-center gap-3 text-xs font-medium text-muted-foreground">
-                      <Link
-                        href={demo.proposalHref}
-                        prefetch={false}
-                        className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
-                      >
-                        <span>查看方案书</span>
-                        <ArrowUpRight aria-hidden className="size-3" />
-                      </Link>
-                      <span aria-hidden className="h-3 w-px bg-border/80" />
-                      <Link
-                        href={demo.showcaseHref}
-                        className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
-                      >
-                        <span>3D 展厅</span>
-                        <ArrowUpRight aria-hidden className="size-3" />
-                      </Link>
+                  <div className="relative z-10 space-y-1.5">
+                    <p className="text-[11px] font-medium tracking-[0.1em] text-white/75 uppercase">
+                      {eco.protocolBadge}
+                    </p>
+                    <h3 className="text-xl font-semibold tracking-[-0.02em] text-white">
+                      {eco.name}
+                    </h3>
+                    <p className="line-clamp-2 text-xs leading-relaxed text-white/80">
+                      {eco.tagline}
+                    </p>
+                    <div className="flex items-center justify-between gap-2 pt-2 text-xs text-white/75">
+                      <span className="tabular-nums">{eco.budgetBand}</span>
+                      <span className="inline-flex items-center gap-1 font-medium text-white transition-transform duration-300 group-hover:translate-x-0.5">
+                        <span>深入阅读</span>
+                        <ArrowRight aria-hidden className="size-3.5" />
+                      </span>
                     </div>
                   </div>
-                </div>
-              </article>
-            )
-          })}
+                </Link>
+              )
+            })}
+          </div>
         </div>
       </section>
 
-      {/* 3. 业主四步商业闭环 */}
+      {/* 3. 「3D 实景 ⇄ 2D 图纸 ⇄ 实时报价」双样板展厅（极浅暖灰 #F6F5F2） */}
+      <section
+        aria-labelledby="home-demos-title"
+        data-slot="home-demo-section"
+        className="w-full border-y border-black/[0.05] bg-[#F6F5F2] py-16 sm:py-20"
+      >
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+          <div className="mb-9 flex flex-wrap items-end justify-between gap-4">
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold tracking-[0.16em] text-[#6B6E75] uppercase">
+                LIVE SHOWROOM
+              </p>
+              <h2
+                id="home-demos-title"
+                className="text-2xl font-semibold tracking-[-0.025em] text-[#14151A] sm:text-3xl"
+              >
+                3D 实景、2D 图纸与实时报价，一张图说清
+              </h2>
+              <p className="text-sm text-[#6B6E75]">
+                免登录切换 3D 实景与 2D
+                建筑图纸；总额直读真实在售产品库，与上传自家户型后的体验一致。
+              </p>
+            </div>
+            <Link
+              href="/catalog"
+              className="inline-flex items-center gap-1 text-sm font-medium text-[#14151A] transition-opacity hover:opacity-65"
+            >
+              <span>浏览全部在售设备</span>
+              <ArrowUpRight aria-hidden className="size-4" />
+            </Link>
+          </div>
+
+          <div className="grid gap-6 md:grid-cols-2">
+            {demos.map((demo) => (
+              <HomeDemoCard key={demo.slug} demo={demo} />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 4. 全屋四大生活与光影体验摄影墙（Editorial Bento Grid） */}
+      <section
+        aria-labelledby="home-scenes-title"
+        data-slot="home-scenes-section"
+        className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8"
+      >
+        <div className="mb-9 max-w-2xl space-y-2">
+          <p className="text-[11px] font-semibold tracking-[0.16em] text-[#6B6E75] uppercase">
+            LIVING EXPERIENCE
+          </p>
+          <h2
+            id="home-scenes-title"
+            className="text-2xl font-semibold tracking-[-0.025em] text-[#14151A] sm:text-3xl"
+          >
+            智能的最高境界，是住进去后忘记技术的存在
+          </h2>
+        </div>
+
+        <div className="grid gap-5 md:grid-cols-12">
+          {LIVING_SCENES.map((scene) => (
+            <article
+              key={scene.src}
+              className={`group relative flex h-[300px] flex-col justify-end overflow-hidden rounded-3xl bg-[#14151A] p-6 text-white sm:p-8 lg:h-[360px] ${scene.span}`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- 高定光影生活摄影 */}
+              <img
+                src={scene.src}
+                alt={scene.title}
+                width={1600}
+                height={1067}
+                className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+              />
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/82 via-black/26 to-transparent"
+              />
+              <div className="relative z-10 max-w-md space-y-1.5">
+                <p className="text-[10px] font-medium tracking-[0.18em] text-white/70 uppercase">
+                  {scene.eyebrow}
+                </p>
+                <h3 className="text-xl font-semibold tracking-[-0.02em] text-white sm:text-2xl">
+                  {scene.title}
+                </h3>
+                <p className="text-xs leading-relaxed text-white/82 sm:text-sm">{scene.caption}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* 5. 业主四步闭环 + 手册 / 专业版双卡 + 深墨收尾 */}
       <section
         aria-labelledby="home-steps-title"
         data-slot="home-owner-loop"
-        className="border-b border-border/60 py-14 sm:py-16"
+        className="w-full border-t border-black/[0.05] bg-[#F6F5F2] py-16 sm:py-20"
       >
-        <div className="mb-8 space-y-1.5">
-          <h2
-            id="home-steps-title"
-            className="text-xl font-semibold tracking-[-0.02em] text-foreground sm:text-2xl"
-          >
-            清晰四步，从户型图到落地入住
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            每一步费用透明、随时退出，不绑套餐、不强制代购。
-          </p>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <article className="flex h-full flex-col gap-3 rounded-2xl border border-border/75 bg-subtle/40 p-5">
-            <span className="font-mono text-xs font-medium text-muted-foreground tabular-nums">
-              01
-            </span>
-            <h3 className="text-base font-semibold tracking-[-0.01em] text-foreground">
-              免费 2D 点位图与实时报价
-            </h3>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              上传开发商户型图或手机拍图，自动生成常见品类点位并直连真实在售产品库汇总报价。
+        <div className="mx-auto max-w-6xl space-y-12 px-4 sm:px-6 lg:px-8">
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold tracking-[0.16em] text-[#6B6E75] uppercase">
+              HOW IT WORKS
             </p>
-            <div className="mt-auto pt-3">
-              <Link
-                href="/express"
-                className="inline-flex items-center gap-1 text-xs font-medium text-foreground transition-colors hover:text-primary"
-              >
-                <span>开始上传户型图</span>
-                <ArrowRight aria-hidden className="size-3.5" />
-              </Link>
-            </div>
-          </article>
-
-          <article className="flex h-full flex-col gap-3 rounded-2xl border border-border/75 bg-subtle/40 p-5">
-            <span className="font-mono text-xs font-medium text-muted-foreground tabular-nums">
-              02
-            </span>
-            <h3 className="text-base font-semibold tracking-[-0.01em] text-foreground">
-              ¥9.9 看自家 3D 实景
-            </h3>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              新用户首单免费体验 1 次，第 2 次起 ¥9.9 / 次。白天日照与夜间暖光实景先看再装。
-            </p>
-            <div className="mt-auto pt-3">
-              <Link
-                href="/express"
-                className="inline-flex items-center gap-1 text-xs font-medium text-foreground transition-colors hover:text-primary"
-              >
-                <span>生成我的方案</span>
-                <ArrowRight aria-hidden className="size-3.5" />
-              </Link>
-            </div>
-          </article>
-
-          <article className="flex h-full flex-col gap-3 rounded-2xl border border-border/75 bg-subtle/40 p-5">
-            <span className="font-mono text-xs font-medium text-muted-foreground tabular-nums">
-              03
-            </span>
-            <h3 className="text-base font-semibold tracking-[-0.01em] text-foreground">
-              ¥20 专家审方案 & 微信同步
-            </h3>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              可预约顾问 1 对 1 复核梁位、吊顶与动线，或在微信小程序随时同步看图改单。
-            </p>
-            <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-3">
-              <button
-                type="button"
-                data-action="home-expert-modal"
-                onClick={() => openWechatModal('expert')}
-                className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-foreground transition-colors hover:text-primary"
-              >
-                <MessageCircle aria-hidden className="size-3.5" />
-                <span>¥20 预约审方案</span>
-              </button>
-              <button
-                type="button"
-                data-action="home-wechat-modal"
-                onClick={() => openWechatModal('contact')}
-                className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <span>微信 / 小程序</span>
-              </button>
-            </div>
-          </article>
-
-          <article className="flex h-full flex-col gap-3 rounded-2xl border border-border/75 bg-subtle/40 p-5">
-            <span className="font-mono text-xs font-medium text-muted-foreground tabular-nums">
-              04
-            </span>
-            <h3 className="text-base font-semibold tracking-[-0.01em] text-foreground">
-              自购比价 + 自主出价找装调
-            </h3>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              京东 / 淘宝透明比价自购设备，脱敏发单并由你填写心理出价挑选合适装调师傅。
-            </p>
-            <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-3">
-              <Link
-                href="/install-hall"
-                className="inline-flex items-center gap-1 text-xs font-medium text-foreground transition-colors hover:text-primary"
-              >
-                <Wrench aria-hidden className="size-3.5" />
-                <span>接单大厅</span>
-              </Link>
-              <Link
-                href="/partners"
-                className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <span>服务商入驻</span>
-              </Link>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      {/* 4. 权威方案手册 + 专业版桌面客户端双卡 */}
-      <section
-        aria-label="方案手册与专业版入口"
-        data-slot="home-guide-pro-section"
-        className="py-14 sm:py-16"
-      >
-        <div className="grid gap-6 md:grid-cols-2">
-          <article className="flex h-full flex-col rounded-2xl border border-border/75 bg-card p-6 sm:p-7">
-            <div className="inline-flex size-10 items-center justify-center rounded-xl border border-border/70 bg-subtle/70 text-foreground">
-              <BookOpen className="size-5" strokeWidth={1.6} aria-hidden />
-            </div>
-            <h2 className="mt-4 text-lg font-semibold tracking-[-0.015em] text-foreground">
-              我应该如何制作我的智能家居方案
+            <h2
+              id="home-steps-title"
+              className="text-2xl font-semibold tracking-[-0.025em] text-[#14151A] sm:text-3xl"
+            >
+              清晰四步，从户型图到落地入住
             </h2>
-            <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-              按真实装修时间线整理的公开实战手册，免登录随时查阅并与在售产品库实时联动。
+            <p className="text-sm text-[#6B6E75]">
+              每一步费用透明、随时退出，不绑套餐、不强制代购。
             </p>
-            <ul className="mt-4 space-y-2 text-xs text-muted-foreground">
-              {GUIDE_CHAPTER_PREVIEWS.map((line) => (
-                <li key={line} className="flex items-start gap-2">
-                  <span aria-hidden className="mt-1.5 size-1 shrink-0 rounded-full bg-primary" />
-                  <span>{line}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-auto pt-6">
-              <Button
-                as={Link}
-                href="/guide?from=/home"
-                variant="secondary"
-                size="sm"
-                className="rounded-full px-4"
-                icon={<ArrowRight className="size-3.5" />}
-                label="阅读完整方案手册"
-              />
-            </div>
-          </article>
+          </div>
 
-          <article
-            id="desktop"
-            className="flex h-full flex-col rounded-2xl border border-border/75 bg-card p-6 sm:p-7"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div className="inline-flex size-10 items-center justify-center rounded-xl border border-border/70 bg-subtle/70 text-foreground">
-                <Laptop className="size-5" strokeWidth={1.6} aria-hidden />
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <article className="flex h-full flex-col gap-3 rounded-2xl bg-white p-6 ring-1 ring-black/[0.06]">
+              <span className="font-mono text-xs font-medium text-[#6B6E75] tabular-nums">01</span>
+              <h3 className="text-base font-semibold tracking-[-0.01em] text-[#14151A]">
+                免费 2D 点位图与实时报价
+              </h3>
+              <p className="text-xs leading-relaxed text-[#6B6E75]">
+                上传开发商户型图或手机拍图，自动生成常见品类点位并直连真实在售产品库汇总报价。
+              </p>
+              <div className="mt-auto pt-3">
+                <Link
+                  href="/express"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#14151A] transition-opacity hover:opacity-65"
+                >
+                  <span>开始上传户型图</span>
+                  <ArrowRight aria-hidden className="size-3.5" />
+                </Link>
               </div>
-              <Badge variant="neutral" label="可选重工具" />
-            </div>
-            <h2 className="mt-4 text-lg font-semibold tracking-[-0.015em] text-foreground">
-              专业版桌面客户端 & 我的工作台
-            </h2>
-            <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-              日常业主直接在浏览器或微信小程序即可完成全流程规划；如果你习惯高频编辑多套户型、使用全局快捷键与离线高稳打印导出，可选装
-              Windows / macOS 桌面客户端。
-            </p>
-            <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-subtle/50 p-4 text-xs ring-1 ring-border/60">
-              <div>
-                <dt className="font-medium text-foreground">桌面支持平台</dt>
-                <dd className="mt-0.5 text-muted-foreground">Windows · macOS (Apple/Intel)</dd>
+            </article>
+
+            <article className="flex h-full flex-col gap-3 rounded-2xl bg-white p-6 ring-1 ring-black/[0.06]">
+              <span className="font-mono text-xs font-medium text-[#6B6E75] tabular-nums">02</span>
+              <h3 className="text-base font-semibold tracking-[-0.01em] text-[#14151A]">
+                ¥9.9 看自家 3D 实景
+              </h3>
+              <p className="text-xs leading-relaxed text-[#6B6E75]">
+                新用户首单免费体验 1 次，第 2 次起 ¥9.9 / 次。白天日照与夜间暖光实景先看再装。
+              </p>
+              <div className="mt-auto pt-3">
+                <Link
+                  href="/express"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#14151A] transition-opacity hover:opacity-65"
+                >
+                  <span>生成我的方案</span>
+                  <ArrowRight aria-hidden className="size-3.5" />
+                </Link>
               </div>
-              <div>
-                <dt className="font-medium text-foreground">账号数据互通</dt>
-                <dd className="mt-0.5 text-muted-foreground">网页 · 小程序 · 桌面端实时同步</dd>
+            </article>
+
+            <article className="flex h-full flex-col gap-3 rounded-2xl bg-white p-6 ring-1 ring-black/[0.06]">
+              <span className="font-mono text-xs font-medium text-[#6B6E75] tabular-nums">03</span>
+              <h3 className="text-base font-semibold tracking-[-0.01em] text-[#14151A]">
+                ¥20 专家审方案 & 微信同步
+              </h3>
+              <p className="text-xs leading-relaxed text-[#6B6E75]">
+                预约顾问 1 对 1 复核梁位、吊顶与动线，或在微信小程序随时同步看图改单。
+              </p>
+              <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-3">
+                <button
+                  type="button"
+                  data-action="home-expert-modal"
+                  onClick={() => openWechatModal('expert')}
+                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[#14151A] transition-opacity hover:opacity-65"
+                >
+                  <MessageCircle aria-hidden className="size-3.5" />
+                  <span>¥20 预约审方案</span>
+                </button>
+                <button
+                  type="button"
+                  data-action="home-wechat-modal"
+                  onClick={() => openWechatModal('contact')}
+                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[#6B6E75] transition-colors hover:text-[#14151A]"
+                >
+                  <span>微信 / 小程序</span>
+                </button>
               </div>
-            </dl>
-            <div className="mt-auto flex flex-wrap items-center gap-2.5 pt-6">
-              {desktopAllowed ? (
-                <Button
-                  as={Link}
-                  href="/projects"
-                  variant="primary"
-                  size="sm"
-                  className="rounded-full px-4"
-                  icon={<FolderKanban className="size-3.5" />}
-                  label="进入我的工作台"
-                />
-              ) : (
-                <>
-                  <Button
-                    as={Link}
-                    href="/download"
-                    variant="secondary"
-                    size="sm"
-                    className="rounded-full px-4"
-                    icon={<Laptop className="size-3.5" />}
-                    label="下载专业版（Windows / macOS）"
-                  />
-                  <Button
-                    as={Link}
+            </article>
+
+            <article className="flex h-full flex-col gap-3 rounded-2xl bg-white p-6 ring-1 ring-black/[0.06]">
+              <span className="font-mono text-xs font-medium text-[#6B6E75] tabular-nums">04</span>
+              <h3 className="text-base font-semibold tracking-[-0.01em] text-[#14151A]">
+                自购比价 + 自主出价找装调
+              </h3>
+              <p className="text-xs leading-relaxed text-[#6B6E75]">
+                京东 / 淘宝透明比价自购设备，脱敏发单并由你填写心理出价挑选合适装调师傅。
+              </p>
+              <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-3">
+                <Link
+                  href="/install-hall"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#14151A] transition-opacity hover:opacity-65"
+                >
+                  <Wrench aria-hidden className="size-3.5" />
+                  <span>接单大厅</span>
+                </Link>
+                <Link
+                  href="/partners"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#6B6E75] transition-colors hover:text-[#14151A]"
+                >
+                  <span>服务商入驻</span>
+                </Link>
+              </div>
+            </article>
+          </div>
+
+          <div data-slot="home-guide-pro-section" className="grid gap-6 md:grid-cols-2">
+            <article className="flex h-full flex-col rounded-3xl bg-white p-7 ring-1 ring-black/[0.06]">
+              <div className="inline-flex size-10 items-center justify-center rounded-2xl bg-[#F6F5F2] text-[#14151A]">
+                <BookOpen className="size-5" strokeWidth={1.6} aria-hidden />
+              </div>
+              <h3 className="mt-4 text-lg font-semibold tracking-[-0.015em] text-[#14151A]">
+                我应该如何制作我的智能家居方案
+              </h3>
+              <p className="mt-2 text-xs leading-relaxed text-[#6B6E75]">
+                按真实装修时间线整理的公开实战手册，免登录随时查阅并与在售产品库实时联动。
+              </p>
+              <ul className="mt-4 space-y-2 text-xs text-[#6B6E75]">
+                {GUIDE_HIGHLIGHTS.map((line) => (
+                  <li key={line} className="flex items-start gap-2">
+                    <span
+                      aria-hidden
+                      className="mt-1.5 size-1 shrink-0 rounded-full bg-[#14151A]"
+                    />
+                    <span>{line}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-auto pt-6">
+                <Link
+                  href="/guide?from=/home"
+                  data-slot="home-guide-inline-link"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#F6F5F2] px-4 text-xs font-medium text-[#14151A] ring-1 ring-black/[0.06] transition-colors hover:bg-[#ECEAE4]"
+                >
+                  <span>阅读完整方案手册</span>
+                  <ArrowRight aria-hidden className="size-3.5" />
+                </Link>
+              </div>
+            </article>
+
+            <article
+              id="desktop"
+              className="flex h-full flex-col rounded-3xl bg-white p-7 ring-1 ring-black/[0.06]"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="inline-flex size-10 items-center justify-center rounded-2xl bg-[#F6F5F2] text-[#14151A]">
+                  <Laptop className="size-5" strokeWidth={1.6} aria-hidden />
+                </div>
+                <span className="rounded-full bg-[#F6F5F2] px-3 py-1 text-[11px] font-medium text-[#6B6E75]">
+                  可选重工具
+                </span>
+              </div>
+              <h3 className="mt-4 text-lg font-semibold tracking-[-0.015em] text-[#14151A]">
+                专业版桌面客户端 & 我的工作台
+              </h3>
+              <p className="mt-2 text-xs leading-relaxed text-[#6B6E75]">
+                日常业主直接在浏览器或微信小程序即可完成全流程规划；如需高频编辑多套户型、使用全局快捷键与离线高稳打印导出，可选装
+                Windows / macOS 桌面客户端。
+              </p>
+              <dl className="mt-4 grid grid-cols-2 gap-3 rounded-2xl bg-[#F6F5F2] p-4 text-xs">
+                <div>
+                  <dt className="font-medium text-[#14151A]">桌面支持平台</dt>
+                  <dd className="mt-0.5 text-[#6B6E75]">Windows · macOS (Apple/Intel)</dd>
+                </div>
+                <div>
+                  <dt className="font-medium text-[#14151A]">账号数据互通</dt>
+                  <dd className="mt-0.5 text-[#6B6E75]">网页 · 小程序 · 桌面端实时同步</dd>
+                </div>
+              </dl>
+              <div className="mt-auto flex flex-wrap items-center gap-2.5 pt-6">
+                {desktopAllowed ? (
+                  <Link
                     href="/projects"
-                    variant="ghost"
-                    size="sm"
-                    className="rounded-full px-4"
-                    icon={<FolderKanban className="size-3.5" />}
-                    label="我的项目工作台"
-                  />
-                </>
-              )}
-            </div>
-          </article>
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#14151A] px-4 text-xs font-medium text-white transition-opacity hover:opacity-90"
+                  >
+                    <FolderKanban aria-hidden className="size-3.5" />
+                    <span>进入我的工作台</span>
+                  </Link>
+                ) : (
+                  <>
+                    <Link
+                      href="/download"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#F6F5F2] px-4 text-xs font-medium text-[#14151A] ring-1 ring-black/[0.06] transition-colors hover:bg-[#ECEAE4]"
+                    >
+                      <Laptop aria-hidden className="size-3.5" />
+                      <span>下载专业版（Windows / macOS）</span>
+                    </Link>
+                    <Link
+                      href="/projects"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[#6B6E75] transition-colors hover:text-[#14151A]"
+                    >
+                      <FolderKanban aria-hidden className="size-3.5" />
+                      <span>我的项目工作台</span>
+                    </Link>
+                  </>
+                )}
+              </div>
+            </article>
+          </div>
         </div>
       </section>
+
+      {/* 深墨收尾行动栏 */}
+      <div className="bg-white py-14 sm:py-16">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+          <EditorialCtaBand
+            eyebrow="START YOUR HOME"
+            title="把你家的户型图放上来，几分钟看见全屋光影与真实预算。"
+            description="免费生成 2D 点位图与真实在售商品报价清单，新用户首单免费体验 3D 实景；不确定选哪套生态，随时预约顾问把关。"
+            onExpertClick={() => openWechatModal('expert')}
+          />
+        </div>
+      </div>
 
       <WechatContactModal open={modalOpen} onOpenChange={setModalOpen} variant={modalVariant} />
     </main>

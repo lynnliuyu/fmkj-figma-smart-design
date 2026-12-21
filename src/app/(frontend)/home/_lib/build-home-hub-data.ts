@@ -1,16 +1,31 @@
 import { VILLA_PLAN_ID } from '@/components/home-stage/villa-stage-data'
 import { computeDemoProjectState } from '@/lib/demo-project-overview'
+import type { EcosystemSlug } from '@/lib/ecosystems-data'
 import type { PlannerCatalogItem } from '@/lib/owner-planner'
 
-import type { HomeDemoCardData } from '../_components/home-hub-view'
+import type { HomeDemoCardData } from '../_components/home-demo-card'
+
+const EMPTY_ECO_COUNTS: Record<EcosystemSlug, number> = {
+  mijia: 0,
+  aqara: 0,
+  'apple-home': 0,
+  harmony: 0,
+  knx: 0,
+}
 
 /**
- * 纯函数组装 `/home` 功能主首页真实数据摘要（Issue #809）：
+ * 纯函数组装 `/home` 旗舰主首页真实数据摘要（Issue #809 / #813）：
  * - 严格从真实 `Products` 白名单目录经 `computeDemoProjectState` 计算；
- * - 严禁任何硬编码假数量、假总价或内部敏感字段（仅公开标题、点数、总价与受控图片路径）。
+ * - 2D 底图地址直接从 `state.floors[0].url` 读取（自动兼容后续 #812 更新 `180㎡` 底图）；
+ * - 严禁任何硬编码假数量、假总价或内部敏感字段。
  */
-export function buildHomeHubData(catalog: readonly PlannerCatalogItem[]): {
+export function buildHomeHubData(
+  catalog: readonly PlannerCatalogItem[],
+  ecosystemCounts: Record<EcosystemSlug, number> = EMPTY_ECO_COUNTS,
+  activeTotalOverride?: number,
+): {
   activeCatalogCount: number
+  ecosystemCounts: Record<EcosystemSlug, number>
   demos: HomeDemoCardData[]
 } {
   const s110 = computeDemoProjectState('110', catalog, 'mijia')
@@ -19,6 +34,7 @@ export function buildHomeHubData(catalog: readonly PlannerCatalogItem[]): {
   const toCard = (
     slug: '110' | '180',
     state: typeof s110,
+    render3dUrl: string,
     showcaseHref: string,
   ): HomeDemoCardData => {
     const firstFloor = state.floors[0]
@@ -32,6 +48,7 @@ export function buildHomeHubData(catalog: readonly PlannerCatalogItem[]): {
       totalPriceYuan: state.quote.totalPriceYuan > 0 ? state.quote.totalPriceYuan : null,
       pendingLineCount: state.quote.pendingLineCount,
       ecosystemLabel: state.quote.ecosystemLabel,
+      render3dUrl,
       thumbnailUrl: firstFloor?.url ?? '/brand/reference-floorplan-2d.jpg',
       thumbnailWidth: firstFloor?.width ?? 736,
       thumbnailHeight: firstFloor?.height ?? 981,
@@ -42,7 +59,12 @@ export function buildHomeHubData(catalog: readonly PlannerCatalogItem[]): {
   }
 
   return {
-    activeCatalogCount: catalog.length,
-    demos: [toCard('110', s110, '/'), toCard('180', s180, `/?demo=${VILLA_PLAN_ID}`)],
+    activeCatalogCount:
+      typeof activeTotalOverride === 'number' ? activeTotalOverride : catalog.length,
+    ecosystemCounts,
+    demos: [
+      toCard('110', s110, '/editorial/3d/demo-110-3d-night.jpg', '/'),
+      toCard('180', s180, '/editorial/3d/demo-180-3d-sunset.jpg', `/?demo=${VILLA_PLAN_ID}`),
+    ],
   }
 }

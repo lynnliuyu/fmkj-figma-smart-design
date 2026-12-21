@@ -20,7 +20,7 @@ import { WechatContactModal } from './wechat-contact-modal'
  * - `tone="default"`（默认）：跟随系统浅/深色主题令牌，不串染未 opt-in 页面；
  * - `tone="warm-blueprint"`：用于显式采用暖白建筑图纸美学的公开页（`/catalog`、`/download`）。
  *
- * 精简核心闭环入口：首页 (`/home`) · 3D 演示 (`/`) · 方案手册 (`/guide`) · 接单大厅 (`/install-hall`) · 专业版 (`/download`)。
+ * 精简核心闭环入口：首页 (`/home`) · 3D 演示 (`/`) · 智能生态 (`/ecosystems`) · 方案手册 (`/guide`) · 接单大厅 (`/install-hall`) · 专业版 (`/download`)。
  * 右侧提供轻量「微信」码轻弹窗触发器与登录/开始创作；`<768px` 时导航链接折进可展开移动端抽屉。
  */
 export function LandingNav({
@@ -60,12 +60,12 @@ export function LandingNav({
         className,
       )}
     >
-      <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:gap-6 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:gap-5 sm:px-6 lg:px-8">
         <Link href="/home" aria-label={`${APP_NAME} 首页`} className="shrink-0 rounded-md">
           <BrandLogo tone={isWarm ? 'light-surface' : 'auto'} className="h-8 w-auto" />
         </Link>
 
-        <nav aria-label="首页导航" className="hidden items-center gap-1 md:flex">
+        <nav aria-label="首页导航" className="hidden items-center gap-0.5 md:flex lg:gap-1">
           {NAV.map((item) => {
             const active = isActive(item.href)
             return (
@@ -74,7 +74,7 @@ export function LandingNav({
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'relative inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap transition-colors lg:px-3.5',
+                  'relative inline-flex h-9 items-center gap-1.5 rounded-full px-2.5 text-sm whitespace-nowrap transition-colors lg:px-3',
                   isWarm
                     ? active
                       ? 'bg-[#1D1D1F]/7 font-medium text-[#1D1D1F]'

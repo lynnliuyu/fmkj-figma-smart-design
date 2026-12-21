@@ -8,6 +8,7 @@
 export const NAV = [
   { label: '首页', href: '/home' },
   { label: '3D 演示', href: '/' },
+  { label: '智能生态', href: '/ecosystems' },
   { label: '方案手册', href: '/guide' },
   { label: '接单大厅', href: '/install-hall' },
   { label: '专业版', href: '/download' },

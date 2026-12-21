@@ -103,7 +103,12 @@ const WEB_BLOCKED = [
 // 公开页，普通浏览器不必登录即可完整访问
 const PUBLIC = [
   { name: '3D演示首页', path: '/', expect: ['繁梦空间', '开启我的旅程'], minText: 40 },
-  { name: '功能主首页', path: '/home', expect: ['繁梦空间', '真实样板项目'], minText: 120 },
+  {
+    name: '功能主首页',
+    path: '/home',
+    expect: ['繁梦空间', '3D 实景、2D 图纸与实时报价'],
+    minText: 120,
+  },
   { name: '产品目录', path: '/catalog' },
   { name: '下载页', path: '/download' },
   ...(PID ? [{ name: '业主分享页', path: '/share/demo', minText: 120 }] : []),
