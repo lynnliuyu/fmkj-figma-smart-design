@@ -54,6 +54,20 @@ export function parseDemoEnabledCategories(
   return out
 }
 
+export function parseDemoOverrides(raw: unknown): Record<string, string> {
+  if (typeof raw !== 'string' || !raw.trim()) return {}
+  const out: Record<string, string> = {}
+  for (const entry of raw.split(',')) {
+    const sep = entry.indexOf(':')
+    if (sep <= 0) continue
+    const dt = entry.slice(0, sep).trim()
+    const pid = entry.slice(sep + 1).trim()
+    if (!dt || !pid || dt.length > 40 || pid.length > 64) continue
+    out[dt] = pid
+  }
+  return out
+}
+
 export function buildDemoPrintHref(
   kind: 'quote' | 'proposal',
   opts: {
@@ -61,6 +75,7 @@ export function buildDemoPrintHref(
     eco: PlannerEcosystem
     enabledCategories?: readonly PlannerModuleKey[]
     presentCategories?: readonly PlannerModuleKey[]
+    overrides?: Readonly<Record<string, string>>
     mode?: 'owner' | 'integrator'
     from?: DemoBackPath
     embed?: boolean
@@ -76,6 +91,12 @@ export function buildDemoPrintHref(
   ) {
     params.set('cats', opts.enabledCategories.join(','))
   }
+  if (opts.overrides) {
+    const pairs = Object.entries(opts.overrides)
+      .filter(([dt, pid]) => dt.trim() && pid.trim())
+      .map(([dt, pid]) => `${dt.trim()}:${pid.trim()}`)
+    if (pairs.length > 0) params.set('overrides', pairs.join(','))
+  }
   if (opts.from) params.set('from', opts.from)
   if (opts.embed) params.set('embed', '1')
   return `/demo/print/${kind}?${params.toString()}`
@@ -87,17 +108,14 @@ export function sanitizeDemoReturnPath(raw: unknown): { href: string; label: str
   return { href: '/', label: '返回首页' }
 }
 
-/** 严格判定真实在售商品：必须同时具备正价与非空 SKU（严禁脏商品伪装已选型）。 */
+/** 严格判定真实在售商品（Issue #805）：允许真实 `id + name + priceYuan > 0` 正价商品正常匹配，仅排除占位假名/待选型或非正价商品。 */
 export function isValidDemoCatalogSelection(item: PlannerCatalogItem | null | undefined): boolean {
   if (!item) return false
-  const sku = typeof item.sku === 'string' ? item.sku.trim() : ''
-  return (
-    sku.length > 0 &&
-    sku !== '待选型' &&
-    item.priceYuan != null &&
-    Number.isFinite(item.priceYuan) &&
-    item.priceYuan > 0
-  )
+  const id = typeof item.id === 'string' ? item.id.trim() : ''
+  const name = typeof item.name === 'string' ? item.name.trim() : ''
+  if (!id || !name || name === '待选型' || /^REF-/i.test(name)) return false
+  if (typeof item.sku === 'string' && /^REF-/i.test(item.sku.trim())) return false
+  return item.priceYuan != null && Number.isFinite(item.priceYuan) && item.priceYuan > 0
 }
 
 const DEMO_110_IMAGE = {
@@ -403,6 +421,7 @@ export function computeDemoProjectState(
   catalog: readonly PlannerCatalogItem[],
   ecosystem: PlannerEcosystem,
   enabledCategories?: readonly PlannerModuleKey[],
+  selectedOverrides: Readonly<Record<string, string>> = {},
 ): DemoProjectComputedState {
   const spec = DEMO_PROJECT_SPECS[slug]
   const countsByCategory: Record<PlannerModuleKey, number> = {
@@ -430,7 +449,7 @@ export function computeDemoProjectState(
     : presentCategories
   const enabledSet = new Set(activeCategories)
 
-  // 基于真实 Products 目录为每个设备类型确定性选出首选在售商品（必须同时具备正价与非空 SKU；未命中诚实返回 undefined → 待选型）
+  // 基于真实 Products 目录为每个设备类型确定性选出首选在售商品（优先尊重用户页内换品；严格经 getCatalogCandidates 优先正价，未命中诚实标「待选型」）
   const chosenByType = new Map<string, PlannerCatalogItem>()
   const uniqueTypes = new Set<string>()
   for (const floor of spec.floors) {
@@ -438,7 +457,11 @@ export function computeDemoProjectState(
   }
   for (const dt of uniqueTypes) {
     const candidates = getCatalogCandidates(dt, catalog, ecosystem)
-    const firstValid = candidates.find((c) => isValidDemoCatalogSelection(c))
+    const overrideId = selectedOverrides[dt]
+    const overrideMatch = overrideId
+      ? candidates.find((c) => c.id === overrideId && isValidDemoCatalogSelection(c))
+      : undefined
+    const firstValid = overrideMatch ?? candidates.find((c) => isValidDemoCatalogSelection(c))
     if (firstValid) chosenByType.set(dt, firstValid)
   }
 
@@ -624,7 +647,7 @@ export function computeDemoProjectState(
       unit: valid.unit || '个',
       productId: valid.id,
       productName: valid.name,
-      sku: valid.sku.trim(),
+      sku: valid.sku?.trim() || '—',
       brand: valid.brand ?? null,
       unitPriceYuan,
       subtotalYuan,

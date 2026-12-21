@@ -44,13 +44,22 @@ const REAL_CATALOG: PlannerCatalogItem[] = [
     hasTaobaoTpwd: false,
   },
   {
-    id: 'p-dirty-empty-sku',
-    name: '无 SKU 脏商品',
-    sku: '   ',
+    id: 'p-zero-sensor',
+    name: '零元脏传感器',
+    sku: 'ZERO-S1',
     deviceType: 'motion-sensor',
-    priceYuan: 299,
+    priceYuan: 0,
     unit: '个',
     brand: '测试',
+  },
+  {
+    id: 'p-priced-nosku-smoke',
+    name: '真实正价烟雾报警器',
+    sku: '',
+    deviceType: 'smoke-sensor',
+    priceYuan: 149,
+    unit: '个',
+    brand: '小米',
   },
 ]
 
@@ -71,13 +80,19 @@ describe('public demo print documents (real catalog single-source, #801 r2)', ()
       expect(raw).not.toMatch(
         /XLSX-CLEAN|MI-SWITCH|referenceUnitPrice|29535|50203|costPrice|jdUrl|tbUrl/,
       )
-      // 脏商品（空 SKU）与缺失的 switch-3 均须诚实标为「待选型」
+      // 零元商品与缺失的 switch-3 均须诚实标为「待选型」；空 SKU 的真实正价商品正常匹配（#805）
       const sw3 = quote.items.find((i) => i.key === 'switch-3')
       expect(sw3?.pricePending).toBe(true)
       expect(sw3?.model).toBe('待选型')
       const sensor = quote.items.find((i) => i.key === 'motion-sensor')
       expect(sensor?.pricePending).toBe(true)
       expect(sensor?.model).toBe('待选型')
+      if (house === '110') {
+        const smoke = quote.items.find((i) => i.key === 'smoke-sensor')
+        expect(smoke?.pricePending).toBe(false)
+        expect(smoke?.unitPrice).toBe(149)
+        expect(smoke?.model).toBe('—')
+      }
     }
   })
 

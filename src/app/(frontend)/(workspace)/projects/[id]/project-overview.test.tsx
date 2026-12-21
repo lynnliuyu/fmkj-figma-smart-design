@@ -347,10 +347,17 @@ describe('Issue #619 项目总览页极简三块布局（overview-summary & Proj
     fx.expectTexts(dom.slot('overview-3d-empty')?.textContent, '尚未生成 3D 视图|去生成 3D 视图')
 
     expect(dom.slot('overview-dual-preview')?.children.length).toBe(2)
+    const quoteCard = dom.slot('overview-quote-card')!
     fx.expectTexts(
-      dom.slot('overview-quote-card')?.textContent,
-      '报价单预览|¥68,420.00|含 2 项待定价|26 件设备|防眩深杯射灯 7W|定制线性灯带|待定价|另有 1 项设备明细',
+      quoteCard.textContent,
+      '报价单预览|编辑|进入打印页|¥68,420.00|含 2 项待定价|26 件设备|防眩深杯射灯 7W|定制线性灯带|待定价|另有 1 项设备明细',
     )
+    expect(
+      quoteCard.querySelector('[data-slot="overview-quote-edit-btn"]')?.getAttribute('href'),
+    ).toBe(`/projects/${PID}/quotes`)
+    expect(
+      quoteCard.querySelector('[data-slot="overview-quote-print-link"]')?.getAttribute('href'),
+    ).toBe(`/print/quotes/q-1?from=${encodeURIComponent(`/projects/${PID}`)}`)
     const proposalCard = dom.slot('overview-proposal-card')!
     expect(proposalCard).toBeTruthy()
     fx.expectTexts(

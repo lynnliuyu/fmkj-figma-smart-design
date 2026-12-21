@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   MoreHorizontal,
   Pencil,
+  Printer,
   ReceiptText,
 } from 'lucide-react'
 
@@ -379,9 +380,10 @@ export function ProjectOverview({
 
   const primaryQuote = effectiveSummary.quotes.primary
   const selfOverviewPath = `/projects/${data.id}`
-  const quoteDetailHref = primaryQuote
-    ? `/projects/${data.id}/quotes/${primaryQuote.id}`
-    : `/projects/${data.id}/quotes`
+  const quoteEditHref = `/projects/${data.id}/quotes`
+  const quotePrintHref = primaryQuote
+    ? appendReturnTo(`/print/quotes/${primaryQuote.id}`, selfOverviewPath)
+    : quoteEditHref
   const proposalPageHref = `/projects/${data.id}/proposal`
   const proposalTemplate = data.proposalTemplate?.trim() || 'qixu'
   const proposalQuery = new URLSearchParams({ template: proposalTemplate })
@@ -490,13 +492,14 @@ export function ProjectOverview({
                 <Badge variant={primaryQuote.statusVariant} label={primaryQuote.statusLabel} />
               ) : null}
             </div>
-            <Link
-              href={quoteDetailHref}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
-            >
-              <span>{primaryQuote ? '完整报价单' : '报价管理'}</span>
-              <ArrowUpRight className="size-3.5" />
-            </Link>
+            <Button
+              variant="secondary"
+              size="sm"
+              href={quoteEditHref}
+              icon={<Pencil className="size-3.5" />}
+              label="编辑"
+              data-slot="overview-quote-edit-btn"
+            />
           </div>
 
           {primaryQuote ? (
@@ -601,10 +604,12 @@ export function ProjectOverview({
                   <span>导出报价与点位图</span>
                 </button>
                 <Link
-                  href={quoteDetailHref}
-                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-foreground transition-colors outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring/40"
+                  href={quotePrintHref}
+                  data-slot="overview-quote-print-link"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-foreground transition-colors outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring/40"
                 >
-                  <span>查看完整报价单</span>
+                  <Printer className="size-3.5 text-muted-foreground" />
+                  <span>进入打印页</span>
                   <ArrowUpRight className="size-3.5 text-muted-foreground" />
                 </Link>
               </div>

@@ -521,7 +521,11 @@ export function buildModularPlanPoints(
   return points
 }
 
-/** 找出某个设备类型在真实商品库中的候选列表（严格同品类，零假商品）。 */
+/** 找出某个设备类型在真实商品库中的候选列表（严格同品类，零假商品）。
+ * 排序优先级（Issue #805）：
+ * ① 同生态 + 正价（priceYuan > 0）→ ② 跨生态 + 正价（priceYuan > 0）→ ③ 同生态其余 → ④ 跨生态其余；
+ * 同优先级内按价格升序、ID 稳定排序，严禁 0 元商品压过真实正价商品。
+ */
 export function getCatalogCandidates(
   deviceType: string,
   catalog: readonly PlannerCatalogItem[],
@@ -533,7 +537,6 @@ export function getCatalogCandidates(
     return aliases.some((alias) => dt === alias || dt.includes(alias))
   })
 
-  if (!ecosystem) return matches
   const ecoKeyword =
     ecosystem === 'mijia'
       ? /米家|小米|xiaomi|mijia/i
@@ -541,14 +544,56 @@ export function getCatalogCandidates(
         ? /aqara|绿米/i
         : ecosystem === 'apple'
           ? /apple|homekit|aqara/i
-          : /华为|鸿蒙|hilink/i
+          : ecosystem === 'harmony'
+            ? /华为|鸿蒙|hilink/i
+            : null
+
+  const rankOf = (item: PlannerCatalogItem): number => {
+    const priced = Number.isFinite(item.priceYuan) && item.priceYuan > 0
+    const sameEco = ecoKeyword ? ecoKeyword.test(`${item.brand ?? ''} ${item.name}`) : true
+    if (priced && sameEco) return 0
+    if (priced && !sameEco) return 1
+    if (!priced && sameEco) return 2
+    return 3
+  }
 
   return [...matches].sort((a, b) => {
-    const am = ecoKeyword.test(`${a.brand ?? ''} ${a.name}`) ? 1 : 0
-    const bm = ecoKeyword.test(`${b.brand ?? ''} ${b.name}`) ? 1 : 0
-    if (am !== bm) return bm - am
-    return a.priceYuan - b.priceYuan
+    const rankDiff = rankOf(a) - rankOf(b)
+    if (rankDiff !== 0) return rankDiff
+    const priceDiff = (a.priceYuan ?? 0) - (b.priceYuan ?? 0)
+    if (priceDiff !== 0) return priceDiff
+    return a.id.localeCompare(b.id)
   })
+}
+
+/**
+ * 为尚未绑定默认商品的设备类型自动配齐 1 款真实正价在售默认产品（Issue #805）：
+ * - 尊重已有用户选型（`defaults[deviceType]` 非空时绝不覆盖）；
+ * - 严格通过 `getCatalogCandidates()` 选择 ① 同生态正价 → ② 跨生态精确同品类正价商品；
+ * - 若真实库该品类完全无正价在售商品，保持空缺（交由报价如实标「待选型」）。
+ */
+export function fillMissingPlannerDefaults(
+  existingDefaults: Readonly<Record<string, string>>,
+  deviceTypes: Iterable<string>,
+  catalog: readonly PlannerCatalogItem[],
+  ecosystem?: PlannerEcosystem,
+): Record<string, string> {
+  const next: Record<string, string> = { ...existingDefaults }
+  const seen = new Set<string>()
+  for (const rawDt of deviceTypes) {
+    const dt = rawDt.trim()
+    if (!dt || seen.has(dt)) continue
+    seen.add(dt)
+    if (next[dt]) continue
+    const candidates = getCatalogCandidates(dt, catalog, ecosystem)
+    const firstPriced = candidates.find(
+      (c) => Number.isFinite(c.priceYuan) && c.priceYuan > 0 && c.id && c.name?.trim(),
+    )
+    if (firstPriced) {
+      next[dt] = firstPriced.id
+    }
+  }
+  return next
 }
 
 /**

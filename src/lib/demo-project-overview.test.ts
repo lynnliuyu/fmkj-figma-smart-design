@@ -94,24 +94,67 @@ describe('demo-project-overview (#801)', () => {
     expect(restored.quote.totalPriceYuan).toBe(full.quote.totalPriceYuan)
   })
 
-  it('脏商品（空 SKU）即使有正价也必须诚实标为待选型（#801 r2）', () => {
-    const dirtyCatalog: PlannerCatalogItem[] = [
+  it('正价商品（含空 SKU）优先于 0 元商品且支持页内换品覆盖重算，占位 REF-* 仍拒绝（#805）', () => {
+    const mixedCatalog: PlannerCatalogItem[] = [
       ...SAMPLE_REAL_CATALOG,
       {
-        id: 'p-dirty',
-        name: '脏传感器',
-        sku: '   ',
+        id: 'p-zero',
+        name: '米家零元传感器',
+        sku: 'MJ-0',
+        deviceType: 'motion-sensor',
+        priceYuan: 0,
+        unit: '个',
+        brand: '米家',
+      },
+      {
+        id: 'p-priced-nosku',
+        name: '领普存在传感器',
+        sku: '',
         deviceType: 'motion-sensor',
         priceYuan: 199,
         unit: '个',
+        brand: '领普',
+      },
+      {
+        id: 'p-alt-dl',
+        name: 'Yeelight T4 升级筒灯',
+        sku: 'YL-T4',
+        deviceType: 'downlight',
+        priceYuan: 229,
+        unit: '套',
+        brand: 'Yeelight',
+      },
+      {
+        id: 'p-fake-ref',
+        name: 'REF-FAKE 占位',
+        sku: 'REF-FAKE-01',
+        deviceType: 'gateway',
+        priceYuan: 999,
+        unit: '台',
         brand: '测试',
       },
     ]
-    const state = computeDemoProjectState('110', dirtyCatalog, 'mijia')
+    const state = computeDemoProjectState('110', mixedCatalog, 'mijia')
     const sensor = state.quote.lines.find((l) => l.deviceType === 'motion-sensor')
-    expect(sensor?.pricePending).toBe(true)
-    expect(sensor?.sku).toBe('待选型')
-    expect(sensor?.productId).toBeNull()
+    expect(sensor?.pricePending).toBe(false)
+    expect(sensor?.productId).toBe('p-priced-nosku')
+    expect(sensor?.unitPriceYuan).toBe(199)
+    expect(sensor?.sku).toBe('—')
+
+    const gw = state.quote.lines.find((l) => l.deviceType === 'gateway')
+    expect(gw?.pricePending).toBe(true)
+    expect(gw?.productId).toBeNull()
+
+    // 页内换品 override 立即重算小计与总额
+    const dlBefore = state.quote.lines.find((l) => l.deviceType === 'downlight')!
+    const swapped = computeDemoProjectState('110', mixedCatalog, 'mijia', undefined, {
+      downlight: 'p-alt-dl',
+    })
+    const dlAfter = swapped.quote.lines.find((l) => l.deviceType === 'downlight')!
+    expect(dlAfter.productId).toBe('p-alt-dl')
+    expect(swapped.quote.totalPriceYuan - state.quote.totalPriceYuan).toBe(
+      dlBefore.quantity * (229 - 129),
+    )
   })
 
   it('严格白名单校验静态资源 URL 与打印页返回路径（阻断跨项目 mcp-floor-* 与开放重定向）', () => {

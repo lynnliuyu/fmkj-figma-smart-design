@@ -17,6 +17,7 @@ import {
   parseDemoEcosystem,
   parseDemoEnabledCategories,
   parseDemoHouseSlug,
+  parseDemoOverrides,
   sanitizeDemoReturnPath,
   type DemoBackPath,
 } from '@/lib/demo-project-overview'
@@ -38,17 +39,20 @@ export default async function DemoPrintProposalPage({
 }) {
   const params = await searchParams
   const embed = params.embed === '1'
-  const house = parseDemoHouseSlug(params.house ?? (params.from === '/demo/180' ? '180' : '110'))
+  const house = parseDemoHouseSlug(
+    params.house ?? params.demo ?? (params.from === '/demo/180' ? '180' : '110'),
+  )
   const eco = parseDemoEcosystem(params.eco)
   const back = sanitizeDemoReturnPath(params.from ?? `/demo/${house}`)
+  const overrides = parseDemoOverrides(params.overrides)
   const ecosystem = DEMO_PRINT_ECOSYSTEMS.find((entry) => entry.value === eco)!
   const template = resolveProposalTemplate(params.template) ?? BUILTIN_PROPOSAL_TEMPLATES[0]
 
   const catalog = await loadPublicDemoCatalog()
-  const initialState = computeDemoProjectState(house, catalog, eco)
+  const initialState = computeDemoProjectState(house, catalog, eco, undefined, overrides)
   const enabledCats = parseDemoEnabledCategories(params.cats, initialState.presentCategories)
   const state = enabledCats
-    ? computeDemoProjectState(house, catalog, eco, enabledCats)
+    ? computeDemoProjectState(house, catalog, eco, enabledCats, overrides)
     : initialState
   const data = buildDemoProposalDocsDataFromState(state)
 
@@ -65,6 +69,7 @@ export default async function DemoPrintProposalPage({
       from: (nextHouse === '180' ? '/demo/180' : '/demo/110') as DemoBackPath,
       enabledCategories: nextHouse === house ? state.enabledCategories : undefined,
       presentCategories: nextHouse === house ? state.presentCategories : undefined,
+      overrides: nextHouse === house ? overrides : undefined,
     })
     const url = new URL(base, 'http://localhost')
     url.searchParams.set('template', nextTemplate)

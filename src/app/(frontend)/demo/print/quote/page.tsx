@@ -30,6 +30,7 @@ import {
   parseDemoEcosystem,
   parseDemoEnabledCategories,
   parseDemoHouseSlug,
+  parseDemoOverrides,
   sanitizeDemoReturnPath,
   type DemoBackPath,
 } from '@/lib/demo-project-overview'
@@ -204,19 +205,22 @@ export default async function DemoPrintQuotePage({
   searchParams: Promise<Search>
 }) {
   const params = await searchParams
-  const house = parseDemoHouseSlug(params.house ?? (params.from === '/demo/180' ? '180' : '110'))
+  const house = parseDemoHouseSlug(
+    params.house ?? params.demo ?? (params.from === '/demo/180' ? '180' : '110'),
+  )
   const eco = parseDemoEcosystem(params.eco)
   const mode = params.mode === 'integrator' ? 'integrator' : 'owner'
   const layout = layouts.find(({ value }) => value === params.layout) ?? layouts[0]
   const styles = allStyles()
   const style = styles.find(({ id }) => id === params.style) ?? styles[0]
   const back = sanitizeDemoReturnPath(params.from ?? `/demo/${house}`)
+  const overrides = parseDemoOverrides(params.overrides)
 
   const catalog = await loadPublicDemoCatalog()
-  const initialState = computeDemoProjectState(house, catalog, eco)
+  const initialState = computeDemoProjectState(house, catalog, eco, undefined, overrides)
   const enabledCats = parseDemoEnabledCategories(params.cats, initialState.presentCategories)
   const state = enabledCats
-    ? computeDemoProjectState(house, catalog, eco, enabledCats)
+    ? computeDemoProjectState(house, catalog, eco, enabledCats, overrides)
     : initialState
   const quote = buildDemoQuoteDocsFromState(state, mode)
 
@@ -235,6 +239,7 @@ export default async function DemoPrintQuotePage({
       from: (nextHouse === '180' ? '/demo/180' : '/demo/110') as DemoBackPath,
       enabledCategories: nextHouse === house ? state.enabledCategories : undefined,
       presentCategories: nextHouse === house ? state.presentCategories : undefined,
+      overrides: nextHouse === house ? overrides : undefined,
     })
     const url = new URL(base, 'http://localhost')
     url.searchParams.set('layout', patch.layout ?? layout.value)
