@@ -414,9 +414,29 @@ export function Photo({
   )
 }
 
-/** 标准图纸的场景单位（见 sheet-spec：1200 × 800） */
-const SW = 1200
-const SH = 800
+/** 默认图纸长边归一化基准与回退尺寸（见 sheet-spec：1200 × 800） */
+const DEFAULT_SW = 1200
+const DEFAULT_SH = 800
+
+/**
+ * 将图纸实际宽高按长边归一到 1200 场景单位，严格保持原图宽高比零拉伸：
+ * - 736×981 竖图 → 900.3×1200（精确保持 3:4 原比例）；
+ * - 2400×1600 横图 → 1200×800（精确保持 3:2 原比例）；
+ * - 宽高缺失或非法时回退 1200×800。
+ */
+export function sheetCanvasSize(sheet: Pick<SheetInfo, 'width' | 'height'>): {
+  sw: number
+  sh: number
+} {
+  const w = sheet.width
+  const h = sheet.height
+  if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+    const scale = DEFAULT_SW / Math.max(w, h)
+    return { sw: w * scale, sh: h * scale }
+  }
+  return { sw: DEFAULT_SW, sh: DEFAULT_SH }
+}
+
 const COVERAGE_SCALE: Partial<Record<PointDisplayEffect['kind'], number>> = {
   wireless: 2.5,
   motion: 1.8,
@@ -428,21 +448,22 @@ export type Crop = { x: number; y: number; w: number; h: number }
 /** 房间在图纸上的范围（场景单位），四周留一点边，用于房间小平面 */
 export function roomCrop(sheet: SheetInfo, areas: AreaInfo[]): Crop | null {
   if (!areas.length) return null
-  const fx = (v: number) => ((v - sheet.x) / sheet.width) * SW
-  const fy = (v: number) => ((v - sheet.y) / sheet.height) * SH
+  const { sw, sh } = sheetCanvasSize(sheet)
+  const fx = (v: number) => ((v - sheet.x) / sheet.width) * sw
+  const fy = (v: number) => ((v - sheet.y) / sheet.height) * sh
   const x0 = Math.min(...areas.map((a) => fx(a.x)))
   const y0 = Math.min(...areas.map((a) => fy(a.y)))
   const x1 = Math.max(...areas.map((a) => fx(a.x + a.width)))
   const y1 = Math.max(...areas.map((a) => fy(a.y + a.height)))
   const m = Math.max(x1 - x0, y1 - y0) * 0.1 + 12
-  return clampCrop({ x: x0 - m, y: y0 - m, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m })
+  return clampCrop({ x: x0 - m, y: y0 - m, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m }, sw, sh)
 }
 
 /** 显示范围平移回图纸内（不超出图纸边缘，避免出现空白） */
-function clampCrop(c: Crop): Crop {
-  const w = Math.min(c.w, SW)
-  const h = Math.min(c.h, SH)
-  return { x: Math.min(Math.max(0, c.x), SW - w), y: Math.min(Math.max(0, c.y), SH - h), w, h }
+function clampCrop(c: Crop, sw = DEFAULT_SW, sh = DEFAULT_SH): Crop {
+  const w = Math.min(c.w, sw)
+  const h = Math.min(c.h, sh)
+  return { x: Math.min(Math.max(0, c.x), sw - w), y: Math.min(Math.max(0, c.y), sh - h), w, h }
 }
 
 const markerHrefCache = new Map<string, string>()
@@ -457,13 +478,14 @@ function cachedMarkerHref(deviceType: string): string {
 
 /** 整层平面的显示范围：图纸四周留白较多时，放大到房间与点位所在的范围 */
 export function contentCrop(sheet: SheetInfo, areas: AreaInfo[], points: DeckPoint[]): Crop | null {
+  const { sw, sh } = sheetCanvasSize(sheet)
   let count = 0
   let x0 = Infinity
   let x1 = -Infinity
   let y0 = Infinity
   let y1 = -Infinity
-  const invW = SW / sheet.width
-  const invH = SH / sheet.height
+  const invW = sw / sheet.width
+  const invH = sh / sheet.height
   for (const a of areas) {
     const ax0 = (a.x - sheet.x) * invW
     const ax1 = (a.x + a.width - sheet.x) * invW
@@ -481,8 +503,8 @@ export function contentCrop(sheet: SheetInfo, areas: AreaInfo[], points: DeckPoi
   }
   for (const p of points) {
     if (p.rx == null || p.ry == null) continue
-    const px = p.rx * SW
-    const py = p.ry * SH
+    const px = p.rx * sw
+    const py = p.ry * sh
     if (px < x0) x0 = px
     if (px > x1) x1 = px
     if (py < y0) y0 = py
@@ -491,9 +513,9 @@ export function contentCrop(sheet: SheetInfo, areas: AreaInfo[], points: DeckPoi
   }
   if (count < 2) return null
   // 已经占满大半张图纸时不裁切
-  if ((x1 - x0) * (y1 - y0) > SW * SH * 0.62) return null
-  const m = 48
-  return clampCrop({ x: x0 - m, y: y0 - m, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m })
+  if ((x1 - x0) * (y1 - y0) > sw * sh * 0.62) return null
+  const m = Math.max(sw, sh) * 0.04
+  return clampCrop({ x: x0 - m, y: y0 - m, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m }, sw, sh)
 }
 
 /**
@@ -532,15 +554,16 @@ export function PlanView({
   /** 底图透明度系数 0–1，乘在主题底图透明度（浅色 0.62 / 深色 0.8）上。不传则不额外淡化。 */
   sheetOpacity?: number
 }) {
-  const box = crop ?? { x: 0, y: 0, w: SW, h: SH }
+  const { sw, sh } = sheetCanvasSize(sheet)
+  const box = crop ?? { x: 0, y: 0, w: sw, h: sh }
   const k = Math.min(width / box.w, height / box.h)
   const vw = width / k
   const vh = height / k
   // 显示框比裁切范围宽（或高）时，多出的部分尽量落在图纸内；比整张图纸还大时居中
   const fit = (c: number, len: number, view: number, full: number) =>
     view >= full ? (full - view) / 2 : Math.min(Math.max(0, c + len / 2 - view / 2), full - view)
-  const vx = fit(box.x, box.w, vw, SW)
-  const vy = fit(box.y, box.h, vh, SH)
+  const vx = fit(box.x, box.w, vw, sw)
+  const vy = fit(box.y, box.h, vh, sh)
   const u = (px: number) => px / k
   const dense = points.length > 48
   const effectsEnabled = displayEffects ?? coverage
@@ -553,8 +576,8 @@ export function PlanView({
       effectInput.push({
         id: p.id,
         deviceType: p.deviceType,
-        x: p.rx * SW,
-        y: p.ry * SH,
+        x: p.rx * sw,
+        y: p.ry * sh,
         angle: p.angle,
       })
     }
@@ -578,8 +601,8 @@ export function PlanView({
           style={{
             left: -vx * k,
             top: -vy * k,
-            width: SW * k,
-            height: SH * k,
+            width: sw * k,
+            height: sh * k,
             opacity: (ctx.theme.mood === 'dark' ? 0.8 : 0.62) * (sheetOpacity ?? 1),
           }}
         />
@@ -595,8 +618,8 @@ export function PlanView({
         {grid ? <PlanGrid x0={vx} y0={vy} x1={vx + vw} y1={vy + vh} /> : null}
         {showAreas
           ? areas.map((a) => {
-              const px = (x: number) => ((x - sheet.x) / sheet.width) * SW
-              const py = (y: number) => ((y - sheet.y) / sheet.height) * SH
+              const px = (x: number) => ((x - sheet.x) / sheet.width) * sw
+              const py = (y: number) => ((y - sheet.y) / sheet.height) * sh
               const [lx, ly] = areaLabelAnchor(a)
               return (
                 <g key={a.id}>
@@ -628,8 +651,8 @@ export function PlanView({
           : null}
         {points.map((p) => {
           if (p.rx == null || p.ry == null) return null
-          const cx = p.rx * SW
-          const cy = p.ry * SH
+          const cx = p.rx * sw
+          const cy = p.ry * sh
           const s = u(dense ? 20 : 24)
           return (
             <g key={p.id}>

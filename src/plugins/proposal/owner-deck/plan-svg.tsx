@@ -11,10 +11,7 @@ import { areaLabelAnchor, type AreaInfo, type SheetInfo } from '@/lib/point-scen
 import { MARKER } from '@/lib/sheet-spec'
 
 import type { DeckPoint } from '../deck/model'
-import { contentCrop, type Crop } from '../deck/parts'
-
-const SW = 1200
-const SH = 800
+import { contentCrop, sheetCanvasSize, type Crop } from '../deck/parts'
 
 const COVERAGE_SCALE: Partial<Record<PointDisplayEffect['kind'], number>> = {
   wireless: 2.3,
@@ -59,16 +56,17 @@ export function OwnerPlanSvg({
   /** 专图裁剪参考整层全部点位与区域，保证不同专图在同楼层视角完全一致、便于业主对照 */
   allPointsForCrop?: DeckPoint[]
 }) {
+  const { sw, sh } = sheetCanvasSize(sheet)
   const effectiveCrop =
     crop !== undefined ? crop : contentCrop(sheet, areas, allPointsForCrop ?? points)
-  const box = effectiveCrop ?? { x: 0, y: 0, w: SW, h: SH }
+  const box = effectiveCrop ?? { x: 0, y: 0, w: sw, h: sh }
   const k = Math.min(width / box.w, height / box.h)
   const vw = width / k
   const vh = height / k
   const fit = (c: number, len: number, view: number, full: number) =>
     view >= full ? (full - view) / 2 : Math.min(Math.max(0, c + len / 2 - view / 2), full - view)
-  const vx = fit(box.x, box.w, vw, SW)
-  const vy = fit(box.y, box.h, vh, SH)
+  const vx = fit(box.x, box.w, vw, sw)
+  const vy = fit(box.y, box.h, vh, sh)
   const u = (px: number) => px / k
   const dense = points.length > 48
   const iconSize = u(showCodes ? 26 : dense ? 19 : 22)
@@ -81,8 +79,8 @@ export function OwnerPlanSvg({
       input.push({
         id: p.id,
         deviceType: p.deviceType,
-        x: p.rx * SW,
-        y: p.ry * SH,
+        x: p.rx * sw,
+        y: p.ry * sh,
         angle: p.angle,
       })
     }
@@ -109,8 +107,8 @@ export function OwnerPlanSvg({
           style={{
             left: -vx * k,
             top: -vy * k,
-            width: SW * k,
-            height: SH * k,
+            width: sw * k,
+            height: sh * k,
             opacity: showEffects ? 0.72 : 0.84,
           }}
         />
@@ -133,8 +131,8 @@ export function OwnerPlanSvg({
 
         {points.map((p) => {
           if (p.rx == null || p.ry == null) return null
-          const cx = p.rx * SW
-          const cy = p.ry * SH
+          const cx = p.rx * sw
+          const cy = p.ry * sh
           return (
             <g key={p.id} data-point-id={p.id} data-device-type={p.deviceType}>
               {showCodes ? (
@@ -180,8 +178,8 @@ export function OwnerPlanSvg({
           <g data-layer="room-labels">
             {areas.map((a) => {
               const [lx, ly] = areaLabelAnchor(a)
-              const x = ((lx - sheet.x) / sheet.width) * SW + u(4)
-              const y = ((ly - sheet.y) / sheet.height) * SH + u(12)
+              const x = ((lx - sheet.x) / sheet.width) * sw + u(4)
+              const y = ((ly - sheet.y) / sheet.height) * sh + u(12)
               if (!Number.isFinite(x) || !Number.isFinite(y)) return null
               return (
                 <text

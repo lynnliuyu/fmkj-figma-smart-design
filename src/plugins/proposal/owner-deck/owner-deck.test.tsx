@@ -27,8 +27,10 @@ import type { PlannerCatalogItem } from '@/lib/owner-planner'
 import * as fx from '@/test-utils/ui-fixtures'
 
 import { DECK_THEMES } from '../deck'
+import { sheetCanvasSize } from '../deck/parts'
 import { ownerDeckPages } from './index'
 import { buildOwnerDeckModel } from './model'
+import { OwnerPlanSvg } from './plan-svg'
 
 const { makeDeckPoint: pt, makeProjectDocs: docs } = fx
 
@@ -258,5 +260,103 @@ describe('Issue #807 · 纯业主极简真数据 2D 分品类方案书', () => {
     expect(strippedHtml).not.toContain('全屋 Wi-Fi 与安防监控 2D 专图')
     expect(strippedHtml).not.toContain('XLSX-CLEAN')
     expect(strippedHtml).not.toContain('MI-SWITCH')
+  })
+
+  it('OwnerPlanSvg 与 sheetCanvasSize 严守原图宽高比零拉伸（736×981 竖图与 2400×1600 横图）', () => {
+    expect(sheetCanvasSize({ width: 736, height: 981 }).sw).toBeCloseTo((736 / 981) * 1200, 4)
+    expect(sheetCanvasSize({ width: 736, height: 981 }).sh).toBeCloseTo(1200, 4)
+    expect(sheetCanvasSize({ width: 2400, height: 1600 })).toEqual({ sw: 1200, sh: 800 })
+    expect(sheetCanvasSize({ width: 0, height: -1 })).toEqual({ sw: 1200, sh: 800 })
+
+    const parseImgMetrics = (html: string) => {
+      const imgStyle = /<img[^>]*style="([^"]*)"/.exec(html)?.[1] ?? ''
+      const mW = /width:([0-9.]+)px/.exec(imgStyle)
+      const mH = /height:([0-9.]+)px/.exec(imgStyle)
+      const mLeft = /left:(-?[0-9.]+)(?:px)?/.exec(imgStyle)
+      const mTop = /top:(-?[0-9.]+)(?:px)?/.exec(imgStyle)
+      const mImg =
+        /<image[^>]*x="([0-9.]+)"[^>]*y="([0-9.]+)"[^>]*width="([0-9.]+)"[^>]*height="([0-9.]+)"/.exec(
+          html,
+        )
+      const mVb = /viewBox="(-?[0-9.]+) (-?[0-9.]+) ([0-9.]+) ([0-9.]+)"/.exec(html)
+      return {
+        imgW: Number(mW?.[1]),
+        imgH: Number(mH?.[1]),
+        imgLeft: Number(mLeft?.[1]),
+        imgTop: Number(mTop?.[1]),
+        ptCx: Number(mImg?.[1]) + Number(mImg?.[3]) / 2,
+        ptCy: Number(mImg?.[2]) + Number(mImg?.[4]) / 2,
+        vbX: Number(mVb?.[1]),
+        vbY: Number(mVb?.[2]),
+        vbW: Number(mVb?.[3]),
+        vbH: Number(mVb?.[4]),
+      }
+    }
+
+    // 1) 110㎡ 真实 736×981 竖图
+    const portraitSheet = {
+      id: 's-110',
+      elementId: 's-110',
+      index: 0,
+      name: '110㎡',
+      x: 0,
+      y: 0,
+      width: 736,
+      height: 981,
+      fileId: null,
+      url: '/demo/110.jpg',
+      missing: false,
+    }
+    const centerPt = {
+      id: 'c1',
+      deviceType: 'switch-2',
+      productId: null,
+      code: 'K01',
+      cx: 368,
+      cy: 490.5,
+      sheetId: 's-110',
+      rx: 0.5,
+      ry: 0.5,
+      areaId: 'a1',
+      source: 'point' as const,
+      no: 1,
+      room: '客厅',
+      typeName: '双开',
+      ref: null,
+    }
+    const portraitHtml = renderToStaticMarkup(
+      createElement(OwnerPlanSvg, {
+        sheet: portraitSheet,
+        points: [centerPt],
+        width: 870,
+        height: 604,
+        crop: null,
+        idPrefix: 'test-portrait',
+        showRoomLabels: false,
+      }),
+    )
+    const pm = parseImgMetrics(portraitHtml)
+    expect(Math.abs(pm.imgW / pm.imgH - 736 / 981)).toBeLessThan(0.001)
+    // 点位 (0.5, 0.5) 投影到容器像素坐标应与底图中心完全重合
+    const ptScreenX = ((pm.ptCx - pm.vbX) / pm.vbW) * 870
+    const ptScreenY = ((pm.ptCy - pm.vbY) / pm.vbH) * 604
+    expect(ptScreenX).toBeCloseTo(pm.imgLeft + pm.imgW / 2, 2)
+    expect(ptScreenY).toBeCloseTo(pm.imgTop + pm.imgH / 2, 2)
+
+    // 2) 180㎡ 真实 2400×1600 横图
+    const landscapeSheet = { ...portraitSheet, width: 2400, height: 1600 }
+    const landscapeHtml = renderToStaticMarkup(
+      createElement(OwnerPlanSvg, {
+        sheet: landscapeSheet,
+        points: [centerPt],
+        width: 870,
+        height: 604,
+        crop: null,
+        idPrefix: 'test-landscape',
+        showRoomLabels: false,
+      }),
+    )
+    const lm = parseImgMetrics(landscapeHtml)
+    expect(Math.abs(lm.imgW / lm.imgH - 1.5)).toBeLessThan(0.001)
   })
 })
