@@ -7,3 +7,4 @@
 .cat-chip { display: inline-flex; align-items: center; height: 58rpx; padding: 0 22rpx; border-radius: 999rpx; background: var(--paper-muted); border: 1rpx solid var(--rule); font-size: 23rpx; }
 .cat-chip.active { background: var(--ink); border-color: var(--ink); color: #ffffff; font-weight: 600; }
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16rpx; }
+.badge { white-space: nowrap; flex-shrink: 0; }

@@ -130,10 +130,40 @@ describe('owner-planner 共享纯函数模块化引擎 (#790)', () => {
     expect(strictQuote.lines.find((l) => l.deviceType === 'spotlight')?.pricePending).toBe(true)
     expect(strictQuote.lines.find((l) => l.deviceType === 'downlight')?.pricePending).toBe(false)
 
+    // R6 (#796)：三键智能开关严禁静默回落双键 MJ-SW2；缺 3 键 SKU 必须如实标 pricePending + 明确提示
+    const onlySwitch2Catalog: PlannerCatalogItem[] = [
+      {
+        id: 'cat-sw2-only',
+        name: '米家双键智能开关',
+        sku: 'MJ-SW2',
+        deviceType: 'switch-2',
+        priceYuan: 129,
+        unit: '个',
+        brand: '米家',
+      },
+    ]
+    const swQuote = computeModularQuote(pts, onlySwitch2Catalog, {}, DEFAULT_PLANNER_MODULES)
+    const sw3Line = swQuote.lines.find((l) => l.deviceType === 'switch-3')!
+    const sw2Line = swQuote.lines.find((l) => l.deviceType === 'switch-2')!
+    expect(sw3Line.pricePending).toBe(true)
+    expect(sw3Line.productId).toBeNull()
+    expect(sw3Line.sku).toBe('待选型')
+    expect(sw3Line.productName).toContain('暂无 3 键在售 SKU')
+    expect(sw2Line.pricePending).toBe(false)
+    expect(sw2Line.sku).toBe('MJ-SW2')
+
     const svg = buildPlanSvg(SAMPLE_FLOORPLAN_ROOMS, pts, '观云府方案')
     expect(svg).toContain('<svg')
     expect(svg).toContain('客厅')
     expect(svg).toContain(`共 ${pts.length} 个点位`)
+    expect(svg).toContain('data-layer="room-labels"')
+    // 书房/主卧/次卧左上房间名与开关点位保持足够垂直间距，避免编码文字贴压
+    for (const roomName of ['书房', '主卧', '次卧']) {
+      const room = SAMPLE_FLOORPLAN_ROOMS.find((r) => r.name === roomName)!
+      const sw = pts.find((p) => p.roomId === room.id && p.moduleKey === 'switch')!
+      const swCy = sw.ry * 680
+      expect(swCy - room.y).toBeGreaterThanOrEqual(75)
+    }
 
     const cats = plannerCategoriesForInstallOrder(DEFAULT_PLANNER_MODULES)
     expect(cats).toContain('cameras')
