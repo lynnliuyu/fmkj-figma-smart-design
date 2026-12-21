@@ -6,10 +6,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowLeft,
+  ArrowUpDown,
   ArrowUpRight,
+  Check,
   Download,
   FileSpreadsheet,
   MessageCircle,
+  Pencil,
+  Printer,
   Sparkles,
   X,
 } from 'lucide-react'
@@ -24,6 +28,7 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Overview2dLightbox } from '@/app/(frontend)/(workspace)/projects/[id]/overview-2d-lightbox'
 import { Overview2dStage } from '@/app/(frontend)/(workspace)/projects/[id]/overview-2d-stage'
 import { OverviewCategoryFilterBar } from '@/app/(frontend)/(workspace)/projects/[id]/overview-planner-bar'
+import { SwapProductDialog } from '@/app/(frontend)/express/_components/owner-planner-dialogs'
 import { WECHAT_CONTACT_QR_URL } from '@/components/home-stage/gallery-controls'
 import { IcpFilingLink } from '@/components/landing/landing-chrome'
 import { ProductBuyLinks } from '@/components/product-buy-links'
@@ -45,9 +50,11 @@ import {
 import {
   buildPlanSvg,
   buildQuoteCsv,
+  getCatalogCandidates,
   type PlannerCatalogItem,
   type PlannerEcosystem,
   type PlannerModuleKey,
+  type PlannerQuoteLine,
 } from '@/lib/owner-planner'
 import { yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
@@ -83,13 +90,16 @@ export function DemoProjectOverview({
   const [mode, setMode] = useState<'2d' | '3d'>('2d')
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [expertOpen, setExpertOpen] = useState(false)
+  const [editingQuote, setEditingQuote] = useState(false)
+  const [selectedOverrides, setSelectedOverrides] = useState<Record<string, string>>({})
+  const [swapLine, setSwapLine] = useState<PlannerQuoteLine | null>(null)
   const [enabledCategories, setEnabledCategories] = useState<PlannerModuleKey[] | undefined>(
     undefined,
   )
 
   const state = useMemo(
-    () => computeDemoProjectState(slug, catalog, ecosystem, enabledCategories),
-    [slug, catalog, ecosystem, enabledCategories],
+    () => computeDemoProjectState(slug, catalog, ecosystem, enabledCategories, selectedOverrides),
+    [slug, catalog, ecosystem, enabledCategories, selectedOverrides],
   )
   const [selectedFloorId, setSelectedFloorId] = useState<string>(state.floors[0]?.id ?? '')
   const activeFloor = state.floors.find((f) => f.id === selectedFloorId) ?? state.floors[0] ?? null
@@ -133,6 +143,7 @@ export function DemoProjectOverview({
     from: fromParam,
     enabledCategories: state.enabledCategories,
     presentCategories: state.presentCategories,
+    overrides: selectedOverrides,
   })
   const printProposalHref = buildDemoPrintHref('proposal', {
     house: slug,
@@ -140,6 +151,7 @@ export function DemoProjectOverview({
     from: fromParam,
     enabledCategories: state.enabledCategories,
     presentCategories: state.presentCategories,
+    overrides: selectedOverrides,
   })
   const embedProposalHref = buildDemoPrintHref('proposal', {
     house: slug,
@@ -147,6 +159,7 @@ export function DemoProjectOverview({
     from: fromParam,
     enabledCategories: state.enabledCategories,
     presentCategories: state.presentCategories,
+    overrides: selectedOverrides,
     embed: true,
   })
   const hasAnyPricedItem = state.quote.totalPriceYuan > 0
@@ -200,7 +213,10 @@ export function DemoProjectOverview({
               size="sm"
               layout="hug"
               value={ecosystem}
-              onChange={(next) => setEcosystem(next === 'aqara' ? 'aqara' : 'mijia')}
+              onChange={(next) => {
+                setEcosystem(next === 'aqara' ? 'aqara' : 'mijia')
+                setSelectedOverrides({})
+              }}
             >
               <SegmentedControlItem value="mijia" label="米家实战版" />
               <SegmentedControlItem value="aqara" label="Aqara 旗舰版" />
@@ -357,14 +373,18 @@ export function DemoProjectOverview({
                 </h2>
                 <Badge variant="neutral" label="实时在售目录价" />
               </div>
-              <Link
-                href={printQuoteHref}
-                data-slot="demo-print-quote-link"
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-              >
-                <span>打印报价单</span>
-                <ArrowUpRight className="size-3.5" />
-              </Link>
+              <Button
+                type="button"
+                variant={editingQuote ? 'primary' : 'secondary'}
+                size="sm"
+                data-slot="demo-quote-edit-btn"
+                aria-pressed={editingQuote}
+                icon={
+                  editingQuote ? <Check className="size-3.5" /> : <Pencil className="size-3.5" />
+                }
+                label={editingQuote ? '完成编辑' : '编辑'}
+                onClick={() => setEditingQuote((prev) => !prev)}
+              />
             </div>
 
             <div className="px-6 pb-5">
@@ -404,9 +424,20 @@ export function DemoProjectOverview({
                           {line.brand ? `${line.brand} · ` : ''}
                           {line.productName}
                         </span>
-                        {line.productId &&
-                        (line.hasJdLink || line.hasTaobaoUrl || line.hasTaobaoTpwd) ? (
-                          <div className="mt-1">
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {editingQuote ? (
+                            <button
+                              type="button"
+                              data-slot={`demo-swap-product-${line.deviceType}`}
+                              onClick={() => setSwapLine(line)}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground ring-1 ring-border/70 transition-colors hover:bg-muted"
+                            >
+                              <ArrowUpDown className="size-3" />
+                              <span>{line.pricePending ? '选择在售商品' : '更换商品'}</span>
+                            </button>
+                          ) : null}
+                          {line.productId &&
+                          (line.hasJdLink || line.hasTaobaoUrl || line.hasTaobaoTpwd) ? (
                             <ProductBuyLinks
                               productId={line.productId}
                               productName={line.productName}
@@ -415,8 +446,8 @@ export function DemoProjectOverview({
                               hasTaobaoTpwd={line.hasTaobaoTpwd}
                               size="xs"
                             />
-                          </div>
-                        ) : null}
+                          ) : null}
+                        </div>
                       </div>
                       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                         ×{line.quantity}
@@ -460,9 +491,11 @@ export function DemoProjectOverview({
               </button>
               <Link
                 href={printQuoteHref}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted/70"
+                data-slot="demo-print-quote-link"
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted/70"
               >
-                <span>完整打印版</span>
+                <Printer className="size-3.5 text-muted-foreground" />
+                <span>进入打印页</span>
                 <ArrowUpRight className="size-3.5 text-muted-foreground" />
               </Link>
             </div>
@@ -552,6 +585,18 @@ export function DemoProjectOverview({
         onSelectFloor={setSelectedFloorId}
         onClose={() => setLightboxOpen(false)}
       />
+
+      {swapLine ? (
+        <SwapProductDialog
+          swapLine={swapLine}
+          candidates={getCatalogCandidates(swapLine.deviceType, catalog, ecosystem)}
+          onClose={() => setSwapLine(null)}
+          onSelect={(cand) => {
+            setSelectedOverrides((prev) => ({ ...prev, [swapLine.deviceType]: cand.id }))
+            setSwapLine(null)
+          }}
+        />
+      ) : null}
 
       {expertOpen ? (
         <Dialog

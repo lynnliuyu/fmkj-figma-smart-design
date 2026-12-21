@@ -6,6 +6,7 @@ import {
   buildModularPlanPoints,
   computeModularQuote,
   DEFAULT_PLANNER_MODULES,
+  fillMissingPlannerDefaults,
   getCatalogCandidates,
   getEnabledCategoriesFromModules,
   inferPlannerRoomType,
@@ -816,12 +817,20 @@ async function persistProjectPlannerUpdateUnlocked(
     project.platform ??
     undefined
 
+  // Issue #805：为项目中已存在但尚未绑定的设备品类自动配齐 1 款真实正价在售默认产品（尊重用户已有选型不覆盖）。
+  const resolvedDefaults = fillMissingPlannerDefaults(
+    defaults,
+    finalPoints.map((pt) => pt.deviceType),
+    catalog,
+    modules.ecosystem,
+  )
+
   const quoteSummary = computeModularQuote(
     Array.isArray(modules.enabledCategories)
       ? finalPoints.filter((pt) => modules.enabledCategories!.includes(pt.moduleKey))
       : finalPoints,
     catalog,
-    defaults,
+    resolvedDefaults,
     modules,
   )
   const quoteItems = buildQuoteItemsFromPlanner(quoteSummary, rawCatalogById)
@@ -838,7 +847,7 @@ async function persistProjectPlannerUpdateUnlocked(
     req,
     data: {
       pointMap: nextPointMap as never,
-      defaultProducts: defaults as never,
+      defaultProducts: resolvedDefaults as never,
       ...(ecoPlatform ? { platform: ecoPlatform as never } : {}),
       ...(shouldUpdateSummary ? { needSummary: plannerModulesToSummary(modules) } : {}),
     },
@@ -889,7 +898,7 @@ async function persistProjectPlannerUpdateUnlocked(
       name: project.name,
       platform: ecoPlatform ?? project.platform,
       pointMap: nextPointMap,
-      defaultProducts: defaults,
+      defaultProducts: resolvedDefaults,
       updatedAt: new Date().toISOString(),
     },
     quoteDoc: syncedQuote,

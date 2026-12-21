@@ -6,7 +6,9 @@ import {
   buildQuoteCsv,
   computeModularQuote,
   DEFAULT_PLANNER_MODULES,
+  fillMissingPlannerDefaults,
   filterByEnabledCategories,
+  getCatalogCandidates,
   plannerCategoriesForInstallOrder,
   plannerModulesToExpressSubsystems,
   readEnabledCategoriesFromPointMap,
@@ -218,5 +220,55 @@ describe('owner-planner 共享纯函数模块化引擎 (#790)', () => {
     expect(readEnabledCategoriesFromPointMap(hiddenMap)).toEqual(['lighting', 'switch'])
     const filtered = filterByEnabledCategories(sampleItems, hiddenMap)
     expect(filtered.map((x) => x.deviceType)).toEqual(['spotlight', 'switch-2'])
+  })
+
+  it('Issue #805：getCatalogCandidates 严格优先正价商品，0 元商品绝不压过真实正价商品', () => {
+    const mixedCatalog: PlannerCatalogItem[] = [
+      {
+        id: 'zero-mijia',
+        name: '小米筒灯 零元脏数据',
+        sku: 'MJ-0',
+        deviceType: 'downlight',
+        priceYuan: 0,
+        unit: '盏',
+        brand: '米家',
+      },
+      {
+        id: 'priced-aqara',
+        name: 'Aqara 防眩筒灯',
+        sku: 'AQ-129',
+        deviceType: 'downlight',
+        priceYuan: 129,
+        unit: '盏',
+        brand: 'Aqara',
+      },
+      {
+        id: 'priced-mijia',
+        name: '米家智能筒灯 2 Pro',
+        sku: 'MJ-199',
+        deviceType: 'downlight',
+        priceYuan: 199,
+        unit: '盏',
+        brand: '小米',
+      },
+    ]
+
+    const rankedMijia = getCatalogCandidates('downlight', mixedCatalog, 'mijia')
+    expect(rankedMijia.map((c) => c.id)).toEqual(['priced-mijia', 'priced-aqara', 'zero-mijia'])
+
+    const rankedNoEco = getCatalogCandidates('downlight', mixedCatalog)
+    expect(rankedNoEco.map((c) => c.id)).toEqual(['priced-aqara', 'priced-mijia', 'zero-mijia'])
+
+    // fillMissingPlannerDefaults 为缺失品类自动配齐正价默认产品，且不覆盖已有用户选型
+    const defaults = fillMissingPlannerDefaults(
+      { 'switch-2': 'user-custom-sw2' },
+      ['downlight', 'switch-2', 'switch-3'],
+      mixedCatalog,
+      'mijia',
+    )
+    expect(defaults).toEqual({
+      'switch-2': 'user-custom-sw2',
+      downlight: 'priced-mijia',
+    })
   })
 })
