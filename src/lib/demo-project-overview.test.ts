@@ -54,7 +54,7 @@ describe('demo-project-overview (#801)', () => {
     expect(s180.floors.map((f) => f.floorTag)).toEqual(['1F'])
     expect(s180.floors[0]?.url).toBe('/brand/villa-garage-180-2d.png')
     expect(s180.floors[0]?.width).toBe(1200)
-    expect(s180.floors[0]?.height).toBe(1500)
+    expect(s180.floors[0]?.height).toBe(1498)
     expect(s180.quote.totalPriceYuan).toBe(0)
   })
 

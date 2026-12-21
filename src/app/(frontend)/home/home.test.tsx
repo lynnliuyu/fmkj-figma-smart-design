@@ -110,7 +110,7 @@ describe('/home 功能主首页（Issue #809）', () => {
     expect(html).toContain('href="/projects"')
     expect(html).toContain('object-contain')
     expect(html).toContain('width="736" height="981"')
-    expect(html).toContain('width="1200" height="1500"')
+    expect(html).toContain('width="1200" height="1498"')
   })
 
   it('¥20 专家审方案与微信/小程序轻弹窗均真实展示双二维码', () => {
