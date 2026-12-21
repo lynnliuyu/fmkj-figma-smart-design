@@ -94,6 +94,26 @@ describe('demo-project-overview (#801)', () => {
     expect(restored.quote.totalPriceYuan).toBe(full.quote.totalPriceYuan)
   })
 
+  it('脏商品（空 SKU）即使有正价也必须诚实标为待选型（#801 r2）', () => {
+    const dirtyCatalog: PlannerCatalogItem[] = [
+      ...SAMPLE_REAL_CATALOG,
+      {
+        id: 'p-dirty',
+        name: '脏传感器',
+        sku: '   ',
+        deviceType: 'motion-sensor',
+        priceYuan: 199,
+        unit: '个',
+        brand: '测试',
+      },
+    ]
+    const state = computeDemoProjectState('110', dirtyCatalog, 'mijia')
+    const sensor = state.quote.lines.find((l) => l.deviceType === 'motion-sensor')
+    expect(sensor?.pricePending).toBe(true)
+    expect(sensor?.sku).toBe('待选型')
+    expect(sensor?.productId).toBeNull()
+  })
+
   it('严格白名单校验静态资源 URL 与打印页返回路径（阻断跨项目 mcp-floor-* 与开放重定向）', () => {
     expect(sanitizeDemoAssetUrl('/brand/reference-floorplan-2d.jpg')).toBe(
       '/brand/reference-floorplan-2d.jpg',

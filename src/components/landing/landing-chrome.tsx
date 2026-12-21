@@ -100,7 +100,7 @@ export function LandingFooter({
         { label: '安装接单大厅', href: '/install-hall' },
         { label: '合作服务商入驻', href: '/partners' },
         { label: '业主账号登录', href: '/login' },
-        { label: '下载桌面客户端', href: '/download' },
+        { label: '专业版（桌面端）', href: '/download' },
       ],
     },
   ]

@@ -102,13 +102,6 @@
   );
 }
 
-.home-gallery .gallery-rail-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.125rem;
-}
-
 #gallery-installers {
   --offset: -0.4rem;
   inset: calc(max(env(safe-area-inset-top), 1.25rem) + 2.5rem) var(--edge) auto auto;
@@ -180,9 +173,7 @@
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.06);
 }
 
-.gallery-wechat-qr-img,
-.proposal-wechat-thumb-img,
-.proposal-wechat-expanded-img {
+.gallery-wechat-qr-img {
   display: block;
   width: 100%;
   height: auto;
@@ -455,163 +446,10 @@
   animation-duration: 1.4s;
 }
 
-/* ── Proposal Drawer (Astryx architectural monograph styling) ── */
-.proposal-astryx-drawer {
-  color: var(--color-text-primary);
-}
-
-.proposal-drawer-head,
-.proposal-drawer-footer {
-  background: var(--color-background-surface);
-}
-
-.proposal-drawer-header-bar {
-  padding: 1.25rem 1.5rem 0.75rem;
-}
-
-.proposal-reference-notice {
-  margin: 0 1.5rem 0.75rem;
-  padding: 0.625rem 0.875rem;
-  border-radius: var(--radius-element);
-  border: 1px solid var(--color-border);
-  background: var(--color-accent-muted);
-}
-
-.proposal-drawer-tabs {
-  padding-inline: 1.5rem;
-}
-
-.proposal-drawer-body {
-  background: var(--color-background-body);
-}
-
-.proposal-eco-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-}
-
-.proposal-eco-card {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.375rem;
-  padding: 0.875rem 1rem;
-  border-radius: var(--radius-element);
-  border: 1px solid var(--color-border);
-  background: var(--color-background-surface);
-  cursor: pointer;
-  transition:
-    border-color 150ms ease,
-    box-shadow 150ms ease,
-    background-color 150ms ease;
-}
-
-.proposal-eco-card:hover {
-  border-color: var(--color-border-emphasized);
-  background: var(--color-overlay-hover);
-}
-
-.proposal-eco-card[aria-pressed='true'] {
-  border-color: var(--color-accent);
-  background: var(--color-accent-muted);
-  box-shadow: var(--shadow-inset-selected);
-}
-
-.proposal-eco-check {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.25rem;
-  height: 1.25rem;
-  border-radius: var(--radius-full);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  flex-shrink: 0;
-}
-
-.proposal-filter-bar {
-  padding: 0.125rem 0;
-}
-
-.proposal-group-card,
-.proposal-script-card {
-  border: 1px solid var(--color-border);
-}
-
-.home-trigger-log-list,
-.proposal-line-list,
-.proposal-script-list,
-.proposal-script-steps {
+.home-trigger-log-list {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.proposal-line-item {
-  padding-block: 0.75rem;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.proposal-line-item:first-child {
-  padding-top: 0.25rem;
-}
-
-.proposal-line-item:last-child {
-  padding-bottom: 0.125rem;
-  border-bottom: none;
-}
-
-.proposal-script-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-}
-
-.proposal-script-step {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-}
-
-.proposal-drawer-footer {
-  padding: 0.875rem 1.5rem 1rem;
-}
-
-.proposal-wechat-strip {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  width: 100%;
-}
-
-.proposal-wechat-thumb {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.25rem;
-  height: 2.75rem;
-  flex-shrink: 0;
-  padding: 0.125rem;
-  border-radius: var(--radius-element);
-  background: #ffffff;
-  border: 1px solid var(--color-border);
-  overflow: hidden;
-}
-
-.proposal-wechat-thumb-img {
-  height: 100%;
-}
-
-.proposal-wechat-expanded {
-  margin: 0;
-  align-self: center;
-  width: min(12.5rem, 100%);
-  padding: 0.375rem;
-  border-radius: var(--radius-element);
-  background: #ffffff;
-  border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-medium);
 }
 
 @media (max-width: 64rem) {
@@ -648,20 +486,12 @@
     left: auto;
     width: min(20rem, calc(100vw - 2rem));
   }
-  .home-gallery .gallery-rail-actions {
-    flex-direction: row;
-    align-items: center;
-    gap: 0.5rem;
-  }
   .home-trigger-log {
     left: 1rem;
     right: 1rem;
     bottom: calc(2.25rem + env(safe-area-inset-bottom));
     width: auto;
     max-width: none;
-  }
-  .proposal-eco-grid {
-    grid-template-columns: 1fr;
   }
 }
 

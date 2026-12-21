@@ -223,7 +223,7 @@ export function LandingNav({
                       : 'text-muted-foreground hover:bg-muted',
                   )}
                 >
-                  下载桌面客户端
+                  专业版（桌面端）
                 </Link>
               </li>
             ) : null}

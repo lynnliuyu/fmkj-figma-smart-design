@@ -1,5 +1,7 @@
 'use client'
 
+import '../demo-detail.css'
+
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
@@ -34,7 +36,12 @@ import {
   Twin3dIframeViewport,
   type Twin3dIframeHandle,
 } from '@/components/twin-3d/Twin3dIframeViewport'
-import { computeDemoProjectState, type DemoHouseSlug } from '@/lib/demo-project-overview'
+import {
+  buildDemoPrintHref,
+  computeDemoProjectState,
+  type DemoBackPath,
+  type DemoHouseSlug,
+} from '@/lib/demo-project-overview'
 import {
   buildPlanSvg,
   buildQuoteCsv,
@@ -118,10 +125,30 @@ export function DemoProjectOverview({
     )
   }
 
-  const ecoParam = ecosystem === 'aqara' ? 'aqara' : 'mijia'
-  const fromParam = `/demo/${slug}`
-  const printQuoteHref = `/demo/print/quote?eco=${ecoParam}&mode=owner&from=${encodeURIComponent(fromParam)}`
-  const printProposalHref = `/demo/print/proposal?eco=${ecoParam}&from=${encodeURIComponent(fromParam)}`
+  const fromParam: DemoBackPath = slug === '180' ? '/demo/180' : '/demo/110'
+  const printQuoteHref = buildDemoPrintHref('quote', {
+    house: slug,
+    eco: ecosystem,
+    mode: 'owner',
+    from: fromParam,
+    enabledCategories: state.enabledCategories,
+    presentCategories: state.presentCategories,
+  })
+  const printProposalHref = buildDemoPrintHref('proposal', {
+    house: slug,
+    eco: ecosystem,
+    from: fromParam,
+    enabledCategories: state.enabledCategories,
+    presentCategories: state.presentCategories,
+  })
+  const embedProposalHref = buildDemoPrintHref('proposal', {
+    house: slug,
+    eco: ecosystem,
+    from: fromParam,
+    enabledCategories: state.enabledCategories,
+    presentCategories: state.presentCategories,
+    embed: true,
+  })
   const hasAnyPricedItem = state.quote.totalPriceYuan > 0
   const pricedLines = state.quote.lines.filter((l) => !l.pricePending)
   const visiblePreviewLines = state.quote.lines.slice(0, 7)
@@ -459,60 +486,16 @@ export function DemoProjectOverview({
               </Link>
             </div>
 
-            {state.spec.hasMatchingPrintDeck ? (
-              <div className="flex flex-1 flex-col px-5 pb-5">
-                <ScaledDeckIframe
-                  src={`/demo/print/proposal?eco=${ecoParam}&embed=1`}
-                  nativeWidth={1480}
-                  title={`${state.spec.title} · 方案书预览`}
-                  dataSlot="overview-proposal-iframe-host"
-                  className="h-[340px] sm:h-[360px] lg:h-[372px]"
-                  loadingText="正在加载 110㎡ 示范方案书…"
-                />
-              </div>
-            ) : (
-              <div className="flex flex-1 flex-col gap-4 border-t border-border/60 px-6 py-5">
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  按楼层实时统计当前勾选类别的点位分布，可点击左上角楼层胶囊切换查看 1F / 2F / 3F
-                  开关布置图。
-                </p>
-                <div className="grid gap-3">
-                  {state.floorSummaries.map((floor) => (
-                    <button
-                      key={floor.id}
-                      type="button"
-                      onClick={() => {
-                        setMode('2d')
-                        setSelectedFloorId(floor.id)
-                      }}
-                      className={cn(
-                        'flex w-full cursor-pointer flex-col gap-2 rounded-xl bg-subtle/40 p-3.5 text-left ring-1 transition-colors hover:bg-subtle/75',
-                        activeFloor?.id === floor.id ? 'ring-primary/60' : 'ring-border/70',
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-foreground">
-                          {floor.floorTag} · {floor.name}
-                        </span>
-                        <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                          {floor.visiblePoints} / {floor.totalPoints} 点
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {floor.roomSummaries.slice(0, 6).map((rm) => (
-                          <span
-                            key={rm.name}
-                            className="rounded-md bg-background px-2 py-0.5 text-[11px] text-muted-foreground ring-1 ring-border/60 tabular-nums"
-                          >
-                            {rm.name} · {rm.count}
-                          </span>
-                        ))}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            <div className="flex flex-1 flex-col px-5 pb-5">
+              <ScaledDeckIframe
+                src={embedProposalHref}
+                nativeWidth={1480}
+                title={`${state.spec.title} · 方案书预览`}
+                dataSlot="overview-proposal-iframe-host"
+                className="demo-detail-deck-host"
+                loadingText={`正在加载 ${state.spec.title} 方案书…`}
+              />
+            </div>
 
             <Link
               href={printProposalHref}

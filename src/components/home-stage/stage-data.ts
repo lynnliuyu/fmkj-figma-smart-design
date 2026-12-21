@@ -1,49 +1,11 @@
 /**
  * 官网首页 `/` 与 `/demo` 共享的真实示范户型规格 —— 严格对齐 twin-3d 内置
  * `REFERENCE_RESIDENCE_PLAN`（`reference_residence_110`，10.7m × 10.6m 改善三居，10 间功能区）。
+ *
+ * 注意：已彻底移除硬编码假价格表 `proposal-catalog.ts`（Issue #801 r2）。
+ * 一切设备选型与公开零售价统一经 `loadPublicDemoCatalog()` + `computeDemoProjectState()`
+ * 从真实 `Products` 库读取，缺 SKU / 未定价诚实标记为「待选型」。
  */
-import {
-  DEFAULT_QUOTE_ECOSYSTEM_ID,
-  getQuoteEcosystemPlan,
-  type StageQuoteLineItem,
-} from './proposal-catalog'
-export {
-  AUTOMATION_SCRIPTS,
-  DEFAULT_QUOTE_ECOSYSTEM_ID,
-  DELIVERY_PACKAGE_ITEMS,
-  LINKABLE_HOME_APPLIANCES,
-  PAYMENT_MILESTONES,
-  QUOTE_ECOSYSTEM_MAP,
-  QUOTE_ECOSYSTEM_PLANS,
-  ROUGH_IN_STANDARDS,
-  SCENE_ENTITY_BINDINGS_BY_LINE_SUFFIX,
-  computeEcosystemGrandTotal,
-  computeEcosystemHardwareTotal,
-  computeEcosystemPricePerSqm,
-  computeEcosystemServiceTotal,
-  getQuoteEcosystemPlan,
-  getSceneEntityBindingsForQuoteLine,
-  groupEcosystemItemsByRoom,
-  groupEcosystemItemsBySystem,
-  type AutomationScriptSpec,
-  type AutomationScriptStep,
-  type DeliveryPackageItem,
-  type EngineeringServiceItem,
-  type LinkableHomeAppliance,
-  type PaymentMilestoneSpec,
-  type ProposalDrawerTabId,
-  type QuoteEcosystemId,
-  type QuoteEcosystemPlan,
-  type QuoteGroupView,
-  type RoomAllocation,
-  type RoomQuoteGroup,
-  type RoomQuoteLineEntry,
-  type RoughInStandardSpec,
-  type SceneBindingKind,
-  type SceneEntityBinding,
-  type StageQuoteLineItem,
-  type SystemQuoteGroup,
-} from './proposal-catalog'
 
 const parseRows = (raw: string) =>
   raw
@@ -112,14 +74,6 @@ homemaking_cloak|家政 / 鞋帽间|UTILITY & CLOAK|6.2|入室即亮 / 洗衣漏
     }
   }),
 }))
-
-export const REFERENCE_RESIDENCE_QUOTE_ITEMS: readonly StageQuoteLineItem[] = getQuoteEcosystemPlan(
-  DEFAULT_QUOTE_ECOSYSTEM_ID,
-).items
-
-export const computeReferenceQuoteTotal = (
-  items: readonly StageQuoteLineItem[] = REFERENCE_RESIDENCE_QUOTE_ITEMS,
-): number => items.reduce((sum, item) => sum + item.qty * item.referenceUnitPrice, 0)
 
 export const formatCny = (amount: number): string =>
   `¥${Math.round(amount).toLocaleString('zh-CN')}`

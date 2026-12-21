@@ -27,10 +27,77 @@ import {
 export type DemoHouseSlug = '110' | '180'
 export type DemoBackPath = '/demo/110' | '/demo/180'
 
+export function parseDemoHouseSlug(raw: unknown): DemoHouseSlug {
+  return raw === '180' ? '180' : '110'
+}
+
+export function parseDemoEcosystem(raw: unknown): PlannerEcosystem {
+  return raw === 'aqara' ? 'aqara' : 'mijia'
+}
+
+export function parseDemoEnabledCategories(
+  raw: unknown,
+  presentCategories?: readonly PlannerModuleKey[],
+): PlannerModuleKey[] | undefined {
+  if (typeof raw !== 'string') return undefined
+  const trimmed = raw.trim()
+  if (trimmed === '') return []
+  const allowed = new Set<PlannerModuleKey>(presentCategories ?? PLANNER_MODULE_KEYS)
+  const out: PlannerModuleKey[] = []
+  const seen = new Set<PlannerModuleKey>()
+  for (const seg of trimmed.split(',')) {
+    const key = seg.trim() as PlannerModuleKey
+    if (!allowed.has(key) || seen.has(key)) continue
+    seen.add(key)
+    out.push(key)
+  }
+  return out
+}
+
+export function buildDemoPrintHref(
+  kind: 'quote' | 'proposal',
+  opts: {
+    house: DemoHouseSlug
+    eco: PlannerEcosystem
+    enabledCategories?: readonly PlannerModuleKey[]
+    presentCategories?: readonly PlannerModuleKey[]
+    mode?: 'owner' | 'integrator'
+    from?: DemoBackPath
+    embed?: boolean
+  },
+): string {
+  const params = new URLSearchParams()
+  params.set('house', opts.house)
+  params.set('eco', opts.eco === 'aqara' ? 'aqara' : 'mijia')
+  if (kind === 'quote') params.set('mode', opts.mode === 'integrator' ? 'integrator' : 'owner')
+  if (
+    opts.enabledCategories &&
+    (!opts.presentCategories || opts.enabledCategories.length !== opts.presentCategories.length)
+  ) {
+    params.set('cats', opts.enabledCategories.join(','))
+  }
+  if (opts.from) params.set('from', opts.from)
+  if (opts.embed) params.set('embed', '1')
+  return `/demo/print/${kind}?${params.toString()}`
+}
+
 export function sanitizeDemoReturnPath(raw: unknown): { href: string; label: string } {
   if (raw === '/demo/110') return { href: '/demo/110', label: '返回 110㎡ 示例项目' }
   if (raw === '/demo/180') return { href: '/demo/180', label: '返回 180㎡ 示例项目' }
   return { href: '/', label: '返回首页' }
+}
+
+/** 严格判定真实在售商品：必须同时具备正价与非空 SKU（严禁脏商品伪装已选型）。 */
+export function isValidDemoCatalogSelection(item: PlannerCatalogItem | null | undefined): boolean {
+  if (!item) return false
+  const sku = typeof item.sku === 'string' ? item.sku.trim() : ''
+  return (
+    sku.length > 0 &&
+    sku !== '待选型' &&
+    item.priceYuan != null &&
+    Number.isFinite(item.priceYuan) &&
+    item.priceYuan > 0
+  )
 }
 
 const DEMO_110_IMAGE = {
@@ -95,13 +162,12 @@ export type DemoProjectSpec = {
   planId: typeof REFERENCE_RESIDENCE_PLAN_ID | typeof VILLA_PLAN_ID
   title: string
   metaLine: string
+  dimensionsLabel: string
   areaSqm: number
   backHref: string
   backLabel: string
   defaultEcosystem: PlannerEcosystem
   floors: RawDemoFloor[]
-  /** 仅用于右侧「方案预览」区分 110㎡ 官方印刷方案书 vs 180㎡ 真实分层方案摘要 */
-  hasMatchingPrintDeck: boolean
 }
 
 const DEMO_110_ROOMS: ReadonlyArray<{
@@ -236,11 +302,11 @@ export const DEMO_PROJECT_SPECS: Record<DemoHouseSlug, DemoProjectSpec> = {
     planId: REFERENCE_RESIDENCE_PLAN_ID,
     title: '110㎡ 平层示例项目',
     metaLine: '10.7m × 10.6m · 改善三居 · 10 间功能区',
+    dimensionsLabel: '10,695 × 10,595 mm',
     areaSqm: 113.4,
     backHref: '/',
     backLabel: '返回 110㎡ 首页',
     defaultEcosystem: 'mijia',
-    hasMatchingPrintDeck: true,
     floors: [
       {
         id: 'demo-110-1f',
@@ -266,11 +332,11 @@ export const DEMO_PROJECT_SPECS: Record<DemoHouseSlug, DemoProjectSpec> = {
     planId: VILLA_PLAN_ID,
     title: '180㎡ 独栋示例项目',
     metaLine: '三层独栋 · 含 1F / 2F / 3F 开关布置图',
+    dimensionsLabel: '三层独栋 · 1F / 2F / 3F',
     areaSqm: 180,
     backHref: `/?demo=${VILLA_PLAN_ID}`,
     backLabel: '返回 180㎡ 独栋首页',
     defaultEcosystem: 'mijia',
-    hasMatchingPrintDeck: false,
     floors: DEMO_180_FLOORS,
   },
 }
@@ -364,7 +430,7 @@ export function computeDemoProjectState(
     : presentCategories
   const enabledSet = new Set(activeCategories)
 
-  // 基于真实 Products 目录为每个设备类型确定性选出首选在售商品（未命中诚实返回 undefined → 待选型）
+  // 基于真实 Products 目录为每个设备类型确定性选出首选在售商品（必须同时具备正价与非空 SKU；未命中诚实返回 undefined → 待选型）
   const chosenByType = new Map<string, PlannerCatalogItem>()
   const uniqueTypes = new Set<string>()
   for (const floor of spec.floors) {
@@ -372,8 +438,8 @@ export function computeDemoProjectState(
   }
   for (const dt of uniqueTypes) {
     const candidates = getCatalogCandidates(dt, catalog, ecosystem)
-    const firstPriced = candidates.find((c) => c.priceYuan > 0) ?? candidates[0]
-    if (firstPriced) chosenByType.set(dt, firstPriced)
+    const firstValid = candidates.find((c) => isValidDemoCatalogSelection(c))
+    if (firstValid) chosenByType.set(dt, firstValid)
   }
 
   const safeLookup = createOverviewProductLookup({
@@ -511,7 +577,7 @@ export function computeDemoProjectState(
     const typeLabel = deviceTypeOf(deviceType)?.name ?? deviceType
     totalDevices += entry.quantity
 
-    if (!chosen || !(chosen.priceYuan > 0)) {
+    if (!isValidDemoCatalogSelection(chosen)) {
       pendingLineCount += 1
       const missingGangNote =
         deviceType === 'switch-3'
@@ -529,23 +595,23 @@ export function computeDemoProjectState(
         roomSummary: Array.from(entry.rooms).slice(0, 4).join(' / '),
         quantity: entry.quantity,
         unit: chosen?.unit || '个',
-        productId: chosen?.id ?? null,
-        productName: chosen ? chosen.name : missingGangNote,
-        sku: chosen?.sku ?? '待选型',
-        brand: chosen?.brand ?? null,
+        productId: null,
+        productName: missingGangNote,
+        sku: '待选型',
+        brand: null,
         unitPriceYuan: null,
         subtotalYuan: null,
         pricePending: true,
-        imageUrl: sanitizeDemoAssetUrl(chosen?.imageUrl ?? null),
-        hasJdLink: Boolean(chosen?.hasJdLink),
-        hasTaobaoUrl: Boolean(chosen?.hasTaobaoUrl),
-        hasTaobaoTpwd: Boolean(chosen?.hasTaobaoTpwd),
+        imageUrl: null,
+        hasJdLink: false,
+        hasTaobaoUrl: false,
+        hasTaobaoTpwd: false,
         candidateCount: candidates.length,
       })
       continue
     }
-
-    const unitPriceYuan = Math.round(chosen.priceYuan)
+    const valid = chosen!
+    const unitPriceYuan = Math.round(valid.priceYuan)
     const subtotalYuan = unitPriceYuan * entry.quantity
     totalPriceYuan += subtotalYuan
     lines.push({
@@ -555,18 +621,18 @@ export function computeDemoProjectState(
       moduleKey: entry.moduleKey,
       roomSummary: Array.from(entry.rooms).slice(0, 4).join(' / '),
       quantity: entry.quantity,
-      unit: chosen.unit || '个',
-      productId: chosen.id,
-      productName: chosen.name,
-      sku: chosen.sku,
-      brand: chosen.brand ?? null,
+      unit: valid.unit || '个',
+      productId: valid.id,
+      productName: valid.name,
+      sku: valid.sku.trim(),
+      brand: valid.brand ?? null,
       unitPriceYuan,
       subtotalYuan,
       pricePending: false,
-      imageUrl: sanitizeDemoAssetUrl(chosen.imageUrl ?? null),
-      hasJdLink: Boolean(chosen.hasJdLink),
-      hasTaobaoUrl: Boolean(chosen.hasTaobaoUrl),
-      hasTaobaoTpwd: Boolean(chosen.hasTaobaoTpwd),
+      imageUrl: sanitizeDemoAssetUrl(valid.imageUrl ?? null),
+      hasJdLink: Boolean(valid.hasJdLink),
+      hasTaobaoUrl: Boolean(valid.hasTaobaoUrl),
+      hasTaobaoTpwd: Boolean(valid.hasTaobaoTpwd),
       candidateCount: candidates.length,
     })
   }

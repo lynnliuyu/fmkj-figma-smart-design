@@ -1,3 +1,6 @@
+import '../../demo-detail.css'
+
+import { loadPublicDemoCatalog } from '@/app/(frontend)/demo/_components/load-demo-catalog'
 import { PrintTable } from '@/app/(frontend)/print/_components/project-print-shell'
 import { PrintToolbar } from '@/components/print-toolbar'
 import {
@@ -14,20 +17,35 @@ import {
 import { allStyles } from '@/documents/registry'
 import type { DocStyle } from '@/documents/types'
 import {
-  buildDemoQuoteDocs,
+  buildDemoQuoteDocsFromState,
   DEMO_DOC_COMPANY,
   DEMO_PRINT_ECOSYSTEMS,
-  demoEcosystemId,
+  DEMO_PRINT_HOUSES,
+  type DemoQuoteDoc,
+  type DemoQuoteDocRow,
 } from '@/lib/demo-print-docs'
-import { sanitizeDemoReturnPath } from '@/lib/demo-project-overview'
+import {
+  buildDemoPrintHref,
+  computeDemoProjectState,
+  parseDemoEcosystem,
+  parseDemoEnabledCategories,
+  parseDemoHouseSlug,
+  sanitizeDemoReturnPath,
+  type DemoBackPath,
+} from '@/lib/demo-project-overview'
 import { yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 
-export const metadata = { title: '全屋智能报价单 · 示范', robots: { index: false, follow: false } }
+export const dynamic = 'force-dynamic'
+
+export const metadata = {
+  title: '全屋智能报价单 · 示例项目',
+  robots: { index: false, follow: false },
+}
 
 const layouts = [
   { value: 'system', label: '按系统' },
-  { value: 'room', label: '按房间' },
+  { value: 'room', label: '按楼层/房间' },
   { value: 'compact', label: '精简版' },
   { value: 'budget', label: '预算概览' },
 ] as const
@@ -35,20 +53,26 @@ const layouts = [
 const modes = [
   { value: 'owner', label: '业主透明价' },
   { value: 'integrator', label: '集成商留白' },
-]
+] as const
 
 type Search = Record<string, string | string[] | undefined>
-type Quote = ReturnType<typeof buildDemoQuoteDocs>
-const money = (value: number | null) => (value === null ? null : yuan(value))
 const currency = 'text-right whitespace-nowrap tabular-nums'
+
+function moneyCell(value: number | null, pending: boolean, mode: DemoQuoteDoc['mode']) {
+  if (mode === 'integrator') return null
+  if (pending || value === null) return '待选型'
+  return yuan(value)
+}
 
 function ItemsTable({
   style,
   rows,
+  mode,
   compact,
 }: {
   style: DocStyle
-  rows: Quote['items']
+  rows: DemoQuoteDocRow[]
+  mode: DemoQuoteDoc['mode']
   compact?: boolean
 }) {
   const table = docTable(style)
@@ -60,8 +84,8 @@ function ItemsTable({
         className="min-w-[590px] table-fixed text-[11px] print:min-w-0"
         headClassName="print:table-header-group"
         columns={[
-          ['产品 / 品牌 / 型号', 'w-[29%]'],
-          ['规格与安装位置'],
+          ['产品 / 品牌 / 型号', 'w-[30%]'],
+          ['选型与说明'],
           ['数量', 'w-[8%] text-right'],
           ['单位', 'w-[7%]'],
           ['单价', 'w-[13%] text-right'],
@@ -83,10 +107,10 @@ function ItemsTable({
             <td className={cn(cell, currency)}>{row.quantity}</td>
             <td className={cell}>{row.unit}</td>
             <td className={cn(cell, currency)} data-quote-money>
-              {money(row.unitPrice)}
+              {moneyCell(row.unitPrice, row.pricePending, mode)}
             </td>
             <td className={cn(cell, currency)} data-quote-money>
-              {money(row.subtotal)}
+              {moneyCell(row.subtotal, row.pricePending, mode)}
             </td>
           </tr>
         ))}
@@ -95,8 +119,10 @@ function ItemsTable({
   )
 }
 
-function Totals({ style, quote }: { style: DocStyle; quote: Quote }) {
+function Totals({ style, quote }: { style: DocStyle; quote: DemoQuoteDoc }) {
   const table = docTable(style)
+  const totalText =
+    quote.mode === 'integrator' ? null : quote.total !== null ? yuan(quote.total) : '待选型'
   return (
     <section className="space-y-2 break-inside-avoid" data-pdf-block>
       <DocSectionHeading style={style} title="报价汇总" />
@@ -112,68 +138,58 @@ function Totals({ style, quote }: { style: DocStyle; quote: Quote }) {
         <tbody>
           <tr className={table.row(0)}>
             <td colSpan={2} className={cn(table.td, 'py-1.5')}>
-              硬件设备小计
+              已定价在售硬件小计
+              {quote.pendingLineCount > 0 ? `（另有 ${quote.pendingLineCount} 类设备待选型）` : ''}
             </td>
             <td className={cn(table.td, currency)} data-quote-money>
-              {money(quote.hardware)}
+              {totalText}
             </td>
           </tr>
-          {quote.services.map((fee, index) => (
-            <tr key={fee.title} className={table.row(index + 1)}>
-              <td className={cn(table.td, 'w-[27%] py-1.5 font-medium')}>{fee.title}</td>
-              <td className={cn(table.td, 'py-1.5')}>
-                {fee.unitLabel} · {fee.detail}
-              </td>
-              <td className={cn(table.td, currency)} data-quote-money>
-                {money(fee.amount)}
-              </td>
-            </tr>
-          ))}
-          <tr className={table.row(0)}>
-            <td colSpan={2} className={cn(table.td, 'py-1.5')}>
-              深化设计与安装调试费小计
+          <tr className={table.row(1)}>
+            <td colSpan={2} className={cn(table.td, 'py-1.5 text-doc-muted')}>
+              深化设计、安装与调试服务
             </td>
-            <td className={cn(table.td, currency)} data-quote-money>
-              {money(quote.service)}
-            </td>
+            <td className={cn(table.td, currency, 'text-doc-muted')}>按现场复尺核定</td>
           </tr>
-          <tr className="border-y border-doc-rule bg-doc-soft font-semibold">
+          <tr className={cn(table.head, 'font-semibold')}>
             <td colSpan={2} className={cn(table.td, 'py-2')}>
-              报价总计
+              已定价设备参考合计
+              {quote.upperTotal ? `（大写：${quote.upperTotal}）` : ''}
             </td>
-            <td className={cn(table.td, 'text-doc-accent', currency)} data-quote-money>
-              {money(quote.total)}
+            <td className={cn(table.td, currency)} data-quote-money>
+              {totalText}
             </td>
           </tr>
         </tbody>
       </table>
-      <dl className="flex gap-3 px-2 py-1 font-medium">
-        <dt>人民币大写</dt>
-        <dd className="min-w-32 flex-1 border-b border-doc-rule" data-quote-money>
-          {quote.upperTotal}
-        </dd>
-      </dl>
-      <p className="text-[10px] text-doc-muted">开票与税费以双方最终签订的合同为准。</p>
     </section>
   )
 }
 
-function Budget({ style, quote }: { style: DocStyle; quote: Quote }) {
+function Budget({ style, quote }: { style: DocStyle; quote: DemoQuoteDoc }) {
   const table = docTable(style)
   return (
     <section className="space-y-2 break-inside-avoid" data-pdf-block>
-      <DocSectionHeading style={style} title="各系统预算分布" note="设备硬件" />
+      <DocSectionHeading style={style} title="分系统预算概览" />
       <PrintTable
         table={table}
-        className="text-[11.5px]"
-        columns={[['系统'], ['选型项数', 'text-right'], ['小计', 'w-[24%] text-right']]}
+        className="text-[11px]"
+        columns={[
+          ['系统名称'],
+          ['设备品类数', 'w-[16%] text-right'],
+          ['已定价小计', 'w-[24%] text-right'],
+        ]}
       >
         {quote.systems.map((system, index) => (
           <tr key={system.name} className={table.row(index)}>
             <td className={cn(table.td, 'py-1.5')}>{system.name}</td>
             <td className={cn(table.td, currency)}>{system.rows.length}</td>
             <td className={cn(table.td, currency)} data-quote-money>
-              {money(system.subtotal)}
+              {quote.mode === 'integrator'
+                ? null
+                : system.subtotal !== null
+                  ? yuan(system.subtotal)
+                  : '待选型'}
             </td>
           </tr>
         ))}
@@ -188,37 +204,80 @@ export default async function DemoPrintQuotePage({
   searchParams: Promise<Search>
 }) {
   const params = await searchParams
-  const ecosystemId = demoEcosystemId(params.eco)
-  const ecosystem = DEMO_PRINT_ECOSYSTEMS.find(({ id }) => id === ecosystemId)!
+  const house = parseDemoHouseSlug(params.house ?? (params.from === '/demo/180' ? '180' : '110'))
+  const eco = parseDemoEcosystem(params.eco)
   const mode = params.mode === 'integrator' ? 'integrator' : 'owner'
   const layout = layouts.find(({ value }) => value === params.layout) ?? layouts[0]
   const styles = allStyles()
   const style = styles.find(({ id }) => id === params.style) ?? styles[0]
-  const back = sanitizeDemoReturnPath(params.from)
-  const quote = buildDemoQuoteDocs(ecosystemId, mode)
-  const table = docTable(style)
-  const active = { eco: ecosystem.value, mode, layout: layout.value, style: style.id }
-  const href = (patch: Partial<Record<keyof typeof active, string>>) =>
-    `/demo/print/quote?${new URLSearchParams({ ...active, ...patch })}`
+  const back = sanitizeDemoReturnPath(params.from ?? `/demo/${house}`)
+
+  const catalog = await loadPublicDemoCatalog()
+  const initialState = computeDemoProjectState(house, catalog, eco)
+  const enabledCats = parseDemoEnabledCategories(params.cats, initialState.presentCategories)
+  const state = enabledCats
+    ? computeDemoProjectState(house, catalog, eco, enabledCats)
+    : initialState
+  const quote = buildDemoQuoteDocsFromState(state, mode)
+
+  const makeHref = (patch: {
+    house?: typeof house
+    eco?: typeof eco
+    mode?: typeof mode
+    layout?: (typeof layouts)[number]['value']
+    style?: string
+  }) => {
+    const nextHouse = patch.house ?? house
+    const base = buildDemoPrintHref('quote', {
+      house: nextHouse,
+      eco: patch.eco ?? eco,
+      mode: patch.mode ?? mode,
+      from: (nextHouse === '180' ? '/demo/180' : '/demo/110') as DemoBackPath,
+      enabledCategories: nextHouse === house ? state.enabledCategories : undefined,
+      presentCategories: nextHouse === house ? state.presentCategories : undefined,
+    })
+    const url = new URL(base, 'http://localhost')
+    url.searchParams.set('layout', patch.layout ?? layout.value)
+    url.searchParams.set('style', patch.style ?? style.id)
+    return `${url.pathname}${url.search}`
+  }
+
   const groups = [
     {
+      label: '户型',
+      value: house,
+      options: DEMO_PRINT_HOUSES.map(({ value, label }) => ({
+        value,
+        label,
+        href: makeHref({ house: value }),
+      })),
+    },
+    {
       label: '生态',
-      value: active.eco,
+      value: eco,
       options: DEMO_PRINT_ECOSYSTEMS.map(({ value, label }) => ({
         value,
         label,
-        href: href({ eco: value }),
+        href: makeHref({ eco: value }),
       })),
     },
     {
       label: '报价版本',
       value: mode,
-      options: modes.map(({ value, label }) => ({ value, label, href: href({ mode: value }) })),
+      options: modes.map(({ value, label }) => ({
+        value,
+        label,
+        href: makeHref({ mode: value }),
+      })),
     },
     {
       label: '版式',
       value: layout.value,
-      options: layouts.map(({ value, label }) => ({ value, label, href: href({ layout: value }) })),
+      options: layouts.map(({ value, label }) => ({
+        value,
+        label,
+        href: makeHref({ layout: value }),
+      })),
     },
     {
       label: '风格',
@@ -226,14 +285,13 @@ export default async function DemoPrintQuotePage({
       options: styles.map(({ id, name }) => ({
         value: id,
         label: name,
-        href: href({ style: id }),
+        href: makeHref({ style: id }),
       })),
     },
   ]
-  const detailGroups = layout.value === 'system' ? quote.systems : quote.rooms
 
   return (
-    <main className="min-h-screen bg-muted/40 pb-8 print:min-h-0 print:bg-white print:pb-0">
+    <main className="demo-print-quote-page min-h-screen bg-muted/40 pb-8 print:min-h-0 print:bg-white print:pb-0">
       <style>{'@media print { @page { size: A4 portrait; margin: 14mm; } }'}</style>
       <PrintToolbar
         back={back}
@@ -257,102 +315,74 @@ export default async function DemoPrintQuotePage({
                 ['报价单号', quote.number],
                 ['编制日期', quote.date],
                 ['项目面积', `${quote.project.areaSqm} m²`],
-                ['户型尺寸', quote.project.dimensions],
-                ['报价版本', modes.find(({ value }) => value === mode)?.label],
-                ['文件属性', '示范样张 · 签约以双方确认的报价为准'],
+                ['户型结构', `${quote.project.dimensions} · ${quote.floorCount} 层`],
+                ['当前点位', `${quote.totalPoints} 点 · ${quote.roomCount} 区`],
+                ['数据口径', '实时在售产品库公开零售价（缺 SKU 标待选型）'],
               ]}
             />
           </div>
-
-          <section className="space-y-2 break-inside-avoid" data-pdf-block>
-            <DocSectionHeading
-              style={style}
-              title="十区概况"
-              note={`${quote.rooms.length} 间功能区`}
-            />
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-[10.5px] sm:grid-cols-5 print:grid-cols-5">
-              {quote.rooms.map((room) => (
-                <div key={room.name} className="border-b border-doc-rule pb-1">
-                  <dt className="font-medium">{room.name}</dt>
-                  <dd className="text-doc-muted">
-                    {room.areaSqm} m² · {room.sceneLabel}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </section>
 
           {layout.value === 'budget' ? (
             <>
               <Totals style={style} quote={quote} />
               <Budget style={style} quote={quote} />
             </>
+          ) : layout.value === 'compact' ? (
+            <>
+              <section className="space-y-2">
+                <DocSectionHeading style={style} title="设备明细" className="break-after-avoid" />
+                <ItemsTable style={style} rows={quote.items} mode={mode} compact />
+              </section>
+              <Totals style={style} quote={quote} />
+            </>
+          ) : layout.value === 'room' ? (
+            <>
+              {quote.floors.map((floor) => (
+                <section key={floor.id} className="space-y-3">
+                  <DocSectionHeading
+                    style={style}
+                    className="break-after-avoid"
+                    title={`${floor.floorTag} · ${floor.name}`}
+                    note={`${floor.visiblePoints} / ${floor.totalPoints} 点`}
+                  />
+                  {floor.rooms.map((room) => (
+                    <div key={`${floor.id}-${room.name}`} className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-medium">
+                        <span>{room.name}</span>
+                        <span className="text-doc-muted">
+                          {room.pointCount} 点
+                          {mode === 'owner' && room.subtotal !== null
+                            ? ` · ${yuan(room.subtotal)}`
+                            : ''}
+                        </span>
+                      </div>
+                      <ItemsTable style={style} rows={room.rows} mode={mode} compact />
+                    </div>
+                  ))}
+                </section>
+              ))}
+              <Totals style={style} quote={quote} />
+            </>
           ) : (
             <>
-              {layout.value === 'compact' ? (
-                <section className="space-y-2">
-                  <DocSectionHeading style={style} title="设备明细" className="break-after-avoid" />
-                  <ItemsTable style={style} rows={quote.items} compact />
+              {quote.systems.map((system) => (
+                <section key={system.name} className="space-y-1.5">
+                  <DocSectionHeading
+                    style={style}
+                    className="break-after-avoid"
+                    title={system.name}
+                    note={`${system.rows.length} 项${
+                      mode === 'owner' && system.subtotal !== null
+                        ? ` · ${yuan(system.subtotal)}`
+                        : ''
+                    }`}
+                  />
+                  <ItemsTable style={style} rows={system.rows} mode={mode} />
                 </section>
-              ) : (
-                detailGroups.map((group) => (
-                  <section key={group.name} className="space-y-1.5">
-                    <DocSectionHeading
-                      style={style}
-                      className="break-after-avoid"
-                      title={group.name}
-                      note={`${group.rows.length} 项${group.subtotal === null ? '' : ` · ${money(group.subtotal)}`}`}
-                    />
-                    <ItemsTable style={style} rows={group.rows} />
-                  </section>
-                ))
-              )}
+              ))}
               <Totals style={style} quote={quote} />
             </>
           )}
-
-          <section className="space-y-2 break-inside-avoid" data-pdf-block>
-            <DocSectionHeading style={style} title="可联动既有家电" note="不计入总价" />
-            <ul className="grid gap-1 text-[11px]">
-              {quote.appliances.map(({ name, roomName, linkageNote }) => (
-                <li key={name}>
-                  <strong>
-                    {roomName} · {name}
-                  </strong>{' '}
-                  · {linkageNote}
-                </li>
-              ))}
-            </ul>
-            <p className="text-[10px] text-doc-muted">接入前核验现有家电的型号及协议兼容性。</p>
-          </section>
-
-          <section className="space-y-2 break-inside-avoid" data-pdf-block>
-            <DocSectionHeading style={style} title="付款节点与质保" />
-            <PrintTable
-              table={table}
-              className="text-[11px]"
-              columns={[['付款节点'], ['触发条件与交付'], ['应付金额', 'w-[19%] text-right']]}
-            >
-              {quote.payments.map((payment, index) => (
-                <tr key={payment.phase} className={table.row(index)}>
-                  <td className={cn(table.td, 'py-1.5 font-medium')}>
-                    {payment.phase} · {payment.ratio}
-                  </td>
-                  <td className={cn(table.td, 'py-1.5')}>
-                    {payment.trigger}
-                    <br />
-                    {payment.deliverable}
-                  </td>
-                  <td className={cn(table.td, currency)} data-quote-money>
-                    {money(payment.amount)}
-                  </td>
-                </tr>
-              ))}
-            </PrintTable>
-            <p className="text-[11px]">
-              验收合格之日起提供{quote.warranty}，设备适用的保修范围按最终合同约定。
-            </p>
-          </section>
 
           <section className="space-y-4 break-inside-avoid" data-pdf-block>
             <DocSectionHeading style={style} title="双方确认" />
@@ -360,7 +390,7 @@ export default async function DemoPrintQuotePage({
               parties={[{ label: '甲方（业主签字）' }, { label: '乙方（服务商签字 / 盖章）' }]}
               className="border border-doc-rule p-4"
             />
-            <DocFooter left="繁梦空间 · 示范报价单" right={quote.number} />
+            <DocFooter left={`繁梦空间 · ${quote.project.name}`} right={quote.number} />
           </section>
         </DocArticle>
       </DocRoot>
