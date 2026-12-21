@@ -1,39 +1,29 @@
 'use client'
 
 import { Heading } from '@astryxdesign/core/Heading'
-import { HStack, VStack } from '@astryxdesign/core/Stack'
-import { Text } from '@astryxdesign/core/Text'
+import { HStack } from '@astryxdesign/core/Stack'
 import {
-  ArrowDownToLine,
-  ArrowUpRight,
+  ArrowRight,
   Box,
   ChevronDown,
   Cloud,
   CloudRain,
   CloudSnow,
   Footprints,
-  MessageCircle,
   Pause,
   Play,
   Smartphone,
   Sun,
   VolumeX,
-  X,
 } from 'lucide-react'
-import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import { APP_NAME } from '@/lib/brand'
-import {
-  DESKTOP_DOWNLOADS_PATH,
-  pickDesktopAsset,
-  type DesktopReleaseManifest,
-} from '@/lib/desktop-release-shared'
 
 import { TIMES, formatSolarHour, resolveSolarPeriod, type SolarTimePreset } from './solar-time'
 import { SolarTimePopover, STANDARD_SCENE_OPTIONS } from './solar-time-popover'
-import { HOME_DEMOS, VILLA_PLAN_ID, type HomeDemoId } from './villa-stage-data'
+import { HOME_DEMOS, type HomeDemoId } from './villa-stage-data'
 
 export { TIMES }
 export const SCENES = STANDARD_SCENE_OPTIONS
@@ -315,186 +305,25 @@ export function AmbientAudioButton({
   )
 }
 
-function DesktopSecondaryLink({ releases }: { releases: DesktopReleaseManifest }) {
-  const platforms = [
-    { asset: pickDesktopAsset(releases.windows, 'x64'), target: 'windows', name: 'Windows' },
-    {
-      asset: pickDesktopAsset(releases.mac, 'arm64', true),
-      target: 'mac-arm64',
-      name: 'Mac · Apple',
-    },
-    { asset: pickDesktopAsset(releases.mac, 'x64', true), target: 'mac-x64', name: 'Mac · Intel' },
-  ].filter(({ asset }) => asset)
-  return (
-    <section id="desktop" aria-label="桌面客户端" className="gallery-download-group">
-      <Link
-        href="/download"
-        className="gallery-link opacity-75 hover:opacity-100"
-        title="专业版客户端下载（可选）"
-      >
-        <ArrowDownToLine aria-hidden className="size-3.5" strokeWidth={1.5} />
-        <span className="sr-only sm:not-sr-only">专业版</span>
-      </Link>
-      {platforms.length > 0 && (
-        <>
-          <button
-            type="button"
-            aria-label="选择安装包"
-            title="选择安装包"
-            className="gallery-link gallery-download-caret opacity-75 hover:opacity-100"
-            onClick={() => {
-              const el = document.getElementById('gallery-installers') as
-                | (HTMLElement & { togglePopover?: () => void })
-                | null
-              el?.togglePopover?.()
-            }}
-          >
-            <ChevronDown aria-hidden className="size-3" strokeWidth={1.5} />
-          </button>
-          <nav
-            id="gallery-installers"
-            className="gallery-menu"
-            popover="auto"
-            aria-label="选择安装包"
-          >
-            {platforms.map(({ target, name }) => (
-              <a key={target} href={`${DESKTOP_DOWNLOADS_PATH}/latest/${target}`}>
-                <ArrowDownToLine aria-hidden size={16} strokeWidth={1.5} />
-                {name}
-              </a>
-            ))}
-          </nav>
-        </>
-      )}
-    </section>
-  )
-}
-
-export const WECHAT_CONTACT_QR_URL = '/brand/wechat-contact-qr.jpg'
-export const WECHAT_CONTACT_TITLE = '微信咨询 · 智能玩家-L宇'
-export const WECHAT_CONTACT_SUBTITLE = '扫码加微信 · 方案演示 / 定制合作 / 客户端体验'
-
 /**
- * 顶栏右侧无框「微信」入口与轻弹窗（#600）：
- * 默认态与「报价 / 方案」「下载桌面端」共用 `.gallery-link`（零底框、零边框、昼夜光晕自适应），
- * 点击展开磨砂轻卡片，支持点外部 / 点 3D iframe / 按 Esc 关闭，且与报价抽屉、时间浮层、智控互斥。
- */
-export function WechatContactPopover({
-  open,
-  onOpenChange,
-}: {
-  open: boolean
-  onOpenChange: (next: boolean) => void
-}) {
-  const trigger = useRef<HTMLButtonElement>(null)
-  const panel = useRef<HTMLElement>(null)
-  const popoverId = useId()
-
-  useOutsideDismiss(open, onOpenChange, trigger, panel)
-
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onOpenChange(false)
-        trigger.current?.focus()
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [open, onOpenChange])
-
-  function close() {
-    onOpenChange(false)
-    trigger.current?.focus()
-  }
-
-  return (
-    <section className="gallery-wechat-picker" data-picker="wechat">
-      <button
-        ref={trigger}
-        type="button"
-        className="gallery-link gallery-wechat-trigger"
-        data-action="wechat-contact-toggle"
-        aria-expanded={open}
-        aria-controls={open ? popoverId : undefined}
-        aria-label="微信咨询"
-        title={WECHAT_CONTACT_TITLE}
-        onClick={() => onOpenChange(!open)}
-      >
-        <MessageCircle aria-hidden className="size-3.5" strokeWidth={1.5} />
-        微信
-      </button>
-
-      {open && (
-        <section
-          ref={panel}
-          id={popoverId}
-          role="dialog"
-          aria-label={WECHAT_CONTACT_TITLE}
-          data-slot="wechat-contact-popover"
-          className="gallery-menu gallery-wechat-popover"
-        >
-          <header className="gallery-wechat-head">
-            <VStack gap={0.5} className="min-w-0 flex-1">
-              <Text type="label" weight="semibold" color="primary">
-                {WECHAT_CONTACT_TITLE}
-              </Text>
-              <Text type="supporting" color="secondary">
-                {WECHAT_CONTACT_SUBTITLE}
-              </Text>
-            </VStack>
-            <button
-              type="button"
-              className="gallery-wechat-close"
-              aria-label="关闭微信二维码"
-              onClick={close}
-            >
-              <X aria-hidden className="size-3.5" strokeWidth={1.75} />
-            </button>
-          </header>
-          <figure className="gallery-wechat-qr-frame">
-            <Image
-              src={WECHAT_CONTACT_QR_URL}
-              alt={WECHAT_CONTACT_TITLE}
-              width={888}
-              height={1131}
-              priority
-              unoptimized
-              className="gallery-wechat-qr-img"
-            />
-          </figure>
-        </section>
-      )}
-    </section>
-  )
-}
-
-/**
- * 方案 B · 顶栏一线无框直显（#579 / #655 / #663 / #801）：左段品牌 + 户型，
- * 中段居中时间 / 天气 / 演示 / 漫游 / 智控 / 音乐，右段报价 / 方案直进示例项目详情页、微信轻弹窗、开始创作与专业版。
- * 全部为浮于画布之上的纯文字 + 细线图标，零边框、零底板、零实心按钮。
+ * 纯净 3D 沉浸展示页顶栏（#809）：左段品牌 + 户型，
+ * 中段居中时间 / 天气 / 演示 / 漫游 / 智控 / 音乐，
+ * 右段仅保留唯一 1 个克制高对比胶囊行动按钮：
+ * - 网页端：「开启我的旅程」→ `/home`
+ * - Electron 桌面端：「进入工作台」→ `/projects`
  */
 export function GalleryHeader({
   demo,
   onDemo,
-  wechatOpen = false,
-  onWechatOpenChange,
   desktopAllowed,
-  desktopReleases,
   children,
 }: {
   demo: HomeDemoId
   onDemo: (demo: HomeDemoId) => void
-  wechatOpen?: boolean
-  onWechatOpenChange?: (next: boolean) => void
   desktopAllowed: boolean
-  desktopReleases: DesktopReleaseManifest
   /** 顶栏中段：时间 / 天气 / 演示 / 漫游 / 智控 / 音乐 */
   children?: ReactNode
 }) {
-  const proposalHref = demo === VILLA_PLAN_ID ? '/demo/180' : '/demo/110'
   return (
     <header className="gallery-header" data-slot="gallery-topbar">
       <section className="gallery-topbar-start">
@@ -524,33 +353,16 @@ export function GalleryHeader({
       {children}
 
       <HStack vAlign="center" gap={0} className="gallery-header-actions">
-        <Link
-          href="/guide?from=/"
-          className="gallery-link"
-          title="我应该如何制作我的智能家居方案"
-          aria-label="我应该如何制作我的智能家居方案"
-        >
-          方案手册
-        </Link>
-        <Link href={proposalHref} className="gallery-link" data-action="open-demo-project">
-          报价 / 方案
-          <ArrowUpRight aria-hidden className="size-3.5" strokeWidth={1.5} />
-        </Link>
-        {onWechatOpenChange && (
-          <WechatContactPopover open={wechatOpen} onOpenChange={onWechatOpenChange} />
-        )}
         {desktopAllowed ? (
-          <Link href="/projects" className="gallery-link" data-tone="accent">
+          <Link href="/projects" className="gallery-cta-pill" data-action="enter-workbench">
             进入工作台
+            <ArrowRight aria-hidden className="size-3.5" strokeWidth={1.75} />
           </Link>
         ) : (
-          <>
-            <Link href="/express" className="gallery-link" data-tone="accent">
-              开始创作
-              <ArrowUpRight aria-hidden className="size-3.5" strokeWidth={1.5} />
-            </Link>
-            <DesktopSecondaryLink releases={desktopReleases} />
-          </>
+          <Link href="/home" className="gallery-cta-pill" data-action="enter-home">
+            开启我的旅程
+            <ArrowRight aria-hidden className="size-3.5" strokeWidth={1.75} />
+          </Link>
         )}
       </HStack>
     </header>

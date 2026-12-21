@@ -105,7 +105,24 @@ export function buildDemoPrintHref(
 export function sanitizeDemoReturnPath(raw: unknown): { href: string; label: string } {
   if (raw === '/demo/110') return { href: '/demo/110', label: '返回 110㎡ 示例项目' }
   if (raw === '/demo/180') return { href: '/demo/180', label: '返回 180㎡ 示例项目' }
+  if (raw === '/home') return { href: '/home', label: '返回首页' }
+  if (raw === '/') return { href: '/', label: '返回 3D 演示' }
   return { href: '/', label: '返回首页' }
+}
+
+/** 解析示例项目详情页（/demo/110、/demo/180）的精确来源返回链接，支持 `/home` 与 `/`。 */
+export function resolveDemoOverviewBack(
+  slug: DemoHouseSlug,
+  rawFrom: unknown,
+): { href: string; label: string } {
+  if (rawFrom === '/home') return { href: '/home', label: '返回首页' }
+  if (rawFrom === '/') {
+    return slug === '180'
+      ? { href: `/?demo=${VILLA_PLAN_ID}`, label: '返回 180㎡ 独栋 3D' }
+      : { href: '/', label: '返回 3D 演示' }
+  }
+  const spec = DEMO_PROJECT_SPECS[slug]
+  return { href: spec.backHref, label: spec.backLabel }
 }
 
 /** 严格判定真实在售商品（Issue #805）：允许真实 `id + name + priceYuan > 0` 正价商品正常匹配，仅排除占位假名/待选型或非正价商品。 */

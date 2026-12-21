@@ -88,7 +88,7 @@ const SOLAR_THROTTLE_MS = 48
 export interface CasaSerraHomeProps {
   initialDemo?: HomeDemoId
   desktopAllowed: boolean
-  desktopReleases: DesktopReleaseManifest
+  desktopReleases?: DesktopReleaseManifest
 }
 
 function demoLabelFor(demo: HomeDemoId): string {
@@ -98,7 +98,6 @@ function demoLabelFor(demo: HomeDemoId): string {
 export function CasaSerraHome({
   initialDemo = REFERENCE_RESIDENCE_PLAN_ID,
   desktopAllowed,
-  desktopReleases,
 }: CasaSerraHomeProps) {
   const engine = useRef<Twin3dIframeHandle>(null)
   const gallery = useRef<HTMLElement>(null)
@@ -116,7 +115,6 @@ export function CasaSerraHome({
   const [scene, setScene] = useState(SCENES[0])
   const [playing, setPlaying] = useState(false)
   const [firstPersonTourActive, setFirstPersonTourActive] = useState(false)
-  const [wechatOpen, setWechatOpen] = useState(false)
   const [activeRailPanel, setActiveRailPanel] = useState<'smart' | 'time' | null>(null)
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d')
   const [triggerLogs, setTriggerLogs] = useState<TriggerLogEntry[]>([])
@@ -189,7 +187,6 @@ export function CasaSerraHome({
   const toggleSmartPanel = useCallback(() => {
     yieldToUser()
     stopFirstPersonTour()
-    setWechatOpen(false)
     setActiveRailPanel((prev) => {
       const nextOpen = prev !== 'smart'
       engine.current?.setSmartPanelOpen(nextOpen)
@@ -204,7 +201,6 @@ export function CasaSerraHome({
     }
     yieldToUser()
     closeAllRailPanels()
-    setWechatOpen(false)
     setFirstPersonTourActive(true)
     engine.current?.controlFirstPersonTour('start')
     pushLog({
@@ -214,18 +210,6 @@ export function CasaSerraHome({
       tone: 'scene',
     })
   }, [firstPersonTourActive, stopFirstPersonTour, yieldToUser, closeAllRailPanels, pushLog, demo])
-
-  const handleWechatOpenChange = useCallback(
-    (next: boolean) => {
-      if (next) {
-        yieldToUser()
-        stopFirstPersonTour()
-        closeAllRailPanels()
-      }
-      setWechatOpen(next)
-    },
-    [closeAllRailPanels, yieldToUser, stopFirstPersonTour],
-  )
 
   useEffect(() => {
     if (!smartPanelOpen) return
@@ -449,7 +433,6 @@ export function CasaSerraHome({
     stopPlayback()
     stopFirstPersonTour()
     closeAllRailPanels()
-    setWechatOpen(false)
     setViewMode('2d')
     setLoadingProgress(null)
     setDemo(next)
@@ -533,7 +516,6 @@ export function CasaSerraHome({
   )
 
   const handleSmartPanelStateChange = useCallback((open: boolean) => {
-    if (open) setWechatOpen(false)
     setActiveRailPanel((prev) => (open ? 'smart' : prev === 'smart' ? null : prev))
   }, [])
 
@@ -564,7 +546,6 @@ export function CasaSerraHome({
         data-first-person-tour={firstPersonTourActive}
         data-intro-phase={introPhase}
         data-curtain-state={curtainState}
-        data-wechat-open={wechatOpen}
         data-time-open={activeRailPanel === 'time'}
         data-smart-panel-open={smartPanelOpen}
         data-view-mode={viewMode}
@@ -645,14 +626,7 @@ export function CasaSerraHome({
             )}
           </section>
         )}
-        <GalleryHeader
-          demo={demo}
-          onDemo={selectDemo}
-          wechatOpen={wechatOpen}
-          onWechatOpenChange={handleWechatOpenChange}
-          desktopAllowed={desktopAllowed}
-          desktopReleases={desktopReleases}
-        >
+        <GalleryHeader demo={demo} onDemo={selectDemo} desktopAllowed={desktopAllowed}>
           <section className="gallery-controls" aria-label="时间、天气、演示、漫游、智控与氛围音乐">
             {!failed && (
               <fieldset
@@ -667,7 +641,6 @@ export function CasaSerraHome({
                     if (next) {
                       yieldToUser()
                       stopFirstPersonTour()
-                      setWechatOpen(false)
                       if (smartPanelOpen) engine.current?.setSmartPanelOpen(false)
                       setActiveRailPanel('time')
                     } else {
@@ -687,7 +660,6 @@ export function CasaSerraHome({
                       interruptIntro()
                       stopFirstPersonTour()
                       closeAllRailPanels()
-                      setWechatOpen(false)
                       setPlaying(true)
                     }
                   }}

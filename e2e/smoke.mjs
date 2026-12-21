@@ -102,7 +102,8 @@ const WEB_BLOCKED = [
 
 // 公开页，普通浏览器不必登录即可完整访问
 const PUBLIC = [
-  { name: '首页', path: '/', expect: ['繁梦空间'], minText: 80 },
+  { name: '3D演示首页', path: '/', expect: ['繁梦空间', '开启我的旅程'], minText: 40 },
+  { name: '功能主首页', path: '/home', expect: ['繁梦空间', '真实样板项目'], minText: 120 },
   { name: '产品目录', path: '/catalog' },
   { name: '下载页', path: '/download' },
   ...(PID ? [{ name: '业主分享页', path: '/share/demo', minText: 120 }] : []),
@@ -429,7 +430,7 @@ async function main() {
   // （本地开发没有 desktop-releases 目录，永远走这一支），绝不能指向已停用的网页版工作台或死链。
   // 注意 /latest/<target> 在没有包时会 302 回 /download，跟着跳也返回 200 ——
   // 所以只能看它最终落在哪，不能只看状态码。
-  if (!only.length || only.some((o) => '首页'.includes(o) || o === '/')) {
+  if (!only.length || only.some((o) => '首页'.includes(o) || o === '/' || o === '/home')) {
     const problems = []
     const manifestRes = await ctx.request
       .get(`${BASE}/downloads/desktop/manifest`, { timeout: 15000 })
@@ -437,11 +438,36 @@ async function main() {
     const manifest = manifestRes?.ok() ? await manifestRes.json().catch(() => null) : null
     const released = Boolean(manifest?.windows || manifest?.mac)
 
+    // 先校验纯净 3D 演示页（/）：右上仅保留唯一「开启我的旅程」→ /home
     await page.goto(`${BASE}/`, { waitUntil: 'load', timeout: 25000 }).catch(() => {})
-    await sleep(3000)
+    await sleep(2500)
+    const showcaseInfo = await page
+      .evaluate(() => {
+        const rightLinks = [...document.querySelectorAll('header .gallery-header-actions a')].map(
+          (a) => ({
+            text: (a.textContent || '').trim(),
+            href: a.getAttribute('href') || '',
+          }),
+        )
+        return { rightLinks }
+      })
+      .catch(() => ({ rightLinks: [] }))
+    if (
+      showcaseInfo.rightLinks.length !== 1 ||
+      showcaseInfo.rightLinks[0]?.href !== '/home' ||
+      !showcaseInfo.rightLinks[0]?.text.includes('开启我的旅程')
+    ) {
+      problems.push(
+        `/ 右上角应仅保留唯一「开启我的旅程」(/home)，实际：${JSON.stringify(showcaseInfo.rightLinks)}`,
+      )
+    }
+
+    // 再校验极简白底功能主首页（/home）：包含 /express 主 CTA 与 #desktop 专业版入口
+    await page.goto(`${BASE}/home`, { waitUntil: 'load', timeout: 25000 }).catch(() => {})
+    await sleep(1500)
     const info = await page
       .evaluate(() => {
-        const expressCta = document.querySelector('header a[href="/express"]')
+        const expressCta = document.querySelector('a[href="/express"]')
         const heroDownload = document.querySelector('a[href="/download"]')
         const section = document.querySelector('#desktop')
         if (!section) return { found: false }
@@ -453,9 +479,6 @@ async function main() {
           found: true,
           hasExpressCta: Boolean(expressCta),
           hasDownloadCta: Boolean(heroDownload),
-          hasHeroWorkbenchCta: [...document.querySelectorAll('section a[href="/projects"]')].some(
-            (a) => (a.textContent || '').includes('进入工作台'),
-          ),
           text: section.innerText || '',
           links,
         }
@@ -463,21 +486,13 @@ async function main() {
       .catch(() => ({ found: false }))
 
     if (!info.found) {
-      problems.push('首页没有次级桌面客户端分区（#desktop）')
+      problems.push('/home 没有次级桌面客户端卡片（#desktop）')
     } else {
-      if (!info.hasExpressCta) problems.push('普通浏览器访问首页缺少主 CTA 指向 /express')
-      if (!info.hasDownloadCta) problems.push('普通浏览器访问首页缺少次级指向 /download 的下载入口')
-      if (info.hasHeroWorkbenchCta)
-        problems.push('普通浏览器访问首页仍出现指向 /projects 的「进入工作台」')
-      if (released) {
-        const download = info.links.find((l) => l.href.includes('/downloads/desktop/'))
-        if (!download) problems.push('已发布安装包，但首页次级桌面入口没指向 /downloads/desktop')
-        if (/即将上线/.test(info.text)) problems.push('首页客户端分区显示「即将上线」')
-      } else {
-        if (!info.links.some((l) => l.href === '/download'))
-          problems.push('没有安装包时首页次级桌面入口未指向 /download')
-        if (info.links.some((l) => l.href.includes('/downloads/desktop/')))
-          problems.push('没有安装包却给出了安装包直链')
+      if (!info.hasExpressCta) problems.push('普通浏览器访问 /home 缺少主 CTA 指向 /express')
+      if (!info.hasDownloadCta)
+        problems.push('普通浏览器访问 /home 缺少指向 /download 的专业版入口')
+      if (!info.links.some((l) => l.href === '/download')) {
+        problems.push('/home #desktop 未指向 /download')
       }
     }
 
@@ -522,10 +537,12 @@ async function main() {
       for (const p of problems) fail('首页客户端入口', '断言', p)
     } else if (released) {
       console.log(
-        '  ✅ 首页客户端入口   主 CTA 导向 /express，次级 #desktop 三个平台安装包都可下载',
+        '  ✅ 首页客户端入口   / 唯一「开启我的旅程」→ /home，/home 指向 /express 与可下载安装包',
       )
     } else {
-      console.log('  ✅ 首页客户端入口   主 CTA 导向 /express，次级 #desktop 导向 /download')
+      console.log(
+        '  ✅ 首页客户端入口   / 唯一「开启我的旅程」→ /home，/home 导向 /express 与 /download',
+      )
     }
     results.push({ name: '首页客户端入口', path: '/', problems })
   }

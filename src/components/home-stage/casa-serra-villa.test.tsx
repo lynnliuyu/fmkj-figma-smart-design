@@ -17,7 +17,7 @@ const HOME_PROPS = {
 const NO_PRICES = /29,?535|50,?203|参考预算|¥/
 const TIME_BTN = 'header [data-picker="time"] .gallery-select'
 const SMART_BTN = 'header [data-action="smart-control-toggle"]'
-const DEMO_PROJECT_LINK = 'header [data-action="open-demo-project"]'
+const ENTER_HOME_LINK = 'header [data-action="enter-home"]'
 const PLAY_BTN = '[aria-label="自动播放"]'
 
 const send = (frame: HTMLIFrameElement, data: object | string) =>
@@ -137,7 +137,7 @@ describe('homepage villa example', () => {
     expectMain('timeOpen=false')
   })
 
-  it('居中顶栏「智控」与时间/微信互斥，Esc / 2D 与跨帧全同步且无右上悬空 rail (#655 / #801)', () => {
+  it('居中顶栏「智控」与时间互斥，Esc / 2D 与跨帧全同步且无右上悬空 rail 或微信堆积 (#655 / #809)', () => {
     const { frame, postMessage } = settledVilla()
     const smartBtn = () => dom.q<HTMLButtonElement>(SMART_BTN)!
     const expectSmart = (open: boolean, sent?: boolean[]) => {
@@ -146,7 +146,9 @@ describe('homepage villa example', () => {
         expect(sentOf(postMessage, 'eevee:set_smart_panel_open').map((m) => m.open)).toEqual(sent)
     }
 
-    dom.expectAbsent('[data-slot="gallery-rail"]|.gallery-rail')
+    dom.expectAbsent(
+      '[data-slot="gallery-rail"]|.gallery-rail|[data-action="wechat-contact-toggle"]',
+    )
     expect(smartBtn().closest('header')).not.toBeNull()
     expectSmart(false)
     expectMain('smartPanelOpen=false')
@@ -162,16 +164,8 @@ describe('homepage villa example', () => {
     expect(dom.slot('solar-time-popover')).toBeNull()
     expectSmart(true, [true, false, true])
 
-    dom.click('[data-action="wechat-contact-toggle"]')
-    expectSmart(false, [true, false, true, false])
-    expect(dom.slot('wechat-contact-popover')).not.toBeNull()
-
-    dom.click(SMART_BTN)
-    expect(dom.slot('wechat-contact-popover')).toBeNull()
-    expectSmart(true, [true, false, true, false, true])
-
     dom.key(document, 'Escape')
-    expectSmart(false, [true, false, true, false, true, false])
+    expectSmart(false, [true, false, true, false])
 
     for (const open of [true, false]) {
       send(frame, { kind: 'eevee:smart_panel_state', open })
@@ -210,24 +204,25 @@ describe('homepage villa example', () => {
     expect(dom.slot('trigger-log-feed')!.textContent).toContain('气候切换 · 晴')
   })
 
-  it('「报价 / 方案」取消侧边抽屉，110㎡ 指向 /demo/110，180㎡ 指向 /demo/180 (#801)', () => {
+  it('右上角唯一行动按钮统一指向 /home（「开启我的旅程」），无侧边报价抽屉 (#809)', () => {
     settledVilla(RESIDENCE)
-    expect(dom.q<HTMLAnchorElement>(DEMO_PROJECT_LINK)?.getAttribute('href')).toBe('/demo/110')
+    expect(dom.q<HTMLAnchorElement>(ENTER_HOME_LINK)?.getAttribute('href')).toBe('/home')
+    expect(dom.q<HTMLAnchorElement>(ENTER_HOME_LINK)?.textContent).toContain('开启我的旅程')
     dom.click(`[data-demo-select="${VILLA}"]`)
-    expect(dom.q<HTMLAnchorElement>(DEMO_PROJECT_LINK)?.getAttribute('href')).toBe('/demo/180')
+    expect(dom.q<HTMLAnchorElement>(ENTER_HOME_LINK)?.getAttribute('href')).toBe('/home')
     expect(dom.slot('proposal-drawer')).toBeNull()
   })
 
   it.each([{ demo: VILLA }, { plan: VILLA }])(
-    '服务端按 %o 选中独栋，绝无平层报价且无抽屉',
+    '服务端按 %o 选中独栋，绝无平层报价且右上仅留 /home 入口',
     (query) => {
       const html = renderToStaticMarkup(
         <CasaSerraHome {...HOME_PROPS} initialDemo={resolveHomeDemo(query)} />,
       )
       fx.expectTexts(
         html,
-        `data-demo="${VILLA}"|href="/demo/180"`,
-        '10.7m × 10.6m|proposal-drawer|gallery-rail',
+        `data-demo="${VILLA}"|href="/home"|开启我的旅程`,
+        '10.7m × 10.6m|proposal-drawer|gallery-rail|href="/demo/180"',
       )
       expect(html).not.toMatch(NO_PRICES)
     },
@@ -425,11 +420,11 @@ describe('homepage villa example', () => {
     expect(progressOf(postMessage)).toEqual([0, 1])
   })
 
-  it('引擎超时可重试，专业版下载和示例项目入口仍可访问', () => {
+  it('引擎超时可重试，右上角仍保留唯一「开启我的旅程」(/home) 入口', () => {
     renderVilla()
     tick(15000)
     expect(dom.el.textContent).toContain('重新加载')
-    dom.expectPresent(`#desktop a|${DEMO_PROJECT_LINK}`)
+    dom.expectPresent(ENTER_HOME_LINK)
   })
 
   it('顶栏移除多余「背景」按钮，同时完整保留居中时间、天气、演示、氛围音乐与右侧手机智控入口 (#663)', () => {
