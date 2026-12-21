@@ -524,6 +524,14 @@ export function GalleryHeader({
       {children}
 
       <HStack vAlign="center" gap={0} className="gallery-header-actions">
+        <Link
+          href="/guide?from=/"
+          className="gallery-link"
+          title="我应该如何制作我的智能家居方案"
+          aria-label="我应该如何制作我的智能家居方案"
+        >
+          方案手册
+        </Link>
         <Link href={proposalHref} className="gallery-link" data-action="open-demo-project">
           报价 / 方案
           <ArrowUpRight aria-hidden className="size-3.5" strokeWidth={1.5} />

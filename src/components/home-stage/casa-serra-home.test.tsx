@@ -50,7 +50,7 @@ describe('首页画廊', () => {
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
     fx.expectTexts(
       header,
-      '时间|天气|点击切换天气|自动播放|漫游|智控|data-picker="smart"|报价 / 方案|href="/demo/110"|微信|开始创作|专业版|data-picker="time"',
+      '时间|天气|点击切换天气|自动播放|漫游|智控|data-picker="smart"|方案手册|href="/guide?from=/"|报价 / 方案|href="/demo/110"|微信|开始创作|专业版|data-picker="time"',
       'wechat-contact-popover|gallery-rail|gallery-backdrop',
     )
     expect(header).not.toMatch(
