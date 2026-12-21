@@ -1,0 +1,520 @@
+/**
+ * 纯业主极简真数据方案书模型（Issue #807）：
+ * - 完全基于真实 `ProjectDocsData`（用户项目与 110㎡/180㎡ 示例项目 100% 同源）；
+ * - 严格按「当前已勾选启用点位集合」动态派生 2D 分品类专图，没有某类设备绝不生成空页；
+ * - 严格按实有设备类型动态生成本屋水电预留与安装提醒；
+ * - 零假数据、零硬编码价格/型号、零顾问抬头与 B2B 话术、零敏感成本/联盟链接泄露。
+ */
+import { categoryOfType, deviceTypeOf } from '@/lib/device-types'
+import type { AreaInfo, SheetInfo } from '@/lib/point-scene'
+import type { ProjectDocsData } from '@/lib/project-docs'
+
+import { buildDeck, codeRange, type DeckItem, type DeckModel, type DeckPoint } from '../deck/model'
+
+export type OwnerSubsystemKey =
+  | 'switch-lighting'
+  | 'wifi-security'
+  | 'sensor-lock-curtain'
+  | 'gateway-climate-other'
+
+export type OwnerSubsystemDef = {
+  key: OwnerSubsystemKey
+  title: string
+  shortTitle: string
+  tag: string
+  subtitle: string
+  tips: readonly string[]
+}
+
+export const OWNER_SUBSYSTEM_DEFS: readonly OwnerSubsystemDef[] = [
+  {
+    key: 'switch-lighting',
+    title: '开关与灯光 2D 专图',
+    shortTitle: '开关与灯光',
+    tag: 'SWITCHES & LIGHTING',
+    subtitle: '仅高亮展示本屋已启用的墙壁开关、智能灯具与灯带点位，便于核对灯控回路',
+    tips: [
+      '零火版开关稳定性远高于单火版，底盒统一预留零线并选净深 ≥50mm 86 深盒。',
+      '取消传统水电物理双控穿线，改用单控 + 无线贴装开关或场景联动。',
+      '无主灯/灯带需提前核对开孔尺寸、变压器隐藏位置与检修口。',
+    ],
+  },
+  {
+    key: 'wifi-security',
+    title: '全屋 Wi-Fi 与安防监控 2D 专图',
+    shortTitle: 'Wi-Fi 与监控',
+    tag: 'WI-FI & SECURITY',
+    subtitle: '仅高亮展示本屋已启用的 AP/路由、网络面板与摄像头点位及覆盖示意图',
+    tips: [
+      '主路由/交换机至每个 AP 点位单独直放 CAT6A 超六类网线回弱电箱。',
+      '弱电箱建议 ≥400×300mm 并预留 220V 五孔供电与通风散热空间。',
+      '室内外摄像头优先确认安装高度、电源/PoE 网线与视野无遮挡。',
+    ],
+  },
+  {
+    key: 'sensor-lock-curtain',
+    title: '传感安防、门锁与电动窗帘 2D 专图',
+    shortTitle: '传感 · 门锁 · 窗帘',
+    tag: 'SENSING, LOCK & CURTAIN',
+    subtitle: '仅高亮展示本屋已启用的传感器、门锁与电动窗帘点位及感应示意范围',
+    tips: [
+      '毫米波存在传感器尽量预留顶面/高墙 220V 供电，避开空调直吹与窗帘飘动区。',
+      '电动窗帘盒建议净宽单轨 ≥15cm / 双轨 ≥20cm、深 ≥18cm，一端预留五孔插座。',
+      '水浸传感器贴地放置于厨卫净水器、洗衣机旁；烟感距梁边与风口 ≥50cm。',
+    ],
+  },
+  {
+    key: 'gateway-climate-other',
+    title: '网关中控、空调与拓展设备 2D 专图',
+    shortTitle: '中枢 · 空调 · 拓展',
+    tag: 'HUB, CLIMATE & OTHERS',
+    subtitle: '仅高亮展示本屋已启用的中枢网关、中控屏、音箱、VRF 空调及拓展点位',
+    tips: [
+      '有线中枢网关优先直插主路由/交换机 LAN 口，断网仍可执行本地自动化。',
+      '86 中控屏建议安装于玄关或餐边柜黄金视线高（约 1.3–1.4m），使用 ≥55mm 深底盒。',
+      '中央空调 VRF 网关需提前确认内机品牌协议并预留供电与通讯总线。',
+    ],
+  },
+] as const
+
+const WIFI_SECURITY_TYPES = new Set([
+  'ac-router',
+  'ap-node',
+  'ceiling-ap',
+  'network-panel',
+  'camera',
+])
+
+const SWITCH_LIGHTING_SLUGS = new Set(['switch', 'lighting'])
+const SENSOR_LOCK_CURTAIN_SLUGS = new Set(['sensor', 'lock', 'curtain'])
+
+export function classifyOwnerSubsystem(deviceType: string): OwnerSubsystemKey {
+  if (WIFI_SECURITY_TYPES.has(deviceType)) return 'wifi-security'
+  const slug = categoryOfType(deviceType)?.slug ?? ''
+  if (SWITCH_LIGHTING_SLUGS.has(slug)) return 'switch-lighting'
+  if (SENSOR_LOCK_CURTAIN_SLUGS.has(slug)) return 'sensor-lock-curtain'
+  return 'gateway-climate-other'
+}
+
+export type OwnerDeviceSummaryRow = {
+  key: string
+  deviceType: string
+  typeName: string
+  modelLabel: string
+  brand: string | null
+  count: number
+  unit: string
+  codesLabel: string
+  roomsLabel: string
+  pending: boolean
+  productId: string | null
+  hasJdLink: boolean
+  hasTaobaoUrl: boolean
+  hasTaobaoTpwd: boolean
+  ref: string | null
+}
+
+export type OwnerSubsystemSheet = {
+  sheet: SheetInfo
+  floorName: string
+  areas: AreaInfo[]
+  points: DeckPoint[]
+  stats: { label: string; count: number }[]
+  deviceRows: OwnerDeviceSummaryRow[]
+}
+
+export type OwnerSubsystemSection = OwnerSubsystemDef & {
+  totalPoints: number
+  points: DeckPoint[]
+  sheets: OwnerSubsystemSheet[]
+  unmappedPoints: DeckPoint[]
+  unmappedRows: OwnerDeviceSummaryRow[]
+}
+
+export type OwnerOverviewSheet = {
+  sheet: SheetInfo
+  floorName: string
+  areas: AreaInfo[]
+  points: DeckPoint[]
+  leftRows: OwnerDeviceSummaryRow[]
+  rightRows: OwnerDeviceSummaryRow[]
+  roomCount: number
+  typeCount: number
+}
+
+export type OwnerCategoryPill = {
+  slug: string
+  label: string
+  color: string
+  count: number
+}
+
+export type OwnerWiringReminder = {
+  id: string
+  phase: '水电阶段' | '木工阶段' | '安装复核'
+  title: string
+  detail: string
+  matchedLabel: string
+  critical: boolean
+}
+
+export type OwnerDeckModel = {
+  deck: DeckModel
+  projectName: string
+  layoutSummary: string
+  platformLabel: string
+  floorCount: number
+  pointCount: number
+  pendingLineCount: number
+  allPendingZero: boolean
+  categoryPills: OwnerCategoryPill[]
+  overviewSheets: OwnerOverviewSheet[]
+  subsystems: OwnerSubsystemSection[]
+  wiringReminders: OwnerWiringReminder[]
+  tocEntries: { label: string; detail: string; pageNo: number }[]
+}
+
+function buildDeviceRows(points: DeckPoint[], deck: DeckModel): OwnerDeviceSummaryRow[] {
+  const buckets = new Map<string, { deviceType: string; ref: string | null; pts: DeckPoint[] }>()
+  for (const p of points) {
+    const bucketKey = `${p.deviceType}\0${p.ref ?? 'unlinked'}`
+    let entry = buckets.get(bucketKey)
+    if (!entry) {
+      entry = { deviceType: p.deviceType, ref: p.ref, pts: [] }
+      buckets.set(bucketKey, entry)
+    }
+    entry.pts.push(p)
+  }
+
+  const rows: OwnerDeviceSummaryRow[] = []
+  for (const [key, bucket] of buckets.entries()) {
+    const item: DeckItem | undefined = bucket.ref ? deck.itemOf.get(bucket.ref) : undefined
+    const typeName = deviceTypeOf(bucket.deviceType)?.name ?? '智能设备'
+    const hasNamed = item && Boolean(item.sku || (item.name && !item.name.endsWith('（待选型）')))
+    const modelLabel = hasNamed ? item.name : '待选型'
+    const rooms = [...new Set(bucket.pts.map((p) => p.room).filter(Boolean))]
+    rows.push({
+      key,
+      deviceType: bucket.deviceType,
+      typeName,
+      modelLabel,
+      brand: hasNamed ? item.brand : null,
+      count: bucket.pts.length,
+      unit: item?.unit ?? '个',
+      codesLabel: codeRange(bucket.pts.map((p) => p.code)) || '待编号',
+      roomsLabel:
+        rooms.length <= 2
+          ? rooms.join('、') || '见图纸'
+          : `${rooms.slice(0, 2).join('、')}等${rooms.length}处`,
+      pending: !item || item.pending,
+      productId: item?.productId ?? null,
+      hasJdLink: Boolean(item?.hasJdLink),
+      hasTaobaoUrl: Boolean(item?.hasTaobaoUrl),
+      hasTaobaoTpwd: Boolean(item?.hasTaobaoTpwd),
+      ref: bucket.ref,
+    })
+  }
+
+  rows.sort((a, b) => b.count - a.count || a.typeName.localeCompare(b.typeName, 'zh-CN'))
+  return rows
+}
+
+function buildSubsystemStats(
+  key: OwnerSubsystemKey,
+  points: DeckPoint[],
+): { label: string; count: number }[] {
+  const countBy = (pred: (p: DeckPoint) => boolean) => points.filter(pred).length
+  if (key === 'switch-lighting') {
+    return [
+      { label: '智能开关', count: countBy((p) => categoryOfType(p.deviceType)?.slug === 'switch') },
+      {
+        label: '灯具灯带',
+        count: countBy((p) => categoryOfType(p.deviceType)?.slug === 'lighting'),
+      },
+    ].filter((s) => s.count > 0)
+  }
+  if (key === 'wifi-security') {
+    return [
+      {
+        label: '网络 / AP',
+        count: countBy((p) =>
+          ['ac-router', 'ap-node', 'ceiling-ap', 'network-panel'].includes(p.deviceType),
+        ),
+      },
+      { label: '安防监控', count: countBy((p) => p.deviceType === 'camera') },
+    ].filter((s) => s.count > 0)
+  }
+  if (key === 'sensor-lock-curtain') {
+    return [
+      { label: '传感器', count: countBy((p) => categoryOfType(p.deviceType)?.slug === 'sensor') },
+      { label: '门锁猫眼', count: countBy((p) => categoryOfType(p.deviceType)?.slug === 'lock') },
+      {
+        label: '电动窗帘',
+        count: countBy((p) => categoryOfType(p.deviceType)?.slug === 'curtain'),
+      },
+    ].filter((s) => s.count > 0)
+  }
+  return [
+    {
+      label: '中枢 / 中控',
+      count: countBy((p) => categoryOfType(p.deviceType)?.slug === 'gateway'),
+    },
+    { label: '空调暖通', count: countBy((p) => categoryOfType(p.deviceType)?.slug === 'vrf') },
+    {
+      label: '其他拓展',
+      count: countBy((p) => !['gateway', 'vrf'].includes(categoryOfType(p.deviceType)?.slug ?? '')),
+    },
+  ].filter((s) => s.count > 0)
+}
+
+function buildDynamicWiringReminders(points: readonly DeckPoint[]): OwnerWiringReminder[] {
+  const countOf = (pred: (p: DeckPoint) => boolean) => points.filter(pred).length
+  const list: OwnerWiringReminder[] = []
+
+  const switchCount = countOf((p) =>
+    ['switch-1', 'switch-2', 'switch-3', 'switch-4'].includes(p.deviceType),
+  )
+  if (switchCount > 0) {
+    list.push({
+      id: 'switch-neutral',
+      phase: '水电阶段',
+      title: '全屋开关底盒预留零线 + 86 深盒',
+      detail:
+        '所有开关盒必须引零火线（L + N + 控制线），选用净深 ≥50mm 的 86 深底盒；取消传统水电物理双控穿线，改用无线贴装或场景联动。',
+      matchedLabel: `检测到 ${switchCount} 个开关点位`,
+      critical: true,
+    })
+  }
+
+  const panelCount = countOf((p) => p.deviceType === 'touch-panel')
+  if (panelCount > 0) {
+    list.push({
+      id: 'touch-panel',
+      phase: '水电阶段',
+      title: '智能中控屏点位与 55–60mm 深底盒',
+      detail:
+        '中控屏建议中心距地 1.3–1.4m，预留零火线与 55–60mm 深 86 底盒；若选多联框架请提前核对联体底盒间距。',
+      matchedLabel: `检测到 ${panelCount} 个中控屏`,
+      critical: true,
+    })
+  }
+
+  const curtainCount = countOf((p) => p.deviceType === 'curtain-track')
+  if (curtainCount > 0) {
+    list.push({
+      id: 'curtain-box',
+      phase: '木工阶段',
+      title: '电动窗帘盒净宽尺寸与电源插座',
+      detail:
+        '木工封吊顶前预留窗帘盒：单轨净宽 ≥15cm、双轨净宽 ≥20cm、净深 ≥18cm，靠电机一端内侧顶部预留 220V 五孔插座。',
+      matchedLabel: `检测到 ${curtainCount} 套电动窗帘`,
+      critical: true,
+    })
+  }
+
+  const presenceCount = countOf((p) => p.deviceType === 'motion-sensor')
+  if (presenceCount > 0) {
+    list.push({
+      id: 'mmwave-power',
+      phase: '水电阶段',
+      title: '毫米波人在传感器预留常供电',
+      detail:
+        '吸顶或高墙安装点位预留 220V 零火电源（建议走灯线常火或独立供电），避开空调出风口直吹与窗帘飘动区域以防误判。',
+      matchedLabel: `检测到 ${presenceCount} 个人体/存在传感`,
+      critical: true,
+    })
+  }
+
+  const wifiCount = countOf((p) =>
+    ['ac-router', 'ap-node', 'ceiling-ap', 'network-panel'].includes(p.deviceType),
+  )
+  if (wifiCount > 0) {
+    list.push({
+      id: 'wifi-cat6a',
+      phase: '水电阶段',
+      title: '全屋 Wi-Fi 直放超六类网线回弱电箱',
+      detail:
+        '弱电箱建议 ≥400×300mm 并预留散热孔与五孔电源；每个 AP 与网络面板单独拉 1 根 CAT6A 超六类网线回弱电箱，严禁串联分接。',
+      matchedLabel: `检测到 ${wifiCount} 个网络点位`,
+      critical: true,
+    })
+  }
+
+  const cameraCount = countOf((p) => p.deviceType === 'camera' || p.deviceType === 'doorbell')
+  if (cameraCount > 0) {
+    list.push({
+      id: 'camera-power',
+      phase: '水电阶段',
+      title: '安防监控 / 门铃供电与视野核对',
+      detail:
+        '摄像头点位预留 PoE 网线或 220V 电源，入户门上方提前确认安装高度与防雨遮挡；交付前实测手机端画面角度。',
+      matchedLabel: `检测到 ${cameraCount} 个安防视频点`,
+      critical: false,
+    })
+  }
+
+  const lightCount = countOf((p) => categoryOfType(p.deviceType)?.slug === 'lighting')
+  if (lightCount > 0) {
+    list.push({
+      id: 'lighting-cutout',
+      phase: '木工阶段',
+      title: '灯具开孔尺寸与驱动检修口确认',
+      detail:
+        '木工开孔前以本方案真实选型灯具的开孔尺寸为准；灯带/射灯变压器建议藏于检修口或空调回风口附近，方便后期维护。',
+      matchedLabel: `检测到 ${lightCount} 个照明点位`,
+      critical: false,
+    })
+  }
+
+  const gatewayCount = countOf((p) => p.deviceType === 'gateway')
+  if (gatewayCount > 0) {
+    list.push({
+      id: 'gateway-lan',
+      phase: '安装复核',
+      title: '有线中枢网关优先直插局域网口',
+      detail:
+        '将中枢网关摆放在户型几何中心并直连主路由/交换机 LAN 口，避免塞入全金属封闭弱电箱内衰减无线信号。',
+      matchedLabel: `检测到 ${gatewayCount} 台智能网关`,
+      critical: false,
+    })
+  }
+
+  const safetySensorCount = countOf((p) =>
+    ['water-sensor', 'smoke-sensor', 'contact-sensor', 'temp-sensor'].includes(p.deviceType),
+  )
+  if (safetySensorCount > 0) {
+    list.push({
+      id: 'safety-sensors',
+      phase: '安装复核',
+      title: '水浸 / 烟感 / 门磁定位验收',
+      detail:
+        '水浸探头贴地置于厨卫净水器与洗衣机旁；烟感吸顶距梁边及风口 ≥50cm；门磁预留 ≤1cm 平行贴合间隙。',
+      matchedLabel: `检测到 ${safetySensorCount} 个环境安防传感`,
+      critical: false,
+    })
+  }
+
+  const lockCount = countOf((p) => p.deviceType === 'smart-lock')
+  if (lockCount > 0) {
+    list.push({
+      id: 'smart-lock-door',
+      phase: '安装复核',
+      title: '智能门锁门体与天地钩复核',
+      detail: '下单前拍门锁导向片尺寸、门厚与门缝照片核对兼容性，提前确认是否需要拆除机械天地钩。',
+      matchedLabel: `检测到 ${lockCount} 把智能门锁`,
+      critical: false,
+    })
+  }
+
+  const vrfCount = countOf((p) => p.deviceType === 'vrf-controller')
+  if (vrfCount > 0) {
+    list.push({
+      id: 'vrf-bus',
+      phase: '水电阶段',
+      title: '中央空调 VRF 通讯总线与电源',
+      detail:
+        '与暖通安装方确认内机品牌与通讯协议接口，按网关要求预留独立供电与双绞通讯线引至外机/分控处。',
+      matchedLabel: `检测到 ${vrfCount} 个空调网关`,
+      critical: false,
+    })
+  }
+
+  return list
+}
+
+export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
+  const deck = buildDeck(d)
+  const allPoints = deck.sheets.flatMap((s) => s.points)
+  const mappedIds = new Set(allPoints.map((p) => p.id))
+  const unmappedAll = d.points.filter((p) => !mappedIds.has(p.id)).map(deck.deckPoint)
+  const everyPoint = [...allPoints, ...unmappedAll]
+
+  // 启用品类胶囊摘要（仅显示真实存在点位的类别）
+  const catBuckets = new Map<string, OwnerCategoryPill>()
+  for (const p of everyPoint) {
+    const cat = categoryOfType(p.deviceType)
+    const slug = cat?.slug ?? 'other'
+    const existing = catBuckets.get(slug)
+    if (existing) {
+      existing.count += 1
+    } else {
+      catBuckets.set(slug, {
+        slug,
+        label: cat?.name ?? '其他',
+        color: cat?.color ?? '#525252',
+        count: 1,
+      })
+    }
+  }
+  const categoryPills = [...catBuckets.values()].sort((a, b) => b.count - a.count)
+
+  // 核心板块 A：按楼层汇总全屋 2D 总图 + 左右分栏清单
+  const overviewSheets: OwnerOverviewSheet[] = deck.sheets.map((s) => {
+    const rows = buildDeviceRows(s.points, deck)
+    const mid = Math.ceil(rows.length / 2)
+    return {
+      sheet: s.sheet,
+      floorName: s.floorName,
+      areas: s.areas,
+      points: s.points,
+      leftRows: rows.slice(0, mid),
+      rightRows: rows.slice(mid),
+      roomCount: s.groups.length,
+      typeCount: s.types,
+    }
+  })
+
+  // 核心板块 B：严格按点位图实有品类动态生成 2D 分品类专图（0 点位绝不出页）
+  const subsystems: OwnerSubsystemSection[] = []
+  for (const def of OWNER_SUBSYSTEM_DEFS) {
+    const matchingAll = everyPoint.filter((p) => classifyOwnerSubsystem(p.deviceType) === def.key)
+    if (matchingAll.length === 0) continue
+
+    const subSheets: OwnerSubsystemSheet[] = []
+    for (const s of deck.sheets) {
+      const sp = s.points.filter((p) => classifyOwnerSubsystem(p.deviceType) === def.key)
+      if (sp.length === 0) continue
+      subSheets.push({
+        sheet: s.sheet,
+        floorName: s.floorName,
+        areas: s.areas,
+        points: sp,
+        stats: buildSubsystemStats(def.key, sp),
+        deviceRows: buildDeviceRows(sp, deck),
+      })
+    }
+
+    const subUnmapped = unmappedAll.filter((p) => classifyOwnerSubsystem(p.deviceType) === def.key)
+    subsystems.push({
+      ...def,
+      totalPoints: matchingAll.length,
+      points: matchingAll,
+      sheets: subSheets,
+      unmappedPoints: subUnmapped,
+      unmappedRows: buildDeviceRows(subUnmapped, deck),
+    })
+  }
+
+  const pendingLineCount = deck.items.filter((i) => i.pending).length
+  const allPendingZero =
+    deck.items.length > 0 &&
+    pendingLineCount === deck.items.length &&
+    deck.fees.length === 0 &&
+    deck.finalAmount === 0
+
+  return {
+    deck,
+    projectName: deck.place,
+    layoutSummary: deck.layoutText,
+    platformLabel: deck.platform ? `${deck.platform}生态` : '通用智能方案',
+    floorCount: Math.max(1, deck.sheets.length || d.floors.length),
+    pointCount: everyPoint.length,
+    pendingLineCount,
+    allPendingZero,
+    categoryPills,
+    overviewSheets,
+    subsystems,
+    wiringReminders: buildDynamicWiringReminders(everyPoint),
+    tocEntries: [],
+  }
+}

@@ -354,6 +354,9 @@ export function buildDemoProposalDocsDataFromState(
       deviceType: line.deviceType,
       tags: [],
       updatedAt: COMPILED_AT,
+      hasJdLink: !line.pricePending && Boolean(line.productId && line.hasJdLink),
+      hasTaobaoUrl: !line.pricePending && Boolean(line.productId && line.hasTaobaoUrl),
+      hasTaobao: !line.pricePending && Boolean(line.productId && line.hasTaobaoTpwd),
       brand: line.brand ? { id: line.brand, name: line.brand, slug: line.brand, logo: null } : null,
       category: null,
       image: line.imageUrl
