@@ -275,4 +275,38 @@ describe('Issue #755 · 报价页 2D 点位图差异检测与非计价辅助标�
     expect(noLightSynced.quoteDeviceCount).toBe(4)
     expect(noLightSynced.hasDrift).toBe(false)
   })
+
+  it('Issue #799 r3 (🔴-N1)：保留 appState.ownerPlannerModules.enabledCategories 时，已取消勾选的类别不触发误报漂移', () => {
+    const baseScene = buildTestScene({ switches: 2, downlights: 4, ceilingAps: 2 })
+    const sceneWithHiddenWifi = {
+      ...baseScene,
+      appState: {
+        ownerPlannerModules: {
+          lightingMode: 'no_main_light',
+          ecosystem: 'mijia',
+          securityCamera: true,
+          wholeHomeWifi: false,
+          electricCurtain: true,
+          smartLock: true,
+          sensors: true,
+          enabledCategories: ['lighting', 'switch'],
+        },
+      },
+    }
+    const report = analyzeQuotePointDrift({
+      scene: sceneWithHiddenWifi,
+      defaults: null,
+      platform: '米家',
+      products: catalog,
+      items: [
+        { product: 'prod-sw2', deviceType: 'switch-2', quantity: 2 },
+        { product: 'prod-dl', deviceType: 'downlight', quantity: 4 },
+      ],
+      scope: 'all',
+    })
+    expect(report.pointCount).toBe(6)
+    expect(report.quoteDeviceCount).toBe(6)
+    expect(report.needsSync).toBe(false)
+    expect(report.hasDrift).toBe(false)
+  })
 })

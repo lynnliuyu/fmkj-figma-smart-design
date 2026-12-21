@@ -73,7 +73,11 @@ export default async function QuotePage({
   const populated = typeof quote.project === 'object' ? (quote.project as Project) : null
   const rawScene = (populated?.pointMap ?? null) as Partial<StoredScene> | null
   const projectScene = rawScene?.elements
-    ? { elements: rawScene.elements, files: rawScene.files ?? {} }
+    ? {
+        elements: rawScene.elements,
+        files: rawScene.files ?? {},
+        ...(rawScene.appState ? { appState: rawScene.appState } : {}),
+      }
     : null
   const byId = new Map(catalog.map((p) => [p.id, p]))
 

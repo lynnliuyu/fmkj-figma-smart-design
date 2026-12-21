@@ -37,7 +37,7 @@
 
 ## 三、六端 100% 同源连通链路与接口差异
 
-当业主在网页 `/projects/[id]` 或微信小程序 `pages/planner` 勾选/取消勾选 `enabledCategories`、切换 `无主灯 ↔ 有主灯`、切换生态或「更换商品」时，均写入同一份 Postgres 真库记录（`projects.pointMap.appState.ownerPlannerModules`、`projects.defaultProducts`、`projects.platform`、`projects.needSummary` 与 `quotes`），**六端（项目详情页 2D/报价、F5 刷新、完整报价页、一键导出 CSV/SVG、方案书、小程序 + 安装调试发单页）** 实时 100% 同源一致：
+当业主在网页 `/projects/[id]` 或微信小程序 `pages/planner` 勾选/取消勾选 `enabledCategories`、切换 `无主灯 ↔ 有主灯`、切换生态或「更换商品」时，均写入同一份 Postgres 真库记录（`projects.pointMap.appState.ownerPlannerModules`、`projects.defaultProducts`、`projects.platform`、`projects.needSummary` 与 `quotes`），**核心 6 端（项目详情页 2D/报价、F5 刷新、完整报价页/单张报价编辑页与漂移同步、方案书、安装调试单脱敏快照、微信小程序）** 实时按 `enabledCategories` 100% 同源过滤一致；历史辅助能力（公开分享页 / 3D 展厅 / CAD 导出）仍读取完整底层 `pointMap` 点位：
 
 | 端 / 入口            | 路由 / 文件                                                                                                           | 请求方式与响应封装                                                          | 核心同步保障                                                                                 |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -58,11 +58,11 @@
 
 ---
 
-## 四、微信小程序页面矩阵（纯 B2C 业主 5 步）
+## 四、微信小程序页面矩阵（纯 B2C 极简两页 + 安装调试闭环）
 
-- **① 开始规划**：`miniprogram/pages/plans/index.js` — 拍照/相册上传户型图 + 模块化配置 → `POST /mp/v1/projects` + `upload /sheets?mode=all` + `PUT /mp/v1/planner/[projectId]`（遇 `409` 弹窗确认，遇非 `409` 错误明确 toast 提示不空吞）。
-- **②③④ 2D 点位、实时报价、换品与审单**：`miniprogram/pages/planner/index.js` — `movable-area` 可缩放 2D 点位图、图层筛选、模块切换胶囊、真实 `Products` 底部换品抽屉、淘宝口令复制、京东参考提示、`miniprogram/pages/planner/index.wxml` 第 95 行按 `state.quoteId` 诚实区分「数据库实时总价 / 待保存报价单」、导出摘要/脱敏分享链接/微信转发、¥20 专属顾问引导。
-- **⑤ 安装调试发单与管理**：`miniprogram/pages/install-order/index.js`（必填自主心理出价 `50–500,000 元`）与 `miniprogram/pages/install-orders/index.js`（「我的 → 我的安装单」查看状态与脱敏服务商意向、支持关闭需求）。
+- **① 上传户型图**：`miniprogram/pages/plans/index.js` — 拍照/相册上传户型图 → 一键先生成全部常见智能类别并调用 `PUT /mp/v1/planner/[projectId]`（遇 `409` 弹窗确认，遇非 `409` 错误明确 toast 提示不空吞）→ 自动直跳详情页。
+- **② 2D 点位、无损勾选类别、实时报价与审单**：`miniprogram/pages/planner/index.js` — `movable-area` 可缩放 2D 点位图、横向无损 `enabledCategories` 类别勾选胶囊（取消勾选隐藏点位并减少报价，重新勾选无损恢复）、轻量 `无主灯 / 有主灯` 与生态切换、真实 `Products` 底部换品抽屉（严格遵守 `switch-3` 不回落双键）、淘宝口令复制、京东参考提示、按 `state.quoteId` 诚实区分「数据库实时总价 / 待保存报价单」、导出摘要/脱敏分享链接/微信转发、¥20 专属顾问引导。
+- **③ 安装调试发单与管理**：`miniprogram/pages/install-order/index.js`（必填自主心理出价 `50–500,000 元`）与 `miniprogram/pages/install-orders/index.js`（「我的 → 我的安装单」查看状态与脱敏服务商意向、支持关闭需求）。
 - **统一底部导航（4 项）**：`规划`（`pages/plans/index`）· `我的方案`（`pages/projects/index`）· `顾问`（`pages/advisor/index`）· `我的`（`pages/mine/index`），由 `miniprogram/custom-tab-bar/index.js` 与 `miniprogram/utils/identity.js` 驱动。
 - **静态体检护栏**：`src/lib/miniprogram-static.test.ts` 持续校验 `app.json` 完整性、JSON/JS/WXML 语法与闭合、路由跳转合法性以及零 B2B 拦路死语/假 SKU。
 
