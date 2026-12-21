@@ -19,6 +19,7 @@ import {
   DEMO_PRINT_ECOSYSTEMS,
   demoEcosystemId,
 } from '@/lib/demo-print-docs'
+import { sanitizeDemoReturnPath } from '@/lib/demo-project-overview'
 import { yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 
@@ -193,6 +194,7 @@ export default async function DemoPrintQuotePage({
   const layout = layouts.find(({ value }) => value === params.layout) ?? layouts[0]
   const styles = allStyles()
   const style = styles.find(({ id }) => id === params.style) ?? styles[0]
+  const back = sanitizeDemoReturnPath(params.from)
   const quote = buildDemoQuoteDocs(ecosystemId, mode)
   const table = docTable(style)
   const active = { eco: ecosystem.value, mode, layout: layout.value, style: style.id }
@@ -234,7 +236,7 @@ export default async function DemoPrintQuotePage({
     <main className="min-h-screen bg-muted/40 pb-8 print:min-h-0 print:bg-white print:pb-0">
       <style>{'@media print { @page { size: A4 portrait; margin: 14mm; } }'}</style>
       <PrintToolbar
-        back={{ href: '/', label: '返回首页' }}
+        back={back}
         exportName={`${quote.number}-${layout.label}-${mode === 'owner' ? '业主版' : '留白版'}`}
         groups={groups}
         localExport

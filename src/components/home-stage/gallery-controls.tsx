@@ -33,7 +33,7 @@ import {
 
 import { TIMES, formatSolarHour, resolveSolarPeriod, type SolarTimePreset } from './solar-time'
 import { SolarTimePopover, STANDARD_SCENE_OPTIONS } from './solar-time-popover'
-import { HOME_DEMOS, type HomeDemoId } from './villa-stage-data'
+import { HOME_DEMOS, VILLA_PLAN_ID, type HomeDemoId } from './villa-stage-data'
 
 export { TIMES }
 export const SCENES = STANDARD_SCENE_OPTIONS
@@ -96,7 +96,6 @@ export function SmartControlRailButton({
         aria-label={open ? '收起智控面板' : '展开智控面板'}
         onClick={onToggle}
       >
-        <small>全屋</small>
         <Smartphone aria-hidden className="size-3.5" strokeWidth={1.6} data-icon="smartphone" />
         <strong>智控</strong>
         <ChevronDown aria-hidden className="size-3" strokeWidth={1.5} />
@@ -331,10 +330,10 @@ function DesktopSecondaryLink({ releases }: { releases: DesktopReleaseManifest }
       <Link
         href="/download"
         className="gallery-link opacity-75 hover:opacity-100"
-        title="桌面客户端下载（可选）"
+        title="专业版客户端下载（可选）"
       >
         <ArrowDownToLine aria-hidden className="size-3.5" strokeWidth={1.5} />
-        <span className="sr-only sm:not-sr-only">桌面端</span>
+        <span className="sr-only sm:not-sr-only">专业版</span>
       </Link>
       {platforms.length > 0 && (
         <>
@@ -473,14 +472,13 @@ export function WechatContactPopover({
 }
 
 /**
- * 方案 B · 顶栏一线无框直显（#579 / #655 / #663）：左段品牌 + 户型，中段居中时间 / 天气 / 演示 / 音乐，
- * 右段报价、微信轻弹窗与下载；右侧纵列极简收口为唯一「全屋智控」手机入口（展开后呈现全尺寸钛金属 iPhone）。
+ * 方案 B · 顶栏一线无框直显（#579 / #655 / #663 / #801）：左段品牌 + 户型，
+ * 中段居中时间 / 天气 / 演示 / 漫游 / 智控 / 音乐，右段报价 / 方案直进示例项目详情页、微信轻弹窗、开始创作与专业版。
  * 全部为浮于画布之上的纯文字 + 细线图标，零边框、零底板、零实心按钮。
  */
 export function GalleryHeader({
   demo,
   onDemo,
-  onProposal,
   wechatOpen = false,
   onWechatOpenChange,
   desktopAllowed,
@@ -489,14 +487,14 @@ export function GalleryHeader({
 }: {
   demo: HomeDemoId
   onDemo: (demo: HomeDemoId) => void
-  onProposal: () => void
   wechatOpen?: boolean
   onWechatOpenChange?: (next: boolean) => void
   desktopAllowed: boolean
   desktopReleases: DesktopReleaseManifest
-  /** 顶栏中段：时间 / 天气 / 演示 / 音乐 */
+  /** 顶栏中段：时间 / 天气 / 演示 / 漫游 / 智控 / 音乐 */
   children?: ReactNode
 }) {
+  const proposalHref = demo === VILLA_PLAN_ID ? '/demo/180' : '/demo/110'
   return (
     <header className="gallery-header" data-slot="gallery-topbar">
       <section className="gallery-topbar-start">
@@ -526,10 +524,10 @@ export function GalleryHeader({
       {children}
 
       <HStack vAlign="center" gap={0} className="gallery-header-actions">
-        <button type="button" className="gallery-link" aria-haspopup="dialog" onClick={onProposal}>
+        <Link href={proposalHref} className="gallery-link" data-action="open-demo-project">
           报价 / 方案
           <ArrowUpRight aria-hidden className="size-3.5" strokeWidth={1.5} />
-        </button>
+        </Link>
         {onWechatOpenChange && (
           <WechatContactPopover open={wechatOpen} onOpenChange={onWechatOpenChange} />
         )}
@@ -540,7 +538,7 @@ export function GalleryHeader({
         ) : (
           <>
             <Link href="/express" className="gallery-link" data-tone="accent">
-              免费画点位图
+              开始创作
               <ArrowUpRight aria-hidden className="size-3.5" strokeWidth={1.5} />
             </Link>
             <DesktopSecondaryLink releases={desktopReleases} />

@@ -40,46 +40,36 @@ describe('首页画廊', () => {
     )
     fx.expectTexts(
       html,
-      `繁梦空间|110㎡ 平层|180㎡ 独栋|报价 / 方案|自动播放|点击设备查看 3D|${ICP_FILING_NUMBER}|${ICP_FILING_URL}`,
+      `繁梦空间|110㎡ 平层|180㎡ 独栋|报价 / 方案|开始创作|专业版|自动播放|点击设备查看 3D|${ICP_FILING_NUMBER}|${ICP_FILING_URL}`,
     )
     expect(html).not.toMatch(
-      /gallery-console|gallery-hint|gallery-touch-hint|参考预算|¥|29,?535|50,?203|proposal-drawer|进入工作台/,
+      /gallery-console|gallery-hint|gallery-touch-hint|gallery-rail|参考预算|¥|29,?535|50,?203|proposal-drawer|进入工作台|免费画点位图|桌面端/,
     )
-    expect(html.replace('免费画点位图', '')).not.toMatch(
+    expect(html).not.toMatch(
       /点位|全景沙盘|黄金角|主卧氛围|厨卫特写|透视墙|地暖|Wi-Fi|资产展台|车位快充|home-device-chain|hero-scroll-track|fm-liquid-glass|<filter/,
     )
 
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
     fx.expectTexts(
       header,
-      '时间|天气|点击切换天气|背景|自动播放|报价 / 方案|微信|免费画点位图|data-picker="time"',
-      'wechat-contact-popover',
+      '时间|天气|点击切换天气|自动播放|漫游|智控|data-picker="smart"|报价 / 方案|href="/demo/110"|微信|开始创作|专业版|data-picker="time"',
+      'wechat-contact-popover|gallery-rail|gallery-backdrop',
     )
     expect(header).not.toMatch(
       /aria-label="场景"|astryx-button|astryx-icon-button|astryx-segmented-control/,
     )
-
-    const railStart = html.indexOf('data-slot="gallery-rail"')
-    const rail = html.slice(railStart, html.indexOf('</fieldset>', railStart))
-    expect(railStart).toBeGreaterThan(html.indexOf('</header>'))
-    fx.expectTexts(
-      rail,
-      '智控|data-picker="smart"',
-      'data-picker="time"|data-picker="scene"|data-slot="scene-rail"|data-slot="scene-popover"|场景|归家欢迎|亲友会客|家庭影院|柔和起夜|离家布防',
-    )
   })
 
-  it('无 WebGL 仍可查看方案和前往 5 步免费规划台', () => {
+  it('无 WebGL 仍可直进示例项目详情页和前往极简上传页', () => {
     renderHome()
     dom.expectAbsent('iframe|a[href="/projects"]')
     expect(dom.el.textContent).toContain('开启硬件加速')
-    expect(dom.q('header a[href="/express"]')?.textContent).toContain('免费画点位图')
-    dom.click('[aria-haspopup="dialog"]')
-    expect(dom.q('dialog')?.textContent).toContain('¥29,535')
-    expect(dom.slot('proposal-wechat-strip')?.textContent).toContain('扫码加微信获取完整方案')
+    expect(dom.q('header a[href="/express"]')?.textContent).toContain('开始创作')
+    expect(dom.q('header a[href="/download"]')?.textContent).toContain('专业版')
+    expect(dom.q('header a[href="/demo/110"]')?.textContent).toContain('报价 / 方案')
   })
 
-  it('顶栏无框「微信」轻弹窗展示二维码、支持 Esc/点外关闭并与报价抽屉互斥 (#600)', () => {
+  it('顶栏无框「微信」轻弹窗展示二维码并支持 Esc/点外关闭 (#600 / #801)', () => {
     renderHome()
     const wechatBtn = dom.q<HTMLButtonElement>('[data-action="wechat-contact-toggle"]')!
     const popover = () => dom.slot('wechat-contact-popover')
@@ -107,19 +97,12 @@ describe('首页画廊', () => {
     expectOpen(true)
     act(() => void document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })))
     expect(popover()).toBeNull()
-
-    dom.click(wechatBtn)
-    expect(popover()).not.toBeNull()
-    dom.click('[aria-haspopup="dialog"]')
-    expect([popover(), Boolean(dom.slot('proposal-drawer'))]).toEqual([null, true])
-
-    dom.click(wechatBtn)
-    expect([dom.slot('proposal-drawer'), Boolean(popover())]).toEqual([null, true])
   })
 
-  it('顶栏主按钮在网页端引导「免费画点位图」，桌面客户端可直进工作台 (#790)', () => {
+  it('顶栏主按钮在网页端引导「开始创作」，桌面客户端可直进工作台 (#790 / #801)', () => {
     renderHome(false, RELEASED_MANIFEST)
-    expect(dom.q('header a[href="/express"]')?.textContent).toContain('免费画点位图')
+    expect(dom.q('header a[href="/express"]')?.textContent).toContain('开始创作')
+    expect(dom.q('header a[href="/download"]')?.textContent).toContain('专业版')
     renderHome(true, RELEASED_MANIFEST)
     expect(dom.q('a[href="/projects"]')?.textContent).toBe('进入工作台')
   })

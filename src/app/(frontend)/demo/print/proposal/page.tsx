@@ -8,6 +8,7 @@ import {
   DEMO_PRINT_ECOSYSTEMS,
   demoEcosystemId,
 } from '@/lib/demo-print-docs'
+import { sanitizeDemoReturnPath } from '@/lib/demo-project-overview'
 import { constructionDeckPages } from '@/plugins/proposal/construction-deck'
 import { DeckRoot, DECK_THEMES, deckPages } from '@/plugins/proposal/deck'
 import { BUILTIN_PROPOSAL_TEMPLATES, resolveProposalTemplate } from '@/plugins/proposal/templates'
@@ -20,6 +21,8 @@ export default async function DemoPrintProposalPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const params = await searchParams
+  const embed = params.embed === '1'
+  const back = sanitizeDemoReturnPath(params.from)
   const id = demoEcosystemId(params.eco)
   const ecosystem = DEMO_PRINT_ECOSYSTEMS.find((entry) => entry.id === id)!
   const template = resolveProposalTemplate(params.template) ?? BUILTIN_PROPOSAL_TEMPLATES[0]
@@ -52,32 +55,34 @@ export default async function DemoPrintProposalPage({
           }
         }
       `}</style>
-      <PrintToolbar
-        back={{ href: '/', label: '返回首页' }}
-        exportName={`${ecosystem.label}-${template.label}-全屋智能示范方案`}
-        wide
-        localExport
-        groups={[
-          {
-            label: '生态',
-            value: ecosystem.value,
-            options: DEMO_PRINT_ECOSYSTEMS.map(({ value, label }) => ({
-              value,
-              label,
-              href: href(value, template.value),
-            })),
-          },
-          {
-            label: '方案模板',
-            value: template.value,
-            options: BUILTIN_PROPOSAL_TEMPLATES.map(({ value, label }) => ({
-              value,
-              label,
-              href: href(ecosystem.value, value),
-            })),
-          },
-        ]}
-      />
+      {!embed && (
+        <PrintToolbar
+          back={back}
+          exportName={`${ecosystem.label}-${template.label}-全屋智能示范方案`}
+          wide
+          localExport
+          groups={[
+            {
+              label: '生态',
+              value: ecosystem.value,
+              options: DEMO_PRINT_ECOSYSTEMS.map(({ value, label }) => ({
+                value,
+                label,
+                href: href(value, template.value),
+              })),
+            },
+            {
+              label: '方案模板',
+              value: template.value,
+              options: BUILTIN_PROPOSAL_TEMPLATES.map(({ value, label }) => ({
+                value,
+                label,
+                href: href(ecosystem.value, value),
+              })),
+            },
+          ]}
+        />
+      )}
       {construction ? (
         <div className="space-y-6 py-6 print:space-y-0 print:py-0">
           {constructionDeckPages(
