@@ -7,6 +7,7 @@
  */
 export const NAV = [
   { label: '首页', href: '/' },
+  { label: '方案手册', href: '/guide' },
   { label: '智能规划', href: '/express' },
   { label: '接单大厅', href: '/install-hall' },
   { label: '专业版', href: '/download' },
