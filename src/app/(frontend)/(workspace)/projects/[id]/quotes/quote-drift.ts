@@ -9,6 +9,7 @@ import {
 import { iterateValidPointElements } from '@/lib/point-filter'
 import { analyzeScene, type StoredScene } from '@/lib/point-scene'
 import { inPointScope, type PointScope } from '@/lib/point-scopes'
+import { moduleKeyOfDeviceType, readEnabledCategoriesFromPointMap } from '@/lib/owner-planner'
 import { requiresManualQuotePrice } from '@/lib/quotes'
 import {
   isCompatibleDeviceType,
@@ -153,7 +154,14 @@ export function analyzeQuotePointDrift({
     }
   }
 
-  const scoped = allLivePoints.filter((cd) => inPointScope(pointDeviceType(cd, byId), scope))
+  const enabledCategories = readEnabledCategoriesFromPointMap(scene)
+  const enabledSet = enabledCategories ? new Set(enabledCategories) : null
+  const scoped = allLivePoints.filter((cd) => {
+    const dt = pointDeviceType(cd, byId)
+    if (!inPointScope(dt, scope)) return false
+    if (enabledSet && !enabledSet.has(moduleKeyOfDeviceType(dt))) return false
+    return true
+  })
   const roomContextsByType: Partial<Record<string, RoomContext[]>> = {}
   for (const pt of scoped) {
     if (!pt.room) continue

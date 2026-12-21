@@ -1,6 +1,7 @@
 import type { Payload } from 'payload'
 
 import { relId } from '@/lib/access'
+import { filterByEnabledCategories } from '@/lib/owner-planner'
 import {
   INSTALL_CATEGORY_LABELS,
   mapDeviceTypeToInstallCategory,
@@ -57,7 +58,7 @@ export function buildMaskedOrderSnapshot(pointMap: unknown): {
   const scene = normalizeScene(pointMap as Partial<StoredScene> | null | undefined)
   const sheets = sceneSheets(scene.elements, scene.files)
   const areas = sceneAreas(scene.elements, sheets)
-  const points = scenePoints(scene.elements, sheets, areas)
+  const points = filterByEnabledCategories(scenePoints(scene.elements, sheets, areas), pointMap)
 
   const counts = new Map<InstallCategory, number>()
   for (const p of points) {

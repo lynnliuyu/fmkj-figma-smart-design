@@ -290,6 +290,32 @@ export function isPlannerCategoryEnabled(
   return enabledCategories.includes(moduleKey)
 }
 
+/**
+ * 从 `pointMap.appState.ownerPlannerModules.enabledCategories` 读取项目无损启用类别集合。
+ * 未设置（存量项目）时返回 `null`，表示兼容保留全部点位类别。
+ */
+export function readEnabledCategoriesFromPointMap(pointMap: unknown): PlannerModuleKey[] | null {
+  if (!pointMap || typeof pointMap !== 'object' || Array.isArray(pointMap)) return null
+  const appState = (pointMap as { appState?: unknown }).appState
+  if (!appState || typeof appState !== 'object' || Array.isArray(appState)) return null
+  const rawModules = (appState as { ownerPlannerModules?: unknown }).ownerPlannerModules
+  if (!rawModules || typeof rawModules !== 'object' || Array.isArray(rawModules)) return null
+  const rawEnabled = (rawModules as { enabledCategories?: unknown }).enabledCategories
+  if (!Array.isArray(rawEnabled)) return null
+  return normalizeEnabledCategories(rawEnabled) ?? null
+}
+
+/** 按项目 `enabledCategories` 无损过滤含 `deviceType` 的点位集合（未设置时原样返回）。 */
+export function filterByEnabledCategories<T extends { deviceType?: string | null }>(
+  items: readonly T[],
+  pointMap: unknown,
+): T[] {
+  const enabled = readEnabledCategoriesFromPointMap(pointMap)
+  if (!enabled) return [...items]
+  const set = new Set(enabled)
+  return items.filter((item) => set.has(moduleKeyOfDeviceType(item.deviceType)))
+}
+
 /** 按当前已启用类别过滤映射为 `#787` 安装调试发单品类。 */
 export function plannerEnabledCategoriesToInstallOrder(
   enabledCategories: readonly PlannerModuleKey[],

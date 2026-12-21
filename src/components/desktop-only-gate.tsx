@@ -17,7 +17,7 @@ export function DesktopOnlyGate({ variant = 'workspace' }: { variant?: DesktopOn
   const isLogin = variant === 'login'
   const heading = isLogin ? '当前环境暂未开启网页登录' : `${APP_NAME}工作台当前为桌面客户端访问模式`
   const subtitle = isLogin
-    ? '您可以直接使用桌面客户端登录，或通过网页端 5 步规划台先免费体验 2D 点位图与实时报价。'
+    ? '您可以直接使用桌面客户端登录，或通过网页端智能规划先免费体验 2D 点位图与实时报价。'
     : '当前部署开关限制了网页工作台入口，您仍可通过桌面客户端打开完整工作台，或先在网页端查看分享方案。'
 
   return (

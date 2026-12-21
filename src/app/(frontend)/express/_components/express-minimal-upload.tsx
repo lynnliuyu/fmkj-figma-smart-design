@@ -326,9 +326,8 @@ export function ExpressMinimalUpload({
               }
             />
             <p className="text-center text-[11px] text-muted-foreground">
-              {standardizeCost > 0
-                ? `生成约消耗 ${standardizeCost} 积分 · 详情页勾选调方案与换品永久免费`
-                : '免费生成全屋 2D 点位 · 详情页勾选调方案与换品永久免费'}
+              2D 点位与调方案永久免费 · 首单上传规范识图 0 积分体验（第 2 次起{' '}
+              {standardizeCost > 0 ? `${standardizeCost} 积分` : '2 积分'}）
             </p>
           </div>
         </Card>

@@ -245,11 +245,11 @@ export function ProjectOverview({
     setLightingMode(nextMode)
     const nextModules: PlannerModules = {
       lightingMode: nextMode,
-      securityCamera: enabledCategories.includes('camera'),
-      wholeHomeWifi: enabledCategories.includes('wifi'),
-      electricCurtain: enabledCategories.includes('curtain'),
-      smartLock: enabledCategories.includes('lock'),
-      sensors: enabledCategories.includes('sensor'),
+      securityCamera: true,
+      wholeHomeWifi: true,
+      electricCurtain: true,
+      smartLock: true,
+      sensors: true,
       ecosystem,
       enabledCategories,
     }

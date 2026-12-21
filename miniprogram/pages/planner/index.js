@@ -263,13 +263,6 @@ Page({
     )
   },
 
-  onToggleModule(e) {
-    const key = e.currentTarget.dataset.key
-    if (!this.data.state || !key) return
-    const next = Object.assign({}, this.data.state.modules, { [key]: !this.data.state.modules[key] })
-    this.sendPlannerUpdate({ modules: next }, '已更新模块并同步写库')
-  },
-
   onSwitchEcosystem(e) {
     const key = e.currentTarget.dataset.key
     if (!this.data.state || !key) return

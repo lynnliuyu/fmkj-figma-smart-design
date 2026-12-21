@@ -2,6 +2,7 @@ import { relId } from '@/lib/access'
 import { getCatalog, getCompanyInfo, loadCatalog, type CatalogProduct } from '@/lib/cached-data'
 import { DEVICE_TYPE_ORDER } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
+import { moduleKeyOfDeviceType, readEnabledCategoriesFromPointMap } from '@/lib/owner-planner'
 import { iterateValidPointElements } from '@/lib/point-filter'
 import {
   fillDefaultProducts,
@@ -78,11 +79,14 @@ function scopedPoints(
     if (area) roomByPointId.set(pt.id, { areaType: area.areaType, name: area.name })
   }
 
+  const enabledCategories = readEnabledCategoriesFromPointMap(pointMap)
+  const enabledSet = enabledCategories ? new Set(enabledCategories) : null
   const out: PointCustomData[] = []
   for (const { id, customData } of entries) {
     const room = id ? roomByPointId.get(id) : undefined
     const pointData: PointCustomData = room ? { ...customData, room } : customData
-    if (inPointScope(pointDeviceType(pointData, byId), scope)) {
+    const dt = pointDeviceType(pointData, byId)
+    if (inPointScope(dt, scope) && (!enabledSet || enabledSet.has(moduleKeyOfDeviceType(dt)))) {
       out.push(pointData)
     }
   }

@@ -650,7 +650,20 @@ async function persistProjectPlannerUpdateUnlocked(
     const primaryPoints = scenePoints(scene.elements, sheets, areas).filter(
       (p) => !frame.sheetId || !p.sheetId || p.sheetId === frame.sheetId,
     )
-    const primaryPointIdSet = new Set(primaryPoints.map((p) => p.id))
+    // Issue #799 r2 (🔴-R2)：若启用了无损 enabledCategories 且仅切换照明模式（无主灯 ↔ 有主灯），
+    // 仅重排 lighting / switch 点位，100% 无损保留 camera / wifi / curtain / lock / sensor / gateway 原坐标与 productId。
+    const onlyLightingChanged = Boolean(
+      effectiveEnabledCategories !== undefined &&
+      prevModules.lightingMode !== modules.lightingMode &&
+      existingPrimaryPoints.length > 0,
+    )
+    const shouldReplacePoint = (deviceType: string | null | undefined) => {
+      if (!onlyLightingChanged) return true
+      const mk = moduleKeyOfDeviceType(deviceType)
+      return mk === 'lighting' || mk === 'switch'
+    }
+    const targetPrimaryPoints = primaryPoints.filter((p) => shouldReplacePoint(p.deviceType))
+    const primaryPointIdSet = new Set(targetPrimaryPoints.map((p) => p.id))
     const hasManualOrAiPoints = scene.elements.some(
       (el) => primaryPointIdSet.has(el.id) && !isPlannerManagedElement(el),
     )
@@ -662,8 +675,29 @@ async function persistProjectPlannerUpdateUnlocked(
       )
     }
 
-    finalPoints = buildModularPlanPoints(frame.rooms, modules, frame.width, frame.height)
-    const previewQuote = computeModularQuote(finalPoints, catalog, defaults, modules)
+    const generatedAll = buildModularPlanPoints(
+      frame.rooms,
+      onlyLightingChanged
+        ? {
+            ...modules,
+            securityCamera: true,
+            wholeHomeWifi: true,
+            electricCurtain: true,
+            smartLock: true,
+            sensors: true,
+          }
+        : modules,
+      frame.width,
+      frame.height,
+    )
+    const generatedToInsert = onlyLightingChanged
+      ? generatedAll.filter((pt) => pt.moduleKey === 'lighting' || pt.moduleKey === 'switch')
+      : generatedAll
+    const preservedExistingPoints = onlyLightingChanged
+      ? existingPrimaryPoints.filter((pt) => !shouldReplacePoint(pt.deviceType))
+      : []
+    finalPoints = [...preservedExistingPoints, ...generatedToInsert]
+    const previewQuote = computeModularQuote(generatedToInsert, catalog, defaults, modules)
     const resolvedProductByType = new Map<string, string>()
     for (const line of previewQuote.lines) {
       if (line.productId) resolvedProductByType.set(line.deviceType, line.productId)
@@ -690,7 +724,7 @@ async function persistProjectPlannerUpdateUnlocked(
 
     const addedPointEls: SceneEl[] = []
     const stamp = Date.now().toString(36)
-    for (const pt of finalPoints) {
+    for (const pt of generatedToInsert) {
       const deviceType = isDeviceType(pt.deviceType) ? pt.deviceType : 'other'
       const mId = markerFileId(deviceType)
       if (!nextFiles[mId]) nextFiles[mId] = markerFile(deviceType)
@@ -816,7 +850,7 @@ async function persistProjectPlannerUpdateUnlocked(
     const existingNotes = typeof existingQuote.notes === 'string' ? existingQuote.notes.trim() : ''
     const nextNotes = existingNotes
       ? existingNotes
-      : `由 5 步规划台实时同步（${quoteSummary.lightingLabel} · ${quoteSummary.ecosystemLabel}）；${quoteSummary.pendingLineCount > 0 ? `另有 ${quoteSummary.pendingLineCount} 项待选型。` : '全部已匹配在售商品。'}`
+      : `由智能规划实时同步（${quoteSummary.lightingLabel} · ${quoteSummary.ecosystemLabel}）；${quoteSummary.pendingLineCount > 0 ? `另有 ${quoteSummary.pendingLineCount} 项待选型。` : '全部已匹配在售商品。'}`
     syncedQuote = (await payload.update({
       collection: 'quotes',
       id: String(existingQuote.id),
@@ -844,7 +878,7 @@ async function persistProjectPlannerUpdateUnlocked(
         items: quoteItems as never,
         fees: [],
         discount: 0,
-        notes: `由 5 步规划台生成（${quoteSummary.lightingLabel} · ${quoteSummary.ecosystemLabel}）`,
+        notes: `由智能规划生成（${quoteSummary.lightingLabel} · ${quoteSummary.ecosystemLabel}）`,
       },
     })) as { id: string; title?: string | null; total?: number | null }
   }

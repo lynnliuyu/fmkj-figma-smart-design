@@ -6,8 +6,10 @@ import {
   buildQuoteCsv,
   computeModularQuote,
   DEFAULT_PLANNER_MODULES,
+  filterByEnabledCategories,
   plannerCategoriesForInstallOrder,
   plannerModulesToExpressSubsystems,
+  readEnabledCategoriesFromPointMap,
   SAMPLE_FLOORPLAN_ROOMS,
   type PlannerCatalogItem,
 } from './owner-planner'
@@ -196,5 +198,25 @@ describe('owner-planner 共享纯函数模块化引擎 (#790)', () => {
     }
     const avgMs = (performance.now() - start) / iterations
     expect(avgMs).toBeLessThan(50)
+  })
+
+  it('Issue #799 r2 (🔴-R1)：readEnabledCategoriesFromPointMap / filterByEnabledCategories 统一兼容存量并精准过滤隐藏类别', () => {
+    const sampleItems = [
+      { id: '1', deviceType: 'spotlight' },
+      { id: '2', deviceType: 'camera' },
+      { id: '3', deviceType: 'ap-node' },
+      { id: '4', deviceType: 'switch-2' },
+    ]
+    // 存量项目无 enabledCategories：全部保留
+    expect(readEnabledCategoriesFromPointMap({})).toBeNull()
+    expect(filterByEnabledCategories(sampleItems, {})).toHaveLength(4)
+
+    // 已持久化 enabledCategories 剔除 camera 与 wifi
+    const hiddenMap = {
+      appState: { ownerPlannerModules: { enabledCategories: ['lighting', 'switch'] } },
+    }
+    expect(readEnabledCategoriesFromPointMap(hiddenMap)).toEqual(['lighting', 'switch'])
+    const filtered = filterByEnabledCategories(sampleItems, hiddenMap)
+    expect(filtered.map((x) => x.deviceType)).toEqual(['spotlight', 'switch-2'])
   })
 })
