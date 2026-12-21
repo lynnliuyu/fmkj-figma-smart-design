@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic'
 export const metadata = {
   title: '180㎡ 独栋示例项目 · 繁梦空间',
   description:
-    '三层独栋全屋智能示例项目，含 1F / 2F / 3F 开关布置图、3D 空间视图与实时产品库报价预览。',
+    '15.2m × 19.7m 单层双车位人车家独栋别墅示例项目，含 15 间功能区 2D 智能点位图、3D 空间视图与实时产品库报价预览。',
 }
 
 export default async function Demo180Page({

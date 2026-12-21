@@ -6,7 +6,7 @@ import {
   sanitizeDemoAssetUrl,
   sanitizeDemoReturnPath,
 } from '@/lib/demo-project-overview'
-import type { PlannerCatalogItem } from '@/lib/owner-planner'
+import { moduleKeyOfDeviceType, type PlannerCatalogItem } from '@/lib/owner-planner'
 
 const SAMPLE_REAL_CATALOG: PlannerCatalogItem[] = [
   {
@@ -50,9 +50,70 @@ describe('demo-project-overview (#801)', () => {
 
     const s180 = computeDemoProjectState('180', [], 'mijia')
     expect(s180.spec.backHref).toBe('/?demo=villa_garage_180')
-    expect(s180.floors).toHaveLength(3)
-    expect(s180.floors.map((f) => f.floorTag)).toEqual(['1F', '2F', '3F'])
+    expect(s180.floors).toHaveLength(1)
+    expect(s180.floors.map((f) => f.floorTag)).toEqual(['1F'])
+    expect(s180.floors[0]?.url).toBe('/brand/villa-garage-180-2d.png')
+    expect(s180.floors[0]?.width).toBe(1200)
+    expect(s180.floors[0]?.height).toBe(1498)
     expect(s180.quote.totalPriceYuan).toBe(0)
+  })
+
+  it('180㎡ 单层双车位独栋 1:1 映射 15 个真实空间与全量 3D 真设备，全品类正价库下 0 待选型（#811）', () => {
+    expect(moduleKeyOfDeviceType('doorbell')).toBe('lock')
+    expect(moduleKeyOfDeviceType('ev-charger')).toBe('gateway')
+    expect(moduleKeyOfDeviceType('garage-door-ctrl')).toBe('gateway')
+    expect(moduleKeyOfDeviceType('network-panel')).toBe('wifi')
+
+    const s180 = computeDemoProjectState('180', [], 'mijia')
+    const floor = s180.floors[0]!
+    expect(floor.areas.map((a) => a.name)).toEqual([
+      '主卧',
+      '北次卧',
+      '户外露台',
+      '衣帽间',
+      '南次卧',
+      '卧室走廊',
+      '洗衣房',
+      '设备锅炉间',
+      '主卫',
+      '客卫',
+      '门厅过厅',
+      '客餐厨一体',
+      '玄关',
+      '双车位车库',
+      '入户门廊',
+    ])
+    expect(
+      floor.points.every(
+        (p) => p.rx !== null && p.ry !== null && p.rx >= 0 && p.rx <= 1 && p.ry >= 0 && p.ry <= 1,
+      ),
+    ).toBe(true)
+    const countByType = (dt: string) => floor.points.filter((p) => p.deviceType === dt).length
+    expect(countByType('ev-charger')).toBe(2)
+    expect(countByType('garage-door-ctrl')).toBe(1)
+    expect(countByType('camera')).toBe(3)
+    expect(countByType('doorbell')).toBe(1)
+    expect(countByType('smart-lock')).toBe(1)
+    expect(countByType('touch-panel')).toBe(1)
+
+    // 以所有实有 deviceType 构筑全正价产品库，验证 180㎡ 米家版 0 待选型
+    const uniqueTypes = Array.from(new Set(floor.points.map((p) => p.deviceType)))
+    const fullCatalog: PlannerCatalogItem[] = uniqueTypes.map((dt, idx) => ({
+      id: `cat-${dt}`,
+      name: `米家真实商品-${dt}`,
+      sku: `MJ-REAL-${idx + 1}`,
+      deviceType: dt,
+      priceYuan: 100 + idx * 10,
+      unit: '个',
+      brand: '小米',
+    }))
+    const priced = computeDemoProjectState('180', fullCatalog, 'mijia')
+    expect(priced.quote.pendingLineCount).toBe(0)
+    expect(priced.quote.lines.every((l) => !l.pricePending && (l.subtotalYuan ?? 0) > 0)).toBe(true)
+    expect(priced.quote.totalPriceYuan).toBeGreaterThan(0)
+    expect(sanitizeDemoAssetUrl('/brand/villa-garage-180-2d.png')).toBe(
+      '/brand/villa-garage-180-2d.png',
+    )
   })
 
   it('严格匹配开关位数：switch-3 绝不静默回落至 switch-2 / MJ-SW2（#796 / #801）', () => {

@@ -8,7 +8,6 @@ import type { OverviewFloorSheet } from '@/app/(frontend)/(workspace)/projects/[
 import type { PlanArea, PlanPoint } from '@/components/plan-figure'
 import { REFERENCE_RESIDENCE_PLAN_ID } from '@/components/home-stage/stage-data'
 import { VILLA_PLAN_ID } from '@/components/home-stage/villa-stage-data'
-import { BUILTIN_DEMO_SHEETS } from '@/lib/builtin-demo-sheets'
 import { deviceTypeOf } from '@/lib/device-types'
 import {
   getCatalogCandidates,
@@ -162,6 +161,27 @@ function mmToRy(mmY: number): number {
   return Math.round((py / DEMO_110_IMAGE.height) * 10000) / 10000
 }
 
+const DEMO_180_IMAGE = {
+  url: '/brand/villa-garage-180-2d.png',
+  width: 1200,
+  height: 1498,
+  // 与原始 12-11 真实 2D 户型底图（15,200 × 19,700 mm 外墙黑边像素实测）1:1 对齐
+  west: 113,
+  east: 1086,
+  north: 126,
+  south: 1383,
+  maxMmX: 15200,
+  maxMmY: 19700,
+} as const
+
+function villaPxToRx(px: number): number {
+  return Math.round((px / DEMO_180_IMAGE.width) * 10000) / 10000
+}
+
+function villaPyToRy(py: number): number {
+  return Math.round((py / DEMO_180_IMAGE.height) * 10000) / 10000
+}
+
 type RawDemoPoint = {
   id: string
   deviceType: string
@@ -302,34 +322,178 @@ const DEMO_110_POINTS: RawDemoPoint[] = (
   roomName,
 }))
 
-const DEMO_180_FLOORS: RawDemoFloor[] = BUILTIN_DEMO_SHEETS.map((sheet, idx) => ({
-  id: sheet.id,
-  name: sheet.name,
-  floorTag: `${idx + 1}F`,
-  url: sheet.url,
-  width: 2400,
-  height: 1600,
-  areas: sheet.areas.map((a) => ({
-    id: a.id,
-    name: a.name,
-    rx0: a.x0,
-    ry0: a.y0,
-    rx1: a.x1,
-    ry1: a.y1,
-  })),
-  points: sheet.points.map((p) => {
-    const roomName = p.room ?? '未分区'
-    return {
-      id: p.id,
-      deviceType: p.type,
-      code: p.code,
-      rx: p.rx,
-      ry: p.ry,
-      roomId: sheet.areas.find((a) => a.name === roomName)?.id ?? roomName,
-      roomName,
-    }
-  }),
+// 与 12-11 原始 2D 户型底图（1200×1498px，右下中文面积表 1..15）1:1 像素对齐的 15 个真实空间
+const DEMO_180_ROOMS: ReadonlyArray<{
+  id: string
+  name: string
+  roomType: PlannerRoom['roomType']
+  px: [number, number, number, number]
+}> = [
+  { id: 'villa_master_bed', name: '主卧', roomType: 'master', px: [150, 162, 350, 468] },
+  { id: 'villa_bed_north', name: '北次卧', roomType: 'bedroom', px: [365, 162, 570, 376] },
+  { id: 'villa_terrace', name: '户外露台', roomType: 'living', px: [605, 138, 1075, 512] },
+  { id: 'villa_closet', name: '衣帽间', roomType: 'entry', px: [455, 389, 570, 530] },
+  { id: 'villa_bed_south', name: '南次卧', roomType: 'bedroom', px: [150, 512, 351, 720] },
+  { id: 'villa_corridor', name: '卧室走廊', roomType: 'entry', px: [365, 376, 455, 650] },
+  { id: 'villa_laundry', name: '洗衣房', roomType: 'bath', px: [519, 650, 600, 780] },
+  { id: 'villa_utility', name: '设备锅炉间', roomType: 'entry', px: [150, 735, 299, 917] },
+  { id: 'villa_master_bath', name: '主卫', roomType: 'bath', px: [313, 735, 503, 917] },
+  { id: 'villa_guest_bath', name: '客卫', roomType: 'bath', px: [519, 785, 605, 917] },
+  { id: 'villa_hall', name: '门厅过厅', roomType: 'entry', px: [605, 552, 740, 917] },
+  {
+    id: 'villa_living_dining',
+    name: '客餐厨一体',
+    roomType: 'living',
+    px: [740, 552, 1050, 1183],
+  },
+  { id: 'villa_entry', name: '玄关', roomType: 'entry', px: [582, 939, 747, 1145] },
+  { id: 'villa_garage', name: '双车位车库', roomType: 'entry', px: [150, 939, 569, 1335] },
+  { id: 'villa_porch', name: '入户门廊', roomType: 'entry', px: [605, 1162, 740, 1383] },
+]
+
+// 像素级对齐 12-11 原始 2D 户型底图：完整覆盖双 EV 充电桩、车库门控、3 路监控、门铃、门锁、中控屏与 15 间功能区智能点位
+const DEMO_180_POINTS: RawDemoPoint[] = (
+  [
+    // 双车位车库（13）
+    ['garage-ev1', 'ev-charger', 'EV1', 168, 1135, 'villa_garage', '双车位车库'],
+    ['garage-ev2', 'ev-charger', 'EV2', 550, 1135, 'villa_garage', '双车位车库'],
+    ['garage-door-ctrl', 'garage-door-ctrl', 'Q1', 530, 1320, 'villa_garage', '双车位车库'],
+    ['garage-cam', 'camera', 'V1', 358, 955, 'villa_garage', '双车位车库'],
+    ['garage-dl1', 'downlight', 'L1', 215, 1005, 'villa_garage', '双车位车库'],
+    ['garage-dl2', 'downlight', 'L2', 502, 1005, 'villa_garage', '双车位车库'],
+    ['garage-dl3', 'downlight', 'L3', 215, 1295, 'villa_garage', '双车位车库'],
+    ['garage-dl4', 'downlight', 'L4', 502, 1295, 'villa_garage', '双车位车库'],
+    ['garage-sw2', 'switch-2', 'K1', 550, 1030, 'villa_garage', '双车位车库'],
+    ['garage-motion', 'motion-sensor', 'S1', 358, 1120, 'villa_garage', '双车位车库'],
+    ['garage-smoke', 'smoke-sensor', 'S2', 358, 1230, 'villa_garage', '双车位车库'],
+    ['garage-ap', 'ap-node', 'N1', 520, 980, 'villa_garage', '双车位车库'],
+    // 入户门廊（14）
+    ['porch-doorbell', 'doorbell', 'D2', 715, 1172, 'villa_porch', '入户门廊'],
+    ['porch-dl', 'downlight', 'L5', 665, 1270, 'villa_porch', '入户门廊'],
+    ['porch-wall', 'wall-light', 'L6', 620, 1195, 'villa_porch', '入户门廊'],
+    // 玄关（1）
+    ['entry-lock', 'smart-lock', 'D1', 655, 1142, 'villa_entry', '玄关'],
+    ['entry-cam', 'camera', 'V2', 655, 1118, 'villa_entry', '玄关'],
+    ['entry-panel', 'touch-panel', 'G1', 598, 1020, 'villa_entry', '玄关'],
+    ['entry-dl1', 'downlight', 'L7', 665, 1005, 'villa_entry', '玄关'],
+    ['entry-dl2', 'downlight', 'L8', 665, 1080, 'villa_entry', '玄关'],
+    ['entry-sw3', 'switch-3', 'K2', 598, 1090, 'villa_entry', '玄关'],
+    ['entry-motion', 'motion-sensor', 'S3', 665, 1042, 'villa_entry', '玄关'],
+    // 客餐厨一体（2）
+    ['living-cam', 'camera', 'V3', 1028, 578, 'villa_living_dining', '客餐厨一体'],
+    ['living-dl1', 'downlight', 'L9', 835, 625, 'villa_living_dining', '客餐厨一体'],
+    ['living-dl2', 'downlight', 'L10', 975, 625, 'villa_living_dining', '客餐厨一体'],
+    ['living-dl3', 'downlight', 'L11', 835, 815, 'villa_living_dining', '客餐厨一体'],
+    ['living-dl4', 'downlight', 'L12', 975, 815, 'villa_living_dining', '客餐厨一体'],
+    ['living-strip', 'light-strip', 'L13', 910, 720, 'villa_living_dining', '客餐厨一体'],
+    ['living-sw4', 'switch-4', 'K3', 758, 760, 'villa_living_dining', '客餐厨一体'],
+    ['living-curtain-n', 'curtain-track', 'C1', 908, 566, 'villa_living_dining', '客餐厨一体'],
+    ['living-router', 'ac-router', 'N2', 758, 690, 'villa_living_dining', '客餐厨一体'],
+    ['living-lan', 'network-panel', 'N3', 758, 650, 'villa_living_dining', '客餐厨一体'],
+    ['living-gateway', 'gateway', 'G2', 782, 720, 'villa_living_dining', '客餐厨一体'],
+    ['living-motion', 'motion-sensor', 'S4', 905, 670, 'villa_living_dining', '客餐厨一体'],
+    ['dining-pendant', 'pendant-light', 'L14', 925, 985, 'villa_living_dining', '客餐厨一体'],
+    ['dining-dl1', 'downlight', 'L15', 845, 915, 'villa_living_dining', '客餐厨一体'],
+    ['dining-dl2', 'downlight', 'L16', 1000, 915, 'villa_living_dining', '客餐厨一体'],
+    ['dining-curtain-e', 'curtain-track', 'C3', 1032, 986, 'villa_living_dining', '客餐厨一体'],
+    ['dining-sw2', 'switch-2', 'K4', 755, 860, 'villa_living_dining', '客餐厨一体'],
+    ['kitchen-dl1', 'downlight', 'L17', 860, 1085, 'villa_living_dining', '客餐厨一体'],
+    ['kitchen-dl2', 'downlight', 'L18', 985, 1085, 'villa_living_dining', '客餐厨一体'],
+    ['kitchen-strip', 'light-strip', 'L19', 910, 1152, 'villa_living_dining', '客餐厨一体'],
+    ['kitchen-sw2', 'switch-2', 'K5', 825, 920, 'villa_living_dining', '客餐厨一体'],
+    ['kitchen-smoke', 'smoke-sensor', 'S5', 830, 1105, 'villa_living_dining', '客餐厨一体'],
+    ['kitchen-leak', 'water-sensor', 'S6', 910, 1168, 'villa_living_dining', '客餐厨一体'],
+    // 门厅过厅（3）
+    ['hall-ap', 'ap-node', 'N4', 672, 725, 'villa_hall', '门厅过厅'],
+    ['hall-dl1', 'downlight', 'L20', 672, 620, 'villa_hall', '门厅过厅'],
+    ['hall-dl2', 'downlight', 'L21', 672, 835, 'villa_hall', '门厅过厅'],
+    ['hall-sw2', 'switch-2', 'K6', 718, 760, 'villa_hall', '门厅过厅'],
+    ['hall-motion', 'motion-sensor', 'S7', 672, 780, 'villa_hall', '门厅过厅'],
+    // 户外露台（15）
+    ['terrace-wall1', 'wall-light', 'L22', 800, 495, 'villa_terrace', '户外露台'],
+    ['terrace-wall2', 'wall-light', 'L23', 985, 495, 'villa_terrace', '户外露台'],
+    ['terrace-ap', 'ap-node', 'N5', 895, 475, 'villa_terrace', '户外露台'],
+    // 主卧（9）
+    ['master-dl1', 'downlight', 'L24', 195, 225, 'villa_master_bed', '主卧'],
+    ['master-dl2', 'downlight', 'L25', 305, 225, 'villa_master_bed', '主卧'],
+    ['master-dl3', 'downlight', 'L26', 195, 385, 'villa_master_bed', '主卧'],
+    ['master-dl4', 'downlight', 'L27', 305, 385, 'villa_master_bed', '主卧'],
+    ['master-strip', 'light-strip', 'L28', 175, 340, 'villa_master_bed', '主卧'],
+    ['master-sw3', 'switch-3', 'K7', 330, 395, 'villa_master_bed', '主卧'],
+    ['master-sw1', 'switch-1', 'K8', 175, 275, 'villa_master_bed', '主卧'],
+    ['master-curtain', 'curtain-track', 'C4', 239, 176, 'villa_master_bed', '主卧'],
+    ['master-curtain-w', 'curtain-track', 'C2', 168, 432, 'villa_master_bed', '主卧'],
+    ['master-ap', 'ap-node', 'N6', 305, 320, 'villa_master_bed', '主卧'],
+    // 北次卧（12）
+    ['bedn-dl1', 'downlight', 'L29', 415, 235, 'villa_bed_north', '北次卧'],
+    ['bedn-dl2', 'downlight', 'L30', 515, 320, 'villa_bed_north', '北次卧'],
+    ['bedn-sw2', 'switch-2', 'K9', 385, 340, 'villa_bed_north', '北次卧'],
+    ['bedn-curtain', 'curtain-track', 'C5', 479, 176, 'villa_bed_north', '北次卧'],
+    ['bedn-ap', 'ap-node', 'N7', 425, 300, 'villa_bed_north', '北次卧'],
+    // 衣帽间（11）
+    ['closet-dl', 'downlight', 'L31', 505, 460, 'villa_closet', '衣帽间'],
+    ['closet-strip', 'light-strip', 'L32', 545, 460, 'villa_closet', '衣帽间'],
+    ['closet-motion', 'motion-sensor', 'S8', 480, 460, 'villa_closet', '衣帽间'],
+    // 南次卧（8）
+    ['beds-dl1', 'downlight', 'L33', 205, 595, 'villa_bed_south', '南次卧'],
+    ['beds-dl2', 'downlight', 'L34', 310, 595, 'villa_bed_south', '南次卧'],
+    ['beds-sw2', 'switch-2', 'K10', 335, 650, 'villa_bed_south', '南次卧'],
+    ['beds-curtain', 'curtain-track', 'C6', 168, 632, 'villa_bed_south', '南次卧'],
+    ['beds-ap', 'ap-node', 'N8', 305, 690, 'villa_bed_south', '南次卧'],
+    // 卧室走廊（10）
+    ['corr-dl1', 'downlight', 'L35', 410, 440, 'villa_corridor', '卧室走廊'],
+    ['corr-dl2', 'downlight', 'L36', 410, 560, 'villa_corridor', '卧室走廊'],
+    ['corr-motion', 'motion-sensor', 'S9', 410, 505, 'villa_corridor', '卧室走廊'],
+    ['corr-sw1', 'switch-1', 'K11', 388, 608, 'villa_corridor', '卧室走廊'],
+    // 洗衣房（5）
+    ['laundry-dl', 'downlight', 'L37', 562, 695, 'villa_laundry', '洗衣房'],
+    ['laundry-sw1', 'switch-1', 'K12', 536, 675, 'villa_laundry', '洗衣房'],
+    ['laundry-leak', 'water-sensor', 'S10', 562, 742, 'villa_laundry', '洗衣房'],
+    // 设备锅炉间（7）
+    ['utility-dl', 'downlight', 'L38', 225, 830, 'villa_utility', '设备锅炉间'],
+    ['utility-sw1', 'switch-1', 'K13', 278, 880, 'villa_utility', '设备锅炉间'],
+    ['utility-leak', 'water-sensor', 'S11', 190, 800, 'villa_utility', '设备锅炉间'],
+    ['utility-smoke', 'smoke-sensor', 'S12', 235, 865, 'villa_utility', '设备锅炉间'],
+    // 主卫（6）
+    ['mbath-dl1', 'downlight', 'L39', 360, 815, 'villa_master_bath', '主卫'],
+    ['mbath-dl2', 'downlight', 'L40', 462, 815, 'villa_master_bath', '主卫'],
+    ['mbath-sw2', 'switch-2', 'K14', 330, 815, 'villa_master_bath', '主卫'],
+    ['mbath-motion', 'motion-sensor', 'S13', 405, 795, 'villa_master_bath', '主卫'],
+    ['mbath-leak', 'water-sensor', 'S14', 462, 885, 'villa_master_bath', '主卫'],
+    // 客卫（4）
+    ['gbath-dl', 'downlight', 'L41', 565, 845, 'villa_guest_bath', '客卫'],
+    ['gbath-sw1', 'switch-1', 'K15', 592, 815, 'villa_guest_bath', '客卫'],
+    ['gbath-motion', 'motion-sensor', 'S15', 565, 875, 'villa_guest_bath', '客卫'],
+  ] as const
+).map(([id, deviceType, code, px, py, roomId, roomName]) => ({
+  id,
+  deviceType,
+  code,
+  rx: villaPxToRx(px),
+  ry: villaPyToRy(py),
+  roomId,
+  roomName,
 }))
+
+const DEMO_180_FLOORS: RawDemoFloor[] = [
+  {
+    id: 'demo-180-1f',
+    name: '180㎡ 双车位独栋 · 平面与智能点位图',
+    floorTag: '1F',
+    url: DEMO_180_IMAGE.url,
+    width: DEMO_180_IMAGE.width,
+    height: DEMO_180_IMAGE.height,
+    areas: DEMO_180_ROOMS.map((r) => ({
+      id: r.id,
+      name: r.name,
+      rx0: villaPxToRx(r.px[0]),
+      ry0: villaPyToRy(r.px[1]),
+      rx1: villaPxToRx(r.px[2]),
+      ry1: villaPyToRy(r.px[3]),
+    })),
+    points: DEMO_180_POINTS,
+  },
+]
 
 export const DEMO_PROJECT_SPECS: Record<DemoHouseSlug, DemoProjectSpec> = {
   '110': {
@@ -366,8 +530,8 @@ export const DEMO_PROJECT_SPECS: Record<DemoHouseSlug, DemoProjectSpec> = {
     slug: '180',
     planId: VILLA_PLAN_ID,
     title: '180㎡ 独栋示例项目',
-    metaLine: '三层独栋 · 含 1F / 2F / 3F 开关布置图',
-    dimensionsLabel: '三层独栋 · 1F / 2F / 3F',
+    metaLine: '15.2m × 19.7m · 单层双车位独栋 · 15 间功能区',
+    dimensionsLabel: '15,200 × 19,700 mm · 15 间功能区',
     areaSqm: 180,
     backHref: `/?demo=${VILLA_PLAN_ID}`,
     backLabel: '返回 180㎡ 独栋首页',
@@ -383,7 +547,7 @@ export function sanitizeDemoAssetUrl(rawUrl: string | null | undefined): string 
   if (typeof rawUrl !== 'string') return null
   const trimmed = rawUrl.trim()
   if (!trimmed) return null
-  if (trimmed === DEMO_110_IMAGE.url) return trimmed
+  if (trimmed === DEMO_110_IMAGE.url || trimmed === DEMO_180_IMAGE.url) return trimmed
   if (/^\/api\/media\/file\/mcp-floor-/i.test(trimmed)) return null
   if (trimmed.includes('..') || /[\u0000-\u001f]/.test(trimmed)) return null
   if (SAFE_DEMO_IMAGE_PREFIXES.some((pre) => trimmed.startsWith(pre))) return trimmed

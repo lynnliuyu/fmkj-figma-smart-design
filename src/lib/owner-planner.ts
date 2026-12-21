@@ -256,13 +256,23 @@ export function normalizeEnabledCategories(raw: unknown): PlannerModuleKey[] | u
 export function moduleKeyOfDeviceType(deviceType: string | null | undefined): PlannerModuleKey {
   const dt = (deviceType || 'other').toLowerCase()
   if (dt.includes('camera') || dt.includes('ipc')) return 'camera'
-  if (dt.includes('ap') || dt.includes('router') || dt.includes('wifi')) return 'wifi'
+  if (dt.includes('ap') || dt.includes('router') || dt.includes('wifi') || dt.includes('network')) {
+    return 'wifi'
+  }
   if (dt.includes('curtain') || dt.includes('blind')) return 'curtain'
-  if (dt.includes('lock')) return 'lock'
+  if (dt.includes('lock') || dt.includes('doorbell')) return 'lock'
   if (dt.includes('sensor') || dt.includes('pir') || dt.includes('leak') || dt.includes('smoke')) {
     return 'sensor'
   }
-  if (dt.includes('gateway') || dt.includes('hub') || dt.includes('touch-panel')) return 'gateway'
+  if (
+    dt.includes('gateway') ||
+    dt.includes('hub') ||
+    dt.includes('touch-panel') ||
+    dt.includes('ev-charger') ||
+    dt.includes('garage-door')
+  ) {
+    return 'gateway'
+  }
   if (dt.includes('switch')) return 'switch'
   return 'lighting'
 }
