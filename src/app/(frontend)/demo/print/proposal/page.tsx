@@ -22,7 +22,8 @@ import {
   type DemoBackPath,
 } from '@/lib/demo-project-overview'
 import { constructionDeckPages } from '@/plugins/proposal/construction-deck'
-import { DeckRoot, DECK_THEMES, deckPages } from '@/plugins/proposal/deck'
+import { DeckRoot, DECK_THEMES } from '@/plugins/proposal/deck'
+import { ownerDeckPages } from '@/plugins/proposal/owner-deck'
 import { BUILTIN_PROPOSAL_TEMPLATES, resolveProposalTemplate } from '@/plugins/proposal/templates'
 
 export const dynamic = 'force-dynamic'
@@ -135,13 +136,7 @@ export default async function DemoPrintProposalPage({
         </div>
       ) : (
         <div className="demo-print-deck">
-          <DeckRoot theme={theme}>
-            {deckPages(data, theme, {
-              sections: template.sections,
-              markers: 'symbol',
-              insights: true,
-            })}
-          </DeckRoot>
+          <DeckRoot theme={theme}>{ownerDeckPages(data, theme)}</DeckRoot>
         </div>
       )}
     </main>

@@ -7,13 +7,8 @@ import { DocEmpty } from '@/documents/parts'
 import { isPointScope, loadProjectDocs, POINT_SCOPES, type PointScope } from '@/lib/project-docs'
 import { appendReturnTo, resolveContextualBack } from '@/lib/safe-return-to'
 import { constructionDeckPages } from '@/plugins/proposal/construction-deck'
-import {
-  customizeTheme,
-  DECK_THEMES,
-  DeckRoot,
-  deckPages,
-  isDeckTheme,
-} from '@/plugins/proposal/deck'
+import { customizeTheme, DECK_THEMES, DeckRoot, isDeckTheme } from '@/plugins/proposal/deck'
+import { ownerDeckPages } from '@/plugins/proposal/owner-deck'
 import { buildTemplateGallery } from '@/plugins/proposal/preview'
 import { loadProposalTemplates } from '@/plugins/proposal/registry'
 import {
@@ -222,11 +217,7 @@ export default async function ProposalPage({
       {deck ? (
         <DeckRoot theme={theme}>
           {empty}
-          {deckPages(docs, theme, {
-            sections: tpl.sections,
-            markers,
-            insights: flags['room-insights'],
-          })}
+          {ownerDeckPages(docs, theme)}
         </DeckRoot>
       ) : (
         <div className="space-y-6 py-6 print:space-y-0 print:py-0">
