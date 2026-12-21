@@ -204,8 +204,8 @@ const deviceTypeToCategoryAliases: Record<string, string[]> = {
   'track-light': ['track-light'],
   'light-strip': ['light-strip'],
   'ceiling-light': ['ceiling-light'],
-  'switch-3': ['switch-3', 'switch-2', 'switch-4'],
-  'switch-2': ['switch-2', 'switch-3', 'switch-1'],
+  'switch-3': ['switch-3'],
+  'switch-2': ['switch-2'],
   camera: ['camera'],
   'ap-node': ['ap-node', 'ceiling-ap'],
   'ceiling-ap': ['ceiling-ap', 'ap-node'],
@@ -324,11 +324,11 @@ export function buildModularPlanPoints(
         add(room, 'downlight', 'lighting', 0.35, 0.4, 'L')
         add(room, 'downlight', 'lighting', 0.65, 0.4, 'L')
         add(room, 'light-strip', 'lighting', 0.5, 0.82, 'L')
-        add(room, 'switch-3', 'switch', 0.14, 0.25, 'K')
+        add(room, 'switch-3', 'switch', 0.14, 0.45, 'K')
       } else if (room.roomType === 'study') {
         add(room, 'spotlight', 'lighting', 0.45, 0.4, 'L')
         add(room, 'light-strip', 'lighting', 0.5, 0.8, 'L')
-        add(room, 'switch-2', 'switch', 0.18, 0.22, 'K')
+        add(room, 'switch-2', 'switch', 0.18, 0.44, 'K')
       } else if (room.roomType === 'entry') {
         add(room, 'downlight', 'lighting', 0.56, 0.5, 'L')
         add(room, 'switch-2', 'switch', 0.84, 0.8, 'K')
@@ -498,7 +498,11 @@ export function computeModularQuote(
         quantity: entry.quantity,
         unit: chosen?.unit || '个',
         productId: chosen?.id ?? null,
-        productName: chosen ? chosen.name : '待选型（暂未匹配在售商品）',
+        productName: chosen
+          ? chosen.name
+          : deviceType === 'switch-3'
+            ? '待选型（暂无 3 键在售 SKU）'
+            : '待选型（暂未匹配在售商品）',
         sku: chosen?.sku ?? '待选型',
         brand: chosen?.brand ?? null,
         unitPriceYuan: null,
@@ -639,11 +643,17 @@ export function buildPlanSvg(
 ): string {
   const esc = (v: string) =>
     v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-  const roomNodes = rooms
+  const roomById = new Map(rooms.map((r) => [r.id, r]))
+  const roomRects = rooms
     .map(
       (r) =>
-        `<g><rect x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="2" rx="6" />` +
-        `<text x="${r.x + 14}" y="${r.y + 26}" text-anchor="start" font-size="18" font-weight="500" fill="#64748B" stroke="#FFFFFF" stroke-width="3" paint-order="stroke" font-family="system-ui, sans-serif">${esc(r.name)}</text></g>`,
+        `<rect x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="2" rx="6" />`,
+    )
+    .join('\n')
+  const roomLabels = rooms
+    .map(
+      (r) =>
+        `<text x="${r.x + 14}" y="${r.y + 26}" text-anchor="start" font-size="18" font-weight="500" fill="#64748B" stroke="#FFFFFF" stroke-width="3" paint-order="stroke" font-family="system-ui, sans-serif">${esc(r.name)}</text>`,
     )
     .join('\n')
   const ptNodes = points
@@ -651,11 +661,14 @@ export function buildPlanSvg(
       const cx = Math.round(p.rx * width * 10) / 10
       const cy = Math.round(p.ry * height * 10) / 10
       const color = PLANNER_MODULE_COLORS[p.moduleKey]
+      const room = roomById.get(p.roomId)
+      const nearRoomLabel = Boolean(room && cx - room.x < 78 && cy - room.y < 60)
+      const labelY = nearRoomLabel ? cy + 21 : cy - 14
       return (
         `<g><circle cx="${cx}" cy="${cy}" r="10" fill="${color}" stroke="#FFFFFF" stroke-width="2.5" />` +
-        `<text x="${cx}" y="${cy - 14}" text-anchor="middle" font-size="11" font-weight="600" fill="#1E293B" stroke="#FFFFFF" stroke-width="3" paint-order="stroke" font-family="ui-monospace, monospace">${esc(p.code)}</text></g>`
+        `<text x="${cx}" y="${labelY}" text-anchor="middle" font-size="11" font-weight="600" fill="#1E293B" stroke="#FFFFFF" stroke-width="3" paint-order="stroke" font-family="ui-monospace, monospace">${esc(p.code)}</text></g>`
       )
     })
     .join('\n')
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" style="background:#FFFFFF">\n<text x="60" y="34" font-size="18" font-weight="600" fill="#0F172A" font-family="system-ui, sans-serif">${esc(projectName)} · 2D 智能点位图（共 ${points.length} 个点位）</text>\n${roomNodes}\n${ptNodes}\n</svg>`
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" style="background:#FFFFFF">\n<text x="60" y="34" font-size="18" font-weight="600" fill="#0F172A" font-family="system-ui, sans-serif">${esc(projectName)} · 2D 智能点位图（共 ${points.length} 个点位）</text>\n<g data-layer="rooms">\n${roomRects}\n</g>\n<g data-layer="points">\n${ptNodes}\n</g>\n<g data-layer="room-labels">\n${roomLabels}\n</g>\n</svg>`
 }

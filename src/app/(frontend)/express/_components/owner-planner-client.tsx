@@ -157,6 +157,10 @@ export function OwnerPlannerClient({
   }, [swapLine, catalog, modules.ecosystem])
 
   const activeProjectId = recentRuns[0]?.projectId ?? null
+  /** 业主已选择本地自家户型图但尚未点击生成落库前，严禁把 118㎡ 示例图/旧项目当真方案导出或发单。 */
+  const pendingAiGeneration = Boolean(uploadedFile)
+  const generateBtnLabel =
+    standardizeCost > 0 ? `生成我家点位图（约 ${standardizeCost} 积分）` : '免费生成我家点位图'
 
   function handleSelectFile(candidate: File | null | undefined) {
     if (!candidate) return
@@ -176,7 +180,7 @@ export function OwnerPlannerClient({
       const base = candidate.name.replace(/\.[^.]+$/, '').slice(0, 28)
       if (base) setProjectName(`${base} 智能方案`)
     }
-    showToast({ body: '户型图已载入，可实时切换下方方案或点击「AI 精算生成」' })
+    showToast({ body: `已载入本地户型图，请点击「${generateBtnLabel}」生成真实方案` })
   }
 
   function handleUseSample() {
@@ -229,30 +233,39 @@ export function OwnerPlannerClient({
   }
 
   function handleExportQuoteCsv() {
-    const csv = buildQuoteCsv(quote, projectName.trim() || '繁梦空间全屋智能方案')
-    triggerDownload(csv, `${projectName.trim() || '智能家居报价单'}.csv`, 'text/csv;charset=utf-8')
+    if (pendingAiGeneration) {
+      showToast({ body: `请先点击「${generateBtnLabel}」生成你家真实方案后再导出` })
+      document.getElementById('planner-step-2')?.scrollIntoView({ behavior: 'smooth' })
+      return
+    }
+    const exportTitle = usingSample
+      ? `示例118㎡-${projectName.trim() || '智能家居报价单'}`
+      : projectName.trim() || '繁梦空间全屋智能方案'
+    const csv = buildQuoteCsv(quote, exportTitle)
+    triggerDownload(csv, `${exportTitle}.csv`, 'text/csv;charset=utf-8')
     showToast({ body: '已导出报价单 CSV（Excel 可直接打开）' })
   }
 
   function handleExportPlanSvg() {
-    const svg = buildPlanSvg(
-      SAMPLE_FLOORPLAN_ROOMS,
-      points,
-      projectName.trim() || '繁梦空间全屋智能方案',
-    )
-    triggerDownload(
-      svg,
-      `${projectName.trim() || '2D智能点位图'}.svg`,
-      'image/svg+xml;charset=utf-8',
-    )
+    if (pendingAiGeneration) {
+      showToast({ body: `请先点击「${generateBtnLabel}」生成你家真实点位图后再导出` })
+      document.getElementById('planner-step-2')?.scrollIntoView({ behavior: 'smooth' })
+      return
+    }
+    const exportTitle = usingSample
+      ? `示例118㎡-${projectName.trim() || '2D智能点位图'}`
+      : projectName.trim() || '繁梦空间全屋智能方案'
+    const svg = buildPlanSvg(SAMPLE_FLOORPLAN_ROOMS, points, exportTitle)
+    triggerDownload(svg, `${exportTitle}.svg`, 'image/svg+xml;charset=utf-8')
     showToast({ body: '已导出 2D 点位图 SVG' })
   }
 
-  const installOrderHref = activeProjectId
-    ? `/projects/${encodeURIComponent(activeProjectId)}/install-order?area=${SAMPLE_PLAN_SIZE.areaSqm}&cats=${encodeURIComponent(plannerCategoriesForInstallOrder(modules).join(','))}&from=${encodeURIComponent('/express')}`
-    : isLoggedIn
-      ? '/projects'
-      : '/login?from=/express'
+  const installOrderHref =
+    !pendingAiGeneration && activeProjectId
+      ? `/projects/${encodeURIComponent(activeProjectId)}/install-order?cats=${encodeURIComponent(plannerCategoriesForInstallOrder(modules).join(','))}&from=${encodeURIComponent('/express')}`
+      : isLoggedIn
+        ? '/projects'
+        : '/login?from=/express'
 
   const presentModules = (Object.keys(PLANNER_MODULE_LABELS) as PlannerModuleKey[]).filter(
     (k) => quote.countsByModule[k] > 0,
@@ -270,7 +283,7 @@ export function OwnerPlannerClient({
                 2D 点位图永久免费 · 新用户首单赠 1 次 3D 实景体验（30 积分）
               </span>
             </div>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+            <h1 className="text-2xl font-semibold tracking-tight text-balance text-foreground sm:text-3xl">
               选方案、看点位、算报价，一站完成全屋智能规划
             </h1>
           </div>
@@ -358,7 +371,7 @@ export function OwnerPlannerClient({
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <Sparkles className="size-4 text-primary" />
-                <h2 className="text-sm font-semibold text-foreground">
+                <h2 className="text-sm font-semibold text-balance text-foreground">
                   Step 1 · 微信扫码登录（电脑 / 手机网页直接用，免下载）
                 </h2>
               </div>
@@ -482,6 +495,7 @@ export function OwnerPlannerClient({
                 type="button"
                 variant="primary"
                 size="sm"
+                data-slot="planner-generate-my-plan-btn"
                 isDisabled={submittingAi}
                 icon={
                   submittingAi ? (
@@ -491,10 +505,19 @@ export function OwnerPlannerClient({
                   )
                 }
                 onClick={() => void handleRunCloudAi(false)}
-                label={`AI 识别布点（约 ${standardizeCost} 积分）`}
+                label={generateBtnLabel}
               />
             ) : null}
           </div>
+          {pendingAiGeneration ? (
+            <p
+              data-slot="planner-pending-ai-hint"
+              className="text-[11px] font-medium text-amber-800 dark:text-amber-300"
+            >
+              已选本地户型图「{uploadedFile?.name}」，尚未生成真实点位图。下方仍为 118㎡
+              示例预览，点击「{generateBtnLabel}」落库后才可导出图纸或匹配服务商。
+            </p>
+          ) : null}
         </Card>
 
         {/* 右：模块化方案设计切换（无主灯/有主灯 + 监控 + Wi-Fi + 窗帘/门锁/传感） */}
@@ -620,6 +643,11 @@ export function OwnerPlannerClient({
           selectedPoint={selectedPoint}
           onSelectPoint={setSelectedPoint}
           previewUrl={null}
+          samplePreviewNotice={
+            pendingAiGeneration
+              ? `当前为 118㎡ 示例户型预览（非你已上传的「${uploadedFile?.name ?? '本地户型图'}」），请先在 Step 2 点击「${generateBtnLabel}」替换为真实点位与报价。`
+              : null
+          }
           twin3dCost={twin3dCost}
           onGenerate3d={() => void handleRunCloudAi(true)}
         />
@@ -650,7 +678,7 @@ export function OwnerPlannerClient({
                 {' · '}点「更换商品」即改即算
               </p>
             </div>
-            <div className="text-left sm:text-right">
+            <div className="text-left">
               <p className="text-[11px] text-muted-foreground">
                 {quote.pendingLineCount > 0 ? '已匹配商品合计（待选型不计入）' : '参考设备合计'}
               </p>
@@ -745,7 +773,9 @@ export function OwnerPlannerClient({
               Step 4 · 确认并直接导出报价单与 2D 点位图
             </h2>
             <p className="text-xs text-muted-foreground">
-              导出后可直接拿去对比、沟通装修水电交底或分享给家人一起核对。
+              {pendingAiGeneration
+                ? `已选择本地户型图，请先点击「${generateBtnLabel}」生成真实方案后再导出，避免误导出 118㎡ 示例图。`
+                : '导出后可直接拿去对比、沟通装修水电交底或分享给家人一起核对。'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -754,6 +784,7 @@ export function OwnerPlannerClient({
               variant="secondary"
               size="sm"
               data-slot="planner-export-csv"
+              isDisabled={pendingAiGeneration}
               icon={<FileSpreadsheet className="size-3.5" />}
               onClick={handleExportQuoteCsv}
               label="导出报价单（CSV）"
@@ -763,6 +794,7 @@ export function OwnerPlannerClient({
               variant="secondary"
               size="sm"
               data-slot="planner-export-svg"
+              isDisabled={pendingAiGeneration}
               icon={<Download className="size-3.5" />}
               onClick={handleExportPlanSvg}
               label="导出 2D 点位图（SVG）"
@@ -833,8 +865,9 @@ export function OwnerPlannerClient({
                 Step 5 · 需要按此方案帮你匹配靠谱安装调试服务商吗？
               </h2>
               <p className="text-xs text-muted-foreground">
-                自动带入当前项目面积（{SAMPLE_PLAN_SIZE.areaSqm}m²）、{points.length}{' '}
-                个点位与已选设备品类。支持设备自购或全托管代买，手机号与微信仅平台撮合可见，对服务商严格隐藏防骚扰。
+                {pendingAiGeneration
+                  ? `你已上传本地户型图，请先完成「${generateBtnLabel}」落库后再匹配服务商，避免将旧项目或 118㎡ 示例面积挂错到新需求。`
+                  : `当前为 ${SAMPLE_PLAN_SIZE.areaSqm}m² 示例户型预览（${points.length} 个点位）。匹配服务商时会跳转至你的真实项目（面积以项目真实记录为准），支持设备自购或全托管代买，联系方式仅平台撮合可见。`}
               </p>
             </div>
           </div>
@@ -847,16 +880,31 @@ export function OwnerPlannerClient({
               className="w-full justify-center sm:w-auto"
               label="先逛接单大厅"
             />
-            <Button
-              as={Link}
-              href={installOrderHref}
-              variant="primary"
-              size="sm"
-              className="w-full justify-center sm:w-auto"
-              data-slot="planner-match-partner-btn"
-              endContent={<ArrowRight className="size-3.5" />}
-              label="按此方案匹配安装调试服务商"
-            />
+            {pendingAiGeneration ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                className="w-full justify-center sm:w-auto"
+                data-slot="planner-match-partner-btn"
+                icon={<Sparkles className="size-3.5" />}
+                onClick={() =>
+                  document.getElementById('planner-step-2')?.scrollIntoView({ behavior: 'smooth' })
+                }
+                label="先生成我家点位图"
+              />
+            ) : (
+              <Button
+                as={Link}
+                href={installOrderHref}
+                variant="primary"
+                size="sm"
+                className="w-full justify-center sm:w-auto"
+                data-slot="planner-match-partner-btn"
+                endContent={<ArrowRight className="size-3.5" />}
+                label="按此方案匹配安装调试服务商"
+              />
+            )}
           </div>
         </Card>
       </section>

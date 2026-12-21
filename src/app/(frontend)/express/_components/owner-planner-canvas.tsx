@@ -33,6 +33,7 @@ export function OwnerPlannerCanvas({
   selectedPoint,
   onSelectPoint,
   previewUrl,
+  samplePreviewNotice,
   twin3dCost,
   onGenerate3d,
 }: {
@@ -49,9 +50,11 @@ export function OwnerPlannerCanvas({
   selectedPoint: PlannerPoint | null
   onSelectPoint: (point: PlannerPoint | null) => void
   previewUrl: string | null
+  samplePreviewNotice?: string | null
   twin3dCost: number
   onGenerate3d?: () => void
 }) {
+  const roomById = new Map(rooms.map((r) => [r.id, r]))
   return (
     <Card
       padding={0}
@@ -71,6 +74,15 @@ export function OwnerPlannerCanvas({
           共 {points.length} 个点位
         </span>
       </div>
+
+      {samplePreviewNotice ? (
+        <div
+          data-slot="planner-sample-preview-notice"
+          className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900 ring-1 ring-amber-200/80 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-800/70"
+        >
+          {samplePreviewNotice}
+        </div>
+      ) : null}
 
       {/* 模块图层筛选 */}
       <div className="flex flex-wrap gap-1.5">
@@ -151,6 +163,9 @@ export function OwnerPlannerCanvas({
             const cy = pt.ry * canvasHeight
             const color = PLANNER_MODULE_COLORS[pt.moduleKey]
             const isSelected = selectedPoint?.id === pt.id
+            const room = roomById.get(pt.roomId)
+            const nearRoomLabel = Boolean(room && cx - room.x < 78 && cy - room.y < 60)
+            const labelY = nearRoomLabel ? cy + 21 : cy - 14
             return (
               <g
                 key={pt.id}
@@ -171,7 +186,7 @@ export function OwnerPlannerCanvas({
                 />
                 <text
                   x={cx}
-                  y={cy - 14}
+                  y={labelY}
                   textAnchor="middle"
                   fontSize={10.5}
                   fontWeight={600}
