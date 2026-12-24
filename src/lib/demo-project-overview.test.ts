@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   computeDemoProjectState,
+  getDemoPresentCategories,
   resolveDemoOverviewBack,
   sanitizeDemoAssetUrl,
   sanitizeDemoReturnPath,
@@ -40,6 +41,7 @@ const SAMPLE_REAL_CATALOG: PlannerCatalogItem[] = [
 describe('demo-project-overview (#801)', () => {
   it('空产品库诚实标记全部设备为待选型且已定价合计为 0（零假价/零假型号）', () => {
     const s110 = computeDemoProjectState('110', [], 'mijia')
+    expect(getDemoPresentCategories('110')).toEqual(s110.presentCategories)
     expect(s110.spec.backHref).toBe('/')
     expect(s110.floors).toHaveLength(1)
     expect(s110.floors[0]?.url).toBe('/brand/reference-floorplan-2d.jpg')
@@ -49,6 +51,7 @@ describe('demo-project-overview (#801)', () => {
     expect(s110.quote.lines.every((l) => l.pricePending && l.subtotalYuan === null)).toBe(true)
 
     const s180 = computeDemoProjectState('180', [], 'mijia')
+    expect(getDemoPresentCategories('180')).toEqual(s180.presentCategories)
     expect(s180.spec.backHref).toBe('/?demo=villa_garage_180')
     expect(s180.floors).toHaveLength(1)
     expect(s180.floors.map((f) => f.floorTag)).toEqual(['1F'])
