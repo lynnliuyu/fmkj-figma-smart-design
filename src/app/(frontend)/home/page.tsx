@@ -1,12 +1,12 @@
 import { headers } from 'next/headers'
 import type { Metadata } from 'next'
 
-import { loadPublicDemoCatalog } from '@/app/(frontend)/demo/_components/load-demo-catalog'
 import { LandingFooter } from '@/components/landing/landing-chrome'
 import { LandingNav } from '@/components/landing/landing-nav'
 import { APP_NAME, pageTitle } from '@/lib/brand'
 import { isDesktopClient } from '@/lib/desktop-client'
 import { countEcosystemProducts, loadPublicRawCatalog } from '@/lib/ecosystems-catalog'
+import { projectCatalogToPlannerItems } from '@/lib/owner-planner-server'
 
 import { HomeHubView } from './_components/home-hub-view'
 import { buildHomeHubData } from './_lib/build-home-hub-data'
@@ -24,11 +24,8 @@ export const metadata: Metadata = {
 }
 
 export default async function HomeHubPage() {
-  const [plannerCatalog, rawCatalog, reqHeaders] = await Promise.all([
-    loadPublicDemoCatalog(),
-    loadPublicRawCatalog(),
-    headers(),
-  ])
+  const [rawCatalog, reqHeaders] = await Promise.all([loadPublicRawCatalog(), headers()])
+  const plannerCatalog = projectCatalogToPlannerItems(rawCatalog)
   const desktopAllowed = isDesktopClient(reqHeaders.get('user-agent'))
   const { activeTotal, counts } = countEcosystemProducts(rawCatalog)
   const { activeCatalogCount, ecosystemCounts, demos } = buildHomeHubData(

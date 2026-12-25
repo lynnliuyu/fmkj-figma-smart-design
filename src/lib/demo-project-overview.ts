@@ -599,6 +599,17 @@ export type DemoProjectComputedState = {
   exportPoints: PlannerPoint[]
 }
 
+/** 仅基于静态户型点位计算当前示例项目实际包含的设备类别（零商品库扫描）。 */
+export function getDemoPresentCategories(slug: DemoHouseSlug): PlannerModuleKey[] {
+  const present = new Set<PlannerModuleKey>()
+  for (const floor of DEMO_PROJECT_SPECS[slug].floors) {
+    for (const pt of floor.points) {
+      present.add(moduleKeyOfDeviceType(pt.deviceType))
+    }
+  }
+  return PLANNER_MODULE_KEYS.filter((k) => present.has(k))
+}
+
 /**
  * 纯函数计算示例项目状态：
  * 1. 严格匹配真实 `Products` 公开零售价（零假价格/假 SKU，绝不静默降级开关位数）；
@@ -624,10 +635,12 @@ export function computeDemoProjectState(
   }
 
   let totalRawPoints = 0
+  const uniqueTypes = new Set<string>()
   for (const floor of spec.floors) {
     for (const pt of floor.points) {
       countsByCategory[moduleKeyOfDeviceType(pt.deviceType)] += 1
       totalRawPoints += 1
+      uniqueTypes.add(pt.deviceType)
     }
   }
 
@@ -637,14 +650,12 @@ export function computeDemoProjectState(
     : presentCategories
   const enabledSet = new Set(activeCategories)
 
-  // 基于真实 Products 目录为每个设备类型确定性选出首选在售商品（优先尊重用户页内换品；严格经 getCatalogCandidates 优先正价，未命中诚实标「待选型」）
+  // 基于真实 Products 目录为每个设备类型确定性选出首选在售商品（缓存 candidates 避免重复全表扫描排序；未命中诚实标「待选型」）
+  const candidatesByType = new Map<string, PlannerCatalogItem[]>()
   const chosenByType = new Map<string, PlannerCatalogItem>()
-  const uniqueTypes = new Set<string>()
-  for (const floor of spec.floors) {
-    for (const pt of floor.points) uniqueTypes.add(pt.deviceType)
-  }
   for (const dt of uniqueTypes) {
     const candidates = getCatalogCandidates(dt, catalog, ecosystem)
+    candidatesByType.set(dt, candidates)
     const overrideId = selectedOverrides[dt]
     const overrideMatch = overrideId
       ? candidates.find((c) => c.id === overrideId && isValidDemoCatalogSelection(c))
@@ -654,7 +665,7 @@ export function computeDemoProjectState(
   }
 
   const safeLookup = createOverviewProductLookup({
-    catalog: catalog.map(toSafeCatalogInput),
+    catalog: Array.from(chosenByType.values(), toSafeCatalogInput),
     defaultProducts: Object.fromEntries(
       Array.from(chosenByType.entries()).map(([dt, prod]) => [dt, prod.id]),
     ),
@@ -783,7 +794,7 @@ export function computeDemoProjectState(
   let pendingLineCount = 0
 
   for (const [deviceType, entry] of grouped.entries()) {
-    const candidates = getCatalogCandidates(deviceType, catalog, ecosystem)
+    const candidates = candidatesByType.get(deviceType) ?? []
     const chosen = chosenByType.get(deviceType) ?? null
     const typeLabel = deviceTypeOf(deviceType)?.name ?? deviceType
     totalDevices += entry.quantity

@@ -107,7 +107,7 @@ export function DeliveryPackage({
   docs: DeliveryDoc[]
   quotes: Option[]
   finalQuote: { id: string | null; sourceLabel: string | null; locked: boolean }
-  /** 方案行里的模板选择器（带缩略图，见 template-picker-field.tsx） */
+  /** 方案行里的模板选择器（带缩略图） */
   proposalPicker?: React.ReactNode
   /** 还不进资料包的 Beta 单据（场景移交），单独打开打印页 */
   betaDoc?: React.ReactNode

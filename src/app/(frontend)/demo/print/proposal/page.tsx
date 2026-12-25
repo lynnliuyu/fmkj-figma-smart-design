@@ -14,6 +14,7 @@ import {
 import {
   buildDemoPrintHref,
   computeDemoProjectState,
+  getDemoPresentCategories,
   parseDemoEcosystem,
   parseDemoEnabledCategories,
   parseDemoHouseSlug,
@@ -50,11 +51,8 @@ export default async function DemoPrintProposalPage({
   const template = resolveProposalTemplate(params.template) ?? BUILTIN_PROPOSAL_TEMPLATES[0]
 
   const catalog = await loadPublicDemoCatalog()
-  const initialState = computeDemoProjectState(house, catalog, eco, undefined, overrides)
-  const enabledCats = parseDemoEnabledCategories(params.cats, initialState.presentCategories)
-  const state = enabledCats
-    ? computeDemoProjectState(house, catalog, eco, enabledCats, overrides)
-    : initialState
+  const enabledCats = parseDemoEnabledCategories(params.cats, getDemoPresentCategories(house))
+  const state = computeDemoProjectState(house, catalog, eco, enabledCats, overrides)
   const data = buildDemoProposalDocsDataFromState(state)
 
   const theme = DECK_THEMES[template.theme]

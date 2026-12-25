@@ -27,6 +27,7 @@ import {
 import {
   buildDemoPrintHref,
   computeDemoProjectState,
+  getDemoPresentCategories,
   parseDemoEcosystem,
   parseDemoEnabledCategories,
   parseDemoHouseSlug,
@@ -217,11 +218,8 @@ export default async function DemoPrintQuotePage({
   const overrides = parseDemoOverrides(params.overrides)
 
   const catalog = await loadPublicDemoCatalog()
-  const initialState = computeDemoProjectState(house, catalog, eco, undefined, overrides)
-  const enabledCats = parseDemoEnabledCategories(params.cats, initialState.presentCategories)
-  const state = enabledCats
-    ? computeDemoProjectState(house, catalog, eco, enabledCats, overrides)
-    : initialState
+  const enabledCats = parseDemoEnabledCategories(params.cats, getDemoPresentCategories(house))
+  const state = computeDemoProjectState(house, catalog, eco, enabledCats, overrides)
   const quote = buildDemoQuoteDocsFromState(state, mode)
 
   const makeHref = (patch: {
