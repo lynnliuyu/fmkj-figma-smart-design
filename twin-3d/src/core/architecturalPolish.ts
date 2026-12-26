@@ -476,6 +476,11 @@ export function createArchitecturalPolishController(
       hairlineRimLineCount: 0, hairlineRimSegmentCount: 0,
     }),
     dispose() {
+      if (vehicleShadowMesh) {
+        vehicleShadowMesh.dispose();
+        vehicleShadowMesh = null;
+      }
+      vehicleIndexById.clear();
       for (const g of ownedGeos) g.dispose();
       for (const m of ownedMats) m.dispose();
       ownedGeos.length = ownedMats.length = 0;

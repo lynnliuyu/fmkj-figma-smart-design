@@ -255,16 +255,24 @@ if ( uLmBlend > 0.001 ) {
   mat.needsUpdate = true;
 }
 
+interface RoomLightPowerScratch {
+  targets: Float32Array;
+  sumB: Float32Array;
+  count: Int32Array;
+  roomIdx: Map<string, number>;
+}
+
 /** Computes normalized [0..1] live artificial lighting power per room from SmartHomeState lights + strips. */
 export function computeRoomLightPowerTargets(
   compiled: CompiledFloorPlan,
-  smartState: SmartHomeState
+  smartState: SmartHomeState,
+  scratch?: RoomLightPowerScratch
 ): Float32Array {
   const rooms = compiled.spec.rooms;
-  const targets = new Float32Array(rooms.length);
-  const sumB = new Float32Array(rooms.length);
-  const count = new Int32Array(rooms.length);
-  const roomIdx = new Map<string, number>(rooms.map((r, i) => [r.id, i]));
+  const targets = scratch ? scratch.targets : new Float32Array(rooms.length);
+  const sumB = scratch ? (scratch.sumB.fill(0), scratch.sumB) : new Float32Array(rooms.length);
+  const count = scratch ? (scratch.count.fill(0), scratch.count) : new Int32Array(rooms.length);
+  const roomIdx = scratch ? scratch.roomIdx : new Map<string, number>(rooms.map((r, i) => [r.id, i]));
 
   for (const light of smartState.lights) {
     const idx = roomIdx.get(light.roomId);
@@ -390,6 +398,13 @@ export function createCyclesLightmapController(
 
   const roomCount = compiled.spec.rooms.length;
   const displayedPower = new Float32Array(roomCount);
+  const powerScratch: RoomLightPowerScratch = {
+    targets: new Float32Array(roomCount),
+    sumB: new Float32Array(roomCount),
+    count: new Int32Array(roomCount),
+    roomIdx: new Map<string, number>(compiled.spec.rooms.map((r, i) => [r.id, i])),
+  };
+  let lastTargetsSmartState: SmartHomeState | null = null;
   let roomGrid: Int8Array | null = null;
   let initializedRoomMask = false;
   let lastMaskDirty = true;
@@ -519,7 +534,11 @@ export function createCyclesLightmapController(
       }
 
       // Smooth per-room artificial light modulation (snaps on first frame, eases over ~0.35s on iPhone clicks)
-      const targets = computeRoomLightPowerTargets(compiled, smartState);
+      if (smartState !== lastTargetsSmartState) {
+        lastTargetsSmartState = smartState;
+        computeRoomLightPowerTargets(compiled, smartState, powerScratch);
+      }
+      const targets = powerScratch.targets;
       const alpha = !initializedRoomMask ? 1 : 1 - Math.exp(-8.5 * safeDt);
       initializedRoomMask = true;
       let powerChanged = lastMaskDirty;

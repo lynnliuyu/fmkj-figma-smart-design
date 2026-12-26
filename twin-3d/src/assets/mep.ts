@@ -536,10 +536,12 @@ function buildCamera(ctx: AssetBuildContext) {
       // GLB teardown skips cached geometries. Only this instance owns the trim.
       shell.addEventListener('dispose', () => disposeObjectGeometries(trim));
     };
-    fallback.addEventListener('removed', () => {
+    const onRemoved = () => {
+      fallback.removeEventListener('removed', onRemoved);
       host.addEventListener('childadded', onSwap);
       queueMicrotask(() => host.removeEventListener('childadded', onSwap));
-    });
+    };
+    fallback.addEventListener('removed', onRemoved);
   };
   fallback.addEventListener('added', mounted);
   return fallback;

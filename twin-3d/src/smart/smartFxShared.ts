@@ -185,7 +185,7 @@ export function syncDynamicStaticBatch(
   parent.add(batch.group); freezeStaticSubtree(batch.group); batch.active = true;
 }
 
-export interface SmartFxUnifiedBatcher { root: THREE.Group; sync: (enabled: boolean) => void; dispose: () => void; }
+export interface SmartFxUnifiedBatcher { root: THREE.Group; sync: (enabled: boolean, topologyKey?: string) => void; dispose: () => void; }
 
 /** 顶层跨子系统非破坏性三通合批器：不透明 PBR 硬件 -> 1 DC，2×3 加色图集(含无贴图加色) -> 1 DC，无贴图普通透明 -> 1 RGBA DC（严格跳过所有 InstancedMesh 与 dynamicTransform） */
 export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.Texture | null): SmartFxUnifiedBatcher {
@@ -324,30 +324,39 @@ export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.T
   };
 
   let lastEnabled = false;
-  const sync = (enabled: boolean) => {
+  let lastTopologyKey = '';
+  const sync = (enabled: boolean, topologyKey?: string) => {
     if (!enabled) {
-      if (lastEnabled) { clearDynamicStaticBatch(pbrBatch, batchRoot); for (const b of allBasicBuckets) clearBucket(b); lastEnabled = false; }
+      if (lastEnabled) { clearDynamicStaticBatch(pbrBatch, batchRoot); for (const b of allBasicBuckets) clearBucket(b); lastEnabled = false; lastTopologyKey = ''; }
+      return;
+    }
+    if (lastEnabled && topologyKey !== undefined && topologyKey === lastTopologyKey) {
+      syncBucketColors(atlasAddBucket);
+      syncBucketColors(untexAddBucket);
+      syncBucketColors(untexNormBucket);
       return;
     }
     lastEnabled = true;
+    lastTopologyKey = topologyKey ?? '';
     const pbrSources: THREE.Mesh[] = [], atlasSources: THREE.Mesh[] = [], untexAddSources: THREE.Mesh[] = [], untexNormSources: THREE.Mesh[] = [];
     const existingBasicSet = new Set<THREE.Mesh>();
     for (const b of allBasicBuckets) for (const s of b.slices) existingBasicSet.add(s.source);
     const existingPbrSet = new Set<THREE.Mesh>(pbrBatch.sources);
 
-    const visit = (obj: THREE.Object3D) => {
+    const visit = (obj: THREE.Object3D, ancestorHidden = false) => {
       if (obj === batchRoot) return;
-      // Preserve fx_no_main_lighting & already-batched subtrees when hidden so FP toggles don't trigger batch rebuilds
-      if (!obj.visible && obj.name !== 'fx_no_main_lighting') {
+      const hidden = ancestorHidden || !obj.visible;
+      // Preserve fx_no_main_lighting & already-batched basic subtrees when hidden so FP/toggle visibility changes don't trigger batch rebuilds
+      if (hidden && obj.name !== 'fx_no_main_lighting') {
         let hasExisting = false;
         for (const m of existingBasicSet) if (hasAncestor(m, (p) => p === obj)) { hasExisting = true; break; }
         if (!hasExisting) return;
       }
       if (obj instanceof THREE.Mesh && !(obj instanceof THREE.InstancedMesh)) {
-        const onLayer0 = (obj.layers.mask & 1) !== 0, inOwnBatch = existingBasicSet.has(obj) || existingPbrSet.has(obj);
+        const onLayer0 = !hidden && (obj.layers.mask & 1) !== 0, inOwnBatch = existingBasicSet.has(obj) || existingPbrSet.has(obj);
         if ((onLayer0 || inOwnBatch) && !Array.isArray(obj.material) && !hasDynamicTransformAncestor(obj) && obj.material.colorWrite !== false) {
           const mat = obj.material;
-          if (mat.type === 'MeshStandardMaterial' && !mat.transparent && mat.depthWrite !== false && (obj.visible || existingPbrSet.has(obj))) {
+          if (mat.type === 'MeshStandardMaterial' && !mat.transparent && mat.depthWrite !== false && isPathVisible(obj)) {
             pbrSources.push(obj);
           } else if (mat.type === 'MeshStandardMaterial' && mat.transparent && !(mat as THREE.MeshStandardMaterial).map && isInsideNoMain(obj)) {
             untexNormSources.push(obj);
@@ -363,12 +372,13 @@ export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.T
           }
         }
       }
-      for (let i = 0; i < obj.children.length; i++) visit(obj.children[i]);
+      for (let i = 0; i < obj.children.length; i++) visit(obj.children[i], hidden);
     };
-    for (let i = 0; i < root.children.length; i++) visit(root.children[i]);
+    for (let i = 0; i < root.children.length; i++) visit(root.children[i], false);
 
+    const topoPrefix = topologyKey ? `${topologyKey}|` : '';
     const makeSig = (list: THREE.Mesh[]) => {
-      let s = '';
+      let s = topoPrefix;
       for (let i = 0; i < list.length; i++) s += `${list[i].id},`;
       return s;
     };
@@ -398,7 +408,7 @@ export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.T
 
   return {
     root: batchRoot, sync,
-    dispose() { clearDynamicStaticBatch(pbrBatch, batchRoot); for (const b of allBasicBuckets) clearBucket(b); root.remove(batchRoot); },
+    dispose() { lastEnabled = false; lastTopologyKey = ''; clearDynamicStaticBatch(pbrBatch, batchRoot); for (const b of allBasicBuckets) clearBucket(b); root.remove(batchRoot); },
   };
 }
 

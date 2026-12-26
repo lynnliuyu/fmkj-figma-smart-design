@@ -140,7 +140,7 @@ export function buildInteriorFx(assetId: string, parent: THREE.Group, b: ModelLo
       if (glass) glass.opacity = Math.min(1, power) * (assetId === 'tv_wall' ? 0.99 : 0.86);
     },
     dispose() {
-      if (image) image.onload = null;
+      if (image) { image.onload = null; image = undefined; }
       film.value?.dispose(); film.value = null;
       for (const m of meshes) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); }
       meshes.length = 0;

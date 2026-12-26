@@ -551,8 +551,11 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
       controls.dispose();
+      controlsRef.current = null;
+      cameraRef.current = null;
       rigs.forEach((r) => r.dispose());
       rigs.clear();
+      rigsRef.current = new Map();
       trackedGeos.forEach((g) => g.dispose());
       trackedMats.forEach((m) => m.dispose());
       unmountModels.forEach((fn) => fn());

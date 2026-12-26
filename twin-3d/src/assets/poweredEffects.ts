@@ -442,6 +442,7 @@ export function createPoweredResidenceFxController(compiled: CompiledFloorPlan, 
   root.name = 'powered_residence_asset_fx';
   const hitProxyMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
   const hitProxyGeos: THREE.BufferGeometry[] = [];
+  let sharedUnitHitBoxGeo: THREE.BoxGeometry | null = null;
   const entries: Array<{ itemId: string; assetId: string; roomId: string; hostGroup: THREE.Group; rig: PoweredAssetFxRig }> = [];
   const proxyHosts: Array<{ proxy: THREE.Group; host: THREE.Group }> = [];
   const wifiLayer = smartRoot?.getObjectByName('fx_wifi_coverage');
@@ -469,12 +470,17 @@ export function createPoweredResidenceFxController(compiled: CompiledFloorPlan, 
       const b = getLocalBoundsFromSpec(resolved.asset, resolved.size);
       const isWallPanel = resolved.asset.mountType === 'wall' && assetId !== 'shower_set' && assetId !== 'wifi_ac_router';
       const minExt = assetId === 'shower_set' ? 0.38 : isWallPanel ? 0.16 : 0.24;
+      const hitW = Math.max(minExt, b.w);
+      const hitH = resolved.asset.mountType === 'ceiling' ? Math.max(0.05, b.h) : Math.max(minExt, b.h);
       const hitD = isWallPanel ? Math.max(0.06, b.d) : Math.max(minExt, b.d);
-      const hitGeo = new THREE.BoxGeometry(Math.max(minExt, b.w), resolved.asset.mountType === 'ceiling' ? Math.max(0.05, b.h) : Math.max(minExt, b.h), hitD);
-      hitProxyGeos.push(hitGeo);
-      const hitMesh = new THREE.Mesh(hitGeo, hitProxyMat);
+      if (!sharedUnitHitBoxGeo) {
+        sharedUnitHitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+        hitProxyGeos.push(sharedUnitHitBoxGeo);
+      }
+      const hitMesh = new THREE.Mesh(sharedUnitHitBoxGeo, hitProxyMat);
       hitMesh.name = `hit_proxy_${resolved.spec.id}`;
       hitMesh.position.set(0, b.centerY, isWallPanel ? Math.max(b.centerZ, hitD * 0.5) : b.centerZ);
+      hitMesh.scale.set(hitW, hitH, hitD);
       hitMesh.layers.set(2);
       hitMesh.userData = { selectableType: 'item', interactiveDevice: true, itemId: resolved.spec.id };
       mount.add(hitMesh);
