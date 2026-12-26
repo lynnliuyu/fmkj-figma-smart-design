@@ -966,3 +966,11 @@
     background: var(--color-background-popover);
   }
 }
+
+/* 桌面端原生窗口控制区避让（Issue #819）：pure browser 零变化 */
+[data-desktop-platform='win32'] .share-topbar {
+  padding-inline-end: max(var(--share-edge), 152px);
+}
+[data-desktop-platform='darwin'] .share-topbar {
+  padding-inline-start: max(var(--share-edge), 84px);
+}

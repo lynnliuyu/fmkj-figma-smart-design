@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -25,7 +26,19 @@ import {
 } from '@/lib/owner-planner'
 import { cn } from '@/lib/utils'
 
-import { OwnerPlannerCanvas } from './owner-planner-canvas'
+import { loadExpressSampleCatalogAction } from '../actions'
+
+const OwnerPlannerCanvas = dynamic(
+  () => import('./owner-planner-canvas').then((m) => m.OwnerPlannerCanvas),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex min-h-72 items-center justify-center rounded-2xl bg-muted/30 text-xs text-muted-foreground xl:col-span-6">
+        正在加载 118㎡ 示范画布…
+      </div>
+    ),
+  },
+)
 
 const ACCEPTED_MIME = new Set(['image/png', 'image/jpeg', 'image/webp'])
 const MAX_BYTES = 10 * 1024 * 1024
@@ -45,12 +58,12 @@ export function ExpressMinimalUpload({
   isLoggedIn,
   standardizeCost,
   twin3dCost,
-  catalog,
+  catalog: initialCatalog,
 }: {
   isLoggedIn: boolean
   standardizeCost: number
   twin3dCost: number
-  catalog: PlannerCatalogItem[]
+  catalog?: PlannerCatalogItem[]
 }) {
   const router = useRouter()
   const showToast = useToast()
@@ -66,10 +79,36 @@ export function ExpressMinimalUpload({
 
   // 按需打开的「118㎡ 示范户型」轻量预览弹窗（默认关闭，不污染主上传页）
   const [sampleOpen, setSampleOpen] = useState(false)
+  const [sampleCatalog, setSampleCatalog] = useState<PlannerCatalogItem[]>(initialCatalog ?? [])
+  const [sampleCatalogLoaded, setSampleCatalogLoaded] = useState(initialCatalog !== undefined)
+  const [sampleCatalogLoading, setSampleCatalogLoading] = useState(false)
   const [sampleEnabled, setSampleEnabled] = useState<PlannerModuleKey[]>([...PLANNER_MODULE_KEYS])
   const [sampleSelectedPt, setSampleSelectedPt] = useState<
     ReturnType<typeof buildModularPlanPoints>[number] | null
   >(null)
+
+  useEffect(() => {
+    if (!sampleOpen || sampleCatalogLoaded) return
+    let active = true
+    setSampleCatalogLoading(true)
+    void loadExpressSampleCatalogAction()
+      .then((items) => {
+        if (!active) return
+        setSampleCatalog(Array.isArray(items) ? items : [])
+        setSampleCatalogLoaded(true)
+      })
+      .catch(() => {
+        if (!active) return
+        setSampleCatalog([])
+        setSampleCatalogLoaded(true)
+      })
+      .finally(() => {
+        if (active) setSampleCatalogLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [sampleOpen, sampleCatalogLoaded])
 
   useEffect(() => {
     if (!uploadedFile) {
@@ -158,14 +197,14 @@ export function ExpressMinimalUpload({
     () =>
       computeModularQuote(
         sampleVisiblePoints,
-        catalog,
+        sampleCatalog,
         {},
         {
           ...DEFAULT_PLANNER_MODULES,
           enabledCategories: sampleEnabled,
         },
       ),
-    [sampleVisiblePoints, catalog, sampleEnabled],
+    [sampleVisiblePoints, sampleCatalog, sampleEnabled],
   )
   const samplePresentModules = useMemo(
     () => PLANNER_MODULE_KEYS.filter((k) => sampleAllPoints.some((p) => p.moduleKey === k)),
@@ -424,9 +463,11 @@ export function ExpressMinimalUpload({
                   )
                 })}
                 <span className="ml-auto text-sm font-semibold text-foreground tabular-nums">
-                  {sampleQuote.totalPriceYuan > 0
-                    ? formatYuan(sampleQuote.totalPriceYuan)
-                    : '待选型'}
+                  {sampleCatalogLoading
+                    ? '加载在售报价…'
+                    : sampleQuote.totalPriceYuan > 0
+                      ? formatYuan(sampleQuote.totalPriceYuan)
+                      : '待选型'}
                   <span className="ml-1.5 text-xs font-normal text-muted-foreground">
                     （{sampleVisiblePoints.length} 个点位）
                   </span>

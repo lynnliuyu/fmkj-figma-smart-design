@@ -616,10 +616,14 @@ export function buildProjectVisualOverview(input: {
       typeof rawEl?.customData?.standardizedFileId === 'string'
         ? rawEl.customData.standardizedFileId.trim()
         : ''
-    const rawStdDataUrl = standardizedFileId ? rawFiles[standardizedFileId]?.dataURL : undefined
+    const rawStdDataUrl =
+      standardizedFileId && Object.hasOwn(rawFiles, standardizedFileId)
+        ? rawFiles[standardizedFileId]?.dataURL
+        : undefined
     const standardizedFileUrl = standardizedFileId
-      ? (normalized.files[standardizedFileId]?.dataURL ??
-        (typeof rawStdDataUrl === 'string' ? rawStdDataUrl : null))
+      ? ((Object.hasOwn(normalized.files, standardizedFileId)
+          ? normalized.files[standardizedFileId]?.dataURL
+          : undefined) ?? (typeof rawStdDataUrl === 'string' ? rawStdDataUrl : null))
       : null
     const safeStandardizedUrl =
       sanitizeOverviewSheetUrl(backdrop.standardizedImageUrl, projectId) ??
