@@ -804,7 +804,7 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
         }
       }
     }
-    const archSig = (((archVisHash >>> 0) ^ (isNoMainMode ? 0x10001 : 0) ^ (isCentralAc ? 0x20003 : 0)) >>> 0) || 1;
+    const archSig = (((archVisHash >>> 0) ^ (isNoMainMode ? 0x10001 : 0) ^ (isCentralAc ? 0x20003 : 0) ^ (isLightBg ? 0x40007 : 0)) >>> 0) || 1;
     const archFullBatchActive = visSegCount > 0;
     syncDynamicStaticBatch(
       archStripsFullStaticBatch, archStripsGroup, archFullBatchActive, archSig,

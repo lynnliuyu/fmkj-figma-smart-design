@@ -756,6 +756,7 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   const dispose = () => {
     disposed = true;
     clearDynamicStaticBatch(securityStaticBatch, securityGroup);
+    contactWarnRingInstanced.dispose();
     camFovBatchGeo?.dispose();
     camFovBatchGeo = null; camFovBatchMesh = null; camFovBatchPos = null; camFovBatchUv = null; camFovBatchCap = 0;
     for (const rig of hazardRigs.values()) rig.optics.dispose();

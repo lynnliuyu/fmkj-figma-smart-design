@@ -643,20 +643,20 @@ export function createSmartEffectsController(
     const curBaseboard = stepScalarEaseTrack(baseboardTrack, state.baseboardStrip.on && isDark ? clamp(state.baseboardStrip.brightness / 100, 0, 1) : 0, dtSec, LIGHT_TRANSITION_DURATION_SEC, isFirstFrame);
     const baseboardVisible = curBaseboard > 0.008;
     baseboardGroup.visible = baseboardVisible;
-    let bbVisCount = 0, bbVisHash = 2166136261;
     if (baseboardVisible) {
       baseboardMat.opacity = clamp(curBaseboard * (isNight ? (isCinema ? 0.44 : 0.34) : 0.2), 0, 0.48);
       if (baseboardWashMat) baseboardWashMat.opacity = clamp(curBaseboard * (isNight ? (isCinema ? 0.24 : 0.16) : 0.09), 0, 0.28);
-      for (let bi = 0; bi < baseboardSegments.length; bi++) {
-        const seg = baseboardSegments[bi];
-        const vis = !(cutWallIds.has(seg.wallId) && seg.stripTopMm > cutHeightMm);
-        seg.stripMesh.visible = vis;
-        if (seg.washMesh) seg.washMesh.visible = vis;
-        if (vis) { bbVisCount += 1; bbVisHash = Math.imul(bbVisHash ^ (bi + 1), 16777619); }
-      }
+    }
+    let bbVisCount = 0, bbVisHash = 2166136261;
+    for (let bi = 0; bi < baseboardSegments.length; bi++) {
+      const seg = baseboardSegments[bi];
+      const vis = !(cutWallIds.has(seg.wallId) && seg.stripTopMm > cutHeightMm);
+      seg.stripMesh.visible = vis;
+      if (seg.washMesh) seg.washMesh.visible = vis;
+      if (vis) { bbVisCount += 1; bbVisHash = Math.imul(bbVisHash ^ (bi + 1), 16777619); }
     }
     if (!heroMode && baseboardSegments.length >= 2) {
-      syncDynamicStaticBatch(baseboardFullStaticBatch, baseboardGroup, baseboardVisible && bbVisCount >= 2, (bbVisHash >>> 0) * 64 + bbVisCount, () => {
+      syncDynamicStaticBatch(baseboardFullStaticBatch, baseboardGroup, bbVisCount >= 2, (bbVisHash >>> 0) * 64 + bbVisCount, () => {
         const out: THREE.Mesh[] = [];
         for (const seg of baseboardSegments) {
           if (seg.stripMesh.visible) out.push(seg.stripMesh);
@@ -824,7 +824,7 @@ export function createSmartEffectsController(
       }
     }
     syncDynamicStaticBatch(
-      curtainRodStaticBatch, curtainsGroup, visRodCount >= 2, (rodHash >>> 0) * 64 + visRodCount,
+      curtainRodStaticBatch, curtainsGroup, visRodCount >= 2, `${rodHash >>> 0}|${visRodCount}|${theme}`,
       () => collectMeshesFromRoots(curtainRigs.filter((c) => c.rootGroup.visible && c.rodGroup.visible).map((c) => c.rodGroup), (m) => m.material === curtainSubsystem.trackMat || m.material === curtainSubsystem.motorMat)
     );
 
@@ -857,7 +857,7 @@ export function createSmartEffectsController(
       }
     }
     syncDynamicStaticBatch(
-      centralAcStaticBatch, acGroup, isCentralAc && centralVisCount >= 2, (centralHash >>> 0) * 64 + centralVisCount,
+      centralAcStaticBatch, acGroup, isCentralAc && centralVisCount >= 2, `${centralHash >>> 0}|${centralVisCount}|${+isLightBg}`,
       () => collectMeshesFromRoots(Array.from(centralAcRigsByRoomId.values(), (r) => r.group), (m) => !Array.isArray(m.material) && centralAcStaticMats.has(m.material))
     );
     for (const [roomId, rig] of splitFallbackAcRigsByRoomId) {
@@ -975,7 +975,7 @@ export function createSmartEffectsController(
     mixGroupChildren(archLightingFx.archStripsGroup);
     mixGroupChildren(archLightingFx.noMainLightingGroup);
     mixGroupChildren(archLightingFx.wallScallopsGroup);
-    const unifiedTopoKey = `${cutWallSig}|${+isNoMainMode}|${+isCentralAc}|${+isFirstPersonMode}|${topoChildHash >>> 0}`;
+    const unifiedTopoKey = `${cutWallSig}|${theme}|${+isNoMainMode}|${+isCentralAc}|${+isFirstPersonMode}|${topoChildHash >>> 0}`;
     smartUnifiedBatcher.sync(true, unifiedTopoKey);
   };
 

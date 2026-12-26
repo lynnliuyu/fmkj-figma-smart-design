@@ -1338,11 +1338,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     if (standby) { onIntroCurtainChangeRef.current?.(true); return; }
 
     sceneBuildCountRef.current += 1; builtPlanIdsRef.current.push(compiled.spec.meta.id);
+    cyclesLightmapRef.current?.dispose(); cyclesLightmapRef.current = null;
     disposeBuiltRef(scene, builtRef); disposeSubsystemRef(scene, firstPersonCeilingRef); disposeSubsystemRef(scene, luxuryStageRef); disposeSubsystemRef(scene, smartEffectsRef);
     firstPersonActiveRef.current = false; setFpRadarVisible(false);
     if (firstPersonTourRef.current) firstPersonTourRef.current.setCompiled(compiled); else firstPersonTourRef.current = new FirstPersonTourRuntime(compiled);
     disposeSubsystemRef(scene, blueprintMorphRef); disposeSubsystemRef(scene, pedestalRef);
-    cyclesLightmapRef.current?.dispose(); cyclesLightmapRef.current = null;
     if (materials.cyclesLightmapUniforms) {
       cyclesLightmapRef.current = createCyclesLightmapController(compiled, materials.cyclesLightmapUniforms, {
         onLoaded: () => markNeedsRender(900),

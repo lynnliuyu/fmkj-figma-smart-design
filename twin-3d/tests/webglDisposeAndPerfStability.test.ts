@@ -117,7 +117,6 @@ describe('3D WebGL dispose, cutaway batching & hot-path stability', () => {
   it('batches SmartEffects in cutaway overview mode, handles wall-cut flips cleanly, and disposes switch InstancedMesh', () => {
     const compiled110 = compileDemo('reference_residence_110');
     const smartState = deriveSmartHomeState(compiled110);
-    const instancedDisposeSpy = vi.spyOn(THREE.InstancedMesh.prototype, 'dispose');
 
     const ctrl = createSmartEffectsController(compiled110, { qualityTier: 'balanced' });
     const cutSouth = new Set(
@@ -147,11 +146,179 @@ describe('3D WebGL dispose, cutaway batching & hot-path stability', () => {
     ctrl.setFirstPersonCeilingMode?.(false);
     ctrl.update(smartState, 0.016, 2.5, 'night', cutSouth, undefined, false);
 
-    const beforeDispose = instancedDisposeSpy.mock.calls.length;
+    // Collect every InstancedMesh created under SmartEffects (switchKeysInstanced + contactWarnRingInstanced + any locators)
+    const instancedMeshes: THREE.InstancedMesh[] = [];
+    ctrl.root.traverse((obj) => {
+      if (obj instanceof THREE.InstancedMesh) instancedMeshes.push(obj);
+    });
+    expect(instancedMeshes.length).toBeGreaterThanOrEqual(2);
+    const perMeshDisposeSpies = instancedMeshes.map((im) => ({ name: im.name, spy: vi.spyOn(im, 'dispose') }));
+
     ctrl.dispose();
-    // switchKeysInstanced + security instanced meshes + recessed locators must all be disposed
-    expect(instancedDisposeSpy.mock.calls.length).toBeGreaterThan(beforeDispose);
+    for (const entry of perMeshDisposeSpies) {
+      expect(entry.spy, `InstancedMesh ${entry.name} must be disposed`).toHaveBeenCalledTimes(1);
+    }
     expect(ctrl.root.children.length).toBe(0);
+  });
+
+  it('prevents 2x baseboard duplicate batching across cutaway home->away->home and night->sunny->night transitions', () => {
+    const compiled110 = compileDemo('reference_residence_110');
+    const homeState = deriveSmartHomeState(compiled110);
+    const awayState = applySmartScene(homeState, 'away', compiled110);
+    const cutSouth = new Set(
+      compiled110.spec.walls.filter((w) => w.type === 'exterior').slice(0, 2).map((w) => w.id)
+    );
+
+    const ctrl = createSmartEffectsController(compiled110, { qualityTier: 'balanced' });
+    const getUnifiedVertexCount = () => {
+      let verts = 0;
+      const batchRoot = ctrl.root.getObjectByName('fx_unified_render_batch');
+      batchRoot?.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          verts += obj.geometry.getAttribute('position')?.count ?? 0;
+        }
+      });
+      return verts;
+    };
+    const getBaseboardMergedVerts = (bbGroup: THREE.Object3D | undefined) => {
+      const merged = bbGroup?.getObjectByName('settled_static_batch');
+      let verts = 0;
+      merged?.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) verts += obj.geometry.getAttribute('position')?.count ?? 0;
+      });
+      return verts;
+    };
+    const countBaseboardRawLayer0Meshes = (bbGroup: THREE.Object3D | undefined) => {
+      let count = 0;
+      const merged = bbGroup?.getObjectByName('settled_static_batch');
+      bbGroup?.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        for (let p: THREE.Object3D | null = obj; p; p = p.parent) if (p === merged) return;
+        if (obj.layers.isEnabled(0)) count += 1;
+      });
+      return count;
+    };
+
+    // Settle in cutaway night + home mode (baseboard visible)
+    ctrl.update(homeState, 0.016, 0.1, 'night', cutSouth, undefined, false);
+    ctrl.update(homeState, 0.016, 0.2, 'night', cutSouth, undefined, false);
+    const bbGroup = ctrl.root.getObjectByName('fx_baseboard_leds');
+    expect(bbGroup?.visible).toBe(true);
+    const baseVerts = getUnifiedVertexCount();
+    const bbMergedVerts = getBaseboardMergedVerts(bbGroup);
+    const baseVisibleMeshes = countVisibleLayer0Meshes(ctrl.root);
+    expect(baseVerts).toBeGreaterThan(0);
+    expect(bbMergedVerts).toBeGreaterThan(0);
+    expect(countBaseboardRawLayer0Meshes(bbGroup)).toBe(0);
+
+    // 1) Transition night -> sunny -> night: baseboard hides in sunny and returns in night with exact 1x vertex count
+    for (let i = 0; i < 40; i++) {
+      ctrl.update(homeState, 0.08, 0.3 + i * 0.08, 'sunny', cutSouth, undefined, false);
+    }
+    expect(bbGroup?.visible).toBe(false);
+    expect(countBaseboardRawLayer0Meshes(bbGroup)).toBe(0);
+    expect(getUnifiedVertexCount()).toBeLessThanOrEqual(baseVerts);
+
+    for (let i = 0; i < 40; i++) {
+      ctrl.update(homeState, 0.08, 4.0 + i * 0.08, 'night', cutSouth, undefined, false);
+    }
+    expect(bbGroup?.visible).toBe(true);
+    expect(countBaseboardRawLayer0Meshes(bbGroup)).toBe(0);
+    expect(getUnifiedVertexCount()).toBe(baseVerts);
+    expect(countVisibleLayer0Meshes(ctrl.root)).toBe(baseVisibleMeshes);
+
+    // 2) Transition home -> away -> home (two full cycles): baseboard never reverts raw meshes to Layer 0 or doubles vertices
+    for (let i = 0; i < 40; i++) {
+      ctrl.update(awayState, 0.08, 8.0 + i * 0.08, 'night', cutSouth, undefined, false);
+    }
+    expect(bbGroup?.visible).toBe(false);
+    expect(countBaseboardRawLayer0Meshes(bbGroup)).toBe(0);
+
+    for (let i = 0; i < 40; i++) {
+      ctrl.update(homeState, 0.08, 12.0 + i * 0.08, 'night', cutSouth, undefined, false);
+    }
+    expect(bbGroup?.visible).toBe(true);
+    expect(countBaseboardRawLayer0Meshes(bbGroup)).toBe(0);
+    const homeAfterAwayVerts = getUnifiedVertexCount();
+    const homeAfterAwayMeshes = countVisibleLayer0Meshes(ctrl.root);
+
+    // Second away -> home cycle must produce identical vertex & mesh counts (0 growth, 0 duplication)
+    for (let i = 0; i < 40; i++) {
+      ctrl.update(awayState, 0.08, 16.0 + i * 0.08, 'night', cutSouth, undefined, false);
+    }
+    expect(bbGroup?.visible).toBe(false);
+    expect(countBaseboardRawLayer0Meshes(bbGroup)).toBe(0);
+
+    for (let i = 0; i < 40; i++) {
+      ctrl.update(homeState, 0.08, 20.0 + i * 0.08, 'night', cutSouth, undefined, false);
+    }
+    expect(bbGroup?.visible).toBe(true);
+    expect(countBaseboardRawLayer0Meshes(bbGroup)).toBe(0);
+    expect(getUnifiedVertexCount()).toBe(homeAfterAwayVerts);
+    expect(countVisibleLayer0Meshes(ctrl.root)).toBe(homeAfterAwayMeshes);
+    // Baseboard merged geometry itself never grew
+    expect(getBaseboardMergedVerts(bbGroup)).toBe(bbMergedVerts);
+
+    ctrl.dispose();
+  });
+
+  it('rebuilds Uber PBR static batches on night->sunny theme switches so AC soffit, arch channels, and curtain tracks update colors', () => {
+    const compiled110 = compileDemo('reference_residence_110');
+    const homeState = deriveSmartHomeState(compiled110);
+    // Cut only 1 exterior wall so >= 2 curtain rods remain visible and curtainRodStaticBatch is also exercised
+    const cutOneWall = new Set(
+      compiled110.spec.walls.filter((w) => w.type === 'exterior').slice(0, 1).map((w) => w.id)
+    );
+
+    const ctrl = createSmartEffectsController(compiled110, { qualityTier: 'balanced' });
+    const sampleUnifiedPbrAvgLuma = (): number => {
+      const batchRoot = ctrl.root.getObjectByName('fx_unified_render_batch');
+      let sum = 0;
+      let count = 0;
+      batchRoot?.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || obj.name === 'fx_unified_atlas_additive' || obj.name === 'fx_unified_basic_additive' || obj.name === 'fx_unified_basic_normal') return;
+        const col = obj.geometry.getAttribute('color');
+        if (!col) return;
+        for (let i = 0; i < col.count; i++) {
+          sum += col.getX(i) * 0.2126 + col.getY(i) * 0.7152 + col.getZ(i) * 0.0722;
+          count += 1;
+        }
+      });
+      return count > 0 ? sum / count : 0;
+    };
+
+    const getBatchGroupIds = (parentName: string): number[] => {
+      const parent = ctrl.root.getObjectByName(parentName);
+      if (!parent) return [];
+      return parent.children.filter((c) => c.name === 'settled_static_batch').map((c) => c.id);
+    };
+
+    // Settle in night cutaway mode
+    ctrl.update(homeState, 0.016, 0.1, 'night', cutOneWall, undefined, false);
+    ctrl.update(homeState, 0.016, 0.2, 'night', cutOneWall, undefined, false);
+    const nightLuma = sampleUnifiedPbrAvgLuma();
+    const nightUnifiedIds = getBatchGroupIds('fx_unified_render_batch');
+    const nightAcBatchIds = getBatchGroupIds('fx_ac_units');
+    const nightArchBatchIds = getBatchGroupIds('fx_arch_strips');
+    const nightCurtainBatchIds = getBatchGroupIds('fx_curtains');
+    expect(nightLuma).toBeGreaterThan(0);
+    expect(nightCurtainBatchIds.length).toBeGreaterThanOrEqual(2);
+
+    // Switch to sunny daytime: AC soffit, arch channels, curtain rods, and unified PBR batch must all rebuild brighter
+    ctrl.update(homeState, 0.016, 0.4, 'sunny', cutOneWall, undefined, false);
+    const sunnyLuma = sampleUnifiedPbrAvgLuma();
+    expect(getBatchGroupIds('fx_unified_render_batch')).not.toEqual(nightUnifiedIds);
+    if (nightAcBatchIds.length > 0) expect(getBatchGroupIds('fx_ac_units')).not.toEqual(nightAcBatchIds);
+    if (nightArchBatchIds.length > 0) expect(getBatchGroupIds('fx_arch_strips')).not.toEqual(nightArchBatchIds);
+    expect(getBatchGroupIds('fx_curtains')).not.toEqual(nightCurtainBatchIds);
+    expect(sunnyLuma).toBeGreaterThan(nightLuma + 0.05);
+
+    // Switching back to night restores dark theme luminance cleanly
+    ctrl.update(homeState, 0.016, 0.6, 'night', cutOneWall, undefined, false);
+    const restoredNightLuma = sampleUnifiedPbrAvgLuma();
+    expect(Math.abs(restoredNightLuma - nightLuma)).toBeLessThan(0.01);
+
+    ctrl.dispose();
   });
 
   it('never disposes globally cached textures when WhiteModelMaterials disposes across mount/unmount cycles', () => {

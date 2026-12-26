@@ -343,16 +343,17 @@ export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.T
     for (const b of allBasicBuckets) for (const s of b.slices) existingBasicSet.add(s.source);
     const existingPbrSet = new Set<THREE.Mesh>(pbrBatch.sources);
 
-    const visit = (obj: THREE.Object3D) => {
+    const visit = (obj: THREE.Object3D, ancestorHidden = false) => {
       if (obj === batchRoot) return;
+      const hidden = ancestorHidden || !obj.visible;
       // Preserve fx_no_main_lighting & already-batched basic subtrees when hidden so FP/toggle visibility changes don't trigger batch rebuilds
-      if (!obj.visible && obj.name !== 'fx_no_main_lighting') {
+      if (hidden && obj.name !== 'fx_no_main_lighting') {
         let hasExisting = false;
         for (const m of existingBasicSet) if (hasAncestor(m, (p) => p === obj)) { hasExisting = true; break; }
         if (!hasExisting) return;
       }
       if (obj instanceof THREE.Mesh && !(obj instanceof THREE.InstancedMesh)) {
-        const onLayer0 = (obj.layers.mask & 1) !== 0, inOwnBatch = existingBasicSet.has(obj) || existingPbrSet.has(obj);
+        const onLayer0 = !hidden && (obj.layers.mask & 1) !== 0, inOwnBatch = existingBasicSet.has(obj) || existingPbrSet.has(obj);
         if ((onLayer0 || inOwnBatch) && !Array.isArray(obj.material) && !hasDynamicTransformAncestor(obj) && obj.material.colorWrite !== false) {
           const mat = obj.material;
           if (mat.type === 'MeshStandardMaterial' && !mat.transparent && mat.depthWrite !== false && isPathVisible(obj)) {
@@ -371,9 +372,9 @@ export function createSmartFxUnifiedBatcher(root: THREE.Group, atlasTex: THREE.T
           }
         }
       }
-      for (let i = 0; i < obj.children.length; i++) visit(obj.children[i]);
+      for (let i = 0; i < obj.children.length; i++) visit(obj.children[i], hidden);
     };
-    for (let i = 0; i < root.children.length; i++) visit(root.children[i]);
+    for (let i = 0; i < root.children.length; i++) visit(root.children[i], false);
 
     const topoPrefix = topologyKey ? `${topologyKey}|` : '';
     const makeSig = (list: THREE.Mesh[]) => {
