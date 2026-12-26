@@ -168,7 +168,8 @@ export function createAnnotationsOverlayController(): AnnotationsOverlayControll
     }
 
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (w !== cachedInsetW || h !== cachedInsetH || nowMs - cachedInsetSampleAt > 350) {
+    const sizeChanged = w !== cachedInsetW || h !== cachedInsetH;
+    if (sizeChanged || (!isOrbitDragging && nowMs - cachedInsetSampleAt > 500)) {
       cachedInsetW = w;
       cachedInsetH = h;
       cachedInsetSampleAt = nowMs;

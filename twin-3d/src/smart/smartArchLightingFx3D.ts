@@ -792,16 +792,20 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
 
     for (const b of roomStripBounce.values()) if (b.intensity > 0.001) b.color.multiplyScalar(1 / b.intensity);
 
-    let archSig = 0;
-    if (cutWallIds.size === 0) {
-      let visSegCount = 0;
-      for (const rig of archStripRigs.values()) {
-        if (!rig.group.visible) continue;
-        for (const seg of rig.segments) if (seg.group.visible) visSegCount += 1;
+    let visSegCount = 0;
+    let archVisHash = 2166136261;
+    let segOrd = 0;
+    for (const rig of archStripRigs.values()) {
+      for (const seg of rig.segments) {
+        segOrd += 1;
+        if (rig.group.visible && seg.group.visible) {
+          visSegCount += 1;
+          archVisHash = Math.imul(archVisHash ^ segOrd, 16777619);
+        }
       }
-      archSig = (isNoMainMode ? 1 : 0) | (isCentralAc ? 2 : 0) | (visSegCount << 2);
     }
-    const archFullBatchActive = cutWallIds.size === 0 && (archSig >> 2) > 0;
+    const archSig = (((archVisHash >>> 0) ^ (isNoMainMode ? 0x10001 : 0) ^ (isCentralAc ? 0x20003 : 0)) >>> 0) || 1;
+    const archFullBatchActive = visSegCount > 0;
     syncDynamicStaticBatch(
       archStripsFullStaticBatch, archStripsGroup, archFullBatchActive, archSig,
       () => collectMeshesFromRoots(Array.from(archStripRigs.values(), (r) => r.group), (m, rigGrp) => {

@@ -89,8 +89,8 @@ export function createModelSpecialsFxSubsystem(opts: {
       blending: extra?.blending ?? THREE.NormalBlending, polygonOffset: Boolean(extra?.poly),
       polygonOffsetFactor: extra?.poly ?? 0, polygonOffsetUnits: extra?.poly ?? 0,
     }));
-  const fxMesh = (parent: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Material, order: number, at: [number, number, number], opts?: { rotX?: number }) => {
-    const mesh = new THREE.Mesh(trackGeo(geo), mat);
+  const fxMesh = (parent: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Material, order: number, at: [number, number, number], opts?: { rotX?: number; untrackGeo?: boolean }) => {
+    const mesh = new THREE.Mesh(opts?.untrackGeo ? geo : trackGeo(geo), mat);
     mesh.position.set(...at); mesh.rotation.x = opts?.rotX ?? 0; mesh.renderOrder = order; mesh.raycast = NO_RAYCAST;
     parent.add(mesh);
     return mesh;
@@ -104,6 +104,8 @@ export function createModelSpecialsFxSubsystem(opts: {
   const applianceByItemId = new Map<string, SmartHomeState['appliances'][number]>();
   const activeTvIds = new Set<string>(), apertureMatByRoom = new Map<string, THREE.MeshBasicMaterial>();
   const apertureHaloMatByRoom = new Map<string, THREE.MeshBasicMaterial>();
+  let sharedRecessedApertureGeo: THREE.CircleGeometry | null = null;
+  let sharedRecessedHaloGeo: THREE.PlaneGeometry | null = null;
   let firstPersonCeilingActive = false;
   const batchedSwitchEntries: Array<{ group: THREE.Group; slotIndices: number[]; matrices: THREE.Matrix4[]; lastOp: number }> = [];
   const switchZeroMat = new THREE.Matrix4().makeScale(0, 0, 0), switchKeyMatrices: THREE.Matrix4[] = [];
@@ -131,13 +133,19 @@ export function createModelSpecialsFxSubsystem(opts: {
         apertureHaloMatByRoom.set(roomId, haloMat);
       }
       for (const x of track ? [-w * 0.26, w * 0.26] : [0]) {
-        const geo = panel
-          ? new THREE.PlaneGeometry(w - 0.014, d - 0.014)
-          : new THREE.CircleGeometry(isRecessedSpot ? 0.017 : Math.min(w, d) * (track ? 0.31 : 0.355), 24);
-        fxMesh(g, geo, mat, 4, [x, apertureY, 0], { rotX: Math.PI / 2 });
+        if (isRecessedSpot && !panel) {
+          sharedRecessedApertureGeo ??= trackGeo(new THREE.CircleGeometry(0.017, 24));
+          fxMesh(g, sharedRecessedApertureGeo, mat, 4, [x, apertureY, 0], { rotX: Math.PI / 2, untrackGeo: true });
+        } else {
+          const geo = panel
+            ? new THREE.PlaneGeometry(w - 0.014, d - 0.014)
+            : new THREE.CircleGeometry(Math.min(w, d) * (track ? 0.31 : 0.355), 24);
+          fxMesh(g, geo, mat, 4, [x, apertureY, 0], { rotX: Math.PI / 2 });
+        }
         if (haloMat) {
           // Issue #778: 防眩深杯筒射灯口极柔暖光晕（仅第一人称亮灯态显示，关灯严格 0 发光）
-          fxMesh(g, new THREE.PlaneGeometry(0.15, 0.15), haloMat, 5, [x, -0.0025, 0], { rotX: Math.PI / 2 });
+          sharedRecessedHaloGeo ??= trackGeo(new THREE.PlaneGeometry(0.15, 0.15));
+          fxMesh(g, sharedRecessedHaloGeo, haloMat, 5, [x, -0.0025, 0], { rotX: Math.PI / 2, untrackGeo: true });
         }
       }
       const lifecycle = createPoweredFxLifecycleTracker(), sharedMat = mat, sharedHaloMat = haloMat;
@@ -375,10 +383,18 @@ export function createModelSpecialsFxSubsystem(opts: {
   return {
     tvGroup, deviceSpecialsGroup, update, setFirstPersonCeilingMode,
     dispose() {
+      if (switchKeysInstanced) {
+        switchKeysInstanced.dispose();
+        switchKeysInstanced = null;
+      }
+      switchKeysMat = null;
+      switchOpacityAttr = null;
       for (const release of disposers) release();
       for (const g of trackedGeos) g.dispose();
       for (const m of trackedMats) m.dispose();
       updates.length = disposers.length = trackedGeos.length = trackedMats.length = 0;
+      batchedSwitchEntries.length = switchKeyMatrices.length = mergedShaderGroups.length = sensorSources.length = ceilingFxEntries.length = 0;
+      apertureMatByRoom.clear(); apertureHaloMatByRoom.clear();
       activeTvIds.clear(); lightsByRoom.clear(); applianceByItemId.clear(); tvGroup.clear(); deviceSpecialsGroup.clear();
     },
   };

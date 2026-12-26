@@ -505,6 +505,38 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     };
     const shadowBakeInput = { nowMs: 0, shadowsDirty: false, isContinuousChange: false, skipInPure2D: false, minIntervalMs: undefined as number | undefined, minFramesBetweenContinuousBakes: 1 };
     const dprStepInput = { nowMs: 0, frameCostMs: 0, ewmaRenderMs: 8, devicePixelRatio: 1, quality: qualityCfgRef.current, isSoftware: false, isInteracting: false };
+    const smartFxUpdateOpts = {
+      holdDark: false,
+      freezePointLightShadows: false,
+      cyclesLightmapBlend: 0,
+      mepHighlight: false,
+      selectedItemId: null as string | null,
+      mepLayerVisible: true,
+    };
+    const lmUpdateInput = {
+      dtSec: 0.016,
+      indoorWarmBalance: 1,
+      theme: stateRef.current.theme as StudioTheme,
+      smartState: stateRef.current.smartState,
+    };
+    const annotationsInput = {
+      svg: null as SVGSVGElement | null,
+      labelRoot: null as HTMLDivElement | null,
+      camera,
+      target: controls.target,
+      compiled: stateRef.current.compiled,
+      smartState: stateRef.current.smartState,
+      built: null as BuiltThreeFloorPlan | null,
+      morph: null as BlueprintMorphController | null,
+      viewportW: 0,
+      viewportH: 0,
+      showAnnotations: false,
+      mepHighlight: false,
+      selectedItemId: null as string | null,
+      activeRoomId: 'all' as string | undefined,
+      isHeroScrub: false,
+      isOrbitDragging: false,
+    };
 
     const isPausedByViewport = () => !viewportActiveRef.current || !containerIntersectingRef.current;
     const scheduleDeferredPrecompile = () => {
@@ -866,14 +898,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         if (!smartFx.root.visible) smartFx.root.visible = true;
         const effectiveSmartState = holdDark && darkMorphSmartStateRef.current ? darkMorphSmartStateRef.current : curState.smartState;
         effectiveSmartStateForLm = effectiveSmartState;
-        smartFx.update(effectiveSmartState, dt, elapsed, curState.theme, cutWallIdsRef.current, solarBeamCtx, curState.showWifiCoverage, undefined, {
-          holdDark,
-          freezePointLightShadows: isMorphRunning,
-          cyclesLightmapBlend: lmBlendNow,
-          mepHighlight: curState.mepHighlight,
-          selectedItemId: curState.selectedItemId,
-          mepLayerVisible: curState.layers.mep,
-        });
+        smartFxUpdateOpts.holdDark = holdDark;
+        smartFxUpdateOpts.freezePointLightShadows = isMorphRunning;
+        smartFxUpdateOpts.cyclesLightmapBlend = lmBlendNow;
+        smartFxUpdateOpts.mepHighlight = curState.mepHighlight;
+        smartFxUpdateOpts.selectedItemId = curState.selectedItemId;
+        smartFxUpdateOpts.mepLayerVisible = curState.layers.mep;
+        smartFx.update(effectiveSmartState, dt, elapsed, curState.theme, cutWallIdsRef.current, solarBeamCtx, curState.showWifiCoverage, undefined, smartFxUpdateOpts);
         if (smartFx.consumeShadowDirty?.()) shadowsDirtyRef.current = true;
         syncBuiltLive(effectiveSmartState);
         const allowLateFx = isTourActive || (!holdDark && (!isHeroScrub || smoothedHeroProgressRef.current >= 0.88));
@@ -885,7 +916,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
       const lmCtrl = cyclesLightmapRef.current;
       if (lmCtrl) {
-        if (lmCtrl.update({ dtSec: dt, indoorWarmBalance: solar.indoorWarmBalance, theme: curState.theme, smartState: effectiveSmartStateForLm })) {
+        lmUpdateInput.dtSec = dt;
+        lmUpdateInput.indoorWarmBalance = solar.indoorWarmBalance;
+        lmUpdateInput.theme = curState.theme;
+        lmUpdateInput.smartState = effectiveSmartStateForLm;
+        if (lmCtrl.update(lmUpdateInput)) {
           needsRenderRef.current = true;
         }
         built?.architecturalPolish.setCyclesLightmapBlend?.(lmCtrl.uniforms.uLmBlend.value);
@@ -921,12 +956,21 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       if (dprStep.changed) { activeDprRef.current = dprStep.nextDpr; dprResizeCount += 1; renderer.setPixelRatio(dprStep.nextDpr); markNeedsRender(120); }
 
       if (isInteractiveActive || frameCounter % q.overlaySkipFrames === 0) {
-        annotationsOverlay.update({
-          svg: svgOverlayRef.current, labelRoot: labelsContainerRef.current, camera, target: controls.target,
-          compiled: curState.compiled, smartState: curState.smartState, built, morph, viewportW: cachedVpW, viewportH: cachedVpH,
-          showAnnotations: curState.showAnnotations, mepHighlight: curState.mepHighlight, selectedItemId: curState.selectedItemId,
-          activeRoomId: curState.activeRoomId, isHeroScrub, isOrbitDragging: isOrbitDraggingRef.current,
-        });
+        annotationsInput.svg = svgOverlayRef.current;
+        annotationsInput.labelRoot = labelsContainerRef.current;
+        annotationsInput.compiled = curState.compiled;
+        annotationsInput.smartState = curState.smartState;
+        annotationsInput.built = built;
+        annotationsInput.morph = morph;
+        annotationsInput.viewportW = cachedVpW;
+        annotationsInput.viewportH = cachedVpH;
+        annotationsInput.showAnnotations = curState.showAnnotations;
+        annotationsInput.mepHighlight = curState.mepHighlight;
+        annotationsInput.selectedItemId = curState.selectedItemId;
+        annotationsInput.activeRoomId = curState.activeRoomId;
+        annotationsInput.isHeroScrub = isHeroScrub;
+        annotationsInput.isOrbitDragging = isOrbitDraggingRef.current;
+        annotationsOverlay.update(annotationsInput);
       }
     };
 
@@ -954,7 +998,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       disposed = true; pauseLoop(); pauseRafRef.current = null; resumeRafRef.current = null;
       clearTimerRef(deferredInitTimerRef); clearTimerRef(morphWarmupTimerRef);
       clearTimerRef(deferredPrecompileTimerRef); clearTimerRef(standbyEnvWarmupTimerRef);
-      morphWarmupActiveRef.current = false; tailGlbRevealQueueRef.current = []; ensureDeferredReadyRef.current = null;
+      morphWarmupActiveRef.current = false; tailGlbRevealQueueRef.current = []; glbFadeInsRef.current = []; ensureDeferredReadyRef.current = null;
+      freeWalkSpatialCacheRef.current = null; darkMorphSmartStateRef.current = null;
+      if (firstPersonTourRef.current?.isActive()) {
+        firstPersonTourRef.current.stop({ onHudChange: () => {}, onTriggerActSmartState: () => {}, onEnterTour: () => {}, onExitTour: () => {} });
+      }
+      firstPersonTourRef.current = null;
       if (typeof window !== 'undefined') { delete (window as unknown as Record<string, unknown>).__EEVEE_PERF__; delete (window as unknown as Record<string, unknown>).__TWIN3D_PERF__; }
       containerObserver?.disconnect(); document.removeEventListener('visibilitychange', onVisibilityChange); resizeObserver.disconnect();
       interactionFx.dispose(); interactionFxRef.current = null;
@@ -964,9 +1013,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       renderer.domElement.removeEventListener('wheel', onCanvasWheel);
       controls.removeEventListener('start', stopAnim); controls.removeEventListener('end', onControlEnd); controls.removeEventListener('change', onControlChange);
       controls.dispose(); annotationsOverlay.clear();
+      cyclesLightmapRef.current?.dispose(); cyclesLightmapRef.current = null;
       disposeBuiltRef(scene, builtRef); disposeSubsystemRef(scene, firstPersonCeilingRef); disposeSubsystemRef(scene, luxuryStageRef);
       disposeSubsystemRef(scene, smartEffectsRef); disposeSubsystemRef(scene, blueprintMorphRef);
-      cyclesLightmapRef.current?.dispose(); cyclesLightmapRef.current = null;
       disposeSubsystemRef(scene, pedestalRef); disposeSubsystemRef(scene, weatherRef);
       keyLight.shadow.dispose(); ground.geometry.dispose(); ground.material.dispose();
       studioBackdrop.dispose(); studioBackdropRef.current = null;
@@ -1166,6 +1215,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
     };
 
+    let hoverReprobeRafId = 0;
+
     const executeInteraction = (target: FreeWalkInteractTarget, probeClient?: [number, number]) => {
       const tour = firstPersonTourRef.current;
       if (!tour?.isActive() || tour.getMode() !== 'freewalk') return;
@@ -1181,7 +1232,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       if (plan.localToggleKey) freeWalkLocalTogglesRef.current.set(plan.localToggleKey, !(freeWalkLocalTogglesRef.current.get(plan.localToggleKey) ?? false));
       if (target.hostObj && interactionFxRef.current) interactionFxRef.current.triggerClickPulse(target.hostObj, target.accentColor);
       reticleRef.current?.showFeedback(plan.feedbackText, 1800);
-      window.requestAnimationFrame(() => {
+      if (hoverReprobeRafId) window.cancelAnimationFrame(hoverReprobeRafId);
+      hoverReprobeRafId = window.requestAnimationFrame(() => {
+        hoverReprobeRafId = 0;
         applyHoveredTarget(probeClient ? pickFreeWalkAtClient(probeClient[0], probeClient[1]) ?? pickFreeWalkAtNdc(0, 0) : pickFreeWalkAtNdc(0, 0), Boolean(probeClient));
       });
       markNeedsRender(1800);
@@ -1254,6 +1307,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     window.addEventListener('keydown', onKeyDown); window.addEventListener('keyup', onKeyUp); window.addEventListener('blur', onBlur);
     el?.addEventListener('pointerdown', onPointerDown); window.addEventListener('pointermove', onPointerMove); window.addEventListener('pointerup', onPointerUp);
     return () => {
+      if (hoverReprobeRafId) { window.cancelAnimationFrame(hoverReprobeRafId); hoverReprobeRafId = 0; }
       freeWalkProbeCenterRef.current = null;
       window.removeEventListener('keydown', onKeyDown); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur);
       el?.removeEventListener('pointerdown', onPointerDown); window.removeEventListener('pointermove', onPointerMove); window.removeEventListener('pointerup', onPointerUp);

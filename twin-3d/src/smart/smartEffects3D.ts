@@ -564,13 +564,14 @@ export function createSmartEffectsController(
 
   const tmpColorA = new THREE.Color();
   const poolRankBuffer: RoomLightRig[] = [];
+  let poolRankInitialized = false;
   let lastShadowSlotRoomId = '', lastShadowSlotLit = false, shadowSlotDirty = false;
   const curtainStateByOpeningId = new Map<string, SmartHomeState['curtains'][number]>();
   const roomAcStateMap = new Map<string, SmartHomeState['acs'][number]>();
   const activeWallAcIds = new Set<string>();
   const roomLightStats = new Map<string, { count: number; sumB: number; sumK: number }>();
 
-  let initialized = false, lastAcLightBg: boolean | null = null, wasHoldDark = false, wasPointShadowsFrozen = false;
+  let initialized = false, lastAcLightBg: boolean | null = null, wasHoldDark = false, wasPointShadowsFrozen = false, isFirstPersonMode = false;
   const baseboardTrack = createScalarEaseTrack(0, LIGHT_TRANSITION_DURATION_SEC);
   const visualOnlyGroups: THREE.Object3D[] = [
     baseboardGroup, curtainsGroup, acGroup, securityFx.securityGroup, modelSpecialsFx.deviceSpecialsGroup,
@@ -629,20 +630,33 @@ export function createSmartEffectsController(
     const cutHeightMm = standards.architecture.cutawayWallHeight;
 
     // 4. 踢脚线微光
+    let cutWallHash = 2166136261;
+    if (cutWallIds.size > 0) {
+      for (const wall of compiled.spec.walls) {
+        if (cutWallIds.has(wall.id)) {
+          for (let ci = 0; ci < wall.id.length; ci++) cutWallHash = Math.imul(cutWallHash ^ wall.id.charCodeAt(ci), 16777619);
+        }
+      }
+    }
+    const cutWallSig = cutWallIds.size === 0 ? 0 : ((cutWallHash >>> 0) || 1);
+
     const curBaseboard = stepScalarEaseTrack(baseboardTrack, state.baseboardStrip.on && isDark ? clamp(state.baseboardStrip.brightness / 100, 0, 1) : 0, dtSec, LIGHT_TRANSITION_DURATION_SEC, isFirstFrame);
     const baseboardVisible = curBaseboard > 0.008;
     baseboardGroup.visible = baseboardVisible;
+    let bbVisCount = 0, bbVisHash = 2166136261;
     if (baseboardVisible) {
       baseboardMat.opacity = clamp(curBaseboard * (isNight ? (isCinema ? 0.44 : 0.34) : 0.2), 0, 0.48);
       if (baseboardWashMat) baseboardWashMat.opacity = clamp(curBaseboard * (isNight ? (isCinema ? 0.24 : 0.16) : 0.09), 0, 0.28);
-      for (const seg of baseboardSegments) {
+      for (let bi = 0; bi < baseboardSegments.length; bi++) {
+        const seg = baseboardSegments[bi];
         const vis = !(cutWallIds.has(seg.wallId) && seg.stripTopMm > cutHeightMm);
         seg.stripMesh.visible = vis;
         if (seg.washMesh) seg.washMesh.visible = vis;
+        if (vis) { bbVisCount += 1; bbVisHash = Math.imul(bbVisHash ^ (bi + 1), 16777619); }
       }
     }
     if (!heroMode && baseboardSegments.length >= 2) {
-      syncDynamicStaticBatch(baseboardFullStaticBatch, baseboardGroup, baseboardVisible && cutWallIds.size === 0, baseboardSegments.length, () => {
+      syncDynamicStaticBatch(baseboardFullStaticBatch, baseboardGroup, baseboardVisible && bbVisCount >= 2, (bbVisHash >>> 0) * 64 + bbVisCount, () => {
         const out: THREE.Mesh[] = [];
         for (const seg of baseboardSegments) {
           if (seg.stripMesh.visible) out.push(seg.stripMesh);
@@ -680,11 +694,14 @@ export function createSmartEffectsController(
     const poolThemeFactor = (isNight ? 0.15 : isSunset ? 0.095 : isMist ? 0.035 : 0.018) * (isNoMainMode ? 0.42 : 0.85) * Math.max(0, 1 - cyclesLmBlend * 1.05);
     const haloThemeFactor = isNoMainMode ? 0 : isNight ? 0.72 : isSunset ? 0.38 : 0.18;
     let anyPoolVisible = false, floorPoolDirty = false, anyHaloVisible = false, haloColorDirty = false;
+    let poolRankDirty = !poolRankInitialized;
 
     for (const rig of roomLightRigs) {
       const stats = roomLightStats.get(rig.roomId);
       const targetFactor = stats && stats.count > 0 ? stats.sumB / stats.count / 100 : 0;
       const targetHex = rig.isPool ? 0x24b8ec : stats && stats.count > 0 ? kelvinToHex(stats.sumK / stats.count) : 0xffdba8;
+      const prevCombinedIntensity = rig.combinedIntensity;
+      const prevTargetFactor = rig.targetFactor;
       const smoothedFactor = stepScalarEaseTrack(rig.levelTrack, targetFactor, dtSec, LIGHT_TRANSITION_DURATION_SEC, isFirstFrame);
       rig.currentIntensity = 2.65 * smoothedFactor * lightThemeFactor;
       rig.currentPoolOpacity = smoothedFactor * poolThemeFactor;
@@ -698,6 +715,9 @@ export function createSmartEffectsController(
       const stripI = stripBounce && stripBounce.intensity > 0.01 ? Math.min(2.2, stripBounce.intensity * 0.48) : 0;
       const addStripI = stripI * (rig.currentIntensity > 0.5 ? 0.35 : 0.85);
       rig.combinedIntensity = Math.min(8.5, rig.currentIntensity + addStripI);
+      if (Math.abs(rig.combinedIntensity - prevCombinedIntensity) > 0.005 || Math.abs(rig.targetFactor - prevTargetFactor) > 0.005) {
+        poolRankDirty = true;
+      }
       if (addStripI > 0.01 && stripBounce) {
         const total = rig.currentIntensity + addStripI, wMain = rig.currentIntensity / total, wStrip = addStripI / total;
         rig.combinedColor.setRGB(
@@ -744,18 +764,21 @@ export function createSmartEffectsController(
       if (haloColorDirty && ceilingHaloColorAttr) ceilingHaloColorAttr.needsUpdate = true;
     }
 
-    // 分配固定 PointLight 池（绝不修改 .visible 或 .castShadow）
-    poolRankBuffer.length = 0;
-    for (const rig of roomLightRigs) poolRankBuffer.push(rig);
-    poolRankBuffer.sort((a, b) => {
-      const litDiff = (b.targetFactor > 0 || b.combinedIntensity > 0.02 ? 1 : 0) - (a.targetFactor > 0 || a.combinedIntensity > 0.02 ? 1 : 0);
-      if (litDiff !== 0) return litDiff;
-      const poolDiff = (a.isPool ? 1 : 0) - (b.isPool ? 1 : 0);
-      if (poolDiff !== 0) return poolDiff;
-      if (Math.abs(b.areaSqm - a.areaSqm) > 0.01) return b.areaSqm - a.areaSqm;
-      if (Math.abs(b.combinedIntensity - a.combinedIntensity) > 0.01) return b.combinedIntensity - a.combinedIntensity;
-      return a.roomId.localeCompare(b.roomId);
-    });
+    // 分配固定 PointLight 池（绝不修改 .visible 或 .castShadow；稳态免重排）
+    if (poolRankDirty) {
+      poolRankInitialized = true;
+      poolRankBuffer.length = 0;
+      for (const rig of roomLightRigs) poolRankBuffer.push(rig);
+      poolRankBuffer.sort((a, b) => {
+        const litDiff = (b.targetFactor > 0 || b.combinedIntensity > 0.02 ? 1 : 0) - (a.targetFactor > 0 || a.combinedIntensity > 0.02 ? 1 : 0);
+        if (litDiff !== 0) return litDiff;
+        const poolDiff = (a.isPool ? 1 : 0) - (b.isPool ? 1 : 0);
+        if (poolDiff !== 0) return poolDiff;
+        if (Math.abs(b.areaSqm - a.areaSqm) > 0.01) return b.areaSqm - a.areaSqm;
+        if (Math.abs(b.combinedIntensity - a.combinedIntensity) > 0.01) return b.combinedIntensity - a.combinedIntensity;
+        return a.roomId.localeCompare(b.roomId);
+      });
+    }
 
     for (let i = 0; i < roomLightPool.length; i++) {
       const pl = roomLightPool[i], rig = poolRankBuffer[i];
@@ -792,9 +815,17 @@ export function createSmartEffectsController(
       hasActiveSolarBeam: Boolean(solar && solar.elevationDeg > 0.5 && solar.intensity > 0.05),
       curtainTransitionDurationSec: CURTAIN_TRANSITION_DURATION_SEC, stepTrack: stepScalarEaseTrack,
     });
+    let visRodCount = 0, rodHash = 2166136261;
+    for (let ci = 0; ci < curtainRigs.length; ci++) {
+      const cr = curtainRigs[ci];
+      if (cr.rootGroup.visible && cr.rodGroup.visible) {
+        visRodCount += 1;
+        rodHash = Math.imul(rodHash ^ (ci + 1), 16777619);
+      }
+    }
     syncDynamicStaticBatch(
-      curtainRodStaticBatch, curtainsGroup, cutWallIds.size === 0 && curtainRigs.length >= 2, curtainRigs.length,
-      () => collectMeshesFromRoots(curtainRigs.filter((c) => c.rootGroup.visible).map((c) => c.rodGroup), (m) => m.material === curtainSubsystem.trackMat || m.material === curtainSubsystem.motorMat)
+      curtainRodStaticBatch, curtainsGroup, visRodCount >= 2, (rodHash >>> 0) * 64 + visRodCount,
+      () => collectMeshesFromRoots(curtainRigs.filter((c) => c.rootGroup.visible && c.rodGroup.visible).map((c) => c.rodGroup), (m) => m.material === curtainSubsystem.trackMat || m.material === curtainSubsystem.motorMat)
     );
 
     // 7. 空调系统
@@ -818,7 +849,7 @@ export function createSmartEffectsController(
       rig.update(isCentralAc && Boolean(ac), Boolean(ac?.on), ac?.mode ?? 'cool', safeElapsed, dtSec, isFirstFrame, cutWallIds);
     }
     let centralVisCount = 0, centralHash = 2166136261;
-    if (isCentralAc && cutWallIds.size === 0) {
+    if (isCentralAc) {
       let idx = 0;
       for (const rig of centralAcRigsByRoomId.values()) {
         idx += 1;
@@ -826,7 +857,7 @@ export function createSmartEffectsController(
       }
     }
     syncDynamicStaticBatch(
-      centralAcStaticBatch, acGroup, isCentralAc && cutWallIds.size === 0 && centralVisCount > 0, (centralHash >>> 0) * 64 + centralVisCount,
+      centralAcStaticBatch, acGroup, isCentralAc && centralVisCount >= 2, (centralHash >>> 0) * 64 + centralVisCount,
       () => collectMeshesFromRoots(Array.from(centralAcRigsByRoomId.values(), (r) => r.group), (m) => !Array.isArray(m.material) && centralAcStaticMats.has(m.material))
     );
     for (const [roomId, rig] of splitFallbackAcRigsByRoomId) {
@@ -929,9 +960,23 @@ export function createSmartEffectsController(
       }
     }
 
-    // 14–15: 水地暖 + 顶层跨子系统统一非破坏合批
+    // 14–15: 水地暖 + 顶层跨子系统统一非破坏合批（同时覆盖全墙与俯视切墙模式，按拓扑/子批次签名稳态零遍历）
     floorHeatingFx.update(state, safeElapsed, theme, cutWallIds, cutHeightMm, lerpSmooth);
-    smartUnifiedBatcher.sync(cutWallIds.size === 0);
+    let topoChildHash = 2166136261;
+    const mixGroupChildren = (grp: THREE.Object3D) => {
+      topoChildHash = Math.imul(topoChildHash ^ ((grp.visible ? 1 : 0) | (grp.children.length << 1)), 16777619);
+      for (let i = 0; i < grp.children.length; i++) topoChildHash = Math.imul(topoChildHash ^ grp.children[i].id, 16777619);
+    };
+    mixGroupChildren(baseboardGroup);
+    mixGroupChildren(curtainsGroup);
+    mixGroupChildren(acGroup);
+    mixGroupChildren(securityFx.securityGroup);
+    mixGroupChildren(modelSpecialsFx.deviceSpecialsGroup);
+    mixGroupChildren(archLightingFx.archStripsGroup);
+    mixGroupChildren(archLightingFx.noMainLightingGroup);
+    mixGroupChildren(archLightingFx.wallScallopsGroup);
+    const unifiedTopoKey = `${cutWallSig}|${+isNoMainMode}|${+isCentralAc}|${+isFirstPersonMode}|${topoChildHash >>> 0}`;
+    smartUnifiedBatcher.sync(true, unifiedTopoKey);
   };
 
   const dispose = (): void => {
@@ -978,6 +1023,7 @@ export function createSmartEffectsController(
   };
 
   const setFirstPersonCeilingMode = (active: boolean): void => {
+    isFirstPersonMode = active;
     archLightingFx.noMainLightingGroup.position.y = active ? FIRST_PERSON_NOMAIN_LIGHT_Y_OFFSET_M : 0;
     archLightingFx.setFirstPersonMode(active);
     curtainSubsystem.setFirstPersonMode(active);

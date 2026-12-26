@@ -755,6 +755,10 @@ function flushPendingBatchRefreshes(): void {
   }
 }
 
+export function cancelPendingOpeningBatchRefresh(archRoot: THREE.Object3D): void {
+  pendingBatchRefreshRoots.delete(archRoot);
+}
+
 function scheduleBatchRefreshIfNeeded(archRoot: THREE.Object3D): void {
   const sceneRoot = archRoot.parent;
   if (!sceneRoot) return;

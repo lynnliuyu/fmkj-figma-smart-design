@@ -15,6 +15,7 @@ import {
   type FixtureDiffuserEntry, type FixtureSyncSnapshot,
 } from './fixtureLightingSync';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from './meshMerge';
+import { cancelPendingOpeningBatchRefresh } from './openingGlbAssembler';
 export { enforceIndoorFurnitureSafetyNet } from './furniturePlacementGuard';
 import { enhanceGarageDoubleBayItems } from './garageAutoBay';
 import { disposePoolWaterRigs, updatePoolWaterRigs } from './poolWaterBuilder';
@@ -739,16 +740,35 @@ export function buildThreeFloorPlan(
     mepInstancer?.syncVisibility();
   };
 
-  const disposeOwnedResources = (obj: THREE.Object3D) => {
-    const owned = obj.userData?.ownedMaterials as THREE.Material[] | undefined;
-    if (owned) for (const m of owned) if (m && !m.userData?.sharedCachedMaterial) m.dispose();
-    const ownedTex = obj.userData?.ownedTextures as THREE.Texture[] | undefined;
-    if (ownedTex) for (const t of ownedTex) t.dispose();
-    const geos = new Set<THREE.BufferGeometry>(obj.userData?.ownedGeometries as THREE.BufferGeometry[] | undefined);
-    const spGeo = (obj.userData?.shadowProxyMesh as THREE.Mesh | undefined)?.geometry;
-    if (spGeo) geos.add(spGeo);
-    const srGeo = (obj.userData?.statusRingMesh as THREE.Mesh | undefined)?.geometry;
-    if (srGeo) geos.add(srGeo);
+  const disposeOwnedResources = (rootObj: THREE.Object3D) => {
+    const mats = new Set<THREE.Material>();
+    const texs = new Set<THREE.Texture>();
+    const geos = new Set<THREE.BufferGeometry>();
+    rootObj.traverse((node) => {
+      const ud = node.userData;
+      if (!ud) return;
+      const owned = ud.ownedMaterials as THREE.Material[] | undefined;
+      if (owned) {
+        for (const m of owned) if (m && !m.userData?.sharedCachedMaterial) mats.add(m);
+        ud.ownedMaterials = undefined;
+      }
+      const ownedTex = ud.ownedTextures as THREE.Texture[] | undefined;
+      if (ownedTex) {
+        for (const t of ownedTex) if (t && !t.userData?.sharedCachedTexture) texs.add(t);
+        ud.ownedTextures = undefined;
+      }
+      const ownedGeos = ud.ownedGeometries as THREE.BufferGeometry[] | undefined;
+      if (ownedGeos) {
+        for (const g of ownedGeos) if (g) geos.add(g);
+        ud.ownedGeometries = undefined;
+      }
+      const spMesh = ud.shadowProxyMesh as THREE.Mesh | undefined;
+      if (spMesh?.geometry) { geos.add(spMesh.geometry); ud.shadowProxyMesh = undefined; }
+      const srMesh = ud.statusRingMesh as THREE.Mesh | undefined;
+      if (srMesh?.geometry) { geos.add(srMesh.geometry); ud.statusRingMesh = undefined; }
+    });
+    for (const m of mats) m.dispose();
+    for (const t of texs) t.dispose();
     for (const g of geos) g.dispose();
   };
 
@@ -1365,6 +1385,7 @@ export function buildThreeFloorPlan(
     glbReadyPromise,
     disposeDynamicMaterials() {
       sceneDisposed = true;
+      cancelPendingOpeningBatchRefresh(architecture.group);
       mepInstancer?.dispose();
       mepInstancer = null;
       clearSettledBatch();
@@ -1379,9 +1400,14 @@ export function buildThreeFloorPlan(
       stripHitProxyGeos.length = 0;
       stripHitProxyMat.dispose();
       embeddedHardwareMats.housing.dispose(); embeddedHardwareMats.showcaseFrame.dispose();
-      for (const { group } of itemGroups.values()) for (const child of group.children) disposeOwnedResources(child);
+      for (const { group } of itemGroups.values()) disposeOwnedResources(group);
       for (const list of itemOverrideMaterials.values()) list.forEach((m) => m.dispose());
       itemOverrideMaterials.clear();
+      vehicleDoorStatuses.clear();
+      garageDoorPivots.clear();
+      openingPivots.length = 0;
+      animatedOpeningPivots.clear();
+      animatedVehicleIds.clear();
     },
   };
 }
