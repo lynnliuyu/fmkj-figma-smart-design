@@ -19,6 +19,7 @@ import {
 import Link from 'next/link'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
+import { DesktopBackButton } from '@/components/desktop-back-button'
 import { APP_NAME } from '@/lib/brand'
 
 import { TIMES, formatSolarHour, resolveSolarPeriod, type SolarTimePreset } from './solar-time'
@@ -327,6 +328,7 @@ export function GalleryHeader({
   return (
     <header className="gallery-header" data-slot="gallery-topbar">
       <section className="gallery-topbar-start">
+        <DesktopBackButton tone="gallery" iconOnly fallbackHref="/home" />
         <HStack vAlign="center" gap={1.5} className="gallery-brand">
           <Box aria-hidden className="gallery-brand-mark size-4" strokeWidth={1.5} />
           <Heading level={1} weight="semibold" className="gallery-brand-title">

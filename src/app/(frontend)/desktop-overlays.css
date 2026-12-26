@@ -1,0 +1,136 @@
+/*
+ * 桌面端原生窗口控制区避让样式（Issue #817）：
+ * - Windows `titleBarOverlay` 贴顶占据右上角 `right: 0; top: 0; width: 138px; height: 40px`（— □ ×）；
+ * - macOS `hiddenInset` 红绿灯占据左上角 `x: 14..66`（预留安全宽 `84px`）。
+ * 所有规则严格限定在 `[data-desktop-platform]` 下，纯浏览器网页版视觉零变化。
+ */
+
+[data-desktop-platform='darwin'] .desktop-lightbox-header,
+[data-desktop-platform='darwin'] .desktop-point-map-fullscreen-toolbar {
+  padding-inline-start: 84px;
+}
+
+[data-desktop-platform='win32'] .desktop-lightbox-header,
+[data-desktop-platform='win32'] .desktop-point-map-fullscreen-toolbar {
+  min-height: 48px;
+  padding-inline-end: 152px;
+}
+
+/* LandingNav（/home、/ecosystems/*、/guide、/express、/catalog、/install-hall、/partners、/download、/NOTICE）：
+   避让只作用在顶栏第一行 flex 容器，避免缩进移动端展开抽屉。 */
+[data-desktop-platform='win32'] .desktop-landing-header > div {
+  min-height: 40px;
+}
+@media (max-width: 1480px) {
+  [data-desktop-platform='win32'] .desktop-landing-header > div {
+    padding-inline-end: 152px;
+  }
+}
+@media (max-width: 1360px) {
+  [data-desktop-platform='darwin'] .desktop-landing-header > div {
+    padding-inline-start: 84px;
+  }
+}
+
+/* /demo/110、/demo/180 顶部示例项目导航条 */
+[data-desktop-platform] .desktop-demo-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  min-height: 40px;
+  padding-block: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  background: color-mix(in srgb, var(--background) 88%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+[data-desktop-platform] .desktop-demo-header > div {
+  padding-top: 0;
+}
+@media (max-width: 1480px) {
+  [data-desktop-platform='win32'] .desktop-demo-header {
+    padding-inline-end: 152px;
+  }
+}
+@media (max-width: 1360px) {
+  [data-desktop-platform='darwin'] .desktop-demo-header {
+    padding-inline-start: 84px;
+  }
+}
+
+/* 设置报表 ImagePreviewModal：短窗口下顶边远离 40px 原生窗口控制区 */
+[data-desktop-platform='win32'] .desktop-image-preview-backdrop {
+  padding-top: 48px;
+}
+
+/* / 3D 展示页 .gallery-header（保持 canvas 透传 pointer-events，仅避让左右安全区，
+   并在 1280px Win32 紧凑桌面下保持单行一行齐平、绝不折行压图） */
+[data-desktop-platform='win32'] .gallery-header {
+  padding-inline-end: max(var(--edge, 1.5rem), 152px);
+}
+[data-desktop-platform='darwin'] .gallery-header {
+  padding-inline-start: max(var(--edge, 1.5rem), 84px);
+}
+@media (min-width: 78.0625rem) and (max-width: 92rem) {
+  [data-desktop-platform='win32'] .gallery-header {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'start controls end';
+    column-gap: 0.75rem;
+    padding-top: max(env(safe-area-inset-top), 0.625rem);
+    padding-inline: 1rem max(var(--edge, 1.5rem), 152px);
+    font-size: 0.75rem;
+  }
+  [data-desktop-platform='win32'] .gallery-header .gallery-topbar-start {
+    gap: 0.625rem;
+  }
+  [data-desktop-platform='win32'] .gallery-header .gallery-brand-title {
+    font-size: 0.875rem;
+    letter-spacing: 0.08em;
+  }
+  [data-desktop-platform='win32'] .gallery-header .gallery-demos {
+    gap: 0.625rem;
+    padding-inline-start: 0.625rem;
+  }
+  [data-desktop-platform='win32'] .gallery-header .gallery-controls {
+    flex-wrap: nowrap;
+    justify-self: center;
+    gap: 0.625rem;
+    white-space: nowrap;
+  }
+  [data-desktop-platform='win32']
+    .gallery-header
+    :is(.gallery-select, .gallery-weather, .gallery-play, .gallery-link) {
+    gap: 0.25rem;
+  }
+  [data-desktop-platform='win32'] .gallery-header .gallery-select em {
+    margin-inline-start: 0.25rem;
+  }
+  [data-desktop-platform='win32'] .gallery-header a.gallery-cta-pill {
+    padding: 0.375rem 0.75rem;
+    font-size: 0.75rem;
+  }
+}
+
+[data-desktop-platform] .gallery-header .desktop-gallery-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding-inline: 0;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  background: color-mix(in srgb, var(--color-background-body) 45%, transparent);
+  font-size: 0.75rem;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+[data-desktop-platform] .gallery-header .desktop-gallery-back:is(:hover, :focus-visible) {
+  border-color: color-mix(in srgb, currentColor 42%, transparent);
+  background: color-mix(in srgb, var(--color-background-body) 68%, transparent);
+}

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Eye, EyeOff, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
 
+import { DesktopBackButton } from '@/components/desktop-back-button'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { cn } from '@/lib/utils'
@@ -30,6 +31,8 @@ export function Overview2dLightbox({
   selectedFloorId,
   onSelectFloor,
   onClose,
+  backdropMode,
+  onBackdropModeChange,
 }: {
   open: boolean
   projectName: string
@@ -37,12 +40,17 @@ export function Overview2dLightbox({
   selectedFloorId: string
   onSelectFloor: (floorId: string) => void
   onClose: () => void
+  backdropMode?: 'standardized' | 'original'
+  onBackdropModeChange?: (next: 'standardized' | 'original') => void
 }) {
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [dragging, setDragging] = useState(false)
   const [markerMode, setMarkerMode] = useState<'symbol' | 'product'>('symbol')
   const [showCallouts, setShowCallouts] = useState(true)
+  const [internalBackdropMode, setInternalBackdropMode] = useState<'standardized' | 'original'>(
+    'standardized',
+  )
 
   const viewportRef = useRef<HTMLDivElement>(null)
   const dragOriginRef = useRef<{
@@ -55,6 +63,13 @@ export function Overview2dLightbox({
 
   const activeFloor = floors.find((f) => f.id === selectedFloorId) ?? floors[0] ?? null
   const hasCallouts = Boolean(activeFloor && (activeFloor.callouts?.totalGroups ?? 0) > 0)
+  const canSwitchBackdrop = Boolean(
+    activeFloor?.hasStandardizedBackdrop && activeFloor?.originalUrl,
+  )
+  const effectiveBackdropMode = canSwitchBackdrop
+    ? (backdropMode ?? internalBackdropMode)
+    : 'standardized'
+  const setBackdropMode = onBackdropModeChange ?? setInternalBackdropMode
 
   const resetView = useCallback(() => {
     setZoom(1)
@@ -150,8 +165,9 @@ export function Overview2dLightbox({
       className="fixed inset-0 z-50 flex flex-col bg-background/95 text-foreground backdrop-blur-xl"
     >
       {/* 顶栏：楼层切换 + 点位图标/商品实图切换 + 显示/隐藏外引线 + 缩放控制 + 关闭 */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/75 bg-card/85 px-4 py-3 sm:px-6">
+      <div className="desktop-drag-region desktop-lightbox-header flex flex-wrap items-center justify-between gap-3 border-b border-border/75 bg-card/85 px-4 py-3 sm:px-6">
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <DesktopBackButton onBack={onClose} label="返回" dataSlot="lightbox-back" />
           <span className="truncate text-sm font-medium tracking-[-0.01em] text-foreground">
             {activeFloor.name}
           </span>
@@ -194,6 +210,23 @@ export function Overview2dLightbox({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          {canSwitchBackdrop ? (
+            <div data-slot="lightbox-backdrop-switcher">
+              <SegmentedControl
+                label="切换标准复刻图与原图"
+                size="sm"
+                layout="hug"
+                value={effectiveBackdropMode}
+                onChange={(next) =>
+                  setBackdropMode(next === 'original' ? 'original' : 'standardized')
+                }
+              >
+                <SegmentedControlItem value="standardized" label="标准图" />
+                <SegmentedControlItem value="original" label="原图" />
+              </SegmentedControl>
+            </div>
+          ) : null}
+
           {activeFloor.pointCount > 0 ? (
             <div data-slot="lightbox-marker-mode">
               <SegmentedControl
@@ -299,6 +332,7 @@ export function Overview2dLightbox({
             floor={activeFloor}
             markerMode={markerMode}
             showCallouts={showCallouts}
+            backdropMode={effectiveBackdropMode}
             allowZoomTrigger={false}
             inLightbox
           />

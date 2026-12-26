@@ -174,30 +174,34 @@ export function DemoProjectOverview({
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-5 pb-12 sm:px-6 lg:px-8">
-        {/* 顶部极简返回与主行动条 */}
-        <nav
-          aria-label="示例项目导航"
-          className="flex flex-wrap items-center justify-between gap-3"
-        >
-          <Link
-            href={backLink.href}
-            data-slot="demo-back-link"
-            className="inline-flex items-center gap-1.5 rounded-full bg-subtle/70 px-3 py-1.5 text-xs font-medium text-foreground ring-1 ring-border/75 transition-colors hover:bg-subtle"
+      {/* 顶部极简返回与主行动条 */}
+      <div className="desktop-demo-header desktop-drag-region">
+        <div className="mx-auto w-full max-w-6xl px-4 pt-5 sm:px-6 lg:px-8">
+          <nav
+            aria-label="示例项目导航"
+            className="flex flex-wrap items-center justify-between gap-3"
           >
-            <ArrowLeft className="size-3.5" />
-            <span>{backLink.label}</span>
-          </Link>
+            <Link
+              href={backLink.href}
+              data-slot="demo-back-link"
+              className="inline-flex items-center gap-1.5 rounded-full bg-subtle/70 px-3 py-1.5 text-xs font-medium text-foreground ring-1 ring-border/75 transition-colors hover:bg-subtle"
+            >
+              <ArrowLeft className="size-3.5" />
+              <span>{backLink.label}</span>
+            </Link>
 
-          <Link
-            href="/express"
-            className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3.5 py-1.5 text-xs font-medium text-background transition-opacity hover:opacity-90"
-          >
-            <Sparkles className="size-3.5" />
-            <span>开始创作我家方案</span>
-          </Link>
-        </nav>
+            <Link
+              href="/express"
+              className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3.5 py-1.5 text-xs font-medium text-background transition-opacity hover:opacity-90"
+            >
+              <Sparkles className="size-3.5" />
+              <span>开始创作我家方案</span>
+            </Link>
+          </nav>
+        </div>
+      </div>
 
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 pb-12 sm:px-6 lg:px-8">
         {/* 1. 单行极简页头 */}
         <header
           data-slot="overview-minimal-header"

@@ -126,7 +126,7 @@ export default function DownloadPage() {
       data-warm-blueprint
       className="min-h-svh overflow-x-clip bg-[#EFEBE2] text-[#1D1D1F]"
     >
-      <LandingNav tone="warm-blueprint" className="desktop-drag-region desktop-download-header" />
+      <LandingNav tone="warm-blueprint" />
       <main>
         <section
           aria-labelledby="download-title"

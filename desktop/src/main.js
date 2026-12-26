@@ -322,6 +322,11 @@ function wireAppWindow(win) {
     })
   }
 
+  win.on('app-command', (_event, cmd) => {
+    if (cmd === 'browser-backward') menuContext.goBack(win)
+    else if (cmd === 'browser-forward') menuContext.goForward(win)
+  })
+
   let askingUnresponsive = false
   win.on('unresponsive', async () => {
     if (askingUnresponsive || win.isDestroyed()) return

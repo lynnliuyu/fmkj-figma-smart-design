@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 
 import {
@@ -10,6 +10,7 @@ import {
   type DesktopBridge,
   type DesktopTheme,
 } from '@/lib/desktop-bridge'
+import { markDesktopPopState, recordDesktopRouteVisit } from '@/lib/desktop-navigation'
 import { hasLeaveGuard, runLeaveGuard } from '@/lib/leave-guard'
 
 type WindowWithDesktop = { fanmengDesktop?: unknown }
@@ -33,6 +34,17 @@ function bridgeFromWindow(): DesktopBridge | null {
 export function DesktopChromeBridge() {
   const { theme, resolvedTheme } = useTheme()
   const router = useRouter()
+  const pathname = usePathname()
+
+  React.useEffect(() => {
+    recordDesktopRouteVisit(pathname)
+  }, [pathname])
+
+  React.useEffect(() => {
+    const onPopState = () => markDesktopPopState()
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
 
   React.useEffect(() => {
     const bridge = bridgeFromWindow()

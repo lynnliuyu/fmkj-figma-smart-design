@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
 import { ChevronDown, ChevronUp, Maximize2 } from 'lucide-react'
 
 import { PlanFigure } from '@/components/plan-figure'
@@ -154,6 +155,8 @@ export function Overview2dStage({
   showCallouts = true,
   allowZoomTrigger = true,
   inLightbox = false,
+  backdropMode = 'standardized',
+  standardizeHref,
   onOpenLightbox,
 }: {
   floor: OverviewFloorSheet
@@ -161,6 +164,8 @@ export function Overview2dStage({
   showCallouts?: boolean
   allowZoomTrigger?: boolean
   inLightbox?: boolean
+  backdropMode?: 'standardized' | 'original'
+  standardizeHref?: string
   onOpenLightbox?: () => void
 }) {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
@@ -277,28 +282,64 @@ export function Overview2dStage({
   }, [])
 
   const isPortraitSheet = floor.height > floor.width
+  const displaySheetUrl =
+    backdropMode === 'original' && floor.originalUrl
+      ? floor.originalUrl
+      : (floor.standardizedUrl ?? floor.url)
+  const showRawFloorplanHint = !inLightbox && floor.hasStandardizedBackdrop === false
 
   const planFrame = (
-    <div
-      ref={planBoxRef}
-      data-slot="overview-2d-plan-box"
-      className={cn(
-        'group/plan relative mx-auto w-full overflow-hidden rounded-xl bg-white shadow-xs ring-1 ring-border/75 transition-shadow',
-        !hasCallouts && (isPortraitSheet ? 'max-w-sm' : 'max-w-3xl'),
-        hasCallouts && isPortraitSheet && 'max-w-md',
-        allowZoomTrigger && 'hover:ring-border-strong hover:shadow-sm',
-      )}
-    >
-      {allowZoomTrigger && onOpenLightbox ? (
-        <button
-          type="button"
-          data-slot="overview-2d-plan-trigger"
-          aria-label={`放大查看 ${floor.name} 高清 2D 平面图`}
-          onClick={() => onOpenLightbox()}
-          className="block w-full cursor-zoom-in text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
-        >
+    <div className="mx-auto flex w-full flex-col items-center">
+      <div
+        ref={planBoxRef}
+        data-slot="overview-2d-plan-box"
+        data-backdrop-mode={
+          backdropMode === 'original' && floor.originalUrl
+            ? 'original'
+            : floor.hasStandardizedBackdrop
+              ? 'standardized'
+              : 'raw'
+        }
+        className={cn(
+          'group/plan relative mx-auto w-full overflow-hidden rounded-xl bg-white shadow-xs ring-1 ring-border/75 transition-shadow',
+          !hasCallouts && (isPortraitSheet ? 'max-w-sm' : 'max-w-3xl'),
+          hasCallouts && isPortraitSheet && 'max-w-md',
+          allowZoomTrigger && 'hover:ring-border-strong hover:shadow-sm',
+        )}
+      >
+        {allowZoomTrigger && onOpenLightbox ? (
+          <button
+            type="button"
+            data-slot="overview-2d-plan-trigger"
+            aria-label={`放大查看 ${floor.name} 高清 2D 平面图`}
+            onClick={() => onOpenLightbox()}
+            className="block w-full cursor-zoom-in text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+          >
+            <PlanFigure
+              sheetUrl={displaySheetUrl}
+              sheetWidth={floor.width}
+              sheetHeight={floor.height}
+              mmPerUnit={floor.mmPerUnit}
+              points={floor.points}
+              areas={floor.areas}
+              mode={markerMode}
+              showAreas={false}
+              showCodes={false}
+              dim={0.78}
+              highlightedPointIds={highlightedPointIds}
+              className="w-full"
+            />
+            <span
+              data-slot="overview-2d-zoom-pill"
+              className="pointer-events-none absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-background/90 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-xs ring-1 ring-border/75 backdrop-blur-md transition-all group-hover/plan:bg-background group-hover/plan:ring-border-strong"
+            >
+              <Maximize2 className="size-3 text-muted-foreground" />
+              <span>高清放大</span>
+            </span>
+          </button>
+        ) : (
           <PlanFigure
-            sheetUrl={floor.url}
+            sheetUrl={displaySheetUrl}
             sheetWidth={floor.width}
             sheetHeight={floor.height}
             mmPerUnit={floor.mmPerUnit}
@@ -307,34 +348,33 @@ export function Overview2dStage({
             mode={markerMode}
             showAreas={false}
             showCodes={false}
-            dim={0.78}
+            dim={0.82}
             highlightedPointIds={highlightedPointIds}
             className="w-full"
           />
-          <span
-            data-slot="overview-2d-zoom-pill"
-            className="pointer-events-none absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-background/90 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-xs ring-1 ring-border/75 backdrop-blur-md transition-all group-hover/plan:bg-background group-hover/plan:ring-border-strong"
+        )}
+        {showRawFloorplanHint ? (
+          <div
+            data-slot="overview-raw-floorplan-hint"
+            className="absolute top-3 left-3 z-10 inline-flex items-center gap-1.5 rounded-full bg-background/90 px-2.5 py-1 text-[11px] text-muted-foreground shadow-xs ring-1 ring-border/75 backdrop-blur-md"
           >
-            <Maximize2 className="size-3 text-muted-foreground" />
-            <span>高清放大</span>
-          </span>
-        </button>
-      ) : (
-        <PlanFigure
-          sheetUrl={floor.url}
-          sheetWidth={floor.width}
-          sheetHeight={floor.height}
-          mmPerUnit={floor.mmPerUnit}
-          points={floor.points}
-          areas={floor.areas}
-          mode={markerMode}
-          showAreas={false}
-          showCodes={false}
-          dim={0.82}
-          highlightedPointIds={highlightedPointIds}
-          className="w-full"
-        />
-      )}
+            <span>当前为原始户型图</span>
+            {standardizeHref ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <Link
+                  href={standardizeHref}
+                  data-slot="overview-raw-floorplan-link"
+                  onClick={(e) => e.stopPropagation()}
+                  className="font-medium text-primary underline-offset-4 transition-colors hover:underline"
+                >
+                  去规范复刻
+                </Link>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </div>
   )
 

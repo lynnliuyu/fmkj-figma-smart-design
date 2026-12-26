@@ -18,6 +18,7 @@ import { siteUrl } from '@/lib/site-url'
 import { BodyCustomCode, renderHeadCustomCode } from '@/lib/make-custom-code'
 import { makeSiteSettings, sanitizeHtmlAttribute } from '@/lib/make-site-settings'
 import './styles.css'
+import './desktop-overlays.css'
 
 const defaultTitle = `${APP_NAME} ${APP_TAGLINE}`
 const title = makeSiteSettings.title ?? defaultTitle

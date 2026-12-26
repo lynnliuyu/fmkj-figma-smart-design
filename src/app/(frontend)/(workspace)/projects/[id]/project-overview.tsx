@@ -396,7 +396,7 @@ export function ProjectOverview({
   const canPreviewProposal = proposalEnabled && effectiveSummary.pointCount > 0
 
   return (
-    <div className={WORKBENCH_PAGE_CLASS}>
+    <div className={cn(WORKBENCH_PAGE_CLASS, 'flex-1')}>
       {/* 1. 单行极简页头 */}
       <header
         data-slot="overview-minimal-header"
@@ -702,27 +702,30 @@ export function ProjectOverview({
         </Card>
       </section>
 
-      {/* 克制融入的「¥20 专家 1 对 1 审方案改报价」私域转化入口 */}
-      <ExpertReviewEntry
-        projectId={data.id}
-        projectName={data.displayName}
-        shareToken={shareToken}
-        shareEnabled={shareEnabled}
-        editable={!readOnly}
-        variant="banner"
-      />
-
-      {/* 克制融入的「自主出价发安装调试单」入口 */}
-      {!readOnly ? (
-        <InstallOrderEntry
+      {/* 底部服务横幅组：内容少时沉稳贴底，内容多时自然跟在最下方滚动 */}
+      <div data-slot="page-bottom-service-banners" className="mt-auto flex flex-col gap-3 pt-8">
+        {/* 克制融入的「¥20 专家 1 对 1 审方案改报价」私域转化入口 */}
+        <ExpertReviewEntry
           projectId={data.id}
-          cats={plannerEnabledCategoriesToInstallOrder(
-            enabledCategories.length > 0 ? enabledCategories : PLANNER_MODULE_KEYS,
-          )}
-          from={selfOverviewPath}
+          projectName={data.displayName}
+          shareToken={shareToken}
+          shareEnabled={shareEnabled}
+          editable={!readOnly}
           variant="banner"
         />
-      ) : null}
+
+        {/* 克制融入的「自主出价发安装调试单」入口 */}
+        {!readOnly ? (
+          <InstallOrderEntry
+            projectId={data.id}
+            cats={plannerEnabledCategoriesToInstallOrder(
+              enabledCategories.length > 0 ? enabledCategories : PLANNER_MODULE_KEYS,
+            )}
+            from={selfOverviewPath}
+            variant="banner"
+          />
+        ) : null}
+      </div>
 
       {swapLine ? (
         <SwapProductDialog

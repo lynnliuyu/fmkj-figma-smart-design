@@ -299,7 +299,7 @@ export function ProposalWorkspace({
     <section
       data-slot="proposal-page-root"
       aria-label="项目方案画册"
-      className="mx-auto flex w-full max-w-[1440px] flex-col gap-3 px-4 pt-2 pb-6 sm:px-6"
+      className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-3 px-4 pt-2 pb-6 sm:px-6"
     >
       <Card
         padding={0}
@@ -465,17 +465,20 @@ export function ProposalWorkspace({
         </div>
       </Card>
 
-      {/* 克制融入的「¥20 专家 1 对 1 审方案改报价」私域转化入口 */}
-      <ExpertReviewEntry
-        projectId={projectId}
-        projectName={projectName}
-        shareToken={shareToken}
-        shareEnabled={shareEnabled}
-        editable={editable}
-        variant="banner"
-      />
+      {/* 底部服务横幅组：内容少时沉稳贴底，内容多时自然跟在最下方滚动 */}
+      <div data-slot="page-bottom-service-banners" className="mt-auto flex flex-col gap-3 pt-8">
+        {/* 克制融入的「¥20 专家 1 对 1 审方案改报价」私域转化入口 */}
+        <ExpertReviewEntry
+          projectId={projectId}
+          projectName={projectName}
+          shareToken={shareToken}
+          shareEnabled={shareEnabled}
+          editable={editable}
+          variant="banner"
+        />
 
-      {editable ? <InstallOrderEntry projectId={projectId} variant="banner" /> : null}
+        {editable ? <InstallOrderEntry projectId={projectId} variant="banner" /> : null}
+      </div>
 
       {/* 「分享给家人 / 电工」轻弹窗：免登录开关 + 一键复制链接 + 有效期与密码锁 */}
       <Dialog

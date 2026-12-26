@@ -164,6 +164,12 @@ export type OverviewFloorSheet = {
   name: string
   floorTag: string
   url: string | null
+  /** 标准复刻底图 URL（合法通过安全校验时存在；概览与弹层默认优先展示） */
+  standardizedUrl?: string | null
+  /** 原始户型底图 URL（与标准复刻图不同时存在，供「标准图 / 原图」轻量切换） */
+  originalUrl?: string | null
+  /** 是否存在合法的标准复刻底图 */
+  hasStandardizedBackdrop?: boolean
   width: number
   height: number
   mmPerUnit: number | null
@@ -595,6 +601,14 @@ export function buildProjectVisualOverview(input: {
   const generated3dSet = new Set(resolved3d.generatedSheetIds)
   const elById = new Map(normalized.elements.map((e) => [e.id, e]))
 
+  const rawFiles =
+    pointMap &&
+    typeof pointMap === 'object' &&
+    'files' in pointMap &&
+    pointMap.files &&
+    typeof pointMap.files === 'object'
+      ? (pointMap.files as Record<string, { dataURL?: unknown } | undefined>)
+      : {}
   const floors: OverviewFloorSheet[] = realSheets.map((sheet, idx) => {
     const rawEl = elById.get(sheet.elementId)
     const backdrop = readSheetBackdropMeta(rawEl?.customData, { url: sheet.url })
@@ -602,20 +616,28 @@ export function buildProjectVisualOverview(input: {
       typeof rawEl?.customData?.standardizedFileId === 'string'
         ? rawEl.customData.standardizedFileId.trim()
         : ''
+    const rawStdDataUrl = standardizedFileId ? rawFiles[standardizedFileId]?.dataURL : undefined
     const standardizedFileUrl = standardizedFileId
-      ? (normalized.files[standardizedFileId]?.dataURL ?? null)
+      ? (normalized.files[standardizedFileId]?.dataURL ??
+        (typeof rawStdDataUrl === 'string' ? rawStdDataUrl : null))
       : null
-    const preferredUrl =
-      backdrop.activeBackdrop === 'standardized' &&
-      (backdrop.standardizedImageUrl ?? standardizedFileUrl)
-        ? (backdrop.standardizedImageUrl ?? standardizedFileUrl)
-        : backdrop.activeBackdrop === 'original' && backdrop.originalImageUrl
-          ? backdrop.originalImageUrl
-          : sheet.url
-
+    const safeStandardizedUrl =
+      sanitizeOverviewSheetUrl(backdrop.standardizedImageUrl, projectId) ??
+      sanitizeOverviewSheetUrl(standardizedFileUrl, projectId)
+    const rawOriginalCandidate =
+      backdrop.originalImageUrl ?? (safeStandardizedUrl ? sheet.url : null)
+    const safeOriginalCandidate = sanitizeOverviewSheetUrl(rawOriginalCandidate, projectId)
+    // 只要存在合法的标准复刻图，项目详情概览页与高清放大弹层默认一律优先展示标准复刻图
+    // （不受点位图编辑器内临时切换原图对比状态 activeBackdrop === 'original' 的影响）。
     const safeUrl =
-      sanitizeOverviewSheetUrl(preferredUrl, projectId) ??
+      safeStandardizedUrl ??
+      sanitizeOverviewSheetUrl(backdrop.originalImageUrl, projectId) ??
       sanitizeOverviewSheetUrl(sheet.url, projectId)
+    const hasStandardizedBackdrop = Boolean(safeStandardizedUrl)
+    const switchableOriginalUrl =
+      safeStandardizedUrl && safeOriginalCandidate && safeOriginalCandidate !== safeStandardizedUrl
+        ? safeOriginalCandidate
+        : null
     const sheetAreas = allAreas.filter((a) => a.sheetId === sheet.id)
     const sheetPoints = allPoints.filter((p) => p.sheetId === sheet.id)
 
@@ -659,6 +681,9 @@ export function buildProjectVisualOverview(input: {
       name: sheet.name || `图纸 ${idx + 1}`,
       floorTag: floorTagFromSheetName(sheet.name, idx),
       url: safeUrl,
+      standardizedUrl: safeStandardizedUrl,
+      originalUrl: switchableOriginalUrl,
+      hasStandardizedBackdrop,
       width: sheet.width > 0 ? sheet.width : SHEET.width,
       height: sheet.height > 0 ? sheet.height : SHEET.height,
       mmPerUnit: sheet.mmPerUnit ?? null,

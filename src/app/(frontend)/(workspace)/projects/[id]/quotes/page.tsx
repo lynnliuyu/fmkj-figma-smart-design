@@ -25,6 +25,7 @@ import { QuotePointDriftBanner } from './quote-point-drift-banner'
 import { SetFinalQuoteButton } from './set-final-button'
 import { quoteShortTitle } from '@/lib/project-name'
 import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
+import { cn } from '@/lib/utils'
 
 /** 报价：项目里的全部报价。从点位图生成，逐行换型号、改价后打印给客户。 */
 export default async function ProjectQuotesPage({
@@ -148,7 +149,7 @@ export default async function ProjectQuotesPage({
   const effectivePoints = finalDrift?.hasPoints ? finalDrift.allValidPointCount : points
 
   return (
-    <div className={WORKBENCH_PAGE_CLASS}>
+    <div className={cn(WORKBENCH_PAGE_CLASS, 'flex-1')}>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
           <h2 className={WORKBENCH_SECTION_HEADING_CLASS}>预算清单</h2>
@@ -284,16 +285,18 @@ export default async function ProjectQuotesPage({
         </Panel>
       )}
 
-      <ExpertReviewEntry
-        projectId={pid}
-        projectName={project.name}
-        shareToken={shareToken}
-        shareEnabled={shareEnabled}
-        editable={!readOnly}
-        variant="banner"
-      />
+      <div data-slot="page-bottom-service-banners" className="mt-auto flex flex-col gap-3 pt-8">
+        <ExpertReviewEntry
+          projectId={pid}
+          projectName={project.name}
+          shareToken={shareToken}
+          shareEnabled={shareEnabled}
+          editable={!readOnly}
+          variant="banner"
+        />
 
-      {!readOnly ? <InstallOrderEntry projectId={pid} variant="banner" /> : null}
+        {!readOnly ? <InstallOrderEntry projectId={pid} variant="banner" /> : null}
+      </div>
     </div>
   )
 }
