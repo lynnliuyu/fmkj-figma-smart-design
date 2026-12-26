@@ -42,6 +42,7 @@ function DesktopBackButtonInner({
   fallbackHref,
   label,
   tone,
+  iconOnly,
   onBack,
   className,
   dataSlot,
@@ -49,6 +50,7 @@ function DesktopBackButtonInner({
   fallbackHref: string
   label: string
   tone: 'default' | 'warm-blueprint' | 'gallery'
+  iconOnly?: boolean
   onBack?: () => void
   className?: string
   dataSlot: string
@@ -70,9 +72,11 @@ function DesktopBackButtonInner({
       data-slot={dataSlot}
       data-no-drag="true"
       aria-label={label}
+      title={iconOnly ? label : undefined}
       onClick={handleClick}
       className={cn(
-        'inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+        'inline-flex h-7 shrink-0 cursor-pointer items-center rounded-full text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+        iconOnly ? 'w-7 justify-center px-0' : 'gap-1 px-2.5',
         tone === 'warm-blueprint' &&
           'text-[#57534E] ring-1 ring-[#1D1D1F]/14 hover:bg-[#1D1D1F]/6 hover:text-[#1D1D1F]',
         tone === 'gallery' && 'desktop-gallery-back',
@@ -82,7 +86,7 @@ function DesktopBackButtonInner({
       )}
     >
       <ArrowLeft aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />
-      <span>{label}</span>
+      {iconOnly ? null : <span>{label}</span>}
     </button>
   )
 }
@@ -92,12 +96,13 @@ function DesktopBackButtonInner({
  * - 仅在 Eevee 桌面客户端（`data-desktop-mode="true"` / `window.fanmengDesktop`）渲染，纯浏览器零变化；
  * - 仅在确认处于桌面模式后才挂载内部路由 Hook，纯网页与轻量测试零额外依赖；
  * - 优先 `router.back()` 并尊重编辑器未保存离开守卫，无历史时智能回退 `fallbackHref`；
- * - 可通过 `onBack` 覆写动作（例如全屏高清预览 Lightbox 点击即关闭预览）。
+ * - 可通过 `onBack` 覆写动作（例如全屏高清预览 Lightbox 点击即关闭预览），`iconOnly` 可收敛为紧凑纯图标按钮。
  */
 export function DesktopBackButton({
   fallbackHref = '/home',
   label = '返回',
   tone = 'default',
+  iconOnly = false,
   onBack,
   className,
   dataSlot = 'desktop-back-button',
@@ -105,6 +110,7 @@ export function DesktopBackButton({
   fallbackHref?: string
   label?: string
   tone?: 'default' | 'warm-blueprint' | 'gallery'
+  iconOnly?: boolean
   onBack?: () => void
   className?: string
   dataSlot?: string
@@ -118,6 +124,7 @@ export function DesktopBackButton({
       fallbackHref={fallbackHref}
       label={label}
       tone={tone}
+      iconOnly={iconOnly}
       onBack={onBack}
       className={className}
       dataSlot={dataSlot}
