@@ -61,6 +61,7 @@ export function OverviewVisualBoard({
 }) {
   const [mode, setMode] = useState<OverviewStageMode>('2d')
   const [lightboxOpen, setLightboxOpen] = useState(false)
+  const [backdropMode, setBackdropMode] = useState<'standardized' | 'original'>('standardized')
   const [selectedFloorId, setSelectedFloorId] = useState<string>(
     summary.twin3d.defaultSheetId ?? summary.floors[0]?.id ?? '',
   )
@@ -108,6 +109,14 @@ export function OverviewVisualBoard({
   useEffect(() => {
     resetForReload()
   }, [activeFloor?.id, effectiveMode, resetForReload])
+
+  useEffect(() => {
+    setBackdropMode('standardized')
+  }, [activeFloor?.id])
+
+  const canSwitchBackdrop = Boolean(
+    activeFloor?.hasStandardizedBackdrop && activeFloor?.originalUrl,
+  )
 
   const edit2dHref = activeFloor
     ? `/projects/${projectId}/point-map?sheet=${encodeURIComponent(activeFloor.id)}`
@@ -191,6 +200,22 @@ export function OverviewVisualBoard({
           </div>
 
           <div className="flex shrink-0 items-center gap-3">
+            {effectiveMode === '2d' && canSwitchBackdrop ? (
+              <div data-slot="overview-backdrop-switcher">
+                <SegmentedControl
+                  label="切换标准复刻图与原图"
+                  size="sm"
+                  layout="hug"
+                  value={backdropMode}
+                  onChange={(next) =>
+                    setBackdropMode(next === 'original' ? 'original' : 'standardized')
+                  }
+                >
+                  <SegmentedControlItem value="standardized" label="标准图" />
+                  <SegmentedControlItem value="original" label="原图" />
+                </SegmentedControl>
+              </div>
+            ) : null}
             {effectiveMode === '2d' && activeFloor ? (
               <span className="hidden text-xs text-muted-foreground tabular-nums md:inline">
                 {activeFloor.pointCount > 0 ? `${activeFloor.pointCount} 个点位` : '待布点'}
@@ -237,6 +262,8 @@ export function OverviewVisualBoard({
           activeFloor && activeFloor.url ? (
             <Overview2dStage
               floor={activeFloor}
+              backdropMode={canSwitchBackdrop ? backdropMode : 'standardized'}
+              standardizeHref={!readOnly ? edit2dHref : undefined}
               allowZoomTrigger
               onOpenLightbox={() => setLightboxOpen(true)}
             />
@@ -330,6 +357,8 @@ export function OverviewVisualBoard({
         selectedFloorId={activeFloor?.id ?? ''}
         onSelectFloor={setSelectedFloorId}
         onClose={() => setLightboxOpen(false)}
+        backdropMode={canSwitchBackdrop ? backdropMode : 'standardized'}
+        onBackdropModeChange={setBackdropMode}
       />
     </section>
   )

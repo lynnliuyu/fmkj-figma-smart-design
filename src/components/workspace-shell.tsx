@@ -20,6 +20,7 @@ import { TickScrollArea, TickScrollbar } from '@/components/tick-scrollbar'
 import { WorkspaceChromeProvider, useWorkspaceChrome } from '@/components/workspace-chrome'
 import { dispatchAiPageAction } from '@/lib/ai-bridge'
 import { aiPageSuggestions, projectIdFromPath } from '@/lib/ai-page-context'
+import { navigateBackWithFallback } from '@/lib/desktop-navigation'
 import { hasLeaveGuard, runLeaveGuard } from '@/lib/leave-guard'
 import { PROJECT_NAV_SECTIONS, sectionHref } from '@/lib/projects'
 import { cn } from '@/lib/utils'
@@ -228,16 +229,16 @@ function WorkspaceShellInner({
   }, [aiOpen, aiToggleVisible, closeRightPanel, toggleRightPanel])
 
   function navigateHistory(direction: 'back' | 'forward') {
-    const run = () => {
-      if (direction === 'back') router.back()
-      else router.forward()
+    if (direction === 'back') {
+      void navigateBackWithFallback(router, pathname, '/projects')
+      return
     }
     if (!hasLeaveGuard()) {
-      run()
+      router.forward()
       return
     }
     void runLeaveGuard().then((confirmed) => {
-      if (confirmed) run()
+      if (confirmed) router.forward()
     })
   }
 

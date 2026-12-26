@@ -742,6 +742,10 @@ html:has([data-warm-blueprint]) ::selection,
     [role='menuitem'],
     [role='menuitemcheckbox'],
     [role='menuitemradio'],
+    [role='radio'],
+    [role='radio'] *,
+    [role='radiogroup'],
+    [role='radiogroup'] *,
     [role='switch'],
     [role='tab'],
     [tabindex]:not([tabindex='-1']),
@@ -789,7 +793,7 @@ html:has([data-warm-blueprint]) ::selection,
 [data-desktop-platform='darwin'] .desktop-login-header,
 [data-desktop-platform='darwin'] .desktop-print-toolbar,
 [data-desktop-platform='darwin'] .desktop-download-header {
-  padding-inline-start: 78px;
+  padding-inline-start: 84px;
 }
 /* Windows 桌面端一体式 40px 顶栏（#509）：
    Electron 原生 titleBarOverlay 贴顶高 40px、宽 138px、底色与 --openui-shell-well 严格一致
@@ -860,7 +864,7 @@ html:has([data-warm-blueprint]) ::selection,
 [data-desktop-platform='win32'] .desktop-login-header,
 [data-desktop-platform='win32'] .desktop-print-toolbar,
 [data-desktop-platform='win32'] .desktop-download-header {
-  padding-inline-end: 138px;
+  padding-inline-end: 152px;
 }
 [data-desktop-platform='win32'] dialog.product-detail-drawer {
   top: 40px !important;
@@ -871,7 +875,7 @@ html:has([data-warm-blueprint]) ::selection,
   padding-inline-start: 84px;
 }
 [data-desktop-platform='win32'] .twin3d-fullscreen-top {
-  padding-inline-end: 144px;
+  padding-inline-end: 152px;
 }
 
 /* 现代极简「一条条横杠」刻度式滚动条（#565）：隐藏原生丑陋滚动条，保留 100% 原生滚轮/触控/键盘流畅度 */

@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Menu, MessageCircle, X } from 'lucide-react'
 
+import { DesktopBackButton } from '@/components/desktop-back-button'
 import { Button } from '@astryxdesign/core/Button'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { APP_NAME } from '@/lib/brand'
@@ -53,7 +54,7 @@ export function LandingNav({
     <header
       data-warm-blueprint-chrome={isWarm ? '' : undefined}
       className={cn(
-        'sticky top-0 z-40 border-b',
+        'desktop-drag-region desktop-landing-header sticky top-0 z-40 border-b',
         isWarm
           ? 'border-[#1D1D1F]/12 bg-[#EFEBE2]/95 text-[#1D1D1F] backdrop-blur-md'
           : 'border-border/70 bg-background text-foreground',
@@ -61,6 +62,10 @@ export function LandingNav({
       )}
     >
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:gap-5 sm:px-6 lg:px-8">
+        <DesktopBackButton
+          tone={isWarm ? 'warm-blueprint' : 'default'}
+          fallbackHref={pathname === '/home' ? '/' : '/home'}
+        />
         <Link href="/home" aria-label={`${APP_NAME} 首页`} className="shrink-0 rounded-md">
           <BrandLogo tone={isWarm ? 'light-surface' : 'auto'} className="h-8 w-auto" />
         </Link>

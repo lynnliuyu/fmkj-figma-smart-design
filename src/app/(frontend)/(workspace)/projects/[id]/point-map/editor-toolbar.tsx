@@ -315,7 +315,10 @@ export const PointMapToolbar = memo(function PointMapToolbar({
     */}
       <header
         data-slot="point-map-toolbar"
-        className="liquid-glass flex min-h-11 shrink-0 flex-nowrap items-center justify-between gap-x-2 border-b border-glass-border px-2.5 py-1"
+        className={cn(
+          'liquid-glass flex min-h-11 shrink-0 flex-nowrap items-center justify-between gap-x-2 border-b border-glass-border px-2.5 py-1',
+          isFullscreen && 'desktop-drag-region desktop-point-map-fullscreen-toolbar',
+        )}
       >
         {/* 左侧画布工具组：楼层 · 工具 · 历史 · 缩放 · 显示 · 导入导出 · 全屏 */}
         <div

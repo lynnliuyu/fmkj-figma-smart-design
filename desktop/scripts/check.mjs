@@ -271,6 +271,9 @@ check('无边框窗口壳（#296 / #528）：无老式菜单栏、覆盖层主�
     'registerDesktopIpc({',
     'Menu.setApplicationMenu(isMac ? buildAppMenu(menuContext) : null)',
     "contents.on('did-create-window'",
+    "win.on('app-command'",
+    "'browser-backward'",
+    "'browser-forward'",
   ]
   for (const needle of required) assert.ok(main.includes(needle), `main.js 缺少 ${needle}`)
 

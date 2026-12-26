@@ -10,6 +10,7 @@ const routerPushMock = vi.fn()
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: routerPushMock }),
+  usePathname: () => '/projects',
 }))
 
 vi.mock('next-themes', () => ({
