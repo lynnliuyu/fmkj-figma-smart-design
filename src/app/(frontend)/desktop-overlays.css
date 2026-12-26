@@ -116,9 +116,8 @@
   align-items: center;
   justify-content: center;
   gap: 0.25rem;
-  width: 1.75rem;
   height: 1.75rem;
-  padding-inline: 0;
+  padding-inline: 0.625rem;
   border-radius: 9999px;
   border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
   background: color-mix(in srgb, var(--color-background-body) 45%, transparent);
@@ -129,6 +128,10 @@
   transition:
     background-color 150ms ease,
     border-color 150ms ease;
+}
+[data-desktop-platform] .gallery-header .desktop-gallery-back[data-icon-only='true'] {
+  width: 1.75rem;
+  padding-inline: 0;
 }
 [data-desktop-platform] .gallery-header .desktop-gallery-back:is(:hover, :focus-visible) {
   border-color: color-mix(in srgb, currentColor 42%, transparent);

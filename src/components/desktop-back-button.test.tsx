@@ -16,7 +16,12 @@ vi.mock('next/navigation', () => ({
 }))
 
 import { DesktopBackButton } from './desktop-back-button'
-import { recordDesktopRouteVisit, resetDesktopNavigationForTest } from '@/lib/desktop-navigation'
+import {
+  getDesktopNavigationStackForTest,
+  markDesktopPopState,
+  recordDesktopRouteVisit,
+  resetDesktopNavigationForTest,
+} from '@/lib/desktop-navigation'
 import { registerLeaveGuard } from '@/lib/leave-guard'
 
 describe('DesktopBackButton & 桌面端后退导航 (#817)', () => {
@@ -132,5 +137,55 @@ describe('DesktopBackButton & 桌面端后退导航 (#817)', () => {
     expect(onBack).toHaveBeenCalledTimes(1)
     expect(routerBackMock).not.toHaveBeenCalled()
     expect(routerPushMock).not.toHaveBeenCalled()
+  })
+
+  it('iconOnly 模式仅渲染纯图标与 title/data-icon-only 属性，不渲染文字 <span>（#819）', async () => {
+    document.documentElement.dataset.desktopMode = 'true'
+    await act(async () => {
+      root.render(
+        <DesktopBackButton
+          fallbackHref="/home"
+          label="返回首页"
+          tone="gallery"
+          iconOnly
+          dataSlot="gallery-icon-back"
+        />,
+      )
+    })
+
+    const btn = container.querySelector<HTMLButtonElement>('[data-slot="gallery-icon-back"]')
+    expect(btn).not.toBeNull()
+    expect(btn?.getAttribute('data-icon-only')).toBe('true')
+    expect(btn?.getAttribute('title')).toBe('返回首页')
+    expect(btn?.getAttribute('aria-label')).toBe('返回首页')
+    expect(btn?.querySelector('span')).toBeNull()
+    expect(btn?.className).toContain('desktop-gallery-back')
+  })
+
+  it('3 跳以上连续后退再浏览器前进时 visitedStack 精确恢复，不误弹一层（#819）', () => {
+    recordDesktopRouteVisit('/home')
+    recordDesktopRouteVisit('/guide')
+    recordDesktopRouteVisit('/catalog')
+    recordDesktopRouteVisit('/demo/110')
+    expect(getDesktopNavigationStackForTest()).toEqual(['/home', '/guide', '/catalog', '/demo/110'])
+
+    // 连续两次后退：/demo/110 -> /catalog -> /guide
+    markDesktopPopState()
+    recordDesktopRouteVisit('/catalog')
+    expect(getDesktopNavigationStackForTest()).toEqual(['/home', '/guide', '/catalog'])
+
+    markDesktopPopState()
+    recordDesktopRouteVisit('/guide')
+    expect(getDesktopNavigationStackForTest()).toEqual(['/home', '/guide'])
+
+    // 浏览器前进：/guide -> /catalog
+    markDesktopPopState()
+    recordDesktopRouteVisit('/catalog')
+    expect(getDesktopNavigationStackForTest()).toEqual(['/home', '/guide', '/catalog'])
+
+    // 继续前进：/catalog -> /demo/110
+    markDesktopPopState()
+    recordDesktopRouteVisit('/demo/110')
+    expect(getDesktopNavigationStackForTest()).toEqual(['/home', '/guide', '/catalog', '/demo/110'])
   })
 })

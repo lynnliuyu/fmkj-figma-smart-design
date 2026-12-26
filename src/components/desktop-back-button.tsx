@@ -71,6 +71,7 @@ function DesktopBackButtonInner({
       type="button"
       data-slot={dataSlot}
       data-no-drag="true"
+      data-icon-only={iconOnly ? 'true' : undefined}
       aria-label={label}
       title={iconOnly ? label : undefined}
       onClick={handleClick}
