@@ -773,8 +773,13 @@ export function normalizeScene(
   })
   const missingSheets = sceneSheets(out, files).filter((s) => s.missing).length
   if (missingSheets) warnings.push(`有 ${missingSheets} 张户型图的图片已丢失，请删除后重新添加图纸`)
-  // 只保留仍在使用的文件；旧的符号文件不再需要
-  const used = new Set(out.map((e) => e.fileId).filter((v): v is string => typeof v === 'string'))
+  // 只保留仍在使用的文件（含底图元素引用的 standardizedFileId）；旧的符号文件不再需要
+  const used = new Set<string>()
+  for (const el of out) {
+    if (typeof el.fileId === 'string') used.add(el.fileId)
+    const stdId = el.customData?.standardizedFileId
+    if (typeof stdId === 'string' && stdId.trim()) used.add(stdId.trim())
+  }
   for (const id of Object.keys(files)) if (!used.has(id)) delete files[id]
   return { elements: out, files, appState: scene?.appState, warnings, repaired }
 }
@@ -842,18 +847,23 @@ export function compactScene(
     out.push(c as SceneEl)
   }
   const kept: Record<string, SceneFile> = {}
-  for (const el of out) {
-    const id = typeof el.fileId === 'string' ? el.fileId : null
-    if (!id || kept[id]) continue
+  const keepFile = (id: string, el?: SceneEl) => {
+    if (!id || kept[id]) return
     const type =
-      isPointElement(el) && isDeviceType(el.customData?.deviceType)
+      el && isPointElement(el) && isDeviceType(el.customData?.deviceType)
         ? (el.customData!.deviceType as string)
         : null
     if (isMarkerFileId(id) && type) kept[id] = markerFile(type)
     // 画布里是内嵌数据，存回静态地址（否则保存时会被当成插入的图片上传到媒体库）
     else if (id === BLANK_SHEET_FILE_ID && files[id])
       kept[id] = { id, dataURL: BLANK_SHEET_URL, mimeType: 'image/svg+xml' }
-    else if (files[id]) kept[id] = { id, dataURL: files[id].dataURL, mimeType: files[id].mimeType }
+    else if (Object.hasOwn(files, id) && files[id])
+      kept[id] = { id, dataURL: files[id].dataURL, mimeType: files[id].mimeType }
+  }
+  for (const el of out) {
+    if (typeof el.fileId === 'string') keepFile(el.fileId, el)
+    const stdId = el.customData?.standardizedFileId
+    if (typeof stdId === 'string' && stdId.trim()) keepFile(stdId.trim())
   }
   return {
     elements: out,

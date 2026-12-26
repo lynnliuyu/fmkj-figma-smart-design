@@ -1426,14 +1426,6 @@ dialog.command-palette-dialog {
   .gallery-link:is(:hover, :focus-visible) {
     text-decoration-color: currentColor;
   }
-  .gallery-download-group {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-  }
-  .gallery-download-caret {
-    opacity: 0.7;
-  }
   .home-gallery > footer {
     position: absolute;
     right: var(--edge);
@@ -1445,7 +1437,6 @@ dialog.command-palette-dialog {
     opacity: 0.62;
     text-shadow: 0 0 10px color-mix(in srgb, var(--color-background-body) 80%, transparent);
   }
-  .gallery-download-caret:hover,
   .home-gallery > footer:hover {
     opacity: 1;
   }
@@ -1537,7 +1528,7 @@ dialog.command-palette-dialog {
   @media (max-width: 26rem) {
     .gallery-brand-mark,
     .gallery-select > svg:first-of-type,
-    .gallery-header-actions svg:not(.gallery-download-caret svg) {
+    .gallery-header-actions svg {
       display: none;
     }
   }

@@ -5,7 +5,6 @@ import { LandingNav } from '@/components/landing/landing-nav'
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
 import { getFloorplanStandardizeCost } from '@/lib/floorplan-backdrop'
-import { loadPlannerCatalog } from '@/lib/owner-planner-server'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import { canRequestAccessWorkspace } from '@/lib/workspace-access-server'
 
@@ -20,9 +19,8 @@ export const metadata: Metadata = {
 }
 
 export default async function ExpressWizardPage() {
-  const [user, catalog, desktopAllowed] = await Promise.all([
+  const [user, desktopAllowed] = await Promise.all([
     appAuth.getCurrentUser(),
-    loadPlannerCatalog(),
     canRequestAccessWorkspace(),
   ])
 
@@ -34,7 +32,6 @@ export default async function ExpressWizardPage() {
           isLoggedIn={Boolean(user)}
           standardizeCost={getFloorplanStandardizeCost()}
           twin3dCost={getTwin3dGenerateCost()}
-          catalog={catalog}
         />
       </main>
       <LandingFooter />

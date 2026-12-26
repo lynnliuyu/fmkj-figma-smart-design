@@ -18,7 +18,9 @@ export interface BackRouterLike {
 }
 
 const visitedStack: string[] = []
+const forwardStack: string[] = []
 let popStatePending = false
+let pendingBack = false
 
 function isSameOriginReferrer(referrer: string, origin: string): boolean {
   if (!referrer || !origin) return false
@@ -32,19 +34,63 @@ function isSameOriginReferrer(referrer: string, origin: string): boolean {
 /** 记录一次路由切换（由全局 `DesktopChromeBridge` 在 `pathname` 变化时调用）。 */
 export function recordDesktopRouteVisit(pathname: string): void {
   if (!pathname) return
-  if (popStatePending) {
+  if (popStatePending || pendingBack) {
+    const explicitBack = pendingBack
     popStatePending = false
-    if (visitedStack.length > 1) {
-      visitedStack.pop()
-      // 若浏览器实际落点与栈顶不一致，以最新 pathname 为准
+    pendingBack = false
+
+    // 若非显式后退且恰好命中前一次回退压入的 forward 栈顶，判定为浏览器「前进」
+    if (
+      !explicitBack &&
+      forwardStack.length > 0 &&
+      forwardStack[forwardStack.length - 1] === pathname
+    ) {
+      forwardStack.pop()
       if (visitedStack[visitedStack.length - 1] !== pathname) {
-        visitedStack[visitedStack.length - 1] = pathname
+        visitedStack.push(pathname)
+        if (visitedStack.length > 64) {
+          visitedStack.splice(0, visitedStack.length - 64)
+        }
+      }
+      return
+    }
+
+    if (
+      explicitBack ||
+      (visitedStack.length > 1 && visitedStack[visitedStack.length - 2] === pathname)
+    ) {
+      if (visitedStack.length > 1) {
+        const popped = visitedStack.pop()
+        if (popped) {
+          forwardStack.push(popped)
+          if (forwardStack.length > 64) {
+            forwardStack.splice(0, forwardStack.length - 64)
+          }
+        }
+        // 若浏览器实际落点与栈顶不一致，以最新 pathname 为准
+        if (visitedStack[visitedStack.length - 1] !== pathname) {
+          visitedStack[visitedStack.length - 1] = pathname
+        }
+        return
+      }
+    }
+
+    // 跨多跳 popstate（无法确定单步前后方向）：若目标已在访问栈内则对齐，否则压栈而不误弹
+    const existingIdx = visitedStack.lastIndexOf(pathname)
+    if (existingIdx >= 0) {
+      const removed = visitedStack.splice(existingIdx + 1)
+      if (removed.length > 0) {
+        forwardStack.push(...removed.reverse())
+        if (forwardStack.length > 64) {
+          forwardStack.splice(0, forwardStack.length - 64)
+        }
       }
       return
     }
   }
   if (visitedStack[visitedStack.length - 1] !== pathname) {
     visitedStack.push(pathname)
+    forwardStack.length = 0
     // 控制内存上界，避免超长会话无限增长
     if (visitedStack.length > 64) {
       visitedStack.splice(0, visitedStack.length - 64)
@@ -52,7 +98,7 @@ export function recordDesktopRouteVisit(pathname: string): void {
   }
 }
 
-/** 在 `popstate` 事件发生时标记下一次 pathname 变更为历史回退，避免重复压栈。 */
+/** 在 `popstate` 事件发生时标记下一次 pathname 变更为历史切换（后退或前进），避免重复压栈。 */
 export function markDesktopPopState(): void {
   popStatePending = true
 }
@@ -85,6 +131,7 @@ export async function navigateBackWithFallback(
   }
   if (canNavigateBackInHistory()) {
     popStatePending = true
+    pendingBack = true
     router.back()
     return 'back'
   }
@@ -98,5 +145,12 @@ export async function navigateBackWithFallback(
 /** 仅供单元测试重置内部访问栈。 */
 export function resetDesktopNavigationForTest(): void {
   visitedStack.length = 0
+  forwardStack.length = 0
   popStatePending = false
+  pendingBack = false
+}
+
+/** 仅供单元测试读取内部访问栈深度。 */
+export function getDesktopNavigationStackForTest(): string[] {
+  return [...visitedStack]
 }
