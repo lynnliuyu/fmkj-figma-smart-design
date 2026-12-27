@@ -16,6 +16,8 @@ import { getProject, getProjectDeals } from '../project-data'
 import type { ProposalZipDoc } from './pack-delivery-zip'
 import { ProposalWorkspace, type ProposalDeckStyle } from './proposal-workspace'
 
+export const dynamic = 'force-dynamic'
+
 /** 精选 4 套免费高定风格顺序（1 行小圆点一键秒换，无模板弹窗与付费锁） */
 const SIGNATURE_STYLE_ORDER = ['qixu', 'mono', 'noir', 'grove'] as const
 

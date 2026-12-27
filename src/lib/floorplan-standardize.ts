@@ -1,3 +1,4 @@
+import { revalidatePath } from 'next/cache'
 import sharp from 'sharp'
 
 import {
@@ -768,6 +769,16 @@ export async function standardizeProjectFloorplan(opts: {
         savedAt: typeof updated.updatedAt === 'string' ? updated.updatedAt : null,
       }
     })
+
+    // 规范复刻写入完成后立刻失效项目概览 / 点位图 / 方案书服务端缓存，避免返回概览仍命中旧原图快照
+    try {
+      revalidatePath(`/projects/${projectId}`)
+      revalidatePath(`/projects/${projectId}/point-map`)
+      revalidatePath(`/projects/${projectId}/proposal`)
+      revalidatePath(`/print/projects/${projectId}/proposal`)
+    } catch {
+      // 单测或非请求上下文中忽略 revalidatePath
+    }
 
     return {
       model: edited.model,

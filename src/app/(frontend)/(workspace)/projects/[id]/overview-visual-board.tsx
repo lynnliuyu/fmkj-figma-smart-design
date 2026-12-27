@@ -112,7 +112,7 @@ export function OverviewVisualBoard({
 
   useEffect(() => {
     setBackdropMode('standardized')
-  }, [activeFloor?.id])
+  }, [activeFloor?.id, activeFloor?.standardizedUrl])
 
   const canSwitchBackdrop = Boolean(
     activeFloor?.hasStandardizedBackdrop && activeFloor?.originalUrl,

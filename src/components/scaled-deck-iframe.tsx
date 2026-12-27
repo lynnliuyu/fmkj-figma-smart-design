@@ -31,7 +31,11 @@ export function ScaledDeckIframe({
   useEffect(() => {
     const el = hostRef.current
     if (!el) return
-    const update = () => setSize({ w: el.clientWidth, h: el.clientHeight })
+    const update = () => {
+      const w = el.clientWidth
+      const h = el.clientHeight
+      setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }))
+    }
     update()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(update)

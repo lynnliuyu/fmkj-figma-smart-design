@@ -751,6 +751,7 @@ export function usePointMapSession({
             ? FLOORPLAN_STANDARDIZE_DEFAULT_COST
             : prev,
       )
+      router.refresh()
       showToast({
         body:
           data.charged === 0
@@ -772,6 +773,7 @@ export function usePointMapSession({
     boardState,
     filesRef,
     setFiles,
+    router,
     showToast,
   ])
 

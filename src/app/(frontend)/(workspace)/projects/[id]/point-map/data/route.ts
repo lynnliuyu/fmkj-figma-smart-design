@@ -1,3 +1,5 @@
+import { revalidatePath } from 'next/cache'
+
 import { appAuth } from '@/lib/app-auth'
 import { readableError } from '@/lib/project-guards'
 import { getPayloadClient } from '@/lib/payload'
@@ -119,6 +121,14 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         req,
         select: { updatedAt: true, pointMap: true },
       })
+      try {
+        revalidatePath(`/projects/${id}`)
+        revalidatePath(`/projects/${id}/point-map`)
+        revalidatePath(`/projects/${id}/proposal`)
+        revalidatePath(`/print/projects/${id}/proposal`)
+      } catch {
+        // 单测或非请求上下文中忽略 revalidatePath
+      }
       return Response.json({
         ok: true,
         savedAt: doc.updatedAt,

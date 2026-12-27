@@ -17,6 +17,8 @@ import { getProject, getProjectDeals } from '../project-data'
 import { PointMapEditor, type PointProduct } from './point-map-editor'
 import { ProjectInfoPromptDialog } from './project-info-prompt-dialog'
 
+export const dynamic = 'force-dynamic'
+
 export default async function PointMapPage({
   params,
   searchParams,

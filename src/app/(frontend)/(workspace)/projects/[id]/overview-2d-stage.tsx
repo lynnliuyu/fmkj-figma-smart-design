@@ -25,7 +25,7 @@ function CalloutThumb({ item }: { item: OverviewPointCalloutItem }) {
 
   if (showProductPhoto) {
     return (
-      <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white p-1 ring-1 ring-border/70">
+      <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white p-1 ring-1 ring-border/70 sm:size-10">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={imageUrl!}
@@ -38,12 +38,12 @@ function CalloutThumb({ item }: { item: OverviewPointCalloutItem }) {
   }
 
   return (
-    <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-subtle/85 p-1.5 ring-1 ring-border/60 dark:bg-subtle">
+    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-subtle/85 p-1.5 ring-1 ring-border/60 sm:size-10 dark:bg-subtle">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={markerSrc(item.deviceType)}
         alt={item.categoryName}
-        className="size-7 object-contain"
+        className="size-6 object-contain sm:size-7"
       />
     </span>
   )
@@ -104,7 +104,7 @@ function CalloutCard({
           e.stopPropagation()
           onToggleSelect(item.key)
         }}
-        className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl p-1.5 pr-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="flex w-full cursor-pointer items-center gap-2 rounded-xl p-1.5 pr-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <CalloutThumb item={item} />
         <span className="min-w-0 flex-1">
@@ -281,7 +281,9 @@ export function Overview2dStage({
     setSelectedKey((prev) => (prev === key ? null : key))
   }, [])
 
-  const isPortraitSheet = floor.height > floor.width
+  // 只有真正瘦高的竖图（高宽比 ≥ 1.35）才温和限宽；1174×1200 等近似正方形/常规户型充分撑满中央舞台
+  const aspectRatio = floor.width > 0 ? floor.height / floor.width : 1
+  const isTallPortraitSheet = aspectRatio >= 1.35
   const displaySheetUrl =
     backdropMode === 'original' && floor.originalUrl
       ? floor.originalUrl
@@ -302,8 +304,8 @@ export function Overview2dStage({
         }
         className={cn(
           'group/plan relative mx-auto w-full overflow-hidden rounded-xl bg-white shadow-xs ring-1 ring-border/75 transition-shadow',
-          !hasCallouts && (isPortraitSheet ? 'max-w-sm' : 'max-w-3xl'),
-          hasCallouts && isPortraitSheet && 'max-w-md',
+          !hasCallouts && (isTallPortraitSheet ? 'max-w-md' : 'max-w-4xl'),
+          hasCallouts && (isTallPortraitSheet ? 'max-w-[540px]' : 'max-w-[780px]'),
           allowZoomTrigger && 'hover:ring-border-strong hover:shadow-sm',
         )}
       >
@@ -396,10 +398,10 @@ export function Overview2dStage({
 
   const desktopGridClass =
     hasLeft && hasRight
-      ? 'lg:grid lg:grid-cols-[204px_minmax(0,1fr)_204px] lg:items-center lg:gap-8 xl:grid-cols-[224px_minmax(0,1fr)_224px] xl:gap-11'
+      ? 'lg:grid lg:grid-cols-[176px_minmax(0,1fr)_176px] lg:items-center lg:gap-5 xl:grid-cols-[184px_minmax(0,1fr)_184px] xl:gap-6 2xl:grid-cols-[196px_minmax(0,1fr)_196px] 2xl:gap-7'
       : hasLeft
-        ? 'lg:grid lg:grid-cols-[224px_minmax(0,1fr)] lg:items-center lg:gap-10'
-        : 'lg:grid lg:grid-cols-[minmax(0,1fr)_224px] lg:items-center lg:gap-10'
+        ? 'lg:grid lg:grid-cols-[192px_minmax(0,1fr)] lg:items-center lg:gap-6'
+        : 'lg:grid lg:grid-cols-[minmax(0,1fr)_192px] lg:items-center lg:gap-6'
 
   const renderDesktopColumn = (
     side: 'left' | 'right',
@@ -456,7 +458,7 @@ export function Overview2dStage({
         if (selectedKey) setSelectedKey(null)
       }}
       className={cn(
-        inLightbox ? 'w-full' : 'bg-subtle/45 px-4 py-6 sm:px-6 sm:py-8 dark:bg-subtle/35',
+        inLightbox ? 'w-full' : 'bg-subtle/45 px-3 py-5 sm:px-4 sm:py-6 dark:bg-subtle/35',
       )}
     >
       {/* 桌面端（lg+）：居中 2D 平面图 + 左右双栏外引线画廊 + 精确对齐 SVG 折线层 */}

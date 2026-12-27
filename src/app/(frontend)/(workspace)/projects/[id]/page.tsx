@@ -9,6 +9,8 @@ import { buildProjectVisualOverview } from './overview-summary'
 import { getProject, getProjectDeals, getProjectOverviewVisuals } from './project-data'
 import { ProjectOverview, type ProjectOverviewData } from './project-overview'
 
+export const dynamic = 'force-dynamic'
+
 /** 项目总览页：极简三块布局（单行页头 + 2D/3D 主视觉舞台 + 报价单与方案双栏预览）。 */
 export default async function ProjectInfoPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
