@@ -480,13 +480,24 @@ export const App: React.FC = () => {
     const found = firstMeta.itemId ? snapshot.compiled.resolvedItems.find((i) => i.spec.id === firstMeta.itemId) : undefined;
     if (found) {
       const matchedCam = found.asset.id === 'smart_camera' ? snapshot.smartState.security.cameras.find((c) => c.itemId === found.spec.id) : undefined;
-      setSelectedSmartDevice(matchedCam ? { kind: 'camera', entityId: matchedCam.id, itemId: found.spec.id } : null);
-      setSelectedItem(matchedCam ? null : found);
+      const matchedLock = found.asset.id === 'smart_door_lock'
+        ? snapshot.smartState.security.locks.find((l) => l.itemId === found.spec.id || l.id === found.spec.params?.eeveeBoundLockId)
+        : undefined;
+      if (matchedCam) {
+        setSelectedSmartDevice({ kind: 'camera', entityId: matchedCam.id, itemId: found.spec.id });
+        setSelectedItem(null);
+      } else if (matchedLock) {
+        setSelectedSmartDevice({ kind: 'lock', entityId: matchedLock.id, itemId: found.spec.id });
+        setSelectedItem(null);
+      } else {
+        setSelectedSmartDevice(null);
+        setSelectedItem(found);
+      }
     }
     if (snapshot.highlightedPointFocus) {
       setFocusPointMm(found ? buildItemFocusTargetMm(found, snapshot.compiled) : { x: firstMeta.xMm, y: 1200, z: firstMeta.yMm, closeUp: true });
     }
-  }, [snapshot.highlightSeq, snapshot.highlightedPointIds, snapshot.highlightedPointFocus, snapshot.eeveePointMetaByPointId, snapshot.compiled, snapshot.smartState.security.cameras]);
+  }, [snapshot.highlightSeq, snapshot.highlightedPointIds, snapshot.highlightedPointFocus, snapshot.eeveePointMetaByPointId, snapshot.compiled, snapshot.smartState.security.cameras, snapshot.smartState.security.locks]);
 
   useEffect(() => { setItemColorOverrides(snapshot.shellItemColorOverrides); }, [snapshot.shellItemColorOverrides]);
 
@@ -546,9 +557,13 @@ export const App: React.FC = () => {
   const effectiveViewDimension: ViewDimensionMode = pendingViewModeReq ? pendingViewModeReq.viewMode : viewDimension;
   const showBootCurtain = isAwaitingHostPlan || introCurtainVisible;
   const mountBootCurtain = isAwaitingHostPlan || introCurtainMounted;
+  const resolvedSelectedSmartItemId = selectedSmartDevice?.itemId
+    ?? (selectedSmartDevice?.kind === 'lock'
+      ? snapshot.smartState.security.locks.find((l) => l.id === selectedSmartDevice.entityId)?.itemId
+      : undefined);
   const selectedEeveePoint = selectedItem
     ? (snapshot.eeveePointMetaByItemId[selectedItem.spec.id] ?? null)
-    : selectedSmartDevice?.itemId ? (snapshot.eeveePointMetaByItemId[selectedSmartDevice.itemId] ?? null) : null;
+    : resolvedSelectedSmartItemId ? (snapshot.eeveePointMetaByItemId[resolvedSelectedSmartItemId] ?? null) : null;
 
   const {
     plan: activePlan, compiled, smartState, theme, weather, solarHour, translucentMode,
@@ -645,6 +660,11 @@ export const App: React.FC = () => {
         if (cam) emitHeroToggle('lock_door_window', cam.id, cam.name, !cam.on ? `${cam.name}已开启扇形巡检扫描` : `${cam.name}已切至隐私休眠`, !cam.on, { type: 'security.camera', id: cam.id, on: !cam.on });
         return;
       }
+      if (aid === 'smart_door_lock') {
+        const lk = smartState.security.locks.find((l) => l.itemId === item.spec.id || l.id === item.spec.params?.eeveeBoundLockId) ?? smartState.security.locks[0];
+        if (lk) emitHeroToggle('lock_door_window', lk.id, lk.name, lk.locked ? `${lk.name}已开锁` : `${lk.name}已反锁`, lk.locked, { type: 'security.lock', id: lk.id, locked: !lk.locked });
+        return;
+      }
       if (aid === 'smart_speaker') {
         const label = item.spec.label ?? item.asset.nameZh;
         emitHeroToggle('switch_panel', item.spec.id, label, `${label}已唤醒 · 音乐律动与全屋语音中枢在线`, true);
@@ -655,8 +675,19 @@ export const App: React.FC = () => {
     const canonicalId = getCanonicalLightStripItemId(item.spec);
     const canonicalItem = canonicalId !== item.spec.id ? (compiled.resolvedItems.find((i) => i.spec.id === canonicalId) ?? item) : item;
     const matchedCam = canonicalItem.asset.id === 'smart_camera' ? smartState.security.cameras.find((c) => c.itemId === canonicalItem.spec.id) : undefined;
-    setSelectedSmartDevice(matchedCam ? { kind: 'camera', entityId: matchedCam.id, itemId: canonicalItem.spec.id } : null);
-    setSelectedItem(matchedCam ? null : canonicalItem);
+    const matchedLock = canonicalItem.asset.id === 'smart_door_lock'
+      ? smartState.security.locks.find((l) => l.itemId === canonicalItem.spec.id || l.id === canonicalItem.spec.params?.eeveeBoundLockId)
+      : undefined;
+    if (matchedCam) {
+      setSelectedSmartDevice({ kind: 'camera', entityId: matchedCam.id, itemId: canonicalItem.spec.id });
+      setSelectedItem(null);
+    } else if (matchedLock) {
+      setSelectedSmartDevice({ kind: 'lock', entityId: matchedLock.id, itemId: canonicalItem.spec.id });
+      setSelectedItem(null);
+    } else {
+      setSelectedSmartDevice(null);
+      setSelectedItem(canonicalItem);
+    }
     setFocusPointMm(buildItemFocusTargetMm(canonicalItem, compiled));
     engine.notifyItemSelected(canonicalItem.spec.id, canonicalItem.asset.id, canonicalItem.spec.roomId ?? null);
   };
@@ -673,13 +704,16 @@ export const App: React.FC = () => {
         return;
       }
     }
-    setSelectedSmartDevice(device);
-    if (device) {
+    const resolvedItemId = device?.itemId
+      ?? (device?.kind === 'lock' ? smartState.security.locks.find((l) => l.id === device.entityId)?.itemId : undefined);
+    const enrichedDevice = device && resolvedItemId && !device.itemId ? { ...device, itemId: resolvedItemId } : device;
+    setSelectedSmartDevice(enrichedDevice);
+    if (enrichedDevice) {
       setSelectedItem(null);
-      if (device.itemId) {
-        const found = compiled.resolvedItems.find((i) => i.spec.id === device.itemId);
+      if (enrichedDevice.itemId) {
+        const found = compiled.resolvedItems.find((i) => i.spec.id === enrichedDevice.itemId);
         if (found) setFocusPointMm(buildItemFocusTargetMm(found, compiled));
-        engine.notifyItemSelected(device.itemId, found?.asset.id ?? null, found?.spec.roomId ?? null);
+        engine.notifyItemSelected(enrichedDevice.itemId, found?.asset.id ?? null, found?.spec.roomId ?? null);
       }
     }
   };

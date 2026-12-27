@@ -1,8 +1,8 @@
-import { getPolygonCentroid } from '../core/placementSolver';
+import { facingToRotationY, getOpeningDimensions, getPolygonCentroid, getWallGeometry } from '../core/placementSolver';
 import { resolveStandards } from '../core/standards';
 import type {
   AcDesignMode, Backdrop2dCalibration, FloorPlanSpec, ItemSpec, LightingDesignMode,
-  OpeningSpec, RoomSpec, RoomType, StandardsOverride, Vec2Mm, WallSpec, ZonePresetInvocation,
+  OpeningSpec, ResidentialStandards, RoomSpec, RoomType, StandardsOverride, Vec2Mm, WallSpec, ZonePresetInvocation,
 } from '../core/types';
 import { clampLinearFixtureToRoomContour, findNearestWallMountPose } from '../smart/roomContourClamp';
 import { resolveEeveeDeviceSpec, type EeveeSmartKind } from './deviceSpec';
@@ -10,7 +10,7 @@ import { compilePolylineLightStripSegments } from './polylineStripCompiler';
 
 const WALL_SURFACE_SNAP_ASSETS = new Set([
   'switch_single', 'switch_double', 'switch_triple', 'switch_quad', 'smart_control_panel',
-  'smart_panel_10', 'smart_panel_4', 'vrf_thermostat', 'smart_doorbell', 'wifi_ap_panel',
+  'smart_panel_10', 'smart_panel_4', 'vrf_thermostat', 'smart_doorbell', 'smart_door_lock', 'wifi_ap_panel',
   'network_panel', 'socket_general', 'socket_bedside', 'socket_counter', 'socket_splash',
   'socket_ac', 'socket_usb', 'socket_double_panel', 'sensor_climate', 'sensor_contact',
   'wall_light_fixture', 'ev_charger_wallbox', 'smart_gateway', 'smart_generic_node',
@@ -66,6 +66,7 @@ export interface EeveeCompiledPointMeta {
   pointId: string; pointCode: string; deviceType: string; deviceLabel: string; categoryName?: string | null;
   roomId: string; roomName?: string | null; xMm: number; yMm: number;
   itemId?: string; itemIds?: string[]; stripLengthMm?: number | null; smartKind: EeveeSmartKind;
+  boundOpeningId?: string | null; boundLockId?: string | null;
   productId?: string | null; productName?: string | null; productModel?: string | null;
   brandName?: string | null; productImageUrl?: string | null; unitPrice?: number | null;
   quoteId?: string | null; quoteItemId?: string | null; quoteQty?: number | null;
@@ -209,6 +210,124 @@ function findNearestRoomByPolygon(probePoints: Vec2Mm[], rooms: RoomSpec[]): Roo
   return bestRoom;
 }
 
+const SMART_LOCK_ENTRY_BIND_MAX_DIST_MM = 1650;
+const SMART_LOCK_INTERIOR_BIND_MAX_DIST_MM = 1150;
+const OUTDOOR_LOCK_ROOM_TYPES = new Set<RoomType>(['terrace', 'porch', 'balcony', 'pool']);
+
+interface SmartLockDoorMatch {
+  opening: OpeningSpec;
+  isEntryDoor: boolean;
+  posX: number;
+  posY: number;
+  rotDeg: number;
+}
+
+function matchDoorOpeningForSmartLock(params: {
+  xMm: number;
+  yMm: number;
+  room: RoomSpec | undefined;
+  walls: WallSpec[];
+  openings: OpeningSpec[];
+  rooms: RoomSpec[];
+  standards: ResidentialStandards;
+  boundsCenter: Vec2Mm;
+  usedOpeningIds: Set<string>;
+}): SmartLockDoorMatch | null {
+  const { xMm, yMm, room, walls, openings, rooms, standards, boundsCenter, usedOpeningIds } = params;
+  if (!openings.length || !walls.length) return null;
+  const wallById = new Map(walls.map((w) => [w.id, w]));
+
+  const findBest = (targetType: 'entry_door' | 'interior_door', maxDistMm: number) => {
+    let best: { opening: OpeningSpec; wall: WallSpec; dist: number; ox: number; oy: number } | null = null;
+    for (const op of openings) {
+      if (op.type !== targetType || usedOpeningIds.has(op.id)) continue;
+      const wall = wallById.get(op.wallId);
+      if (!wall) continue;
+      const wg = getWallGeometry(wall, standards);
+      const ox = wall.start[0] + wg.tx * op.offsetAlongWall;
+      const oy = wall.start[1] + wg.ty * op.offsetAlongWall;
+      const dist = Math.hypot(xMm - ox, yMm - oy);
+      if (dist <= maxDistMm && (!best || dist < best.dist)) {
+        best = { opening: op, wall, dist, ox, oy };
+      }
+    }
+    return best;
+  };
+
+  const matched =
+    findBest('entry_door', SMART_LOCK_ENTRY_BIND_MAX_DIST_MM) ??
+    findBest('interior_door', SMART_LOCK_INTERIOR_BIND_MAX_DIST_MM);
+  if (!matched) return null;
+
+  const { opening, wall, ox, oy } = matched;
+  const wg = getWallGeometry(wall, standards);
+  const dim = getOpeningDimensions(opening, standards);
+  const halfThick = wg.thickness * 0.5;
+
+  const isIndoorRoomAt = (px: number, py: number) =>
+    rooms.some((r) => r.polygon.length >= 3 && !OUTDOOR_LOCK_ROOM_TYPES.has(r.type) && pointInPolygon(px, py, r.polygon));
+
+  const probeDist = halfThick + 80;
+  const rightIndoor = isIndoorRoomAt(ox + wg.normalRight[0] * probeDist, oy + wg.normalRight[1] * probeDist);
+  const leftIndoor = isIndoorRoomAt(ox + wg.normalLeft[0] * probeDist, oy + wg.normalLeft[1] * probeDist);
+
+  let inwardNormal: Vec2Mm;
+  if (wall.type === 'exterior' || rightIndoor !== leftIndoor) {
+    if (rightIndoor !== leftIndoor) {
+      inwardNormal = rightIndoor ? wg.normalRight : wg.normalLeft;
+    } else {
+      const dotCenter = (boundsCenter[0] - ox) * wg.normalRight[0] + (boundsCenter[1] - oy) * wg.normalRight[1];
+      inwardNormal = dotCenter >= 0 ? wg.normalRight : wg.normalLeft;
+    }
+  } else {
+    const dotPt = (xMm - ox) * wg.normalRight[0] + (yMm - oy) * wg.normalRight[1];
+    if (Math.abs(dotPt) > 15) {
+      inwardNormal = dotPt >= 0 ? wg.normalRight : wg.normalLeft;
+    } else if (room && room.polygon.length >= 3) {
+      const [rcx, rcy] = getPolygonCentroid(room.polygon);
+      const dotRoom = (rcx - ox) * wg.normalRight[0] + (rcy - oy) * wg.normalRight[1];
+      inwardNormal = dotRoom >= 0 ? wg.normalRight : wg.normalLeft;
+    } else {
+      const dotCenter = (boundsCenter[0] - ox) * wg.normalRight[0] + (boundsCenter[1] - oy) * wg.normalRight[1];
+      inwardNormal = dotCenter >= 0 ? wg.normalRight : wg.normalLeft;
+    }
+  }
+
+  const dirFromHinge: 1 | -1 = (opening.hingeAt ?? 'start') === 'start' ? 1 : -1;
+  const rotDeg = Math.round((facingToRotationY(inwardNormal[0], inwardNormal[1]) * 180) / Math.PI);
+
+  if (opening.type === 'entry_door') {
+    // 锚定到真实入户门锁舌侧室内面（与 smartSecurityFx3D.ts 锁具锚点严格一致，且不重复渲染门体）
+    const latchAlong = opening.offsetAlongWall + dirFromHinge * Math.max(120, dim.width * 0.34);
+    const outOff = halfThick + 36;
+    return {
+      opening,
+      isEntryDoor: true,
+      posX: Math.round(wall.start[0] + wg.tx * latchAlong + inwardNormal[0] * outOff),
+      posY: Math.round(wall.start[1] + wg.ty * latchAlong + inwardNormal[1] * outOff),
+      rotDeg,
+    };
+  }
+
+  // 室内门：紧凑智能门锁机身紧贴门洞锁舌侧门套外缘墙面，门体旋转开启时绝不悬空穿墙
+  const margin = 56;
+  const preferredJamb = opening.offsetAlongWall + dirFromHinge * (dim.width * 0.5 + 62);
+  const altJamb = opening.offsetAlongWall - dirFromHinge * (dim.width * 0.5 + 62);
+  let jambAlong = preferredJamb;
+  if (jambAlong < margin || jambAlong > wg.length - margin) {
+    if (altJamb >= margin && altJamb <= wg.length - margin) jambAlong = altJamb;
+    else jambAlong = Math.max(margin, Math.min(wg.length - margin, jambAlong));
+  }
+  const flushOff = halfThick + 2;
+  return {
+    opening,
+    isEntryDoor: false,
+    posX: Math.round(wall.start[0] + wg.tx * jambAlong + inwardNormal[0] * flushOff),
+    posY: Math.round(wall.start[1] + wg.ty * jambAlong + inwardNormal[1] * flushOff),
+    rotDeg,
+  };
+}
+
 export function compileEeveeProjectToFloorPlan(payload: EeveeProjectTwinPayload): CompiledEeveeProjectResult {
   const { shell, sheet } = payload;
   const points = payload.points ?? [];
@@ -251,6 +370,7 @@ export function compileEeveeProjectToFloorPlan(payload: EeveeProjectTwinPayload)
   const items: ItemSpec[] = [...(shell.furniture ?? [])];
   const pointMetaByPointId: Record<string, EeveeCompiledPointMeta> = {};
   const pointMetaByItemId: Record<string, EeveeCompiledPointMeta> = {};
+  const boundLockOpeningIds = new Set<string>();
   let projectedItemCount = 0;
 
   for (const pt of points) {
@@ -346,8 +466,35 @@ export function compileEeveeProjectToFloorPlan(payload: EeveeProjectTwinPayload)
     let rotDeg = hasAngle ? Math.round((-pt.angle! * 180) / Math.PI) : 0;
     let posX = xMm, posY = yMm;
     let clampedSize: ItemSpec['size'] | undefined;
+    let lockBindParams: Record<string, string | boolean> | undefined;
 
-    if (WALL_SURFACE_SNAP_ASSETS.has(assetId) && shell.walls.length > 0) {
+    if (assetId === 'smart_door_lock') {
+      const doorMatch = matchDoorOpeningForSmartLock({
+        xMm: posX, yMm: posY, room, walls: shell.walls, openings: shell.openings,
+        rooms, standards, boundsCenter, usedOpeningIds: boundLockOpeningIds,
+      });
+      if (doorMatch) {
+        boundLockOpeningIds.add(doorMatch.opening.id);
+        posX = doorMatch.posX;
+        posY = doorMatch.posY;
+        rotDeg = doorMatch.rotDeg;
+        const boundLockId = `lock_${doorMatch.opening.id}`;
+        meta.boundOpeningId = doorMatch.opening.id;
+        meta.boundLockId = boundLockId;
+        lockBindParams = {
+          eeveeBoundOpeningId: doorMatch.opening.id,
+          eeveeBoundLockId: boundLockId,
+          ...(doorMatch.isEntryDoor ? { eeveeBoundToEntryDoor: true } : {}),
+        };
+      } else {
+        const standaloneLockId = `lock_${itemId}`;
+        meta.boundOpeningId = null;
+        meta.boundLockId = standaloneLockId;
+        lockBindParams = { eeveeBoundLockId: standaloneLockId };
+      }
+    }
+
+    if (!lockBindParams?.eeveeBoundOpeningId && WALL_SURFACE_SNAP_ASSETS.has(assetId) && shell.walls.length > 0) {
       const wallMount = findNearestWallMountPose({ xMm: posX, yMm: posY, room, walls: shell.walls, standards, boundsCenter, maxDistMm: 420 });
       if (wallMount) {
         if (!hasExplicitNonZeroAngle) rotDeg = Math.round((wallMount.rotationRad * 180) / Math.PI);
@@ -381,6 +528,7 @@ export function compileEeveeProjectToFloorPlan(payload: EeveeProjectTwinPayload)
       placement: { mode: 'world', position: [posX, posY], rotationDeg: rotDeg, ...(mapped.elevationMm !== undefined ? { elevation: mapped.elevationMm } : {}) },
       params: {
         ...baseParams,
+        ...(lockBindParams ?? {}),
         ...(meta.coverageRadiusMm ? { eeveeCoverageRadiusMm: meta.coverageRadiusMm } : {}),
         ...(meta.coverageAngleDeg ? { eeveeCoverageAngleDeg: meta.coverageAngleDeg } : {}),
         ...(mapped.isWifiSource ? { eeveeWifiSource: true } : {}),

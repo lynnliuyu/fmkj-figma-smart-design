@@ -48,7 +48,7 @@ export const EEVEE_DEVICE_SPECS: readonly EeveeDeviceTypeSpec[] = [
   spec('water-sensor', '水浸漏水传感器', 'sensor', 'sensor_water', 'sensor', { elevationMm: 15 }),
   spec('temp-sensor', '温湿度传感器', 'sensor', 'sensor_climate', 'sensor', { elevationMm: 1450 }),
   spec('contact-sensor', '门窗磁传感器', 'sensor', 'sensor_contact', 'sensor', { elevationMm: 2020 }),
-  spec('smart-lock', '智能门锁', 'lock', 'smart_lock_hardware', 'lock', { elevationMm: 1050 }),
+  spec('smart-lock', '智能门锁', 'lock', 'smart_door_lock', 'lock', { elevationMm: 1050 }),
   spec('doorbell', '可视智能门铃', 'lock', 'smart_doorbell', 'lock', { elevationMm: 1450 }),
   spec('camera', '智能监控摄像头', 'security', 'smart_camera', 'camera', { defaultCoverageRangeMm: 5500, defaultCoverageFovDeg: 84 }),
   spec('curtain-track', '电动窗帘轨', 'curtain', 'curtain_motor', 'curtain', { elevationMm: 2520 }),

@@ -96,9 +96,16 @@ export function resolveSelectedTargetHighlight(
     return { targetObj, accentColor };
   }
   if (selectedSmartDevice && smartEffects) {
-    const { kind, entityId, segmentName } = selectedSmartDevice;
+    const { kind, entityId, segmentName, itemId } = selectedSmartDevice;
     if (kind === 'garage_door') {
       const targetObj = built.architecture.group.getObjectByName(`opening_pivot_${entityId.replace(/^garage_door_/, '')}`) ?? null;
+      return { targetObj, accentColor: 0x22e5a8 };
+    }
+    if (kind === 'lock') {
+      const itemEntry = itemId ? built.itemGroups.get(itemId) : null;
+      const itemHost = itemEntry && itemEntry.resolved.spec.params?.eeveeBoundToEntryDoor !== true ? itemEntry.group : null;
+      const doorPivot = built.architecture.group.getObjectByName(`opening_pivot_${entityId.replace(/^lock_/, '')}`) ?? null;
+      const targetObj = itemHost ?? doorPivot ?? smartEffects.getDeviceObject(kind, entityId, segmentName);
       return { targetObj, accentColor: 0x22e5a8 };
     }
     const targetObj = smartEffects.getDeviceObject(kind, entityId, segmentName);
@@ -106,7 +113,7 @@ export function resolveSelectedTargetHighlight(
       ? 0xf5c77e
       : kind === 'floor_heating'
         ? 0xfb923c
-        : kind === 'camera' || kind === 'lock' || kind === 'contact'
+        : kind === 'camera' || kind === 'contact'
           ? 0x22e5a8
           : 0x38d9ff;
     return { targetObj, accentColor };

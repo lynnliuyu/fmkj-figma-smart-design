@@ -145,6 +145,7 @@ const STATIC_PRODUCT_SPECS: Record<string, StaticProductSpec> = {
   shower_set: ['智能卫浴', '恒温暗装淋浴花洒套装', [['温控', '38°C 恒温防烫']]],
   toilet_standard: ['智能卫浴', '感应起夜夜灯智能马桶', [['温控', '座温 36°C · 夜灯']]],
   curtain_motor: ['窗帘电轨', '静音双轨电动窗帘电机', [['驱动', '静音直驱 · 手拉启动'], ['行程', '0–100% 精准定位']], false],
+  smart_door_lock: ['门锁门禁', '全自动生物识别智能门锁', [['识别', '人脸 / 指纹 / 密码'], ['联动', '归家迎宾 · 离家布防']]],
   smart_lock_hardware: ['门锁门禁', '全自动生物识别智能门锁', [['识别', '人脸 / 指纹 / 密码'], ['联动', '归家迎宾 · 离家布防']], false],
   smart_doorbell: ['门锁门禁', '广角可视智能门铃', [['侦测', '广角人形 · 远程对讲']]],
   smart_camera: ['安防监控', '旗舰超薄吸顶半球安防摄像机', [['视角', '84° 广角 · 22° 俯角蓝膜镜头'], ['巡检', '离家自动布防']], false],
@@ -400,6 +401,32 @@ export function resolveDeviceShowcaseSnapshot(
               [{ type: 'appliance', id: matchedApp.id, on: nextOn, ...(nextMode ? { mode: nextMode } : {}) }],
               appMeta?.category ?? 'network', matchedApp.id, titleZh,
               nextOn ? `${titleZh}已开启 · 实时物理运行动效已联动` : `${titleZh}已切换至待机状态`, nextOn,
+            )
+          : null,
+      });
+    }
+
+    if (aid === 'smart_door_lock' || aid === 'smart_lock_hardware') {
+      const boundLockId = typeof item.spec.params?.eeveeBoundLockId === 'string' ? item.spec.params.eeveeBoundLockId : undefined;
+      const lock = smartState.security.locks.find((l) => l.itemId === item.spec.id || (boundLockId && l.id === boundLockId))
+        ?? smartState.security.locks[0];
+      const isUnlocked = lock ? !lock.locked : false;
+      const titleZh = lock?.name ?? item.spec.label ?? item.asset.nameZh;
+      return snap({
+        ...base,
+        titleZh,
+        assetId: 'smart_lock_hardware',
+        statusBadgeZh: isUnlocked ? '已开锁 · 门体开启' : `已反锁 · 电量 ${lock?.batteryPct ?? 92}%`,
+        active: isUnlocked,
+        accentHex: isUnlocked ? '#22e5a8' : '#f6d39c',
+        toggleActionLabelZh: isUnlocked ? '立即反锁' : '开锁演示',
+        descriptionZh: '展示全息锁形图标与解锁动效 · 点击底部按钮同步主场景门体开合',
+        togglePlan: lock
+          ? makeTogglePlan(
+              [{ type: 'security.lock', id: lock.id, locked: isUnlocked }],
+              'lock_door_window', lock.id, titleZh,
+              isUnlocked ? `${titleZh}已反锁 · 门体关闭` : `${titleZh}已开锁 · 门体开启 · 迎宾灯亮起`,
+              !isUnlocked,
             )
           : null,
       });

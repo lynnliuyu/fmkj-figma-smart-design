@@ -12,6 +12,7 @@ import { makeBoxPart, makeCylinderPart, mm, RENDERED_FULL_WALL_MAX_HEIGHT_MM } f
 import { getDoorFinishes } from './materials';
 import { mergeGroupMeshesByMaterial } from './meshMerge';
 import { scheduleOpeningGlbUpgrade } from './openingGlbAssembler';
+import { sanitizeClippedWallOpenings, type ClippedWallOpening } from './openingSanitizer';
 import { buildSwimmingPoolAssembly, isGarageRoom, isSwimmingPoolRoom, type PoolWaterRig } from './poolWaterBuilder';
 import { getOpeningDimensions, getPolygonCentroid, getWallGeometry, type WallGeometryInfo } from './placementSolver';
 import type { FloorPlanSpec, OpeningSpec, ResidentialStandards, RoomSpec, WallDisplayMode, WallSpec, WhiteModelMaterials } from './types';
@@ -332,19 +333,16 @@ function buildRoomFloorSlab(room: RoomSpec, materials: WhiteModelMaterials, floo
   return mesh;
 }
 
-interface ClippedOpening {
-  opening: OpeningSpec; dim: { width: number; height: number; sillHeight: number };
-  s0: number; s1: number; y0: number; y1: number;
-}
-
 function buildSeamlessExtrudedWallMeshes(
   xStart: number, xEnd: number, targetHeight: number, thick: number, zCenterMm: number,
-  openings: ClippedOpening[], materials: WhiteModelMaterials
+  openings: ClippedWallOpening[], materials: WhiteModelMaterials
 ): THREE.Mesh[] {
   const meshes: THREE.Mesh[] = [];
   if (xEnd - xStart < 15 || targetHeight < 15) return meshes;
 
-  const fullCutters = openings.filter((o) => o.y0 <= 8 && o.y1 >= targetHeight - 8);
+  const fullCutters = openings
+    .filter((o) => o.y0 <= 8 && o.y1 >= targetHeight - 8)
+    .sort((a, b) => a.s0 - b.s0);
   const islands: Array<[number, number]> = [];
   let cursor = xStart;
   for (const cut of fullCutters) {
@@ -407,7 +405,7 @@ function buildSingleSeamlessWall(
     g.rotation.y = geo.rotationY;
     g.userData = { selectableType: 'wall', wallId: wall.id };
 
-    const clipped: ClippedOpening[] = openings
+    const rawClipped: ClippedWallOpening[] = openings
       .map((o) => {
         const d = getOpeningDimensions(o, standards);
         return {
@@ -418,6 +416,7 @@ function buildSingleSeamlessWall(
         };
       })
       .filter((x) => x.s1 > x.s0 + 30 && x.y0 < targetHeight - 10);
+    const clipped = sanitizeClippedWallOpenings(rawClipped, fullHeight);
 
     for (const m of buildSeamlessExtrudedWallMeshes(xStart, xEnd, targetHeight, profile.visualThickMm, profile.zCenterMm, clipped, materials)) {
       if (wallLightmapAtlas) {
@@ -429,7 +428,7 @@ function buildSingleSeamlessWall(
     const openingsGroup = new THREE.Group();
     openingsGroup.name = `openings_${wall.id}`;
     openingsGroup.userData = { openingsGroup: true, wallId: wall.id };
-    const builtFixtures: Array<{ item: ClippedOpening; fixture: THREE.Group }> = [];
+    const builtFixtures: Array<{ item: ClippedWallOpening; fixture: THREE.Group }> = [];
     for (const item of clipped) {
       const fixture = buildOpeningFixture(item.opening, item.dim, profile.visualThickMm, profile.zCenterMm, targetHeight, isCutMode, materials, geo, rooms, boundsMm);
       fixture.position.x = mm((item.s0 + item.s1) / 2);
@@ -678,7 +677,7 @@ function buildOpeningFixture(
   const visH = isCutMode ? Math.min(h, wallVisibleHeight) : h;
   if (visH < 20) return g;
   const jambW = 35, headerH = 32, revealW = 3, casingD = wallThickness + 14;
-  const leafWidth = Math.max(410, w - (jambW + revealW) * 2), liner = jambW - 10.5;
+  const leafWidth = Math.max(120, w - (jambW + revealW) * 2), liner = jambW - 10.5;
   for (const side of [-1, 1] as const) {
     addBox(g, materials, liner, visH, wallThickness, (side * (w - liner)) / 2, visH / 2, zCenterMm, 'doorInterior', { castShadow: true });
     addBox(g, materials, 10, visH, casingD, side * (w / 2 - jambW + 5), visH / 2, zCenterMm, 'doorInterior', { castShadow: true });
@@ -705,7 +704,7 @@ function buildOpeningFixture(
     };
 
     const leafHeight = Math.max(400, h - headerH - revealW - 6), leafDepth = 36, leafCenterZ = -swingSign * (leafDepth / 2);
-    const joint = leafWidth - 144, leafY = 6 + leafHeight / 2;
+    const joint = Math.max(60, leafWidth - 144), leafY = 6 + leafHeight / 2;
     for (const [start, end] of [[0, joint - 1.5], [joint + 1.5, leafWidth]]) {
       addBox(pivot, materials, end - start, leafHeight, leafDepth, (dirFromHinge * (start + end)) / 2, leafY, leafCenterZ, 'doorInterior', {
         castShadow: true, radiusMm: 3, renderOrder: 3,

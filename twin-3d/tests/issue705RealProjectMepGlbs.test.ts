@@ -201,7 +201,7 @@ describe('Issue #705 · 真实项目 MEP 智能硬件全量实装 DeepSeek 精�
 
   it('MEP_GLB_ASSET_OVERRIDES 全量覆盖核心硬件且全部为本地 Draco GLB（0 外链），不破坏既有 71/135 总库口径', () => {
     expect(Object.keys(GLB_ASSET_OVERRIDES).length).toBe(71);
-    expect(ALL_ASSETS.length).toBe(135);
+    expect(ALL_ASSETS.length).toBe(136);
     expect(getAssetDefinition('smart_rail_socket')).toBeDefined();
     expect(getAssetDefinition('ceiling_bgm_speaker')).toBeDefined();
     expect(getAssetDefinition('bathroom_heater_ceiling')).toBeDefined();
