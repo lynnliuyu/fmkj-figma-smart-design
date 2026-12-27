@@ -81,6 +81,16 @@ describe('TemplatePicker key 稳定性（#307）', () => {
         )
       })
 
+      // 初始关闭态不预挂载 <dialog>（#823 按需挂载）
+      expect(host.querySelector('dialog')).toBeNull()
+      const triggerBtn = [...host.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('选择方案模板'),
+      )
+      expect(triggerBtn).toBeTruthy()
+      flushSync(() => {
+        triggerBtn!.click()
+      })
+
       // 进入对比选择模式，触发 compareMode 条件分支（多子节点数组第 3 项）重渲染
       const compareBtn = [...host.querySelectorAll('button')].find((b) =>
         b.textContent?.includes('对比模板'),
