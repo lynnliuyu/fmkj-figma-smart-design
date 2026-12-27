@@ -4,18 +4,22 @@
 }
 
 .demo-detail-deck-host {
-  height: 340px;
+  flex: 1 1 0%;
+  height: auto;
+  min-height: 340px;
 }
 
 @media (min-width: 640px) {
   .demo-detail-deck-host {
-    height: 360px;
+    height: auto;
+    min-height: 360px;
   }
 }
 
 @media (min-width: 1024px) {
   .demo-detail-deck-host {
-    height: 372px;
+    height: auto;
+    min-height: 372px;
   }
 }
 

@@ -10,6 +10,11 @@ import {
 import { withPrepaidAi } from '@/lib/credit-charge'
 import { detectPlanBounds, fitIntoSheet } from '@/lib/floor-plan-crop'
 import {
+  computeStandardizeOutputDimensions,
+  registerStandardizedToOriginal,
+  WALL_ALIGN_VERSION,
+} from '@/lib/floorplan-align'
+import {
   applyStandardizedSheetToStoredScene,
   FLOORPLAN_STANDARDIZE_DEFAULT_COST,
   FLOORPLAN_STANDARDIZE_FIRST_FREE_REASON,
@@ -97,14 +102,24 @@ export const STANDARDIZE_FLOORPLAN_PROMPT = [
   '9. 完整保留原图四周边距构图比例，不做裁切或局部放大，确保与原画布坐标像素严格重合。',
 ].join('\n')
 
-/** 将复刻生成图规范化对齐至原 sheet 像素宽高（纯白底、无坐标偏移）。 */
+/** 将复刻生成图规范化对齐至原 sheet 像素宽高（纯白底、无损高压缩 PNG；传入 originalBuffer 时自动执行实墙 1:1 像素配准）。 */
 export async function alignStandardizedFloorplanBuffer(
   generated: Buffer,
   targetWidth: number,
   targetHeight: number,
+  opts?: { originalBuffer?: Buffer },
 ): Promise<Buffer> {
   const safeW = Math.max(64, Math.round(targetWidth))
   const safeH = Math.max(64, Math.round(targetHeight))
+  if (opts?.originalBuffer) {
+    const result = await registerStandardizedToOriginal(
+      generated,
+      opts.originalBuffer,
+      safeW,
+      safeH,
+    )
+    return result.buffer
+  }
   const flat = await sharp(generated, { failOn: 'none' })
     .rotate()
     .flatten({ background: '#ffffff' })
@@ -115,7 +130,10 @@ export async function alignStandardizedFloorplanBuffer(
   const genRatio = genW / Math.max(1, genH)
   const fit: 'fill' | 'contain' = Math.abs(targetRatio - genRatio) <= 0.025 ? 'fill' : 'contain'
 
-  return flat.resize(safeW, safeH, { fit, background: '#ffffff' }).png().toBuffer()
+  return flat
+    .resize(safeW, safeH, { fit, background: '#ffffff', kernel: 'lanczos3' })
+    .png({ compressionLevel: 9, adaptiveFiltering: true })
+    .toBuffer()
 }
 
 async function portraitContentOnSheet(image: Buffer, width: number, height: number) {
@@ -289,7 +307,7 @@ export async function runStandardizeFloorplanImageEdit(opts: {
     httpsGetFn?: DirectHttpsGetFn
     retryBackoffMs?: number
   }
-}): Promise<{ buffer: Buffer; model: string; durationMs: number }> {
+}): Promise<{ buffer: Buffer; model: string; durationMs: number; wallAligned?: boolean }> {
   const key = process.env.AI_APIKEY_FAN_KEY?.trim()
   if (!key) {
     throw new FloorplanStandardizeError(
@@ -477,10 +495,15 @@ export async function runStandardizeFloorplanImageEdit(opts: {
     let generated = rawBuffer
     if (portrait) {
       const { page, target, crop } = portrait
-      const alignedPage = await alignStandardizedFloorplanBuffer(rawBuffer, page.width, page.height)
+      const alignedPage = await alignStandardizedFloorplanBuffer(
+        rawBuffer,
+        page.width,
+        page.height,
+        { originalBuffer: portrait.image },
+      )
       const editedContent = await sharp(alignedPage)
         .extract({ left: target.x, top: target.y, width: target.width, height: target.height })
-        .resize(crop.width, crop.height, { fit: 'fill' })
+        .resize(crop.width, crop.height, { fit: 'fill', kernel: 'lanczos3' })
         .png()
         .toBuffer()
       generated = await sharp({
@@ -495,16 +518,19 @@ export async function runStandardizeFloorplanImageEdit(opts: {
         .png()
         .toBuffer()
     }
-    const aligned = await alignStandardizedFloorplanBuffer(
+    const outDims = computeStandardizeOutputDimensions(opts.targetWidth, opts.targetHeight)
+    const alignedResult = await registerStandardizedToOriginal(
       generated,
-      opts.targetWidth,
-      opts.targetHeight,
+      opts.sourceBuffer,
+      outDims.width,
+      outDims.height,
     )
     budget.assertRemaining()
     return {
-      buffer: aligned,
+      buffer: alignedResult.buffer,
       model: succeededModel,
       durationMs: Date.now() - budget.startedAt,
+      wallAligned: alignedResult.aligned || alignedResult.reason === 'already-aligned',
     }
   } finally {
     budget.dispose()
@@ -724,7 +750,7 @@ export async function standardizeProjectFloorplan(opts: {
   }
 
   const persistStandardizedSheet = async (
-    edited: { model: string; durationMs: number },
+    edited: { model: string; durationMs: number; wallAligned?: boolean },
     standardizedMediaId: string,
     standardizedUrl: string,
   ) => {
@@ -745,6 +771,8 @@ export async function standardizeProjectFloorplan(opts: {
         standardizedMediaId,
         originalImageUrl: target.originalImageUrl,
         originalMediaId: target.originalMediaId,
+        wallAligned: edited.wallAligned === true,
+        wallAlignVersion: WALL_ALIGN_VERSION,
       })
       if (!applied) {
         throw new FloorplanStandardizeError(

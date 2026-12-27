@@ -2,11 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowUpRight, Box, MapPinned, Sparkles, Upload } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { AlignCenter, ArrowUpRight, Box, Loader2, MapPinned, Sparkles, Upload } from 'lucide-react'
 
 import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
+import { useToast } from '@astryxdesign/core/Toast'
 import {
   Twin3dFramelessStage,
   useTwin3dFramelessState,
@@ -59,9 +61,13 @@ export function OverviewVisualBoard({
   onToggleCategory?: (key: PlannerModuleKey) => void
   onSwitchLighting?: (next: LightingMode) => void
 }) {
+  const router = useRouter()
+  const showToast = useToast()
   const [mode, setMode] = useState<OverviewStageMode>('2d')
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [backdropMode, setBackdropMode] = useState<'standardized' | 'original'>('standardized')
+  const [realigningSheetId, setRealigningSheetId] = useState<string | null>(null)
+  const [realignedSheetIds, setRealignedSheetIds] = useState<Set<string>>(() => new Set())
   const [selectedFloorId, setSelectedFloorId] = useState<string>(
     summary.twin3d.defaultSheetId ?? summary.floors[0]?.id ?? '',
   )
@@ -117,6 +123,51 @@ export function OverviewVisualBoard({
   const canSwitchBackdrop = Boolean(
     activeFloor?.hasStandardizedBackdrop && activeFloor?.originalUrl,
   )
+  const showRealignButton = Boolean(
+    !readOnly &&
+    effectiveMode === '2d' &&
+    canSwitchBackdrop &&
+    activeFloor &&
+    activeFloor.wallAligned !== true &&
+    !realignedSheetIds.has(activeFloor.id),
+  )
+
+  async function handleRealignWall() {
+    if (!activeFloor || realigningSheetId) return
+    const targetSheetId = activeFloor.id
+    setRealigningSheetId(targetSheetId)
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/point-map/realign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sheetId: targetSheetId }),
+      })
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        aligned?: boolean
+        message?: string
+        error?: string
+      }
+      if (!res.ok || !json.ok) {
+        showToast({ body: json.error || '实墙对齐失败，请稍后重试', type: 'error' })
+        return
+      }
+      setRealignedSheetIds((prev) => {
+        const next = new Set(prev)
+        next.add(targetSheetId)
+        return next
+      })
+      showToast({
+        body: json.message || '已完成实墙 1:1 像素对齐（免费）',
+      })
+      setBackdropMode('standardized')
+      router.refresh()
+    } catch {
+      showToast({ body: '网络异常，实墙对齐未完成', type: 'error' })
+    } finally {
+      setRealigningSheetId(null)
+    }
+  }
 
   const edit2dHref = activeFloor
     ? `/projects/${projectId}/point-map?sheet=${encodeURIComponent(activeFloor.id)}`
@@ -215,6 +266,23 @@ export function OverviewVisualBoard({
                   <SegmentedControlItem value="original" label="原图" />
                 </SegmentedControl>
               </div>
+            ) : null}
+            {showRealignButton ? (
+              <button
+                type="button"
+                data-slot="overview-realign-wall-btn"
+                disabled={Boolean(realigningSheetId)}
+                onClick={handleRealignWall}
+                title="免费（0 积分）将存量标准图实墙与原图 1:1 自动配准，保留原图与旧标准图"
+                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-subtle/85 px-2.5 text-xs font-medium text-foreground ring-1 ring-border/75 transition-colors outline-none hover:bg-subtle hover:ring-border-strong focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-wait disabled:opacity-60"
+              >
+                {realigningSheetId === activeFloor?.id ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : (
+                  <AlignCenter className="size-3 text-muted-foreground" />
+                )}
+                <span>对齐墙体</span>
+              </button>
             ) : null}
             {effectiveMode === '2d' && activeFloor ? (
               <span className="hidden text-xs text-muted-foreground tabular-nums md:inline">
