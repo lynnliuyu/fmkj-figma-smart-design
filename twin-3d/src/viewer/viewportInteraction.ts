@@ -71,7 +71,9 @@ export function resolvePickTargetMeta(target: RaycastPickTarget, built: BuiltThr
 
   const { kind, entityId, itemId } = target.device;
   const opId = entityId.replace(/^(lock|contact|curtain)_/, '');
-  const hostObj = (itemId ? built?.itemGroups.get(itemId)?.group : null) ?? built?.architecture.group.getObjectByName(`opening_pivot_${opId}`) ?? smartFx?.getDeviceObject(kind, entityId) ?? null;
+  const itemEntry = itemId ? built?.itemGroups.get(itemId) : null;
+  const itemHost = itemEntry && itemEntry.resolved.spec.params?.eeveeBoundToEntryDoor !== true ? itemEntry.group : null;
+  const hostObj = itemHost ?? built?.architecture.group.getObjectByName(`opening_pivot_${opId}`) ?? smartFx?.getDeviceObject(kind, entityId) ?? null;
   const mk = (accentColor: number, title: string, hint: string): PickTargetMeta => ({ hostObj, accentColor, title, hint });
 
   if (kind === 'curtain') { const c = curSmart.curtains.find((x) => x.id === entityId || x.openingId === entityId); return mk(0xfbbf24, c?.name ?? '电动窗帘', c && c.openPercent > 50 ? '点击静音合拢窗帘' : '点击平滑拉开窗帘'); }

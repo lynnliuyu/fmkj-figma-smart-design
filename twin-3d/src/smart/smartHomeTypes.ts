@@ -62,7 +62,7 @@ export interface SmartApplianceState {
 }
 
 export interface SmartLockState {
-  id: string; roomId: string; openingId: string; name: string; locked: boolean; batteryPct: number;
+  id: string; roomId: string; openingId: string; name: string; locked: boolean; batteryPct: number; itemId?: string;
 }
 
 export interface DoorWindowSensorState {

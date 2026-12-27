@@ -1,6 +1,7 @@
 import type { ScaleSource } from '@/board/core/scale'
 import { SHEET } from '@/lib/sheet-spec'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
+import { clampOpeningOffsetToWall, deduplicateWallOpenings } from '@/lib/twin3d-vision-openings'
 import {
   ACTIVITY_TABLE_LABEL_RE,
   BALCONY_PLANTER_LABEL_RE,
@@ -554,7 +555,6 @@ function parseOpeningSpecs(
     }
 
     const id = allocUniqueId(o.id, 'OP', i, usedIds)
-    const offsetAlongWall = Math.max(0, Math.min(Math.round(wm.length), Math.round(rawOffset)))
     const clampedWidth =
       rawWidth !== null && rawWidth > 100
         ? rawWidth <= wm.length
@@ -563,6 +563,7 @@ function parseOpeningSpecs(
             ? Math.max(120, Math.round(wm.length) - 40)
             : null
         : null
+    const offsetAlongWall = clampOpeningOffsetToWall(rawOffset, wm.length, type, clampedWidth)
     const height = optIntExclusiveMin(scaleDim(finiteNum(o.height), unitScale), 100, 4000)
     const sillHeight = optInt(
       scaleDim(finiteNum(o.sillHeight ?? o.sill_height), unitScale),
@@ -585,7 +586,10 @@ function parseOpeningSpecs(
       ...(openAngleDeg !== undefined ? { openAngleDeg } : {}),
     })
   }
-  return openings
+  return deduplicateWallOpenings(
+    openings,
+    new Map([...wallMeasureMap].map(([id, m]) => [id, m.length])),
+  )
 }
 
 /**

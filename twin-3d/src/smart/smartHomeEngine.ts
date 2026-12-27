@@ -169,6 +169,13 @@ export function deriveSmartHomeState(
   const hasExplicitLivingCamera = explicitCameraItems.some((i) => i.spec.id === 'cam_living' || (i.spec.roomId ? isLiving(roomTypeById.get(i.spec.roomId)) : false));
   const preparedWallBoxes = prepareWallBoxes(compiled.spec.walls, compiled.standards);
   const wallMap = new Map(compiled.spec.walls.map((w) => [w.id, w]));
+  const boundLockItemByOpeningId = new Map<string, (typeof compiled.resolvedItems)[number]>();
+  for (const item of compiled.resolvedItems) {
+    if (item.asset.id === 'smart_door_lock' && typeof item.spec.params?.eeveeBoundOpeningId === 'string') {
+      const opId = item.spec.params.eeveeBoundOpeningId;
+      if (opId && !boundLockItemByOpeningId.has(opId)) boundLockItemByOpeningId.set(opId, item);
+    }
+  }
 
   for (const opening of compiled.spec.openings) {
     const wall = wallMap.get(opening.wallId);
@@ -179,7 +186,16 @@ export function deriveSmartHomeState(
     const roomId = nearestRoom?.id ?? fallbackRoomId;
 
     if (opening.type === 'entry_door') {
-      locks.push({ id: `lock_${opening.id}`, roomId, openingId: opening.id, name: '入户智能门锁', locked: true, batteryPct: 92 });
+      const boundItem = boundLockItemByOpeningId.get(opening.id);
+      locks.push({
+        id: `lock_${opening.id}`,
+        roomId,
+        openingId: opening.id,
+        name: boundItem?.spec.label ?? '入户智能门锁',
+        locked: true,
+        batteryPct: 92,
+        ...(boundItem ? { itemId: boundItem.spec.id } : {}),
+      });
       contacts.push({ id: `contact_${opening.id}`, roomId, openingId: opening.id, name: '入户门磁', kind: 'door', open: false });
       if (!isEeveeProject && !hasExplicitEntryCamera) {
         const dx = compiled.boundsMm.centerX - ox, dy = compiled.boundsMm.centerY - oy, inv = 1 / (Math.hypot(dx, dy) || 1);
@@ -205,6 +221,27 @@ export function deriveSmartHomeState(
 
   for (const item of compiled.resolvedItems) {
     const aid = item.asset.id;
+    if (aid === 'smart_door_lock') {
+      const boundOpeningId = typeof item.spec.params?.eeveeBoundOpeningId === 'string' ? item.spec.params.eeveeBoundOpeningId : '';
+      const alreadyExists = boundOpeningId
+        ? locks.some((l) => l.openingId === boundOpeningId)
+        : locks.some((l) => l.itemId === item.spec.id);
+      if (!alreadyExists) {
+        const lockRoomId = item.spec.roomId ?? fallbackRoomId;
+        const lockId = typeof item.spec.params?.eeveeBoundLockId === 'string' && item.spec.params.eeveeBoundLockId
+          ? item.spec.params.eeveeBoundLockId
+          : boundOpeningId ? `lock_${boundOpeningId}` : `lock_${item.spec.id}`;
+        locks.push({
+          id: lockId,
+          roomId: lockRoomId,
+          openingId: boundOpeningId,
+          name: item.spec.label ?? `${roomMetricMap.get(lockRoomId)?.name ?? '室内'}智能门锁`,
+          locked: true,
+          batteryPct: 92,
+          itemId: item.spec.id,
+        });
+      }
+    }
     if (aid === 'smart_camera' || item.spec.params?.eeveeDeviceType === 'camera') {
       const originMm: [number, number] = [item.xMm, item.yMm];
       const roomId = item.spec.roomId ?? fallbackRoomId;

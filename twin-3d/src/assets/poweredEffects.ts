@@ -75,6 +75,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
   fridge_double: fxSpec('fridge', 0x9ec5d8, '点击切换零度速冷 / 节能静默', '零度保鲜中 · 门缝发丝冰白微光 + 贴地极淡冰雾薄晕与温控细条', '节能静默中', { secondaryColor: 0xf2f7fb, animated: true, defaultActive: true }),
   tv_wall: fxSpec('tv_media', 0x60a5fa, '点击开关电视与溢彩', '观影点亮中 · 屏幕柔光画面自发光与墙背 Ambilight 溢彩', '电视息屏待机', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
   curtain_motor: fxSpec('curtain', 0xd8c3a5, '点击开合双层蛇形电动窗帘', '双层蛇形帘静音开合中 · 嵌入式哑光双轨与自然褶皱堆叠', '窗帘合拢遮光', { secondaryColor: 0xf5efe6, animated: true, defaultActive: true }),
+  smart_door_lock: fxSpec('lock_door', 0x22e5a8, '点击开锁 / 反锁智能门锁', '生物识别解锁中 · 柔和迎宾呼吸光环', '已反锁布防', { secondaryColor: 0xf5c77e, animated: true }),
   smart_lock_hardware: fxSpec('lock_door', 0x22e5a8, '点击开锁 / 反锁入户门', '智能开锁中 · 锁形图标锁梁弹起解锁动画与确认光波', '已反锁布防', { secondaryColor: 0xf5c77e, animated: true, defaultActive: true }),
   sensor_contact: fxSpec('lock_door', 0x22e5a8, '点击模拟门窗开合', '门窗开启 · 光学传感微光提示', '门窗闭合守护', { secondaryColor: 0x38d9ff, animated: true }),
   smart_doorbell: fxSpec('lock_door', 0x22e5a8, '点击触发可视门铃迎宾', '来客监测中 · 门铃柔和迎宾光环', '门铃待机守卫', { secondaryColor: 0x38d9ff, animated: true }),

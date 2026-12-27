@@ -97,7 +97,7 @@ describe('Issue #685: 10-Pack Windows 4080 Blender GLBs (5 Hardware v2 + 5 Penth
       },
     ];
 
-    expect(ALL_ASSETS).toHaveLength(135);
+    expect(ALL_ASSETS).toHaveLength(136);
     const materials = createWhiteModelMaterials('night');
     try {
       for (const spec of specs) {

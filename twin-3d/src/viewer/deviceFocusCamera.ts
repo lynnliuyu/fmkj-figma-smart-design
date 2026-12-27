@@ -20,7 +20,7 @@ export interface DeviceFocusPose { pos: THREE.Vector3; target: THREE.Vector3; fo
 
 const COMPACT_WALL_FOCUS_ASSETS = new Set<string>([
   'switch_single', 'switch_double', 'switch_triple', 'switch_quad', 'smart_control_panel',
-  'smart_panel_4', 'vrf_thermostat', 'smart_doorbell', 'wifi_ap_panel', 'network_panel',
+  'smart_panel_4', 'vrf_thermostat', 'smart_doorbell', 'smart_door_lock', 'wifi_ap_panel', 'network_panel',
   'socket_general', 'socket_bedside', 'socket_counter', 'socket_splash', 'socket_ac',
   'socket_usb', 'socket_double_panel', 'sensor_climate', 'sensor_contact', 'smart_generic_node',
   'wall_light_fixture', 'smart_gateway',

@@ -178,7 +178,9 @@ function describeCandidate(params: {
   if (raw.kind === 'smart_device') {
     const { kind, entityId, itemId } = raw.device;
     const opId = entityId.replace(/^(lock|contact|curtain|garage_door)_/, '');
-    const hostObj = (itemId ? built?.itemGroups.get(itemId)?.group : null) ??
+    const itemEntry = itemId ? built?.itemGroups.get(itemId) : null;
+    const itemHost = itemEntry && itemEntry.resolved.spec.params?.eeveeBoundToEntryDoor !== true ? itemEntry.group : null;
+    const hostObj = itemHost ??
       built?.architecture.group.getObjectByName(`opening_pivot_${opId}`) ?? smartFx?.getDeviceObject(kind, entityId) ?? null;
 
     if (kind === 'curtain') {

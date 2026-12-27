@@ -634,6 +634,44 @@ function buildCurtainMotor(ctx: AssetBuildContext) {
   return complete();
 }
 
+function buildCompactSmartDoorLock(ctx: AssetBuildContext): THREE.Group {
+  if (ctx.params?.eeveeBoundToEntryDoor === true) {
+    const proxy = new THREE.Group();
+    proxy.name = 'smart_door_lock_entry_proxy';
+    proxy.userData.boundToEntryDoor = true;
+    return proxy;
+  }
+  const { width: w, depth: d, height: h } = ctx.size;
+  const { box, disc, complete } = industrialParts(ctx);
+  // pivotY = 'center', pivotZ = 'back' -> 几何严格位于 z ∈ [0, d]（贴合门套/墙内面朝室侧伸出，绝不穿背墙）
+  const plateD = Math.max(6, d * 0.22);
+  const fasciaD = Math.max(8, d * 0.34);
+  const handleD = Math.max(8, d * 0.28);
+  // 香槟金阳极外框背板
+  box(w, h, plateD, 0, 0, plateD * 0.5, 'champagne', 4);
+  // 曜石深灰玻璃前面板
+  box(Math.max(24, w - 6), Math.max(120, h - 6), fasciaD, 0, 0, plateD + fasciaD * 0.42, 'slot', 3.5);
+  // 顶部生物识别指纹/人脸识别光环
+  const faceZ = plateD + fasciaD * 0.92;
+  const ringR = Math.min(w * 0.24, 17);
+  const ringY = h * 0.31;
+  disc(ringR, 2.2, 0, ringY, faceZ + 1.1, 'champagne').rotation.x = Math.PI / 2;
+  disc(ringR * 0.84, 1.4, 0, ringY, faceZ + 1.9, 'pilot').rotation.x = Math.PI / 2;
+  disc(ringR * 0.64, 1.4, 0, ringY, faceZ + 2.4, 'slot').rotation.x = Math.PI / 2;
+  // 推拉把手连接桥 + 竖向香槟金推拉执手
+  const gripY = -h * 0.1;
+  const gripH = h * 0.46;
+  const gripW = Math.max(18, w * 0.36);
+  const bridgeD = Math.max(8, d - faceZ - handleD);
+  for (const by of [gripY + gripH * 0.34, gripY - gripH * 0.34]) {
+    box(gripW * 0.78, 12, bridgeD, 0, by, faceZ + bridgeD * 0.5, 'titanium', 2);
+  }
+  box(gripW, gripH, handleD, 0, gripY, faceZ + bridgeD + handleD * 0.5, 'champagne', 4);
+  // 底部密码区微光提示条
+  box(w * 0.26, 2.4, 1.2, 0, -h * 0.4, faceZ + 0.6, 'pilot');
+  return complete();
+}
+
 function buildEntryLock(ctx: AssetBuildContext) {
   const { size, materials, showEdges } = ctx;
   const door = buildEntryDoorWithSmartLockAssembly({
@@ -815,6 +853,10 @@ export const MEP_ASSETS: AssetDefinition[] = [
   mep('smart_doorbell', '可视智能门铃', 'Smart Video Doorbell', [[48, 24, 132], [36, 16, 90], [80, 40, 180]],
     ['门铃', '可视猫眼', 'doorbell'], '超广角高清可视门铃面板，上嵌广角镜头、下置门铃背光圆键。',
     (ctx) => buildSensorOrNode(ctx, 'doorbell'), { defaultElevationMm: 1450 }),
+  mep('smart_door_lock', '智能门锁', 'Biometric Smart Door Lock', [[76, 42, 360], [52, 24, 240], [120, 90, 460]],
+    ['智能门锁', '指纹锁', '人脸识别锁', '门锁机身', 'smart-lock'],
+    '极简全自动推拉式生物识别智能门锁机身，贴合入户门/室内门锁舌侧安装，含香槟金边框、曜石玻璃面板与生物识别光环。',
+    buildCompactSmartDoorLock, { pivotY: 'center', pivotZ: 'back', defaultElevationMm: 1050 }),
   mep('smart_lock_hardware', '智能门锁入户门', 'Smart Entry Door & Biometric Lock', [[980, 90, 2150], [780, 60, 1950], [1200, 180, 2450]],
     ['智能门锁', '智能门锁入户门', '入户门', '指纹锁', '人脸识别锁', 'smart-lock'],
     '全自动推拉式旗舰智能门锁与深胡桃/曜石装甲入户门、极窄建筑门套一体化落地组合资产。',
