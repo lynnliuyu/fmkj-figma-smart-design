@@ -14,6 +14,7 @@ import type { OverviewFloorSheet } from './overview-summary'
 const MIN_ZOOM = 0.5
 const MAX_ZOOM = 4
 const ZOOM_STEP = 0.25
+const DEFAULT_BASE_WIDTH = 1152
 
 function clampZoom(v: number): number {
   return Math.round(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v)) * 100) / 100
@@ -21,8 +22,9 @@ function clampZoom(v: number): number {
 
 /**
  * 项目总览 2D 平面图高清沉浸放大弹窗（Lightbox）：
- * - 支持滚轮 / 按钮缩放（50%–400%）、指针拖拽平移、一键复位、`Esc` 关闭与多楼层切换；
- * - 顶栏支持一键切换「点位图标 / 商品实图」与「显示 / 隐藏外引线」。
+ * - 采用真实布局宽度缩放（无 GPU `scale(zoom)` / `will-change-transform` 位图拉伸），确保 200%–400% 下矢量图标、外引线与 2K 底图均锐利清晰；
+ * - 支持滚轮以指针为中心缩放（50%–400%）、拖拽平移、一键复位、`Esc` 关闭与多楼层切换；
+ * - 顶栏支持一键切换「标准图 / 原图」「点位图标 / 商品实图」与「显示 / 隐藏外引线」。
  */
 export function Overview2dLightbox({
   open,
@@ -48,11 +50,14 @@ export function Overview2dLightbox({
   const [dragging, setDragging] = useState(false)
   const [markerMode, setMarkerMode] = useState<'symbol' | 'product'>('symbol')
   const [showCallouts, setShowCallouts] = useState(true)
+  const [baseWidth, setBaseWidth] = useState(DEFAULT_BASE_WIDTH)
   const [internalBackdropMode, setInternalBackdropMode] = useState<'standardized' | 'original'>(
     'standardized',
   )
 
   const viewportRef = useRef<HTMLDivElement>(null)
+  const zoomRef = useRef(1)
+  zoomRef.current = zoom
   const dragOriginRef = useRef<{
     pointerId: number
     x: number
@@ -72,14 +77,57 @@ export function Overview2dLightbox({
   const setBackdropMode = onBackdropModeChange ?? setInternalBackdropMode
 
   const resetView = useCallback(() => {
+    zoomRef.current = 1
     setZoom(1)
     setPan({ x: 0, y: 0 })
+  }, [])
+
+  const applyZoom = useCallback((nextZoomRaw: number, anchorOffset?: { x: number; y: number }) => {
+    const nextZoom = clampZoom(nextZoomRaw)
+    const prevZoom = zoomRef.current
+    if (nextZoom === prevZoom) return
+    const ratio = nextZoom / prevZoom
+    const ax = anchorOffset?.x ?? 0
+    const ay = anchorOffset?.y ?? 0
+    zoomRef.current = nextZoom
+    setZoom(nextZoom)
+    setPan((p) => ({
+      x: ax - (ax - p.x) * ratio,
+      y: ay - (ay - p.y) * ratio,
+    }))
   }, [])
 
   // 打开或切换楼层时重置视角
   useEffect(() => {
     if (open) resetView()
   }, [open, activeFloor?.id, resetView])
+
+  // 测量可用视口尺寸，计算 100% 基准真实布局宽度（确保竖图与无侧栏图纸一屏完整落位）
+  useEffect(() => {
+    if (!open) return
+    const el = viewportRef.current
+    if (!el) return
+    const aspect = activeFloor && activeFloor.width > 0 ? activeFloor.height / activeFloor.width : 1
+    const sideOverhead = showCallouts && hasCallouts && el.clientWidth >= 1024 ? 420 : 0
+
+    const updateBase = () => {
+      const cs = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null
+      const padX = cs ? parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) : 64
+      const padY = cs ? parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) : 64
+      const availW = Math.max(320, el.clientWidth - (Number.isFinite(padX) ? padX : 64))
+      const availH = Math.max(260, el.clientHeight - (Number.isFinite(padY) ? padY : 64))
+      const maxPlanWByHeight = availH / Math.max(0.35, aspect)
+      const fitW = Math.min(availW, DEFAULT_BASE_WIDTH, maxPlanWByHeight + sideOverhead)
+      const nextBase = Math.max(320, Math.round(fitW))
+      setBaseWidth((prev) => (Math.abs(prev - nextBase) <= 2 ? prev : nextBase))
+    }
+
+    updateBase()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(updateBase)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [open, activeFloor, hasCallouts, showCallouts])
 
   // 锁定页面背景滚动 & 绑定 Esc / 缩放快捷键
   useEffect(() => {
@@ -92,10 +140,10 @@ export function Overview2dLightbox({
         onClose()
       } else if (e.key === '+' || e.key === '=') {
         e.preventDefault()
-        setZoom((z) => clampZoom(z + ZOOM_STEP))
+        applyZoom(zoomRef.current + ZOOM_STEP)
       } else if (e.key === '-') {
         e.preventDefault()
-        setZoom((z) => clampZoom(z - ZOOM_STEP))
+        applyZoom(zoomRef.current - ZOOM_STEP)
       } else if (e.key === '0') {
         e.preventDefault()
         resetView()
@@ -106,21 +154,26 @@ export function Overview2dLightbox({
       document.body.style.overflow = prevOverflow
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [open, onClose, resetView])
+  }, [open, onClose, resetView, applyZoom])
 
-  // 非被动滚轮缩放（50%–400%），阻断页面外层滚动穿透
+  // 非被动滚轮以指针为中心缩放（50%–400%），阻断页面外层滚动穿透
   useEffect(() => {
     if (!open) return
     const el = viewportRef.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
+      const rect = el.getBoundingClientRect()
+      const anchorOffset = {
+        x: e.clientX - (rect.left + rect.width / 2),
+        y: e.clientY - (rect.top + rect.height / 2),
+      }
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
-      setZoom((z) => clampZoom(z * factor))
+      applyZoom(zoomRef.current * factor, anchorOffset)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [open])
+  }, [open, applyZoom])
 
   if (!open || !activeFloor || !activeFloor.url) return null
 
@@ -155,6 +208,8 @@ export function Overview2dLightbox({
       e.currentTarget.releasePointerCapture?.(e.pointerId)
     }
   }
+
+  const zoomedWidthPx = Math.max(240, Math.round(baseWidth * zoom))
 
   return (
     <div
@@ -270,7 +325,7 @@ export function Overview2dLightbox({
               label="缩小"
               icon={<ZoomOut />}
               isDisabled={zoom <= MIN_ZOOM}
-              onClick={() => setZoom((z) => clampZoom(z - ZOOM_STEP))}
+              onClick={() => applyZoom(zoomRef.current - ZOOM_STEP)}
               data-slot="lightbox-zoom-out"
             />
             <span
@@ -284,7 +339,7 @@ export function Overview2dLightbox({
               label="放大"
               icon={<ZoomIn />}
               isDisabled={zoom >= MAX_ZOOM}
-              onClick={() => setZoom((z) => clampZoom(z + ZOOM_STEP))}
+              onClick={() => applyZoom(zoomRef.current + ZOOM_STEP)}
               data-slot="lightbox-zoom-in"
             />
             <IconButton
@@ -306,7 +361,7 @@ export function Overview2dLightbox({
         </div>
       </div>
 
-      {/* 交互缩放平移视口 */}
+      {/* 交互缩放平移视口（真实布局宽度缩放，零位图拉伸糊图） */}
       <div
         ref={viewportRef}
         data-slot="lightbox-viewport"
@@ -321,11 +376,11 @@ export function Overview2dLightbox({
       >
         <div
           data-slot="lightbox-transform-layer"
-          className="w-full max-w-6xl will-change-transform"
+          data-zoom-mode="layout-width"
+          className="shrink-0"
           style={{
-            transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
-            transformOrigin: 'center center',
-            transition: dragging ? 'none' : 'transform 140ms ease-out',
+            width: `${zoomedWidthPx}px`,
+            transform: `translate3d(${Math.round(pan.x)}px, ${Math.round(pan.y)}px, 0)`,
           }}
         >
           <Overview2dStage

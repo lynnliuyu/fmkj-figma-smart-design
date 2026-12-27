@@ -304,8 +304,15 @@ export function Overview2dStage({
         }
         className={cn(
           'group/plan relative mx-auto w-full overflow-hidden rounded-xl bg-white shadow-xs ring-1 ring-border/75 transition-shadow',
-          !hasCallouts && (isTallPortraitSheet ? 'max-w-md' : 'max-w-4xl'),
-          hasCallouts && (isTallPortraitSheet ? 'max-w-[540px]' : 'max-w-[780px]'),
+          inLightbox
+            ? 'max-w-none'
+            : !hasCallouts
+              ? isTallPortraitSheet
+                ? 'max-w-md'
+                : 'max-w-4xl'
+              : isTallPortraitSheet
+                ? 'max-w-[540px]'
+                : 'max-w-[780px]',
           allowZoomTrigger && 'hover:ring-border-strong hover:shadow-sm',
         )}
       >
@@ -327,7 +334,7 @@ export function Overview2dStage({
               mode={markerMode}
               showAreas={false}
               showCodes={false}
-              dim={0.78}
+              dim={0.92}
               highlightedPointIds={highlightedPointIds}
               className="w-full"
             />
@@ -350,7 +357,7 @@ export function Overview2dStage({
             mode={markerMode}
             showAreas={false}
             showCodes={false}
-            dim={0.82}
+            dim={0.96}
             highlightedPointIds={highlightedPointIds}
             className="w-full"
           />

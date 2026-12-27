@@ -170,6 +170,8 @@ export type OverviewFloorSheet = {
   originalUrl?: string | null
   /** 是否存在合法的标准复刻底图 */
   hasStandardizedBackdrop?: boolean
+  /** 标准复刻底图是否已完成实墙 1:1 像素配准（旧存量未配准图返回 null，可供免费一键重对齐） */
+  wallAligned?: boolean | null
   width: number
   height: number
   mmPerUnit: number | null
@@ -688,6 +690,7 @@ export function buildProjectVisualOverview(input: {
       standardizedUrl: safeStandardizedUrl,
       originalUrl: switchableOriginalUrl,
       hasStandardizedBackdrop,
+      wallAligned: hasStandardizedBackdrop ? (backdrop.wallAligned ?? null) : null,
       width: sheet.width > 0 ? sheet.width : SHEET.width,
       height: sheet.height > 0 ? sheet.height : SHEET.height,
       mmPerUnit: sheet.mmPerUnit ?? null,

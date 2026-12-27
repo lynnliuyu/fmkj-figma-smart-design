@@ -39,6 +39,8 @@ export type SheetBackdropMeta = {
   standardizedImageUrl: string | null
   standardizedMediaId: string | null
   activeBackdrop: SheetBackdropMode
+  wallAligned?: boolean | null
+  wallAlignVersion?: number | null
 }
 
 export function isSheetBackdropStandardized(
@@ -80,6 +82,11 @@ export function readSheetBackdropMeta(
     standardizedImageUrl,
     standardizedMediaId,
     activeBackdrop,
+    wallAligned: typeof cd.wallAligned === 'boolean' ? cd.wallAligned : null,
+    wallAlignVersion:
+      typeof cd.wallAlignVersion === 'number' && Number.isFinite(cd.wallAlignVersion)
+        ? cd.wallAlignVersion
+        : null,
   }
 }
 
@@ -183,6 +190,8 @@ export function applyStandardizedSheetToStoredScene(opts: {
   standardizedMediaId: string
   originalImageUrl: string
   originalMediaId: string | null
+  wallAligned?: boolean
+  wallAlignVersion?: number
 }): { pointMap: StoredScene; fileId: string } | null {
   const raw = opts.stored as Partial<StoredScene> | null | undefined
   if (!raw || !Array.isArray(raw.elements)) return null
@@ -217,7 +226,11 @@ export function applyStandardizedSheetToStoredScene(opts: {
         ? { originalMediaId: strOrNull(cd.originalMediaId) ?? opts.originalMediaId }
         : {}),
       standardizedImageUrl: opts.standardizedUrl,
-      standardizedMediaId: opts.standardizedMediaId,
+      ...(opts.standardizedMediaId ? { standardizedMediaId: opts.standardizedMediaId } : {}),
+      ...(typeof opts.wallAligned === 'boolean' ? { wallAligned: opts.wallAligned } : {}),
+      ...(typeof opts.wallAlignVersion === 'number'
+        ? { wallAlignVersion: opts.wallAlignVersion }
+        : {}),
       activeBackdrop: 'standardized',
     }
     return { ...el, fileId, customData: nextCd }

@@ -664,7 +664,7 @@ export function ProjectOverview({
                   nativeWidth={1480}
                   title={`${data.displayName} · 方案书预览`}
                   dataSlot="overview-proposal-iframe-host"
-                  className="h-[340px] sm:h-[360px] lg:h-[372px]"
+                  className="h-auto min-h-[372px] flex-1 sm:h-auto lg:h-auto"
                   loadingText="正在加载本项目真实方案书…"
                 />
               </div>
