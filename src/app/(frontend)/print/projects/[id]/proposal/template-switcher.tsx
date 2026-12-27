@@ -40,6 +40,7 @@ export function ProposalTemplateSwitcher({
         <Button
           variant="secondary"
           size="sm"
+          data-slot="proposal-template-trigger"
           className="h-8 shrink-0 gap-1.5 px-2.5 text-xs sm:gap-2 sm:px-3"
           label={`方案模板：${current?.label ?? '未选择'}，点击更换`}
           isLoading={pending}

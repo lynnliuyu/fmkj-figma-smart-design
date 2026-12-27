@@ -396,6 +396,7 @@ function WorkspaceShellInner({
                           <GuardedLink
                             key={section.key}
                             href={sectionHref(projectChrome.projectId, section.key)}
+                            prefetch={false}
                             aria-current={isActive ? 'page' : undefined}
                             className={cn(
                               'rounded-[8px] px-2.5 py-1 text-[13px] font-medium whitespace-nowrap transition-[color,background-color,box-shadow] duration-150',

@@ -480,96 +480,101 @@ export function ProposalWorkspace({
         {editable ? <InstallOrderEntry projectId={projectId} variant="banner" /> : null}
       </div>
 
-      {/* 「分享给家人 / 电工」轻弹窗：免登录开关 + 一键复制链接 + 有效期与密码锁 */}
-      <Dialog
-        isOpen={shareOpen}
-        onOpenChange={(open) => setShareOpen(open)}
-        aria-label="分享给家人 / 电工"
-        width="min(92vw, 520px)"
-        padding={0}
-      >
-        <div
-          data-slot="proposal-share-dialog"
-          className="flex flex-col bg-card text-card-foreground"
+      {/* 「分享给家人 / 电工」轻弹窗：免登录开关 + 一键复制链接 + 有效期与密码锁（按需挂载，避免隐藏态 focus/layer 开销） */}
+      {shareOpen ? (
+        <Dialog
+          isOpen={shareOpen}
+          onOpenChange={(open) => setShareOpen(open)}
+          data-no-drag="true"
+          aria-label="分享给家人 / 电工"
+          width="min(92vw, 520px)"
+          padding={0}
         >
-          <div className="flex items-center justify-between gap-3 border-b border-border/70 px-5 py-4">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-foreground">分享给家人 / 电工</h2>
-              <Badge
-                variant={shareEnabled ? 'success' : 'neutral'}
-                label={shareEnabled ? '已开启' : '已关闭'}
+          <div
+            data-slot="proposal-share-dialog"
+            className="flex flex-col bg-card text-card-foreground"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-border/70 px-5 py-4">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-foreground">分享给家人 / 电工</h2>
+                <Badge
+                  variant={shareEnabled ? 'success' : 'neutral'}
+                  label={shareEnabled ? '已开启' : '已关闭'}
+                />
+              </div>
+              <IconButton
+                size="sm"
+                label="关闭分享设置"
+                icon={<X />}
+                onClick={() => setShareOpen(false)}
               />
             </div>
-            <IconButton
-              size="sm"
-              label="关闭分享设置"
-              icon={<X />}
-              onClick={() => setShareOpen(false)}
-            />
-          </div>
 
-          <div className="space-y-4 p-5">
-            <div className="flex items-center justify-between gap-3 rounded-xl bg-subtle/55 px-4 py-3 ring-1 ring-border/70">
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground">免登录只读分享链接</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  发给家人商量方案，或直接发给电工 / 工长查看 2D 点位、预算与水电交底
-                </p>
-              </div>
-              {editable ? (
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={shareEnabled}
-                  aria-label="开启或关闭免登录分享"
-                  data-slot="proposal-share-toggle"
-                  disabled={togglingShare}
-                  onClick={handleToggleShareEnabled}
-                  className={cn(
-                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
-                    shareEnabled ? 'bg-primary' : 'bg-muted-foreground/30',
-                  )}
-                >
-                  <span
+            <div className="space-y-4 p-5">
+              <div className="flex items-center justify-between gap-3 rounded-xl bg-subtle/55 px-4 py-3 ring-1 ring-border/70">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-foreground">免登录只读分享链接</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    发给家人商量方案，或直接发给电工 / 工长查看 2D 点位、预算与水电交底
+                  </p>
+                </div>
+                {editable ? (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={shareEnabled}
+                    aria-label="开启或关闭免登录分享"
+                    data-slot="proposal-share-toggle"
+                    disabled={togglingShare}
+                    onClick={handleToggleShareEnabled}
                     className={cn(
-                      'inline-block size-4.5 rounded-full bg-white shadow-xs transition-transform',
-                      shareEnabled ? 'translate-x-5.5' : 'translate-x-1',
+                      'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+                      shareEnabled ? 'bg-primary' : 'bg-muted-foreground/30',
                     )}
+                  >
+                    <span
+                      className={cn(
+                        'inline-block size-4.5 rounded-full bg-white shadow-xs transition-transform',
+                        shareEnabled ? 'translate-x-5.5' : 'translate-x-1',
+                      )}
+                    />
+                  </button>
+                ) : null}
+              </div>
+
+              {shareEnabled ? (
+                <div className="flex items-center gap-2 rounded-xl bg-muted/45 px-3.5 py-2.5 ring-1 ring-border/70">
+                  <Link2 className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
+                    {sharePathPreview}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => void handleCopyShareLink()}
+                    icon={
+                      copiedLink ? <Check className="size-3.5" /> : <Copy className="size-3.5" />
+                    }
+                    label={copiedLink ? '已复制' : '复制链接'}
+                    data-slot="proposal-share-copy-btn"
                   />
-                </button>
+                </div>
+              ) : null}
+
+              {editable && shareEnabled ? (
+                <div className="border-t border-border/60 pt-1">
+                  <ShareSettings
+                    projectId={projectId}
+                    config={{ ...shareConfig, enabled: shareEnabled }}
+                    embedded
+                    defaultExpanded
+                  />
+                </div>
               ) : null}
             </div>
-
-            {shareEnabled ? (
-              <div className="flex items-center gap-2 rounded-xl bg-muted/45 px-3.5 py-2.5 ring-1 ring-border/70">
-                <Link2 className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
-                  {sharePathPreview}
-                </span>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => void handleCopyShareLink()}
-                  icon={copiedLink ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                  label={copiedLink ? '已复制' : '复制链接'}
-                  data-slot="proposal-share-copy-btn"
-                />
-              </div>
-            ) : null}
-
-            {editable && shareEnabled ? (
-              <div className="border-t border-border/60 pt-1">
-                <ShareSettings
-                  projectId={projectId}
-                  config={{ ...shareConfig, enabled: shareEnabled }}
-                  embedded
-                  defaultExpanded
-                />
-              </div>
-            ) : null}
           </div>
-        </div>
-      </Dialog>
+        </Dialog>
+      ) : null}
     </section>
   )
 }

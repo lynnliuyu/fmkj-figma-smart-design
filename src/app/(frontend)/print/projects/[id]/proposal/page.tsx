@@ -29,6 +29,7 @@ import { A4LandscapeStyle } from '../../../_components/project-print-shell'
 import { ProposalDisplayProfileSwitcher } from './display-profile-switcher'
 import { ProposalTemplateSwitcher } from './template-switcher'
 
+export const dynamic = 'force-dynamic'
 export const metadata = { title: '智能家居方案', robots: { index: false, follow: false } }
 
 /**

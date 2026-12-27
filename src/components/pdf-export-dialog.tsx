@@ -107,6 +107,7 @@ export function PdfExportResultDialog({
     <Dialog
       isOpen={result !== null}
       onOpenChange={(open) => !open && onClose()}
+      data-no-drag="true"
       width={512}
       maxHeight="88vh"
     >

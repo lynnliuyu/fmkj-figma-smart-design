@@ -338,137 +338,139 @@ export function PrintToolbar({
   ]
 
   return (
-    <div
-      data-slot="print-toolbar"
-      className="desktop-drag-region desktop-print-toolbar sticky top-0 z-20 border-b bg-background/95 backdrop-blur-xs print:hidden"
-    >
+    <>
       <div
-        className={cn(
-          'mx-auto flex h-11 items-center justify-between gap-1.5 overflow-x-auto px-2.5 [scrollbar-width:none] sm:gap-2 sm:px-4',
-          wide ? 'max-w-[1440px]' : 'max-w-[297mm]',
-        )}
+        data-slot="print-toolbar"
+        className="desktop-drag-region desktop-print-toolbar sticky top-0 z-20 border-b bg-background/95 backdrop-blur-xs print:hidden"
       >
-        {isMpView ? null : (
-          <ContextualBackLink
-            from={searchParams.get('from')}
-            fallbackHref={back.href}
-            fallbackLabel={back.label}
-          />
-        )}
-
         <div
           className={cn(
-            'flex min-w-0 items-center gap-1.5 sm:gap-2',
-            isMpView && 'w-full justify-between',
+            'mx-auto flex h-11 items-center justify-between gap-1.5 overflow-x-auto px-2.5 [scrollbar-width:none] sm:gap-2 sm:px-4',
+            wide ? 'max-w-[1440px]' : 'max-w-[297mm]',
           )}
         >
-          {note && !locked ? (
-            <span className="hidden rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground sm:inline-block">
-              {note}
-            </span>
-          ) : null}
-          {locked ? (
-            <span className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-              <Lock className="size-3.5" />
-              <span className="hidden sm:inline">{locked.message}</span>
-              <Link
-                href={locked.href}
-                className="font-medium text-primary underline-offset-4 hover:underline"
-              >
-                升级
-              </Link>
-            </span>
-          ) : null}
-
-          {picker}
-
-          {extra}
-
-          {groups.length > 0 ? (
-            <Popover
-              alignment="end"
-              width={320}
-              content={
-                <div className="space-y-3.5">
-                  {groups.map((g) => (
-                    <div key={g.label} className="space-y-1.5">
-                      <p className="text-xs font-medium text-muted-foreground">{g.label}</p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {g.options.map((o) => {
-                          const active = o.value === g.value
-                          return (
-                            <Button
-                              key={o.value}
-                              size="sm"
-                              variant={active ? 'primary' : 'secondary'}
-                              className="h-7 rounded-md px-2.5 text-xs"
-                              href={o.href}
-                              as={Link}
-                              label={o.label}
-                            />
-                          )
-                        })}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              }
-            >
-              <Button
-                variant="secondary"
-                size="sm"
-                className="h-8 gap-1.5 text-xs"
-                icon={<SlidersHorizontal />}
-                label={summaryParts.length > 0 ? '版式与选项（已调整）' : '版式与选项'}
-              />
-            </Popover>
-          ) : null}
-
-          {!isMpView ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="primary"
-              className="h-8 shrink-0"
-              isDisabled={busy !== null || Boolean(locked)}
-              onClick={() => window.print()}
-              icon={<Printer />}
-              label="直接打印"
-            />
-          ) : null}
-
-          {isMpView ? (
-            <Button
-              size="sm"
-              className="ml-auto h-8 shrink-0 gap-1.5 px-2.5 text-xs"
-              isDisabled={busy !== null || Boolean(locked)}
-              isLoading={busy !== null}
-              onClick={() => void exportPdf()}
-              icon={<FileDown />}
-              label={busy ? '生成中…' : '导出 PDF'}
-            />
-          ) : (
-            <DropdownMenu
-              alignment="end"
-              menuWidth="9rem"
-              placement="below"
-              items={exportItems}
-              renderTrigger={(triggerProps) => (
-                <Button
-                  {...triggerProps}
-                  size="sm"
-                  className="h-8"
-                  isDisabled={busy !== null || Boolean(locked)}
-                  isLoading={busy !== null}
-                  icon={<FileDown />}
-                  endContent={<ChevronDown />}
-                  label={
-                    busy === 'pdf' ? '生成 PDF 中…' : busy === 'img' ? '生成图片中…' : '导出 PDF'
-                  }
-                />
-              )}
+          {isMpView ? null : (
+            <ContextualBackLink
+              from={searchParams.get('from')}
+              fallbackHref={back.href}
+              fallbackLabel={back.label}
             />
           )}
+
+          <div
+            className={cn(
+              'flex min-w-0 items-center gap-1.5 sm:gap-2',
+              isMpView && 'w-full justify-between',
+            )}
+          >
+            {note && !locked ? (
+              <span className="hidden rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground sm:inline-block">
+                {note}
+              </span>
+            ) : null}
+            {locked ? (
+              <span className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+                <Lock className="size-3.5" />
+                <span className="hidden sm:inline">{locked.message}</span>
+                <Link
+                  href={locked.href}
+                  className="font-medium text-primary underline-offset-4 hover:underline"
+                >
+                  升级
+                </Link>
+              </span>
+            ) : null}
+
+            {picker}
+
+            {extra}
+
+            {groups.length > 0 ? (
+              <Popover
+                alignment="end"
+                width={320}
+                content={
+                  <div className="space-y-3.5">
+                    {groups.map((g) => (
+                      <div key={g.label} className="space-y-1.5">
+                        <p className="text-xs font-medium text-muted-foreground">{g.label}</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {g.options.map((o) => {
+                            const active = o.value === g.value
+                            return (
+                              <Button
+                                key={o.value}
+                                size="sm"
+                                variant={active ? 'primary' : 'secondary'}
+                                className="h-7 rounded-md px-2.5 text-xs"
+                                href={o.href}
+                                as={Link}
+                                label={o.label}
+                              />
+                            )
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                }
+              >
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  icon={<SlidersHorizontal />}
+                  label={summaryParts.length > 0 ? '版式与选项（已调整）' : '版式与选项'}
+                />
+              </Popover>
+            ) : null}
+
+            {!isMpView ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                className="h-8 shrink-0"
+                isDisabled={busy !== null || Boolean(locked)}
+                onClick={() => window.setTimeout(() => window.print(), 0)}
+                icon={<Printer />}
+                label="直接打印"
+              />
+            ) : null}
+
+            {isMpView ? (
+              <Button
+                size="sm"
+                className="ml-auto h-8 shrink-0 gap-1.5 px-2.5 text-xs"
+                isDisabled={busy !== null || Boolean(locked)}
+                isLoading={busy !== null}
+                onClick={() => void exportPdf()}
+                icon={<FileDown />}
+                label={busy ? '生成中…' : '导出 PDF'}
+              />
+            ) : (
+              <DropdownMenu
+                alignment="end"
+                menuWidth="9rem"
+                placement="below"
+                items={exportItems}
+                renderTrigger={(triggerProps) => (
+                  <Button
+                    {...triggerProps}
+                    size="sm"
+                    className="h-8"
+                    isDisabled={busy !== null || Boolean(locked)}
+                    isLoading={busy !== null}
+                    icon={<FileDown />}
+                    endContent={<ChevronDown />}
+                    label={
+                      busy === 'pdf' ? '生成 PDF 中…' : busy === 'img' ? '生成图片中…' : '导出 PDF'
+                    }
+                  />
+                )}
+              />
+            )}
+          </div>
         </div>
       </div>
 
@@ -480,6 +482,6 @@ export function PrintToolbar({
         onCopyLink={() => void copyDownloadUrl()}
         isMpView={isMpView}
       />
-    </div>
+    </>
   )
 }
