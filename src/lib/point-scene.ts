@@ -525,9 +525,11 @@ export function buildPointElements(opts: {
 const HASH_LIKE_SHEET_RE =
   /^(?:[a-f0-9]{16,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?:std-sheet|std-aligned|orig|upload|dxf|express)-[a-z0-9-]+)$/i
 
+const SHEET_IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|dxf|pdf)$/i
+
 /** 判断图纸标题是否为微信/CDN/上传生成的原始哈希或内部临时文件名。 */
 export function isHashLikeSheetName(raw: string | null | undefined): boolean {
-  const s = (raw ?? '').trim().replace(/\.[^.]+$/, '')
+  const s = (raw ?? '').trim().replace(SHEET_IMAGE_EXT_RE, '')
   if (!s) return true
   return HASH_LIKE_SHEET_RE.test(s)
 }
@@ -538,7 +540,7 @@ export function formatReadableSheetName(
   index = 0,
   fallbackProjectName?: string | null,
 ): string {
-  const cleaned = (raw ?? '').trim().replace(/\.[^.]+$/, '')
+  const cleaned = (raw ?? '').trim().replace(SHEET_IMAGE_EXT_RE, '')
   if (cleaned && !isHashLikeSheetName(cleaned)) return cleaned.slice(0, 40)
   const proj = (fallbackProjectName ?? '').trim()
   if (proj) {

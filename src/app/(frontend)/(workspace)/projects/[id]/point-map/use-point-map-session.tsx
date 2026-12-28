@@ -846,6 +846,21 @@ export function usePointMapSession({
   const runRealignWall = useCallback(async () => {
     if (readOnly || !activeSheet || !activeBackdrop?.standardizedImageUrl || realigningWall) return
     const targetSheetId = activeSheet.sheetId
+    let saveErrorMsg: string | null = null
+    const saved = await saveBeforeAiAction(
+      '对齐墙体前自动保存当前图纸失败，请先保存后重试（未保存编辑已保留）',
+      (msg) => {
+        saveErrorMsg = msg
+      },
+      () => {},
+    )
+    if (!saved) {
+      showToast({
+        body: saveErrorMsg ?? '对齐墙体前自动保存失败，请先保存后重试',
+        type: 'error',
+      })
+      return
+    }
     setRealigningWall(true)
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/point-map/realign`, {
@@ -906,6 +921,7 @@ export function usePointMapSession({
     activeSheet,
     activeBackdrop,
     realigningWall,
+    saveBeforeAiAction,
     projectId,
     board,
     boardState,

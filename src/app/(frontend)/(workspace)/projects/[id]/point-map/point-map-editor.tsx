@@ -259,16 +259,17 @@ function PointMapEditorInner({
   useEffect(() => {
     if (typeof Image === 'undefined') return
     let cancelled = false
+    const timers: number[] = []
     for (const sheet of sheetObjs) {
       if (!sheet.fileId || sheet.fileId === BLANK_SHEET_FILE_ID) continue
       const url = files[sheet.fileId]?.dataURL
       if (!url || url === BLANK_SHEET_URL) continue
       const key = `${sheet.sheetId}:${url}`
       if (healedSheetKeysRef.current.has(key)) continue
-      healedSheetKeysRef.current.add(key)
       const img = new Image()
       img.onload = () => {
         if (cancelled || !(img.naturalWidth > 0) || !(img.naturalHeight > 0)) return
+        healedSheetKeysRef.current.add(key)
         const nextDoc = rescaleSheetToAspect(
           board.current.current.doc,
           sheet.sheetId,
@@ -277,15 +278,16 @@ function PointMapEditorInner({
         )
         if (!nextDoc) return
         board.reset(nextDoc)
-        setTimeout(() => fitSheet(sheet.sheetId), 60)
+        timers.push(window.setTimeout(() => fitSheet(sheet.sheetId), 60))
         if (!readOnly) {
-          setTimeout(() => void saveRef.current(true), 240)
+          timers.push(window.setTimeout(() => void saveRef.current(true), 240))
         }
       }
       img.src = url
     }
     return () => {
       cancelled = true
+      for (const id of timers) window.clearTimeout(id)
     }
   }, [sheetObjs, files, board, fitSheet, readOnly, saveRef])
   const canvasReadOnly = readOnly || isOriginalReferenceView
