@@ -76,6 +76,10 @@ export type AiAttachment = {
   kind: 'image' | 'json' | 'text'
   size: number
   status: 'uploading' | 'ready' | 'error'
+  /** 仅本地暂存待发送（拖图/选图阶段绝不提前上传或触发 AI 识图） */
+  staged?: boolean
+  /** 待发送的原始文件引用（发送时才正式上传至 /ai/upload） */
+  file?: File
   url?: string
   mediaId?: string
   detectedPoints?: { type: string; x: number; y: number }[]
@@ -114,16 +118,12 @@ const FOLLOW_UP_RULES: ReadonlyArray<{
   {
     match: (calls) => calls.some((c) => /\/point-map/.test(c.href ?? '')),
     items: [
-      ['仅导入开关', '请对当前项目的户型图重新生成点位，仅导入开关面板，替换该图纸上的旧点位'],
-      [
-        '导入全部（含灯具）',
-        '请对当前项目的户型图重新生成点位，导入全部开关与灯具点位，替换该图纸上的旧点位',
-      ],
       [
         '视觉智能布点',
         '请用视觉智能布点，按设计规范为当前户型规划 AP、窗帘、传感器、网关、中控屏等智能设备点位',
       ],
       ['智能选型并出报价', '请按标准档为当前项目一键智能选型，并直接生成报价单'],
+      ['生成 3D 空间', '请基于当前项目的户型与点位生成可交互 3D 空间视图'],
     ],
   },
   {
@@ -197,7 +197,7 @@ export function followUpSuggestions(message: AiChatMessage): Suggestion[] {
   }
   if (/户型|开关|房间|点位|图例/.test(detail)) {
     return toSuggestions([
-      ['添加到项目点位图', '请把这张户型图添加到当前项目的点位图，并导入识别出的开关面板'],
+      ['添加到项目点位图', '请基于这张户型图创建或更新项目点位图，并规划全屋智能点位'],
       ['视觉智能布点', '请用视觉智能布点，按设计规范为这张户型规划 AP、窗帘、传感器等智能设备点位'],
     ])
   }
@@ -585,37 +585,76 @@ export function AiPromptComposer({
               ) : null}
             </span>
           ) : null}
-          {attachments.map((att) => (
-            <span
-              key={att.id}
-              className={cn(
-                'inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-[var(--openui-sunk)] px-2.5 py-1 text-xs text-foreground',
-                att.status === 'error' &&
-                  'border-destructive/40 bg-destructive/10 text-destructive',
-              )}
-            >
-              <AttachmentGlyph
-                kind={att.kind}
-                name={att.name}
-                url={att.url}
-                status={att.status}
-                imgClass="size-4 shrink-0 rounded-full object-cover"
-                iconClass="size-3.5 shrink-0"
-              />
-              <span className="max-w-36 truncate font-medium">{att.name}</span>
-              {att.summary ? (
-                <span className="shrink-0 text-xs text-muted-foreground">({att.summary})</span>
-              ) : null}
-              <button
-                type="button"
-                aria-label={`移除 ${att.name}`}
-                onClick={() => onRemoveAttachment?.(att.id)}
-                className="text-muted-foreground hover:text-foreground"
+          {attachments.map((att) =>
+            att.kind === 'image' ? (
+              <span
+                key={att.id}
+                data-slot="ai-staged-attachment"
+                data-staged={att.staged ? 'true' : 'false'}
+                className={cn(
+                  'inline-flex max-w-full items-center gap-2 rounded-xl border border-border bg-[var(--openui-sunk)] py-1 pr-2.5 pl-1 text-xs text-foreground',
+                  att.status === 'error' &&
+                    'border-destructive/40 bg-destructive/10 text-destructive',
+                )}
               >
-                <X className="size-3" />
-              </button>
-            </span>
-          ))}
+                <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-background ring-1 ring-border/70">
+                  <AttachmentGlyph
+                    kind={att.kind}
+                    name={att.name}
+                    url={att.url}
+                    status={att.status}
+                    imgClass="size-full object-cover"
+                    iconClass="size-4"
+                  />
+                </span>
+                <span className="flex min-w-0 flex-col leading-tight">
+                  <span className="max-w-40 truncate font-medium">{att.name}</span>
+                  {att.summary ? (
+                    <span className="mt-0.5 text-[11px] text-muted-foreground">{att.summary}</span>
+                  ) : null}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`移除 ${att.name}`}
+                  onClick={() => onRemoveAttachment?.(att.id)}
+                  className="ml-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <X className="size-3" />
+                </button>
+              </span>
+            ) : (
+              <span
+                key={att.id}
+                data-slot="ai-staged-attachment"
+                className={cn(
+                  'inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-[var(--openui-sunk)] px-2.5 py-1 text-xs text-foreground',
+                  att.status === 'error' &&
+                    'border-destructive/40 bg-destructive/10 text-destructive',
+                )}
+              >
+                <AttachmentGlyph
+                  kind={att.kind}
+                  name={att.name}
+                  url={att.url}
+                  status={att.status}
+                  imgClass="size-4 shrink-0 rounded-full object-cover"
+                  iconClass="size-3.5 shrink-0"
+                />
+                <span className="max-w-36 truncate font-medium">{att.name}</span>
+                {att.summary ? (
+                  <span className="shrink-0 text-xs text-muted-foreground">({att.summary})</span>
+                ) : null}
+                <button
+                  type="button"
+                  aria-label={`移除 ${att.name}`}
+                  onClick={() => onRemoveAttachment?.(att.id)}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3" />
+                </button>
+              </span>
+            ),
+          )}
         </div>
       ) : null}
 

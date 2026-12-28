@@ -785,10 +785,11 @@ export function BoardCanvas(props: BoardCanvasProps) {
         <BoardSvgDefs effectsClipId={effectsClipId} sheets={sheets} dark={dark} />
         <g transform={`scale(${z}) translate(${viewport.scrollX} ${viewport.scrollY})`}>
           {view.layers.sheet
-            ? sheets.map((s) => (
+            ? sheets.map((s, idx) => (
                 <SheetView
                   key={s.id}
                   s={s}
+                  sheetIndex={idx}
                   href={s.fileId ? (files[s.fileId]?.dataURL ?? null) : null}
                   opacity={view.sheetOpacity}
                   titleColor={dark ? '#d4d4d8' : '#3f3f46'}

@@ -464,6 +464,7 @@ export function systemPrompt(
     lines.push(
       '',
       '当前尚未关联具体项目。你可以调用 list_projects 查找已有项目，或调用 create_project 直接新建项目（新建后会自动关联）。',
+      '当用户拖入或上传户型图且未指定特殊限制时，请直接默认调用 create_project 创建新项目并调用 add_floor_sheet 规划全屋智能点位，绝不要询问用户在「创建项目 / 仅导入开关 / 仅添加底图」之间做选择。',
     )
   }
   if (sessionUploads.length > 0) {

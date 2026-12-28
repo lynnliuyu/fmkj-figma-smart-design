@@ -139,6 +139,7 @@ export function usePointMapSession({
   const [aiStyleOpen, setAiStyleOpen] = useState(false)
   const [standardizeConfirmSheetId, setStandardizeConfirmSheetId] = useState<string | null>(null)
   const [standardizing, setStandardizing] = useState(false)
+  const [realigningWall, setRealigningWall] = useState(false)
   const [standardizeError, setStandardizeError] = useState<string | null>(null)
   const [standardizeAuthExpired, setStandardizeAuthExpired] = useState(false)
   const [standardizeBannerSheet, setStandardizeBannerSheet] = useState<{
@@ -712,6 +713,8 @@ export function usePointMapSession({
         originalMediaId?: string | null
         standardizedImageUrl?: string | null
         standardizedMediaId?: string | null
+        wallAligned?: boolean
+        wallAlignVersion?: number
         revision?: string
         savedAt?: string | null
         charged?: number
@@ -732,6 +735,10 @@ export function usePointMapSession({
         originalMediaId: data.originalMediaId ?? null,
         standardizedImageUrl: data.standardizedImageUrl ?? data.url,
         standardizedMediaId: data.standardizedMediaId ?? data.mediaId ?? null,
+        wallAligned: data.wallAligned === true,
+        ...(typeof data.wallAlignVersion === 'number'
+          ? { wallAlignVersion: data.wallAlignVersion }
+          : {}),
       })
       if (next) {
         setFiles(next.files)
@@ -817,6 +824,8 @@ export function usePointMapSession({
         originalMediaId: activeBackdrop.originalMediaId,
         standardizedImageUrl: activeBackdrop.standardizedImageUrl,
         standardizedMediaId: activeBackdrop.standardizedMediaId,
+        wallAligned: activeBackdrop.wallAligned,
+        wallAlignVersion: activeBackdrop.wallAlignVersion,
       })
       if (!next) return
       setFiles(next.files)
@@ -826,11 +835,85 @@ export function usePointMapSession({
         body:
           mode === 'standardized'
             ? '已切换为规范建筑白底图（0 扣费）'
-            : '已切回原上传户型图（0 扣费，点位已按规范图临时隐藏）',
+            : activeBackdrop.wallAligned === true
+              ? '已切回原上传户型图（0 扣费，实墙已 1:1 对齐，点位精准保留）'
+              : '已切回原上传户型图（0 扣费，点位已按规范图临时隐藏）',
       })
     },
     [readOnly, activeSheet, activeBackdrop, boardState, filesRef, setFiles, commit, showToast],
   )
+
+  const runRealignWall = useCallback(async () => {
+    if (readOnly || !activeSheet || !activeBackdrop?.standardizedImageUrl || realigningWall) return
+    const targetSheetId = activeSheet.sheetId
+    setRealigningWall(true)
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/point-map/realign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sheetId: targetSheetId }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        aligned?: boolean
+        reason?: string
+        url?: string
+        mediaId?: string
+        standardizedImageUrl?: string
+        revision?: string
+        savedAt?: string | null
+        message?: string
+        error?: string
+      }
+      if (!res.ok || !data.ok) {
+        showToast({ body: data.error || '实墙对齐失败，请稍后重试', type: 'error' })
+        return
+      }
+      const nextUrl = data.standardizedImageUrl ?? data.url ?? activeBackdrop.standardizedImageUrl
+      const nextMediaId = data.mediaId ?? activeBackdrop.standardizedMediaId
+      const verifiedAligned = data.aligned === true || data.reason === 'already-aligned'
+      const next = applyBackdropUpdateToBoard({
+        doc: boardState.current.doc,
+        files: filesRef.current,
+        sheetId: targetSheetId,
+        mode: 'standardized',
+        url: nextUrl,
+        mediaId: nextMediaId,
+        originalImageUrl: activeBackdrop.originalImageUrl,
+        originalMediaId: activeBackdrop.originalMediaId,
+        standardizedImageUrl: nextUrl,
+        standardizedMediaId: nextMediaId,
+        wallAligned: verifiedAligned,
+        wallAlignVersion: 2,
+      })
+      if (next) {
+        setFiles(next.files)
+        const nextVersion = boardState.current.version + 1
+        board.reset(next.doc)
+        setSavedVersion(nextVersion)
+      }
+      if (data.revision) sceneRevision.current = data.revision
+      if (data.savedAt) draftBase.current = data.savedAt
+      router.refresh()
+      showToast({ body: data.message || '已完成实墙 1:1 像素对齐（免费）' })
+    } catch {
+      showToast({ body: '网络异常，实墙对齐未完成', type: 'error' })
+    } finally {
+      setRealigningWall(false)
+    }
+  }, [
+    readOnly,
+    activeSheet,
+    activeBackdrop,
+    realigningWall,
+    projectId,
+    board,
+    boardState,
+    filesRef,
+    setFiles,
+    router,
+    showToast,
+  ])
 
   useEffect(() => {
     function handleAction(event: Event) {
@@ -914,6 +997,7 @@ export function usePointMapSession({
     standardizeConfirmSheetId,
     setStandardizeConfirmSheetId,
     standardizing,
+    realigningWall,
     standardizeError,
     standardizeAuthExpired,
     standardizeBannerSheet,
@@ -926,6 +1010,7 @@ export function usePointMapSession({
     skipStandardizeAndOpenAutoGen,
     runAutoGeneratePoints,
     runStandardize,
+    runRealignWall,
     switchSheetBackdrop,
   }
 }

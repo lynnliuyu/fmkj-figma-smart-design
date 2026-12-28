@@ -123,6 +123,8 @@ export function applyBackdropUpdateToBoard(opts: {
   originalMediaId: string | null
   standardizedImageUrl: string | null
   standardizedMediaId: string | null
+  wallAligned?: boolean | null
+  wallAlignVersion?: number | null
 }): { doc: BoardDoc; files: Record<string, BoardFile> } | null {
   const target = sheetsOf(opts.doc).find((s) => s.sheetId === opts.sheetId)
   if (!target || !target.fileId) return null
@@ -141,6 +143,10 @@ export function applyBackdropUpdateToBoard(opts: {
   if (opts.originalMediaId) nextCustomData.originalMediaId = opts.originalMediaId
   if (opts.standardizedImageUrl) nextCustomData.standardizedImageUrl = opts.standardizedImageUrl
   if (opts.standardizedMediaId) nextCustomData.standardizedMediaId = opts.standardizedMediaId
+  if (typeof opts.wallAligned === 'boolean') nextCustomData.wallAligned = opts.wallAligned
+  if (typeof opts.wallAlignVersion === 'number' && Number.isFinite(opts.wallAlignVersion)) {
+    nextCustomData.wallAlignVersion = opts.wallAlignVersion
+  }
 
   const nextEl: SceneEl = {
     ...(prevEl ?? {

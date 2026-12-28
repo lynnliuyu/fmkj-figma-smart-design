@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import {
   AlertTriangle,
+  AlignCenter,
   Box as BoxIcon,
   Check,
   ChevronDown,
@@ -47,6 +48,7 @@ import {
   type SheetBackdropMode,
 } from '@/lib/floorplan-backdrop'
 import { inPointScope, POINT_SCOPES, type PointScope } from '@/lib/point-scopes'
+import { formatReadableSheetName } from '@/lib/point-scene'
 import { appendReturnTo } from '@/lib/safe-return-to'
 import { cn } from '@/lib/utils'
 import { PointMapAuditBadge } from './audit-badge'
@@ -198,6 +200,8 @@ type Props = {
   switchSheetBackdrop: (mode: SheetBackdropMode) => void
   standardizeCost: number
   standardizing: boolean
+  realigningWall?: boolean
+  onRealignWall?: () => void
   openStandardizeConfirm: (sheetId: string) => void
   openAutoGeneratePoints: () => void
   tool: BoardTool
@@ -260,6 +264,8 @@ export const PointMapToolbar = memo(function PointMapToolbar({
   switchSheetBackdrop,
   standardizeCost,
   standardizing,
+  realigningWall = false,
+  onRealignWall,
   openStandardizeConfirm,
   openAutoGeneratePoints,
   tool,
@@ -340,7 +346,17 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                       data-slot="point-map-floor-trigger"
                       variant="ghost"
                       className="h-8 max-w-44 shrink-0 gap-1.5 px-2 text-xs font-medium aria-expanded:bg-muted"
-                      label={activeSheet?.name ?? '全部楼层'}
+                      label={
+                        activeSheet
+                          ? formatReadableSheetName(
+                              activeSheet.name,
+                              Math.max(
+                                0,
+                                snap.sheets.findIndex((s) => s.id === activeSheet.sheetId),
+                              ),
+                            )
+                          : '全部楼层'
+                      }
                       icon={<Layers />}
                       endContent={<ChevronDown />}
                     />
@@ -370,7 +386,7 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                                 {idx + 1}F
                               </span>
                               <span className={cn('min-w-0 truncate', active && 'font-semibold')}>
-                                {s.name}
+                                {formatReadableSheetName(s.name, idx)}
                               </span>
                             </span>
                           ),
@@ -497,6 +513,30 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                         </button>
                       ))}
                     </div>
+                  ) : null}
+                  {activeBackdrop?.standardizedImageUrl &&
+                  activeBackdrop.wallAligned !== true &&
+                  onRealignWall ? (
+                    <Tooltip
+                      placement="below"
+                      focusTrigger="never"
+                      content="免费（0 积分）将存量规范底图实墙与原图 1:1 自动配准，点位切图零漂移"
+                    >
+                      <Button
+                        data-slot="point-map-realign-wall-button"
+                        variant="ghost"
+                        size="sm"
+                        isDisabled={realigningWall}
+                        isLoading={realigningWall}
+                        onClick={(e) => {
+                          e.currentTarget.blur()
+                          onRealignWall()
+                        }}
+                        className="h-8 shrink-0 gap-1 px-2 text-xs font-medium whitespace-nowrap text-foreground"
+                        icon={<AlignCenter className="size-3.5 text-muted-foreground" />}
+                        label="对齐墙体"
+                      />
+                    </Tooltip>
                   ) : null}
                   <Tooltip
                     placement="below"

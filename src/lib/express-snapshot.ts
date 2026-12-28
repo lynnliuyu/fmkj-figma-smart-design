@@ -33,7 +33,7 @@ import {
   type StoredScene,
 } from '@/lib/point-scene'
 import type { runVisionSmartPointsForSheet } from '@/lib/point-map-smart-vision'
-import { SHEET } from '@/lib/sheet-spec'
+import { sceneDimensionsFromPixels, SHEET } from '@/lib/sheet-spec'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import type { generateProjectTwin3d } from '@/lib/twin3d-generate'
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
@@ -366,7 +366,14 @@ export async function normalizeAndUploadFloorplan(opts: {
   image: ExpressImageInput
   user: User
 }): Promise<
-  | { ok: true; mediaId: string; url: string; sourceGeometry?: SheetSourceGeometry }
+  | {
+      ok: true
+      mediaId: string
+      url: string
+      sourceGeometry?: SheetSourceGeometry
+      sceneWidth?: number
+      sceneHeight?: number
+    }
   | { ok: false; status: number; error: string }
 > {
   if (opts.image.kind === 'media') {
@@ -384,7 +391,15 @@ export async function normalizeAndUploadFloorplan(opts: {
     if (!media || !url) {
       return { ok: false, status: 400, error: '所选户型图片不可用或无访问权限，请重新上传' }
     }
-    return { ok: true, mediaId: String(media.id), url }
+    const mw = typeof (media as { width?: unknown }).width === 'number' ? media.width : null
+    const mh = typeof (media as { height?: unknown }).height === 'number' ? media.height : null
+    const dims = mw && mh && mw > 0 && mh > 0 ? sceneDimensionsFromPixels(mw, mh) : null
+    return {
+      ok: true,
+      mediaId: String(media.id),
+      url,
+      ...(dims ? { sceneWidth: dims.w, sceneHeight: dims.h } : {}),
+    }
   }
 
   const { buffer, mimeType } = opts.image

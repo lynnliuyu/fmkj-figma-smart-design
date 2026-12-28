@@ -566,6 +566,8 @@ export type StandardizeProjectResponse =
         standardizedImageUrl: string
         standardizedMediaId: string
         activeBackdrop: SheetBackdropMode
+        wallAligned?: boolean
+        wallAlignVersion?: number
         revision: string
         savedAt: string | null
       }
@@ -822,6 +824,8 @@ export async function standardizeProjectFloorplan(opts: {
       standardizedImageUrl: standardizedUrl,
       standardizedMediaId,
       activeBackdrop: 'standardized' as const,
+      wallAligned: edited.wallAligned === true,
+      wallAlignVersion: WALL_ALIGN_VERSION,
       revision: saved.revision,
       savedAt: saved.savedAt,
     }

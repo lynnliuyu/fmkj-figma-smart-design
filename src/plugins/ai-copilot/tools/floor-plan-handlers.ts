@@ -21,9 +21,11 @@ import {
   buildPointElements,
   buildSheetElements,
   compactScene,
+  formatReadableSheetName,
   nextPointCode,
   type SheetSourceGeometry,
 } from '@/lib/point-scene'
+import { sceneDimensionsFromPixels } from '@/lib/sheet-spec'
 import { parsePointImport, planToElements } from '@/plugins/ai-import/point-import'
 
 import {
@@ -121,7 +123,8 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
       ? lastRealSheet.fileId.slice(6)
       : null
     const mediaId = mcpMedia?.mediaId ?? (trimStr(args.mediaId, 128) || inferredMediaId)
-    const name = trimStr(args.sheetName, 40) || lastRealSheet?.name || '一层平面图'
+    const rawName = trimStr(args.sheetName, 40) || lastRealSheet?.name
+    const name = formatReadableSheetName(rawName, analyzed.sheets.length, project.name)
     const fileId = mediaId ? `sheet-${mediaId}` : `sheet-${Date.now().toString(36)}`
 
     const sameSheet = analyzed.sheets.find((s) => s.fileId === fileId || (s.url && s.url === url))
@@ -159,6 +162,24 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
     if (!sameSheet) files[fileId] = { id: fileId, dataURL: url, mimeType: 'image/png' }
     const shouldReplace = !skipRecognition || args.replaceExisting === true
 
+    let sheetDims: { w: number; h: number } | undefined
+    if (!sameSheet && mediaId && !ctx.mcp) {
+      const mediaDoc = await payload
+        .findByID({
+          collection: 'media',
+          id: mediaId,
+          depth: 0,
+          overrideAccess: true,
+          select: { width: true, height: true },
+        })
+        .catch(() => null)
+      const mw = typeof mediaDoc?.width === 'number' ? mediaDoc.width : null
+      const mh = typeof mediaDoc?.height === 'number' ? mediaDoc.height : null
+      if (mw && mh && mw > 0 && mh > 0) {
+        sheetDims = sceneDimensionsFromPixels(mw, mh)
+      }
+    }
+
     if (sameSheet) {
       if (shouldReplace) {
         const sx1 = sameSheet.x + sameSheet.width
@@ -178,7 +199,14 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
       analyzed.areas.length === 0
     ) {
       elements = [
-        ...buildSheetElements({ index: 0, name, fileId, mediaId, sourceGeometry }),
+        ...buildSheetElements({
+          index: 0,
+          name,
+          fileId,
+          mediaId,
+          sourceGeometry,
+          ...(sheetDims ? { width: sheetDims.w, height: sheetDims.h } : {}),
+        }),
         ...elements.filter(
           (e) => e.customData?.kind !== 'sheet' && e.customData?.kind !== 'sheet-title',
         ),
@@ -191,6 +219,7 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
           fileId,
           mediaId,
           sourceGeometry,
+          ...(sheetDims ? { width: sheetDims.w, height: sheetDims.h } : {}),
         }),
       )
     }
