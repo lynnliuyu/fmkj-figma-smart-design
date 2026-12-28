@@ -191,7 +191,7 @@ export async function buildSheetExportSvg(opts: ExportSheetOptions): Promise<{
     const href = await toDataUrlSafe(sheetSrc, cache)
     if (href)
       parts.push(
-        `<image href="${href}" x="${sheet.x}" y="${sheet.y}" width="${sheet.w}" height="${sheet.h}" opacity="${view.sheetOpacity}" preserveAspectRatio="none"/>`,
+        `<image href="${href}" x="${sheet.x}" y="${sheet.y}" width="${sheet.w}" height="${sheet.h}" opacity="${view.sheetOpacity}" preserveAspectRatio="xMidYMid meet"/>`,
       )
   }
   parts.push(

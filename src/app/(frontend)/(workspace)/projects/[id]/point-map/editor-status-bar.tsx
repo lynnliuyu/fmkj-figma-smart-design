@@ -7,6 +7,7 @@ import { Kbd } from '@astryxdesign/core/Kbd'
 import { Popover } from '@astryxdesign/core/Popover'
 import { resolveArchScaleSummary, type ScaleSource } from '@/board/core/scale'
 import { POINT_SCOPES, type PointScope } from '@/lib/point-scopes'
+import { formatReadableSheetName } from '@/lib/point-scene'
 import { SHEET } from '@/lib/sheet-spec'
 import { cn } from '@/lib/utils'
 
@@ -153,10 +154,13 @@ export const PointMapStatusBar = memo(function PointMapStatusBar({
           scaleSource,
         })
       : null
-  const floorLabel = sheetName
+  const readableSheetName = sheetName
+    ? formatReadableSheetName(sheetName, Math.max(0, sheetIndex))
+    : null
+  const floorLabel = readableSheetName
     ? sheetIndex >= 0
-      ? `${sheetIndex + 1}F · ${sheetName}`
-      : sheetName
+      ? `${sheetIndex + 1}F · ${readableSheetName}`
+      : readableSheetName
     : totalSheets > 1
       ? `全部楼层 · ${totalSheets} 张`
       : '未上传户型图'

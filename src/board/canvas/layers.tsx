@@ -16,6 +16,7 @@ import type { OverlayShapes } from '../core/pack'
 import { effectiveStripWidthScale } from '../core/scale'
 import { artAspectRatio, LABEL_SIZE, type SymbolGeom, type SymbolLook } from '../core/symbols'
 import type { AreaObj, IconStyle, RawEl, SheetObj, SheetStyle, SymbolObj } from '../core/types'
+import { formatReadableSheetName } from '@/lib/point-scene'
 import { AREA_LABEL, areaLabelAnchor } from './hit'
 import { LightStripView } from './light-strip-render'
 
@@ -89,18 +90,21 @@ function areaStyleColors(areaType: string, style: SheetStyle = 'cad'): AreaPalet
 
 export const SheetView = memo(function SheetView({
   s,
+  sheetIndex = 0,
   href,
   opacity,
   titleColor,
   sheetStyle = 'cad',
 }: {
   s: SheetObj
+  sheetIndex?: number
   href: string | null
   opacity: number
   titleColor: string
   sheetStyle?: SheetStyle
 }) {
   const meta = SHEET_STYLE_META[sheetStyle] ?? SHEET_STYLE_META.cad
+  const displayName = formatReadableSheetName(s.name, sheetIndex)
   return (
     <g>
       <rect
@@ -120,7 +124,7 @@ export const SheetView = memo(function SheetView({
           height={s.h}
           opacity={opacity}
           filter={meta.filterId ? `url(#${meta.filterId})` : undefined}
-          preserveAspectRatio="none"
+          preserveAspectRatio="xMidYMid meet"
         />
       ) : (
         <text x={s.x + s.w / 2} y={s.y + s.h / 2} textAnchor="middle" fontSize={28} fill="#b45309">
@@ -128,7 +132,7 @@ export const SheetView = memo(function SheetView({
         </text>
       )}
       <text x={s.x} y={s.y - 14} fontSize={28} fontWeight={600} fill={titleColor}>
-        {s.name}
+        {displayName}
       </text>
     </g>
   )

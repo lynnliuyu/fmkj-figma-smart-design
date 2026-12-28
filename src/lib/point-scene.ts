@@ -522,6 +522,41 @@ export function buildPointElements(opts: {
   ]
 }
 
+const HASH_LIKE_SHEET_RE =
+  /^(?:[a-f0-9]{16,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?:std-sheet|std-aligned|orig|upload|dxf|express)-[a-z0-9-]+)$/i
+
+const SHEET_IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|dxf|pdf)$/i
+
+/** 判断图纸标题是否为微信/CDN/上传生成的原始哈希或内部临时文件名。 */
+export function isHashLikeSheetName(raw: string | null | undefined): boolean {
+  const s = (raw ?? '').trim().replace(SHEET_IMAGE_EXT_RE, '')
+  if (!s) return true
+  return HASH_LIKE_SHEET_RE.test(s)
+}
+
+/** 将原始哈希或空图纸名转为清晰可读标题（如「一层平面图」或项目名）。 */
+export function formatReadableSheetName(
+  raw: string | null | undefined,
+  index = 0,
+  fallbackProjectName?: string | null,
+): string {
+  const cleaned = (raw ?? '').trim().replace(SHEET_IMAGE_EXT_RE, '')
+  if (cleaned && !isHashLikeSheetName(cleaned)) return cleaned.slice(0, 40)
+  const proj = (fallbackProjectName ?? '').trim()
+  if (proj) {
+    return (index === 0 ? proj : `${proj} · ${index + 1}F`).slice(0, 40)
+  }
+  const labels = [
+    '一层平面图',
+    '二层平面图',
+    '三层平面图',
+    '四层平面图',
+    '五层平面图',
+    '六层平面图',
+  ]
+  return labels[index] ?? `${index + 1}层平面图`
+}
+
 /** 标准图纸：图片（锁定、半透明）+ 上方的图纸名。支持竖向自适应宽高，缺省 1200×800 保持历史兼容。 */
 export function buildSheetElements(opts: {
   index: number

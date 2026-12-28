@@ -644,6 +644,9 @@ export async function createAndRunExpressPlan(
       mediaId: uploaded.mediaId,
       sheetId,
       sourceGeometry: uploaded.sourceGeometry,
+      ...(uploaded.sceneWidth && uploaded.sceneHeight
+        ? { width: uploaded.sceneWidth, height: uploaded.sceneHeight }
+        : {}),
     })
     sheetElements[0] = {
       ...sheetElements[0]!,

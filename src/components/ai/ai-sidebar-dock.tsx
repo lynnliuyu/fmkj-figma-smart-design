@@ -28,7 +28,6 @@ import { useToast } from '@astryxdesign/core/Toast'
 import {
   attachmentSummary,
   buildSendPayload,
-  FLOOR_PLAN_IMPORT_ACTIONS,
   QUICK_TEMPLATE_IDS,
   summarizeTextAttachment,
   toChat,
@@ -125,6 +124,21 @@ export function AiSidebarDock({
   const [dockDragging, setDockDragging] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const blobUrlsRef = useRef<Set<string>>(new Set())
+
+  const revokeBlobUrl = useCallback((url: string | undefined) => {
+    if (!url || !url.startsWith('blob:')) return
+    blobUrlsRef.current.delete(url)
+    URL.revokeObjectURL(url)
+  }, [])
+
+  useEffect(() => {
+    const urls = blobUrlsRef.current
+    return () => {
+      for (const u of urls) URL.revokeObjectURL(u)
+      urls.clear()
+    }
+  }, [])
 
   useEffect(() => setCredits(initialCredits), [initialCredits])
 
@@ -208,7 +222,10 @@ export function AiSidebarDock({
     if (streaming) return
     setActiveId(null)
     setMessages([])
-    setAttachments([])
+    setAttachments((prev) => {
+      for (const a of prev) revokeBlobUrl(a.url)
+      return []
+    })
   }
 
   async function deleteConversation(id: string) {
@@ -221,42 +238,10 @@ export function AiSidebarDock({
     if (id === activeId) startNew()
   }
 
-  const pollRecognition = useCallback(async (attId: string, mediaId: string) => {
-    for (let i = 0; i < 25; i++) {
-      await new Promise((r) => setTimeout(r, 3000))
-      const res = await fetch(`/ai/upload?mediaId=${encodeURIComponent(mediaId)}`, {
-        cache: 'no-store',
-      }).catch(() => null)
-      const data = (await res?.json().catch(() => null)) as {
-        ok?: boolean
-        status?: string
-        imageKind?: string
-        detectedPointCount?: number
-        detectedSwitchCount?: number
-        detectedLightCount?: number
-      } | null
-      if (!data?.ok || data.status === 'pending') continue
-      setAttachments((prev) =>
-        prev.map((a) =>
-          a.id === attId
-            ? {
-                ...a,
-                visionStatus: data.status,
-                detectedSwitchCount: data.detectedSwitchCount ?? a.detectedSwitchCount,
-                detectedLightCount: data.detectedLightCount ?? a.detectedLightCount,
-                summary: attachmentSummary({
-                  ...data,
-                  imageKind: data.imageKind ?? 'floor-plan',
-                  visionStatus: data.status,
-                }),
-              }
-            : a,
-        ),
-      )
-      return
-    }
-  }, [])
-
+  /**
+   * 拖入/选择/粘贴文件仅做本地轻量暂存与缩略图预览（秒出缩略图，可点 × 移除或补充文字）；
+   * 严禁在拖入瞬间提前调用 `/ai/upload` 耗时识图接口，直到用户点击发送或按 Enter 后才上传并识别建项目。
+   */
   const handleAddFiles = useCallback(
     async (fileList: FileList | File[]) => {
       for (const file of Array.from(fileList)) {
@@ -276,6 +261,15 @@ export function AiSidebarDock({
 
         if (isImage) {
           const isDxf = /\.dxf$/i.test(lower)
+          let previewUrl: string | undefined
+          if (!isDxf && typeof URL.createObjectURL === 'function') {
+            previewUrl = URL.createObjectURL(file)
+            blobUrlsRef.current.add(previewUrl)
+          }
+          const sizeLabel =
+            file.size >= 1024 * 1024
+              ? `${(file.size / 1024 / 1024).toFixed(1)} MB`
+              : `${Math.max(1, Math.round(file.size / 1024))} KB`
           setAttachments((prev) => [
             ...prev,
             {
@@ -283,56 +277,13 @@ export function AiSidebarDock({
               name: file.name,
               kind: 'image',
               size: file.size,
-              status: 'uploading',
-              url: isDxf ? undefined : URL.createObjectURL(file),
-              summary: isDxf ? '解析 CAD 中…' : '上传识图中…',
+              status: 'ready',
+              staged: true,
+              file,
+              url: previewUrl,
+              summary: isDxf ? `CAD · ${sizeLabel} · 待发送` : `${sizeLabel} · 待发送`,
             },
           ])
-          try {
-            const form = new FormData()
-            form.append('file', file)
-            const res = await fetch('/ai/upload', { method: 'POST', body: form })
-            const data = (await res.json().catch(() => ({}))) as {
-              ok?: boolean
-              url?: string
-              mediaId?: string
-              imageKind?: string
-              visionStatus?: string
-              detectedPointCount?: number
-              detectedSwitchCount?: number
-              detectedLightCount?: number
-              detectedPoints?: { type: string; x: number; y: number }[]
-              error?: string
-            }
-            if (!res.ok || !data.ok || !data.url) throw new Error(data.error ?? '上传失败')
-            setAttachments((prev) =>
-              prev.map((a) =>
-                a.id === id
-                  ? {
-                      ...a,
-                      status: 'ready',
-                      url: data.url,
-                      mediaId: data.mediaId,
-                      imageKind: data.imageKind ?? 'floor-plan',
-                      visionStatus: data.visionStatus,
-                      detectedPoints: data.detectedPoints ?? [],
-                      detectedSwitchCount: data.detectedSwitchCount ?? 0,
-                      detectedLightCount: data.detectedLightCount ?? 0,
-                      summary: attachmentSummary(data),
-                    }
-                  : a,
-              ),
-            )
-            if (data.visionStatus === 'pending' && data.mediaId) {
-              void pollRecognition(id, data.mediaId)
-            }
-          } catch (err) {
-            showToast({
-              body: `${file.name}：${(err as Error).message || '上传失败'}`,
-              type: 'error',
-            })
-            setAttachments((prev) => prev.filter((a) => a.id !== id))
-          }
           continue
         }
 
@@ -359,7 +310,7 @@ export function AiSidebarDock({
         }
       }
     },
-    [pollRecognition, showToast],
+    [showToast],
   )
 
   useEffect(() => {
@@ -388,18 +339,22 @@ export function AiSidebarDock({
       return
     }
 
-    const { displayPrompt, fullPayloadMessage } = buildSendPayload(text, readyAtts)
     const draftSnapshot = { input, attachments }
+    const hasStagedImages = readyAtts.some((a) => a.staged && a.file)
+    const { displayPrompt } = buildSendPayload(text, readyAtts, {
+      hasProject: Boolean(projectId),
+    })
     const now = new Date().toISOString()
+    const userMsgId = `u-${Date.now()}`
     const replyId = `pending-${Date.now()}`
 
     setMessages((prev) => [
       ...prev,
       {
-        id: `u-${Date.now()}`,
+        id: userMsgId,
         role: 'user',
         content: displayPrompt,
-        rawContent: fullPayloadMessage,
+        rawContent: displayPrompt,
         createdAt: now,
         attachments: readyAtts.map(({ id, name, kind, url, summary }) => ({
           id,
@@ -422,17 +377,101 @@ export function AiSidebarDock({
     acceptedRef.current = false
     setStreaming(true)
     setThinking(true)
-    setStatusText(readyAtts.some((a) => a.kind === 'image') ? '正在由视觉模型看图…' : '')
+    setStatusText(
+      hasStagedImages
+        ? '正在上传并识别户型图…'
+        : readyAtts.some((a) => a.kind === 'image')
+          ? '正在由视觉模型看图…'
+          : '',
+    )
     const patchReply = (fn: (m: AiChatMessage) => AiChatMessage) =>
       setMessages((prev) => prev.map((m) => (m.id === replyId ? fn(m) : m)))
+    const dropPendingMessages = () =>
+      setMessages((prev) =>
+        prev.filter((m) => m.id !== userMsgId && (m.id !== replyId || m.content)),
+      )
     const dropReply = () => setMessages((prev) => prev.filter((m) => m.id !== replyId || m.content))
 
     const controller = new AbortController()
     abortRef.current = controller
     let latestProjectId: string | null = projectId
     let touchedPointMap = false
+    let uploadedAtts = readyAtts
 
     try {
+      if (hasStagedImages) {
+        const nextAtts: AiAttachment[] = []
+        for (const att of readyAtts) {
+          if (!att.staged || !att.file) {
+            nextAtts.push(att)
+            continue
+          }
+          const form = new FormData()
+          form.append('file', att.file)
+          const uploadRes = await fetch('/ai/upload', {
+            method: 'POST',
+            body: form,
+            signal: controller.signal,
+          })
+          const uploadData = (await uploadRes.json().catch(() => ({}))) as {
+            ok?: boolean
+            url?: string
+            mediaId?: string
+            imageKind?: string
+            visionStatus?: string
+            detectedPointCount?: number
+            detectedSwitchCount?: number
+            detectedLightCount?: number
+            detectedPoints?: { type: string; x: number; y: number }[]
+            error?: string
+          }
+          if (!uploadRes.ok || !uploadData.ok || !uploadData.url) {
+            throw new Error(uploadData.error ?? `${att.name} 上传失败，请稍后重试`)
+          }
+          const updatedAtt: AiAttachment = {
+            ...att,
+            staged: false,
+            file: undefined,
+            status: 'ready',
+            url: uploadData.url,
+            mediaId: uploadData.mediaId,
+            imageKind: uploadData.imageKind ?? 'floor-plan',
+            visionStatus: uploadData.visionStatus,
+            detectedPoints: uploadData.detectedPoints ?? [],
+            detectedSwitchCount: uploadData.detectedSwitchCount ?? 0,
+            detectedLightCount: uploadData.detectedLightCount ?? 0,
+            summary: attachmentSummary(uploadData),
+          }
+          nextAtts.push(updatedAtt)
+        }
+        uploadedAtts = nextAtts
+        setAttachments((prev) => prev.map((a) => uploadedAtts.find((u) => u.id === a.id) ?? a))
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === userMsgId
+              ? {
+                  ...m,
+                  attachments: uploadedAtts.map(({ id, name, kind, url, summary }) => ({
+                    id,
+                    name,
+                    kind,
+                    url,
+                    summary,
+                  })),
+                }
+              : m,
+          ),
+        )
+        setStatusText('正在创建项目并规划全屋方案…')
+      }
+
+      const { fullPayloadMessage } = buildSendPayload(text, uploadedAtts, {
+        hasProject: Boolean(projectId),
+      })
+      setMessages((prev) =>
+        prev.map((m) => (m.id === userMsgId ? { ...m, rawContent: fullPayloadMessage } : m)),
+      )
+
       const res = await fetch('/ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -553,10 +592,12 @@ export function AiSidebarDock({
       if (decision.kind === 'restore-draft') {
         setInputState(decision.draft.input)
         setAttachments(decision.draft.attachments)
-        dropReply()
+        if (hasStagedImages) dropPendingMessages()
+        else dropReply()
       }
       if (err.name === 'AbortError') {
-        dropReply()
+        if (hasStagedImages && !acceptedRef.current) dropPendingMessages()
+        else dropReply()
       } else if (err.code === 'billing_rejected') {
         showToast({ body: err.message || '积分不足，本次回复未计费', type: 'error' })
       } else if (decision.kind === 'restore-draft') {
@@ -626,35 +667,6 @@ export function AiSidebarDock({
     />
   )
 
-  const hasReadyFloorPlan =
-    !streaming &&
-    attachments.some(
-      (a) =>
-        a.status === 'ready' &&
-        a.kind === 'image' &&
-        (a.imageKind ?? 'floor-plan') === 'floor-plan',
-    )
-
-  const floorPlanImportBar = hasReadyFloorPlan ? (
-    <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1">
-      <span className="text-[11px] text-muted-foreground">一键导入：</span>
-      {FLOOR_PLAN_IMPORT_ACTIONS.map((action) => (
-        <Button
-          key={action.label}
-          type="button"
-          variant={action.variant}
-          size="sm"
-          label={action.label}
-          className={cn(
-            'rounded-full text-xs',
-            action.variant === 'secondary' && 'text-muted-foreground',
-          )}
-          onClick={() => void send(action.prompt)}
-        />
-      ))}
-    </div>
-  ) : null
-
   const unconfiguredNotice = !configured ? (
     <div className="flex w-full items-start gap-2 rounded-[16px] border border-dashed border-border-strong bg-[var(--openui-sunk)] p-3 text-left text-xs text-muted-foreground">
       <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
@@ -681,7 +693,13 @@ export function AiSidebarDock({
       onPickTemplate={pickTemplate}
       attachments={attachments}
       onAddFiles={(files) => void handleAddFiles(files)}
-      onRemoveAttachment={(id) => setAttachments((prev) => prev.filter((a) => a.id !== id))}
+      onRemoveAttachment={(id) =>
+        setAttachments((prev) => {
+          const removed = prev.find((a) => a.id === id)
+          if (removed) revokeBlobUrl(removed.url)
+          return prev.filter((a) => a.id !== id)
+        })
+      }
     />
   )
 
@@ -822,10 +840,7 @@ export function AiSidebarDock({
               <h1 className="text-[24px] leading-[1.25] font-semibold tracking-[-0.025em] text-foreground sm:text-[28px]">
                 {project ? `规划「${project.name}」` : '丢一张户型图，开始设计'}
               </h1>
-              <div className="w-full text-left">
-                {floorPlanImportBar}
-                {composerElement}
-              </div>
+              <div className="w-full text-left">{composerElement}</div>
               <div
                 data-slot="ai-starter-grid"
                 className="flex w-full flex-wrap items-center justify-center gap-2"
@@ -932,7 +947,6 @@ export function AiSidebarDock({
                     ) : null}
                   </section>
                 ) : null}
-                {floorPlanImportBar}
                 {composerElement}
               </div>
             </div>

@@ -4,6 +4,7 @@ import type {
   AiModelOption,
   AiToolCall,
 } from '@/components/ai/ai-elements'
+import { formatReadableSheetName } from '@/lib/point-scene'
 import { AI_MODELS } from '@/plugins/ai-copilot/templates'
 
 export type ConvSummary = { id: string; title: string }
@@ -34,28 +35,6 @@ export const IMAGE_KIND_TEXT: Record<string, string> = {
   rendering: '效果图',
   other: '图片',
 }
-
-export const FLOOR_PLAN_IMPORT_ACTIONS: ReadonlyArray<{
-  label: string
-  variant: 'primary' | 'secondary'
-  prompt: string
-}> = [
-  {
-    label: '仅导入开关',
-    variant: 'primary',
-    prompt: '请将上传的户型图添加到当前项目点位图，仅导入识别到的开关点位',
-  },
-  {
-    label: '导入全部（开关+灯具）',
-    variant: 'secondary',
-    prompt: '请将上传的户型图添加到当前项目点位图，导入识别到的全部开关与灯具点位',
-  },
-  {
-    label: '仅添加干净底图',
-    variant: 'secondary',
-    prompt: '请只将上传的户型图作为干净底图添加到点位图，不自动生成任何点位',
-  },
-]
 
 export const QUICK_TEMPLATE_IDS = new Set([
   'tpl-competitor-quote',
@@ -130,8 +109,10 @@ export function summarizeTextAttachment(trimmed: string, isJson: boolean, size: 
 export function buildSendPayload(
   text: string,
   readyAtts: AiAttachment[],
+  opts?: { hasProject?: boolean },
 ): { displayPrompt: string; fullPayloadMessage: string } {
   const names = readyAtts.map((a) => a.name).join('、')
+  const hasProject = Boolean(opts?.hasProject)
   const planImages = readyAtts.filter(
     (a) => a.kind === 'image' && (a.imageKind ?? 'floor-plan') === 'floor-plan',
   )
@@ -139,7 +120,9 @@ export function buildSendPayload(
     text ||
     (readyAtts.every((a) => a.kind === 'image')
       ? planImages.length === readyAtts.length
-        ? `请将上传的户型图（${names}）添加到当前项目的点位图中。`
+        ? hasProject
+          ? `请将上传的户型图（${names}）添加到当前项目点位图，并规划全屋智能点位。`
+          : `请基于上传的户型图（${names}）创建新项目，并规划全屋智能点位。`
         : `请帮我看看上传的图片（${names}），说明图片内容并给出建议。`
       : readyAtts.some((a) => a.kind === 'json')
         ? `请解析并导入上传的点位文件（${names}）到当前项目点位图中。`
@@ -147,9 +130,10 @@ export function buildSendPayload(
 
   if (!readyAtts.length) return { displayPrompt, fullPayloadMessage: displayPrompt }
 
-  const blocks = readyAtts.map((att) => {
+  const blocks = readyAtts.map((att, idx) => {
     if (att.kind === 'image') {
-      const sheetTitle = att.name.replace(/\.[^.]+$/, '')
+      const rawTitle = att.name.replace(/\.[^.]+$/, '')
+      const sheetTitle = formatReadableSheetName(rawTitle, idx)
       const kind = att.imageKind ?? 'floor-plan'
       if (kind !== 'floor-plan') {
         return `- [图片] ${att.name} (类型: ${IMAGE_KIND_TEXT[kind] ?? '图片'}, mediaId: ${att.mediaId ?? ''}, URL: ${att.url ?? ''}) —— 这不是户型图纸：请依据视觉识图结论回答，不要调用 add_floor_sheet`
@@ -160,11 +144,14 @@ export function buildSendPayload(
           : att.visionStatus === 'done'
             ? '，已完成视觉识别'
             : ''
+      const projectStep = hasProject
+        ? '请直接调用 add_floor_sheet 工具并传入 url 与 mediaId'
+        : '当前尚未关联项目，请先直接调用 create_project 创建新项目，再调用 add_floor_sheet 工具并传入 url 与 mediaId'
       const base = `- [图片] ${att.name} (已自动适配为标准图纸, mediaId: ${att.mediaId ?? ''}, URL: ${att.url ?? ''}, 建议图纸名: ${sheetTitle}`
       if ((att.detectedPoints?.length ?? 0) > 0) {
-        return `${base}, 平台已识别开关 ${att.detectedSwitchCount ?? 0} 个、灯具 ${att.detectedLightCount ?? 0} 个${pending}) —— 请调用 add_floor_sheet 工具并传入 url 与 mediaId（服务端按 mediaId 加载识别结果，无需传 detectedPoints）`
+        return `${base}, 平台已识别开关 ${att.detectedSwitchCount ?? 0} 个、灯具 ${att.detectedLightCount ?? 0} 个${pending}) —— ${projectStep}（默认完整规划全屋点位，不要向用户展示或询问「仅导入开关 / 仅添加底图」等选项）`
       }
-      return `${base}, 识别点位数: 0${pending}) —— 请调用 add_floor_sheet 工具添加图纸（不传 detectedPoints）！`
+      return `${base}, 识别点位数: 0${pending}) —— ${projectStep}（默认直接创建项目并完整规划，不要询问用户选择导入模式）`
     }
     if (att.kind === 'json') {
       return `- [JSON] ${att.name} (${att.summary ?? ''}) —— 可调用 import_points_json 工具直接导入，内容如下：\n\`\`\`json\n${att.textContent}\n\`\`\``

@@ -47,6 +47,7 @@ import { type CanvasContextMenuTarget, type PointProduct } from './editor-panels
 import { PointMapStatusBar } from './editor-status-bar'
 import { PointMapToolbar } from './editor-toolbar'
 import { PointMapToastViewport, usePointMapToast } from './point-map-toast'
+import { rescaleSheetToAspect } from './sheet-aspect'
 import { SheetCropper } from './sheet-cropper'
 import { usePointMapAudit } from './use-point-map-audit'
 import { usePointMapIo } from './use-point-map-io'
@@ -249,8 +250,53 @@ function PointMapEditorInner({
   const { uploadImage, saveRef, setStandardizeBannerSheet, openLinkedPage } = session
   const isOriginalReferenceView = Boolean(
     session.activeBackdrop?.standardizedImageUrl &&
-    session.activeBackdrop.activeBackdrop === 'original',
+    session.activeBackdrop.activeBackdrop === 'original' &&
+    session.activeBackdrop.wallAligned !== true,
   )
+  const healedSheetKeysRef = useRef<Set<string>>(new Set())
+  const healTimersRef = useRef<number[]>([])
+
+  useEffect(
+    () => () => {
+      for (const id of healTimersRef.current) window.clearTimeout(id)
+      healTimersRef.current = []
+    },
+    [],
+  )
+
+  // 自动核查并等比校正存量被拉扁/拉伸的图纸（按原图真实 naturalWidth/naturalHeight 映射点位与区域，rx/ry 零漂移）
+  useEffect(() => {
+    if (typeof Image === 'undefined') return
+    let cancelled = false
+    for (const sheet of sheetObjs) {
+      if (!sheet.fileId || sheet.fileId === BLANK_SHEET_FILE_ID) continue
+      const url = files[sheet.fileId]?.dataURL
+      if (!url || url === BLANK_SHEET_URL) continue
+      const key = `${sheet.sheetId}:${url}`
+      if (healedSheetKeysRef.current.has(key)) continue
+      const img = new Image()
+      img.onload = () => {
+        if (cancelled || !(img.naturalWidth > 0) || !(img.naturalHeight > 0)) return
+        healedSheetKeysRef.current.add(key)
+        const nextDoc = rescaleSheetToAspect(
+          board.current.current.doc,
+          sheet.sheetId,
+          img.naturalWidth,
+          img.naturalHeight,
+        )
+        if (!nextDoc) return
+        board.reset(nextDoc)
+        healTimersRef.current.push(window.setTimeout(() => fitSheet(sheet.sheetId), 60))
+        if (!readOnly) {
+          healTimersRef.current.push(window.setTimeout(() => void saveRef.current(true), 240))
+        }
+      }
+      img.src = url
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [sheetObjs, files, board, fitSheet, readOnly, saveRef])
   const canvasReadOnly = readOnly || isOriginalReferenceView
   const canvasDoc = useMemo(
     () =>
@@ -726,6 +772,8 @@ function PointMapEditorInner({
         switchSheetBackdrop={session.switchSheetBackdrop}
         standardizeCost={session.effectiveStandardizeCost}
         standardizing={session.standardizing}
+        realigningWall={session.realigningWall}
+        onRealignWall={() => void session.runRealignWall()}
         openStandardizeConfirm={session.openStandardizeConfirm}
         openAutoGeneratePoints={session.openAutoGeneratePoints}
         tool={tool}
@@ -794,6 +842,8 @@ function PointMapEditorInner({
           readOnly={readOnly}
           isOriginalReferenceView={isOriginalReferenceView}
           switchSheetBackdrop={session.switchSheetBackdrop}
+          realigningWall={session.realigningWall}
+          onRealignWall={() => void session.runRealignWall()}
           mounted={mounted}
           resolvedTheme={resolvedTheme}
           ready={vp.ready}
