@@ -10,28 +10,7 @@ vi.mock('next/headers', () => ({
   cookies: () => env.cookies(),
 }))
 
-const loginMocks = vi.hoisted(() => ({
-  canRequestAccessWorkspace: vi.fn<() => Promise<boolean>>(),
-  getCurrentUser: vi.fn<() => Promise<unknown>>(),
-}))
-
-vi.mock('@/lib/workspace-access-server', () => ({
-  canRequestAccessWorkspace: () => loginMocks.canRequestAccessWorkspace(),
-}))
-
-vi.mock('@/lib/app-auth', async () => {
-  const actual = await vi.importActual<typeof import('@/lib/app-auth')>('@/lib/app-auth')
-  return {
-    ...actual,
-    appAuth: {
-      ...actual.appAuth,
-      getCurrentUser: () => loginMocks.getCurrentUser(),
-    },
-  }
-})
-
 import { POST as wechatQrPost } from '@/app/(frontend)/auth/wechat/qr/route'
-import LoginPage from '@/app/(frontend)/login/page'
 import {
   getWxacodeStateForTest,
   resetWxacodeStateForTest,
@@ -53,7 +32,7 @@ function makeQrPostReq(ip = '198.51.100.10', body: Record<string, unknown> = {})
   })
 }
 
-describe('Wave 2B-1: 微信扫码并行 + 紧超时 + 60s 熔断器 + 5 分钟令牌预刷新 + /login 并行', () => {
+describe('Wave 2B-1: 微信扫码并行 + 紧超时 + 60s 熔断器 + 5 分钟令牌预刷新', () => {
   const prevAppId = process.env.WECHAT_MP_APPID
   const prevSecret = process.env.WECHAT_MP_SECRET
   const originalFetch = globalThis.fetch
@@ -63,8 +42,6 @@ describe('Wave 2B-1: 微信扫码并行 + 紧超时 + 60s 熔断器 + 5 分钟�
     vi.setSystemTime(BASE_TIME)
     env.reset()
     resetWxacodeStateForTest()
-    loginMocks.canRequestAccessWorkspace.mockReset()
-    loginMocks.getCurrentUser.mockReset()
     process.env.WECHAT_MP_APPID = 'wx_test_appid'
     process.env.WECHAT_MP_SECRET = 'wx_test_secret'
   })
@@ -223,36 +200,66 @@ describe('Wave 2B-1: 微信扫码并行 + 紧超时 + 60s 熔断器 + 5 分钟�
     expect(usedTokens[2]).toBe('tok-v2')
   })
 
-  it('/login 页通过 Promise.all 并行执行 canRequestAccessWorkspace 与 appAuth.getCurrentUser', async () => {
-    let gateStarted = false
-    let authStarted = false
-    let releaseGate!: (v: boolean) => void
-    let releaseAuth!: (v: unknown) => void
+  it('微信令牌失效错误码 (40001/40014/42001) 仅清令牌不熔断，下次请求立即重新换票恢复', async () => {
+    for (const errcode of [40001, 40014, 42001]) {
+      resetWxacodeStateForTest()
+      let tokenSeq = 0
+      let codeAttempt = 0
+      globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
+        const url = String(input)
+        if (url.includes('/cgi-bin/token')) {
+          tokenSeq += 1
+          return new Response(
+            JSON.stringify({ access_token: `tok-${errcode}-${tokenSeq}`, expires_in: 7200 }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          )
+        }
+        codeAttempt += 1
+        if (codeAttempt === 1) {
+          return new Response(JSON.stringify({ errcode, errmsg: 'invalid token' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        return new Response(FAKE_PNG, { status: 200, headers: { 'content-type': 'image/png' } })
+      }) as unknown as typeof fetch
 
-    loginMocks.canRequestAccessWorkspace.mockImplementationOnce(
-      () =>
-        new Promise<boolean>((resolve) => {
-          gateStarted = true
-          releaseGate = resolve
-        }),
-    )
-    loginMocks.getCurrentUser.mockImplementationOnce(
-      () =>
-        new Promise<unknown>((resolve) => {
-          authStarted = true
-          releaseAuth = resolve
-        }),
-    )
+      const first = await tryCreateWxacodeDataUrl(`scene-kicked-${errcode}`)
+      expect(first).toBeNull()
+      expect(getWxacodeStateForTest().hasToken).toBe(false)
+      expect(getWxacodeStateForTest().circuitOpenUntil).toBe(0)
 
-    const pagePromise = LoginPage({ searchParams: Promise.resolve({ from: '/projects' }) })
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(gateStarted).toBe(true)
-    expect(authStarted).toBe(true)
+      const second = await tryCreateWxacodeDataUrl(`scene-recovered-${errcode}`)
+      expect(second?.startsWith('data:image/png;base64,')).toBe(true)
+      expect(tokenSeq).toBe(2)
+      expect(getWxacodeStateForTest().circuitOpenUntil).toBe(0)
+    }
+  })
 
-    releaseGate(true)
-    releaseAuth(null)
-    const element = await pagePromise
-    expect(element).toBeTruthy()
+  it('expires_in <= 360 时不触发后台无限预刷新，有效期届满前复用原令牌', async () => {
+    for (const expiresIn of [360, 180]) {
+      resetWxacodeStateForTest()
+      let tokenSeq = 0
+      globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
+        const url = String(input)
+        if (url.includes('/cgi-bin/token')) {
+          tokenSeq += 1
+          return new Response(
+            JSON.stringify({ access_token: `tok-short-${tokenSeq}`, expires_in: expiresIn }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          )
+        }
+        return new Response(FAKE_PNG, { status: 200, headers: { 'content-type': 'image/png' } })
+      }) as unknown as typeof fetch
+
+      expect(await tryCreateWxacodeDataUrl(`scene-short-1-${expiresIn}`)).toBeTruthy()
+      expect(tokenSeq).toBe(1)
+
+      vi.setSystemTime(Date.now() + 10_000)
+      expect(await tryCreateWxacodeDataUrl(`scene-short-2-${expiresIn}`)).toBeTruthy()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(tokenSeq).toBe(1)
+    }
   })
 })

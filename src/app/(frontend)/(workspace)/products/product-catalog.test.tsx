@@ -23,7 +23,7 @@ vi.mock('./product-detail-drawer', () => ({
   ProductDetailDrawer: ({ product }: { product: { id: string; name: string } | null }) =>
     product ? <div data-testid="mock-detail-drawer">{product.name}</div> : null,
 }))
-vi.mock('@/lib/cached-data', () => ({ getCatalog: vi.fn() }))
+vi.mock('@/lib/cached-data', () => ({ getPublicCatalogViewData: vi.fn() }))
 vi.mock('@/lib/workspace-access-server', () => ({
   canRequestAccessWorkspace: vi.fn(async () => false),
 }))
@@ -34,7 +34,12 @@ vi.mock('@/components/landing/landing-nav', () => ({ LandingNav: () => <nav>nav<
 
 import PublicCatalogPage from '@/app/(frontend)/catalog/page'
 import { JdLinkButton } from '@/components/jd-link-button'
-import { getCatalog, type CatalogProduct } from '@/lib/cached-data'
+import {
+  getPublicCatalogViewData,
+  type CatalogProduct,
+  type PublicCatalogViewData,
+} from '@/lib/cached-data'
+import { categoryOfType } from '@/lib/device-types'
 import * as fx from '@/test-utils/ui-fixtures'
 import * as cs from './product-card-size'
 import * as cat from './product-catalog'
@@ -64,6 +69,22 @@ const SAMPLE_PRODUCTS: CatalogProduct[] = [
   ),
 ]
 const noJd = (spec: string): CatalogProduct => ({ ...SAMPLE_PRODUCTS[1]!, ...fx.kv(spec) })
+const toPublicCatalogViewData = (items: CatalogProduct[]): PublicCatalogViewData => {
+  let activeCount = 0
+  const brandNames = new Set<string>()
+  const groupsBySlug: PublicCatalogViewData['groupsBySlug'] = {}
+  for (const p of items) {
+    if (p.status !== 'active') continue
+    activeCount += 1
+    if (p.brand?.name) brandNames.add(p.brand.name)
+    const slug = categoryOfType(p.deviceType)?.slug
+    if (!slug) continue
+    const bucket = (groupsBySlug[slug] ??= { total: 0, shown: [] })
+    bucket.total += 1
+    if (bucket.shown.length < 8) bucket.shown.push(p)
+  }
+  return { activeCount, brandCount: brandNames.size, groupsBySlug }
+}
 
 let dom: ReturnType<typeof fx.createDomHarness>
 const preventAnchorNav = (ev: Event) => {
@@ -141,7 +162,9 @@ describe('ProductCatalog & /catalog jd.com 直达按钮', () => {
   })
 
   it('PublicCatalogPage (/catalog)：已配置单品链接显示 jd.com 按钮且无旧「去京东查看」文案与联盟词泄露', async () => {
-    vi.mocked(getCatalog).mockResolvedValueOnce(SAMPLE_PRODUCTS)
+    vi.mocked(getPublicCatalogViewData).mockResolvedValueOnce(
+      toPublicCatalogViewData(SAMPLE_PRODUCTS),
+    )
     const html = renderToStaticMarkup(await PublicCatalogPage())
     fx.expectTexts(
       html,
@@ -161,7 +184,9 @@ describe('ProductCatalog & /catalog jd.com 直达按钮', () => {
   it('工作区列表与公开图录序列化及 HTML 不包含任何京东直连字段或外链', async () => {
     const serialized = JSON.stringify(SAMPLE_PRODUCTS)
     expect(serialized).not.toContain('search.jd.com')
-    vi.mocked(getCatalog).mockResolvedValueOnce(SAMPLE_PRODUCTS)
+    vi.mocked(getPublicCatalogViewData).mockResolvedValueOnce(
+      toPublicCatalogViewData(SAMPLE_PRODUCTS),
+    )
     for (const html of [
       serialized,
       renderToStaticMarkup(<cat.ProductListView items={SAMPLE_PRODUCTS} onOpen={() => {}} />),

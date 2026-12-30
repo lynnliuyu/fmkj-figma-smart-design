@@ -7,7 +7,7 @@ export const WECHAT_TOKEN_PROACTIVE_REFRESH_MS = 5 * 60 * 1000
 
 const TOKEN_INVALID_ERRCODES = new Set([40001, 40014, 42001])
 
-let accessToken: { value: string; expiresAt: number } | undefined
+let accessToken: { value: string; expiresAt: number; ttlMs: number } | undefined
 let accessTokenRequest: Promise<string | null> | undefined
 let circuitOpenUntil = 0
 
@@ -44,7 +44,8 @@ async function fetchWechatAccessToken(): Promise<string | null> {
         return null
       }
       const ttlSec = Math.max(60, Math.min(7000, (json.expires_in ?? 7200) - 60))
-      accessToken = { value: json.access_token, expiresAt: Date.now() + ttlSec * 1000 }
+      const ttlMs = ttlSec * 1000
+      accessToken = { value: json.access_token, expiresAt: Date.now() + ttlMs, ttlMs }
       resetCircuit()
       return accessToken.value
     } catch {
@@ -59,8 +60,9 @@ async function fetchWechatAccessToken(): Promise<string | null> {
 async function getWechatAccessToken(): Promise<string | null> {
   const now = Date.now()
   if (accessToken && accessToken.expiresAt > now) {
-    // 距离过期不足 5 分钟时在后台静默预刷新，当前请求零阻塞直接返回仍有效的令牌
+    // 距离过期不足 5 分钟时在后台静默预刷新（仅针对 TTL > 5 分钟的令牌，避免 expires_in <= 360 无限续期）
     if (
+      accessToken.ttlMs > WECHAT_TOKEN_PROACTIVE_REFRESH_MS &&
       accessToken.expiresAt - now <= WECHAT_TOKEN_PROACTIVE_REFRESH_MS &&
       !accessTokenRequest &&
       !isCircuitOpen(now)
@@ -112,6 +114,7 @@ export async function tryCreateWxacodeDataUrl(
         const errJson = (await codeRes.json().catch(() => null)) as { errcode?: number } | null
         if (errJson?.errcode && TOKEN_INVALID_ERRCODES.has(errJson.errcode)) {
           accessToken = undefined
+          return null
         }
       }
       tripCircuit()

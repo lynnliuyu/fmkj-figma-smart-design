@@ -416,7 +416,11 @@ export const getPublicPlannerCatalog = memoize(
   'catalog-planner-items-v1',
   [CACHE_TAGS.catalog],
   TTL,
-  async (): Promise<PlannerCatalogItem[]> => projectCatalogToPlannerItemsCached(await getCatalog()),
+  async (): Promise<PlannerCatalogItem[]> => {
+    const items = projectCatalogToPlannerItemsCached(await getCatalog())
+    Object.freeze(items)
+    return items
+  },
 )
 
 export type HomeHubSnapshot = ReturnType<typeof buildHomeHubData>
@@ -436,11 +440,15 @@ export const getHomeHubSnapshot = memoize(
       getPublicPlannerCatalog(),
     ])
     const { activeTotal, counts } = countEcosystemProducts(rawCatalog)
-    return buildHomeHubData(
+    const snapshot = buildHomeHubData(
       plannerCatalog,
       counts,
       activeTotal > 0 ? activeTotal : plannerCatalog.length,
     )
+    Object.freeze(snapshot.ecosystemCounts)
+    Object.freeze(snapshot.demos)
+    Object.freeze(snapshot)
+    return snapshot
   },
 )
 
@@ -488,11 +496,18 @@ export const getPublicCatalogViewData = memoize(
       }
     }
 
-    return {
+    for (const bucket of Object.values(groupsBySlug)) {
+      Object.freeze(bucket.shown)
+      Object.freeze(bucket)
+    }
+    Object.freeze(groupsBySlug)
+    const view: PublicCatalogViewData = {
       activeCount,
       brandCount: brandNameSet.size,
       groupsBySlug,
     }
+    Object.freeze(view)
+    return view
   },
 )
 

@@ -265,6 +265,16 @@ describe('cached-data Wave 2B-1 (depth: 0 等价性 + 10 分钟 TTL + 派生缓�
     expect(view1.groupsBySlug.lighting?.shown).toHaveLength(8)
     expect(view1.groupsBySlug.switch?.total).toBe(1)
 
+    // 返回的外层数组与分桶容器已冻结，防止调用方误改进程内 10 分钟缓存
+    expect(Object.isFrozen(planner1)).toBe(true)
+    expect(Object.isFrozen(home1)).toBe(true)
+    expect(Object.isFrozen(home1.ecosystemCounts)).toBe(true)
+    expect(Object.isFrozen(home1.demos)).toBe(true)
+    expect(Object.isFrozen(view1)).toBe(true)
+    expect(Object.isFrozen(view1.groupsBySlug)).toBe(true)
+    expect(Object.isFrozen(view1.groupsBySlug.lighting)).toBe(true)
+    expect(Object.isFrozen(view1.groupsBySlug.lighting?.shown)).toBe(true)
+
     // 再次调用全部命中进程内派生缓存：0 次 DB 查询且返回同一缓存对象
     const [catalog2, brands2, planner2, home2, view2] = await Promise.all([
       getCatalog(),
