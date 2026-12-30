@@ -10,8 +10,8 @@ import {
   MP_QR_WEB_CLIENT,
   readToken,
   revokeToken,
-  wechatConfigured,
 } from '@/lib/mp/auth'
+import { tryCreateWxacodeDataUrl } from '@/lib/mp/wxacode'
 import { getPayloadClient } from '@/lib/payload'
 import { consumeRateLimit, requestIp } from '@/lib/rate-limit'
 import { renderQrSvgDataUrl } from '@/lib/qr-svg'
@@ -41,67 +41,6 @@ function isFreshAccountForQrWelcomeFallback(user: {
 
 const QR_RATE_WINDOW_MS = 60 * 1000
 const QR_RATE_MAX = 20
-let accessToken: { value: string; expiresAt: number } | undefined
-let accessTokenRequest: Promise<string | null> | undefined
-
-async function getWechatAccessToken(): Promise<string | null> {
-  if (accessToken && accessToken.expiresAt > Date.now()) return accessToken.value
-  return (accessTokenRequest ??= (async () => {
-    const params = new URLSearchParams({
-      grant_type: 'client_credential',
-      appid: process.env.WECHAT_MP_APPID!,
-      secret: process.env.WECHAT_MP_SECRET!,
-    })
-    const res = await fetch('https://api.weixin.qq.com/cgi-bin/token?' + params, {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(5000),
-    })
-    const json = (await res.json()) as { access_token?: string; expires_in?: number }
-    if (!res.ok || !json.access_token) return null
-    const ttl = Math.max(0, Math.min(7000, (json.expires_in ?? 7200) - 60))
-    accessToken = { value: json.access_token, expiresAt: Date.now() + ttl * 1000 }
-    return accessToken.value
-  })().finally(() => {
-    accessTokenRequest = undefined
-  }))
-}
-
-/** 尝试调用微信官方 getwxacodeunlimit 生成小程序码；若未配置或小程序尚未发布正式版则返回 null，自动降级为标准 QR 码。 */
-async function tryCreateWxacodeDataUrl(
-  scene: string,
-  requestedEnv?: string,
-): Promise<string | null> {
-  if (!wechatConfigured()) return null
-  try {
-    const token = await getWechatAccessToken()
-    if (!token) return null
-
-    const rawEnv = (requestedEnv || process.env.WECHAT_MP_ENV_VERSION || '').trim()
-    const envVersion = rawEnv === 'trial' || rawEnv === 'develop' ? rawEnv : 'release'
-    const codeRes = await fetch(
-      `https://api.weixin.qq.com/wxa/getwxacodeunlimit?access_token=${encodeURIComponent(token)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          scene,
-          page: 'pages/mine/index',
-          check_path: false,
-          env_version: envVersion,
-          width: 280,
-        }),
-        signal: AbortSignal.timeout(6000),
-      },
-    )
-    const contentType = codeRes.headers.get('content-type') ?? ''
-    if (!codeRes.ok || contentType.includes('application/json')) return null
-    const buf = Buffer.from(await codeRes.arrayBuffer())
-    if (buf.length < 200) return null
-    return `data:${contentType || 'image/png'};base64,${buf.toString('base64')}`
-  } catch {
-    return null
-  }
-}
 
 /**
  * 生成电脑网页端扫码登录二维码票据（3 分钟有效）。
@@ -125,19 +64,24 @@ export async function POST(request: Request) {
   const expiresAt = new Date(Date.now() + QR_TTL_MS).toISOString()
   const payload = await getPayloadClient()
 
-  await payload.create({
-    collection: 'mp-sessions',
-    data: {
-      tokenHash: hashToken(ticket),
-      kind: 'web-ticket',
-      redirect: redirectTo,
-      client: 'qr-pending',
-      expiresAt,
-      lastUsedAt: new Date().toISOString(),
-    },
-    overrideAccess: true,
-    depth: 0,
-  })
+  const [, wxacode] = await Promise.all([
+    payload.create({
+      collection: 'mp-sessions',
+      data: {
+        tokenHash: hashToken(ticket),
+        kind: 'web-ticket',
+        redirect: redirectTo,
+        client: 'qr-pending',
+        expiresAt,
+        lastUsedAt: new Date().toISOString(),
+      },
+      overrideAccess: true,
+      depth: 0,
+    }),
+    body.preferMode === 'qrcode'
+      ? Promise.resolve(null)
+      : tryCreateWxacodeDataUrl(ticket, body.preferMode === 'trial' ? 'trial' : undefined),
+  ])
   void payload
     .delete({
       collection: 'mp-sessions',
@@ -147,10 +91,6 @@ export async function POST(request: Request) {
     })
     .catch(() => null)
 
-  const wxacode =
-    body.preferMode === 'qrcode'
-      ? null
-      : await tryCreateWxacodeDataUrl(ticket, body.preferMode === 'trial' ? 'trial' : undefined)
   const qrImage = wxacode ?? renderQrSvgDataUrl(`fmkj-login:${ticket}`)
 
   return Response.json(

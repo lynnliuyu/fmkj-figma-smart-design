@@ -4,16 +4,16 @@ import type { Metadata } from 'next'
 import { LandingFooter } from '@/components/landing/landing-chrome'
 import { LandingNav } from '@/components/landing/landing-nav'
 import { APP_NAME, pageTitle } from '@/lib/brand'
+import { getHomeHubSnapshot } from '@/lib/cached-data'
 import { isDesktopClient } from '@/lib/desktop-client'
-import { countEcosystemProducts, loadPublicRawCatalog } from '@/lib/ecosystems-catalog'
-import { projectCatalogToPlannerItems } from '@/lib/owner-planner-server'
 
 import { HomeHubView } from './_components/home-hub-view'
 import { buildHomeHubData } from './_lib/build-home-hub-data'
 
 /**
  * 旗舰高定杂志风主首页（`/home`，Issue #813）：
- * 运行时直读真实在售 `Products` 产品库，严禁构建期写死假商品数或假报价。
+ * 运行时直读真实在售 `Products` 产品库（挂 `CACHE_TAGS.catalog` 派生缓存，写库 hook 即时失效），
+ * 严禁构建期写死假商品数或假报价。
  */
 export const dynamic = 'force-dynamic'
 
@@ -23,16 +23,15 @@ export const metadata: Metadata = {
   alternates: { canonical: '/home' },
 }
 
+const EMPTY_HOME_HUB_SNAPSHOT = buildHomeHubData([])
+
 export default async function HomeHubPage() {
-  const [rawCatalog, reqHeaders] = await Promise.all([loadPublicRawCatalog(), headers()])
-  const plannerCatalog = projectCatalogToPlannerItems(rawCatalog)
+  const [snapshot, reqHeaders] = await Promise.all([
+    getHomeHubSnapshot().catch(() => EMPTY_HOME_HUB_SNAPSHOT),
+    headers(),
+  ])
   const desktopAllowed = isDesktopClient(reqHeaders.get('user-agent'))
-  const { activeTotal, counts } = countEcosystemProducts(rawCatalog)
-  const { activeCatalogCount, ecosystemCounts, demos } = buildHomeHubData(
-    plannerCatalog,
-    counts,
-    activeTotal > 0 ? activeTotal : plannerCatalog.length,
-  )
+  const { activeCatalogCount, ecosystemCounts, demos } = snapshot
 
   return (
     <div data-landing className="min-h-svh overflow-x-clip bg-white text-[#14151A]">

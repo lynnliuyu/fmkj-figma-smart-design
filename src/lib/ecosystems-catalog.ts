@@ -1,4 +1,4 @@
-import { getCatalog, type CatalogProduct } from '@/lib/cached-data'
+import type { CatalogProduct } from '@/lib/cached-data'
 import { deviceTypeOf } from '@/lib/device-types'
 import { hasCatalogPositivePrice } from '@/lib/quotes'
 
@@ -128,6 +128,7 @@ export function countEcosystemProducts(catalog: readonly CatalogProduct[]): {
 /** 服务端安全读取公开商品库快照（断库或空库时诚实返回空数组）。 */
 export async function loadPublicRawCatalog(): Promise<CatalogProduct[]> {
   try {
+    const { getCatalog } = await import('@/lib/cached-data')
     return await getCatalog()
   } catch {
     return []

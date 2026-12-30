@@ -90,6 +90,38 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // 3D 模型（blender-pack / lightmaps / 内置 GLB）与 Draco 解码器采用无 hash 固定文件名，
+        // 存在原地覆写更新需求，严禁使用 immutable 钉死旧版；改为 24h 强缓存 + 7 天后台重验。
+        source: '/models/:path*',
+        headers: [
+          ...securityHeaders,
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=86400, stale-while-revalidate=604800',
+          },
+        ],
+      },
+      {
+        source: '/twin-3d/models/:path*',
+        headers: [
+          ...securityHeaders,
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=86400, stale-while-revalidate=604800',
+          },
+        ],
+      },
+      {
+        source: '/twin-3d/draco/:path*',
+        headers: [
+          ...securityHeaders,
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=86400, stale-while-revalidate=604800',
+          },
+        ],
+      },
+      {
         // 带版本号（?v=）或文件名固定不变的静态图标：长期缓存
         source:
           '/(brands|brand|ecosystem|point-markers|point-symbols|point-icons|board|fonts|demo-plans)/:path*',
