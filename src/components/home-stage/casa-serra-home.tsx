@@ -89,6 +89,7 @@ export interface CasaSerraHomeProps {
   initialDemo?: HomeDemoId
   desktopAllowed: boolean
   desktopReleases?: DesktopReleaseManifest
+  initialHostOrigin?: string
 }
 
 function demoLabelFor(demo: HomeDemoId): string {
@@ -98,6 +99,7 @@ function demoLabelFor(demo: HomeDemoId): string {
 export function CasaSerraHome({
   initialDemo = REFERENCE_RESIDENCE_PLAN_ID,
   desktopAllowed,
+  initialHostOrigin,
 }: CasaSerraHomeProps) {
   const engine = useRef<Twin3dIframeHandle>(null)
   const gallery = useRef<HTMLElement>(null)
@@ -557,6 +559,7 @@ export function CasaSerraHome({
             key={demo}
             mode="hero"
             payload={null}
+            initialHostOrigin={initialHostOrigin}
             plan={demo}
             initialViewMode="2d"
             initialTheme="night"

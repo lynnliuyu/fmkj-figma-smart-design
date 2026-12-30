@@ -7,7 +7,7 @@ HarmonyOS Sans SC Self-Hosted Webfont Notice — Official License Text Pending V
 
 - Font Family: HarmonyOS Sans SC（简体中文）
 - Version (from bundled .woff2 name table): Version 2.400
-- Weights bundled in this directory: Regular (400), Medium (500), Bold (700), 246 .woff2 slices total
+- Weights bundled in this directory: Regular (400), Medium (500), Bold (700), 90 .woff2 slices retained (156 unreferenced slices pruned)
 - Copyright (from bundled .woff2 name table):
   Copyright 2021-2025 Huawei Device Co., Ltd. All Rights Reserved.
 - Official Huawei documentation page:
@@ -50,10 +50,10 @@ HarmonyOS Sans SC Self-Hosted Webfont Notice — Official License Text Pending V
 ================================================================================
 
 - Actual source（真实来源）:
-  本目录中的 246 个 .woff2 分片（Regular_*, Medium_*, Bold_* 各 82 个）直接取自第三方 npm 包
+  本目录中保留的 90 个 .woff2 分片（Regular_*, Medium_*, Bold_* 各 30 个）直接取自第三方 npm 包
   `harmonyos-sans-sc-webfont-splitted@1.1.0`
   （上游仓库：SunsetMkt/HarmonyOS_Sans_SC_Webfont_Splitted；由该上游使用 `cn-font-split@6.0.3`
-  预切分并发布，与该 npm 包 dist/ 对应 246 个文件逐字节 SHA-256 一致）。
+  预切分并发布；已裁剪移除 156 个未被 CSS 引用的分片，保留的 90 个文件与该 npm 包 dist/ 对应文件逐字节 SHA-256 一致）。
   本仓库【并非】从华为官方压缩包自行切分生成这些分片，亦未保留官方原包比对证明。
 
 - Strict separation of licenses（授权范围严格区分）:

@@ -6,6 +6,8 @@ import { resolveHomeDemo } from '@/components/home-stage/villa-stage-data'
 import { APP_NAME, COMPANY_NAME } from '@/lib/brand'
 import { isDesktopClient } from '@/lib/desktop-client'
 import { siteUrl } from '@/lib/site-url'
+import { resolveTwin3dExpectedOrigin } from '@/lib/twin3d-payload'
+import { buildTwin3dPrehydrationScript } from '@/lib/twin3d-prehydration'
 
 const HOME_TITLE = `${APP_NAME} · 沉浸式 3D 全屋智能空间演示`
 const HOME_DESCRIPTION =
@@ -34,6 +36,38 @@ export const metadata: Metadata = {
 
 export const dynamic = 'force-dynamic'
 
+function resolveInitialHostOrigin(reqHeaders: Headers, canonicalUrl: string): string {
+  let canonicalOrigin = 'https://fmkj.top'
+  let canonicalHost = 'fmkj.top'
+  try {
+    const parsed = new URL(canonicalUrl)
+    canonicalOrigin = parsed.origin
+    canonicalHost = parsed.host.toLowerCase()
+  } catch {
+    // 使用默认站点规范 origin
+  }
+  const rawForwardedHost = (reqHeaders.get('x-forwarded-host') ?? '').split(',')[0]?.trim()
+  const rawDirectHost = (reqHeaders.get('host') ?? '').split(',')[0]?.trim()
+  const rawHost = (rawForwardedHost || rawDirectHost).toLowerCase()
+  if (!rawHost || !/^[a-z0-9.:-]+$/.test(rawHost)) return canonicalOrigin
+  // 命中规范域名时直接返回规范 origin，绝不采信可被外部伪造的 X-Forwarded-Proto
+  if (rawHost === canonicalHost) return canonicalOrigin
+  const directHost = rawDirectHost.toLowerCase()
+  const isLocal =
+    !rawForwardedHost &&
+    /^[a-z0-9.:-]+$/.test(directHost) &&
+    /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(directHost)
+  // 仅信任直连 Host 头的本机回环地址，防止伪造 X-Forwarded-Host 篡改 iframe origin 校验
+  if (!isLocal) return canonicalOrigin
+  const rawProto = (reqHeaders.get('x-forwarded-proto') ?? '').split(',')[0]?.trim().toLowerCase()
+  const proto = rawProto === 'http' || rawProto === 'https' ? rawProto : 'http'
+  try {
+    return new URL(`${proto}://${directHost}`).origin
+  } catch {
+    return canonicalOrigin
+  }
+}
+
 type HomePageProps = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }
@@ -43,6 +77,16 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   const isElectronDesktop = isDesktopClient(reqHeaders.get('user-agent'))
 
   const canonicalUrl = siteUrl()
+  const initialHostOrigin = resolveInitialHostOrigin(reqHeaders, canonicalUrl)
+  let prehydrationOrigin = initialHostOrigin
+  const configuredTwin3dUrl = process.env.NEXT_PUBLIC_TWIN_3D_URL?.trim()
+  if (configuredTwin3dUrl) {
+    try {
+      prehydrationOrigin = resolveTwin3dExpectedOrigin(configuredTwin3dUrl, initialHostOrigin)
+    } catch {
+      // 使用已校验的 initialHostOrigin 兜底
+    }
+  }
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -95,14 +139,17 @@ export default async function HomePage({ searchParams }: HomePageProps) {
 
   return (
     <>
-      <link rel="prefetch" href="/twin-3d/index.html" as="document" />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
+      <script
+        dangerouslySetInnerHTML={{ __html: buildTwin3dPrehydrationScript(prehydrationOrigin) }}
+      />
       <CasaSerraHome
         initialDemo={resolveHomeDemo(await searchParams)}
         desktopAllowed={isElectronDesktop}
+        initialHostOrigin={initialHostOrigin}
       />
     </>
   )
