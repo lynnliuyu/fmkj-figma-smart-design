@@ -1,8 +1,12 @@
+import { buildHomeHubData } from '@/app/(frontend)/home/_lib/build-home-hub-data'
 import { relId } from '@/lib/access'
 import { APP_NAME } from '@/lib/brand'
 import { CACHE_TAGS, companyUserTag } from '@/lib/cache-tags'
-import { deviceTypeOf } from '@/lib/device-types'
+import { categoryOfType, deviceTypeOf } from '@/lib/device-types'
+import { countEcosystemProducts } from '@/lib/ecosystems-catalog'
+import { pickOwnerCatalogUnitPrice } from '@/lib/express-plan'
 import { memoize } from '@/lib/memo-cache'
+import type { PlannerCatalogItem } from '@/lib/owner-planner'
 import { getPayloadClient } from '@/lib/payload'
 import { deriveHasJdLink } from '@/lib/product-jd'
 import { deriveHasTaobao, deriveHasTaobaoUrl, TB_CATALOG_SELECT_FIELDS } from '@/lib/product-tb'
@@ -15,8 +19,9 @@ import type { AiModelConfig } from '@/plugins/ai-copilot/templates'
  * 只在登录后的页面和接口里使用。
  */
 
-/** 兜底过期时间：即使有绕过 hook 的修改，最多 60 秒后也会生效。 */
-const TTL = 60_000
+/** 兜底过期时间：写入时由集合 hook 即时 invalidateTag；绕过 hook 的修改最多 10 分钟后刷新。 */
+export const CATALOG_CACHE_TTL_MS = 600_000
+const TTL = CATALOG_CACHE_TTL_MS
 
 /** 兼容云端存储与自托管本地存储：当 m.url 未直接填充时，按 filename 拼接标准文件访问路径 */
 export function resolveMediaUrl(m: Partial<Media> | null | undefined): string | null {
@@ -60,17 +65,13 @@ export type CatalogProduct = {
   categorySlug?: string | null
 }
 
-/**
- * Payload 产品文档 → 列表用的 CatalogProduct。
- * 列表读取与抽屉保存后的回传都走这里，避免两套映射把字段越改越偏。
- */
-export function toCatalogProduct(p: Product): CatalogProduct {
-  const b = typeof p.brand === 'object' ? (p.brand as Brand | null) : null
-  const c = typeof p.category === 'object' ? (p.category as Category | null) : null
-  const m = typeof p.image === 'object' ? (p.image as Media | null) : null
-  const logo = b && typeof b.logo === 'object' ? (b.logo as Media | null) : null
-  const imgUrl = resolveMediaUrl(m)
-  const logoUrl = resolveMediaUrl(logo)
+type ResolvedCatalogRelations = {
+  brand: CatalogProduct['brand']
+  category: CatalogProduct['category']
+  image: CatalogProduct['image']
+}
+
+function assembleCatalogProduct(p: Product, rel: ResolvedCatalogRelations): CatalogProduct {
   const deviceType = p.deviceType ?? null
   const hasJdLink = deriveHasJdLink({
     jdAffiliateUrl: p.jdAffiliateUrl,
@@ -99,12 +100,30 @@ export function toCatalogProduct(p: Product): CatalogProduct {
     hasTaobaoUrl,
     tags: (p.tags ?? []) as string[],
     updatedAt: p.updatedAt,
+    brand: rel.brand,
+    category: rel.category,
+    image: rel.image,
+    searchText: `${p.name} ${p.sku} ${rel.brand?.name ?? ''} ${p.description ?? ''}`.toLowerCase(),
+    categorySlug: deviceTypeOf(deviceType)?.category ?? rel.category?.slug ?? null,
+  }
+}
+
+/**
+ * Payload 产品文档 → 列表用的 CatalogProduct。
+ * 列表读取与抽屉保存后的回传都走这里，避免两套映射把字段越改越偏。
+ */
+export function toCatalogProduct(p: Product): CatalogProduct {
+  const b = typeof p.brand === 'object' ? (p.brand as Brand | null) : null
+  const c = typeof p.category === 'object' ? (p.category as Category | null) : null
+  const m = typeof p.image === 'object' ? (p.image as Media | null) : null
+  const logo = b && typeof b.logo === 'object' ? (b.logo as Media | null) : null
+  const imgUrl = resolveMediaUrl(m)
+  const logoUrl = resolveMediaUrl(logo)
+  return assembleCatalogProduct(p, {
     brand: b ? { id: String(b.id), name: b.name, slug: b.slug, logo: logoUrl } : null,
     category: c ? { id: String(c.id), name: c.name, slug: c.slug } : null,
     image: m && imgUrl ? { id: String(m.id), url: imgUrl, alt: m.alt ?? p.name } : null,
-    searchText: `${p.name} ${p.sku} ${b?.name ?? ''} ${p.description ?? ''}`.toLowerCase(),
-    categorySlug: deviceTypeOf(deviceType)?.category ?? c?.slug ?? null,
-  }
+  })
 }
 
 export const getCatalog = memoize('catalog-products-v10', [CACHE_TAGS.catalog], TTL, () =>
@@ -138,42 +157,344 @@ export const CATALOG_POPULATE = {
   media: { url: true, filename: true, alt: true },
 } as const
 
-export async function loadCatalog(user?: User): Promise<CatalogProduct[]> {
-  const payload = await getPayloadClient()
-  const result = await payload.find({
-    collection: 'products',
-    depth: 2,
-    limit: 1000,
+export type CatalogBrandItem = { id: string; name: string; slug: string; logo: string | null }
+export type CatalogCategoryItem = { id: string; name: string; slug: string }
+
+type MediaLite = Pick<Media, 'id' | 'url' | 'filename' | 'alt'>
+
+async function fetchMediaMapByIds(
+  payload: Awaited<ReturnType<typeof getPayloadClient>>,
+  rawIds: readonly (string | number)[],
+  accessOpts: { user: User; overrideAccess: false } | { overrideAccess: true },
+): Promise<Map<string, MediaLite>> {
+  const uniqueIds = new Map<string, string | number>()
+  for (const id of rawIds) {
+    const key = String(id)
+    if (key && !uniqueIds.has(key)) uniqueIds.set(key, id)
+  }
+  const ids = [...uniqueIds.values()]
+  if (ids.length === 0) return new Map()
+  const mediaRes = await payload.find({
+    collection: 'media',
+    depth: 0,
+    where: { id: { in: ids } },
+    limit: ids.length,
     pagination: false,
-    sort: 'name',
-    ...(user ? { user, overrideAccess: false } : { overrideAccess: true }),
-    select: {
-      ...CATALOG_BASE_SELECT,
-      jdSkuId: true,
-      jdUrl: true,
-      ...(user ? {} : { jdAffiliateUrl: true, ...TB_CATALOG_SELECT_FIELDS }),
-    },
-    populate: CATALOG_POPULATE,
+    ...accessOpts,
+    select: { url: true, filename: true, alt: true },
   })
-  return (result.docs as Product[]).map(toCatalogProduct)
+  const map = new Map<string, MediaLite>()
+  for (const doc of mediaRes.docs as MediaLite[]) {
+    map.set(String(doc.id), doc)
+  }
+  return map
 }
 
-export const getBrands = memoize('catalog-brands-v3', [CACHE_TAGS.catalog], TTL, async () => {
+export const getBrands = memoize(
+  'catalog-brands-v4',
+  [CACHE_TAGS.catalog],
+  TTL,
+  async (): Promise<CatalogBrandItem[]> => {
+    const payload = await getPayloadClient()
+    const r = await payload.find({
+      collection: 'brands',
+      limit: 200,
+      pagination: false,
+      sort: 'name',
+      depth: 0,
+      overrideAccess: true,
+      select: { name: true, slug: true, logo: true },
+    })
+    const docs = r.docs as Brand[]
+    const logoIds: (string | number)[] = []
+    for (const b of docs) {
+      if (typeof b.logo === 'string' || typeof b.logo === 'number') logoIds.push(b.logo)
+    }
+    const mediaMap = await fetchMediaMapByIds(payload, logoIds, { overrideAccess: true })
+    return docs.map((b) => {
+      const logoDoc =
+        b.logo && typeof b.logo === 'object'
+          ? (b.logo as Media)
+          : b.logo != null
+            ? (mediaMap.get(String(b.logo)) ?? null)
+            : null
+      return { id: String(b.id), name: b.name, slug: b.slug, logo: resolveMediaUrl(logoDoc) }
+    })
+  },
+)
+
+export const getCategories = memoize(
+  'catalog-categories-v1',
+  [CACHE_TAGS.catalog],
+  TTL,
+  async (): Promise<CatalogCategoryItem[]> => {
+    const payload = await getPayloadClient()
+    const r = await payload.find({
+      collection: 'categories',
+      limit: 200,
+      pagination: false,
+      sort: 'sortOrder',
+      depth: 0,
+      overrideAccess: true,
+      select: { name: true, slug: true },
+    })
+    return (r.docs as Category[]).map((c) => ({
+      id: String(c.id),
+      name: c.name,
+      slug: c.slug,
+    }))
+  },
+)
+
+export async function loadCatalog(user?: User): Promise<CatalogProduct[]> {
   const payload = await getPayloadClient()
-  const r = await payload.find({
-    collection: 'brands',
-    limit: 200,
-    pagination: false,
-    sort: 'name',
-    depth: 1,
-    overrideAccess: true,
-    select: { name: true, slug: true, logo: true },
+  const accessOpts: { user: User; overrideAccess: false } | { overrideAccess: true } = user
+    ? { user, overrideAccess: false }
+    : { overrideAccess: true }
+
+  const [productsRes, brandsSource, categoriesList] = await Promise.all([
+    payload.find({
+      collection: 'products',
+      depth: 0,
+      limit: 1000,
+      pagination: false,
+      sort: 'name',
+      ...accessOpts,
+      select: {
+        ...CATALOG_BASE_SELECT,
+        jdSkuId: true,
+        jdUrl: true,
+        ...(user ? {} : { jdAffiliateUrl: true, ...TB_CATALOG_SELECT_FIELDS }),
+      },
+    }),
+    user
+      ? payload
+          .find({
+            collection: 'brands',
+            depth: 0,
+            limit: 200,
+            pagination: false,
+            sort: 'name',
+            ...accessOpts,
+            select: { name: true, slug: true, logo: true },
+          })
+          .then((r) => ({ kind: 'raw' as const, docs: r.docs as Brand[] }))
+      : getBrands().then((items) => ({ kind: 'resolved' as const, items })),
+    user
+      ? payload
+          .find({
+            collection: 'categories',
+            depth: 0,
+            limit: 200,
+            pagination: false,
+            sort: 'sortOrder',
+            ...accessOpts,
+            select: { name: true, slug: true },
+          })
+          .then((r) =>
+            (r.docs as Category[]).map((c) => ({
+              id: String(c.id),
+              name: c.name,
+              slug: c.slug,
+            })),
+          )
+      : getCategories(),
+  ])
+
+  const productDocs = productsRes.docs as Product[]
+  const mediaIds: (string | number)[] = []
+  for (const p of productDocs) {
+    if (typeof p.image === 'string' || typeof p.image === 'number') mediaIds.push(p.image)
+  }
+  if (brandsSource.kind === 'raw') {
+    for (const b of brandsSource.docs) {
+      if (typeof b.logo === 'string' || typeof b.logo === 'number') mediaIds.push(b.logo)
+    }
+  }
+  const mediaById = await fetchMediaMapByIds(payload, mediaIds, accessOpts)
+
+  const brandById = new Map<string, CatalogBrandItem>()
+  if (brandsSource.kind === 'resolved') {
+    for (const b of brandsSource.items) brandById.set(b.id, b)
+  } else {
+    for (const b of brandsSource.docs) {
+      const logoDoc =
+        b.logo && typeof b.logo === 'object'
+          ? (b.logo as Media)
+          : b.logo != null
+            ? (mediaById.get(String(b.logo)) ?? null)
+            : null
+      brandById.set(String(b.id), {
+        id: String(b.id),
+        name: b.name,
+        slug: b.slug,
+        logo: resolveMediaUrl(logoDoc),
+      })
+    }
+  }
+
+  const categoryById = new Map<string, CatalogCategoryItem>()
+  for (const c of categoriesList) categoryById.set(c.id, c)
+
+  return productDocs.map((p) => {
+    let brand: CatalogProduct['brand'] = null
+    if (p.brand && typeof p.brand === 'object') {
+      const rawBrand = p.brand as Brand
+      const cached = brandById.get(String(rawBrand.id))
+      if (cached) {
+        brand = cached
+      } else {
+        const logoDoc =
+          rawBrand.logo && typeof rawBrand.logo === 'object'
+            ? (rawBrand.logo as Media)
+            : rawBrand.logo != null
+              ? (mediaById.get(String(rawBrand.logo)) ?? null)
+              : null
+        brand = {
+          id: String(rawBrand.id),
+          name: rawBrand.name,
+          slug: rawBrand.slug,
+          logo: resolveMediaUrl(logoDoc),
+        }
+      }
+    } else if (p.brand != null) {
+      brand = brandById.get(String(p.brand)) ?? null
+    }
+
+    let category: CatalogProduct['category'] = null
+    if (p.category && typeof p.category === 'object') {
+      const rawCategory = p.category as Category
+      category = categoryById.get(String(rawCategory.id)) ?? {
+        id: String(rawCategory.id),
+        name: rawCategory.name,
+        slug: rawCategory.slug,
+      }
+    } else if (p.category != null) {
+      category = categoryById.get(String(p.category)) ?? null
+    }
+
+    let imageDoc: MediaLite | null = null
+    if (p.image && typeof p.image === 'object') {
+      imageDoc = p.image as MediaLite
+    } else if (p.image != null) {
+      imageDoc = mediaById.get(String(p.image)) ?? null
+    }
+    const imgUrl = resolveMediaUrl(imageDoc)
+    const image =
+      imageDoc && imgUrl
+        ? { id: String(imageDoc.id), url: imgUrl, alt: imageDoc.alt ?? p.name }
+        : null
+
+    return assembleCatalogProduct(p, { brand, category, image })
   })
-  return (r.docs as Brand[]).map((b) => {
-    const logo = typeof b.logo === 'object' ? (b.logo as Media | null) : null
-    return { id: String(b.id), name: b.name, slug: b.slug, logo: resolveMediaUrl(logo) }
-  })
-})
+}
+
+function projectCatalogToPlannerItemsCached(raw: readonly CatalogProduct[]): PlannerCatalogItem[] {
+  const out: PlannerCatalogItem[] = []
+  for (const p of raw) {
+    if (p.status !== 'active' || !p.deviceType || typeof p.price !== 'number') continue
+    const unitPrice = pickOwnerCatalogUnitPrice(p)
+    out.push({
+      id: p.id,
+      name: p.shortName || p.name,
+      sku: p.sku || '',
+      deviceType: p.deviceType,
+      priceYuan: unitPrice > 0 ? Math.round(unitPrice) : 0,
+      unit: p.unit || '个',
+      brand: p.brand?.name ?? null,
+      imageUrl: p.image?.url ?? null,
+      hasJdLink: Boolean(p.hasJdLink),
+      hasTaobaoUrl: Boolean(p.hasTaobaoUrl),
+      hasTaobaoTpwd: Boolean(p.hasTaobao),
+    })
+  }
+  return out
+}
+
+/** 挂在 `CACHE_TAGS.catalog` 下的公开规划器白名单目录缓存（写库即时失效）。 */
+export const getPublicPlannerCatalog = memoize(
+  'catalog-planner-items-v1',
+  [CACHE_TAGS.catalog],
+  TTL,
+  async (): Promise<PlannerCatalogItem[]> => projectCatalogToPlannerItemsCached(await getCatalog()),
+)
+
+export type HomeHubSnapshot = ReturnType<typeof buildHomeHubData>
+
+/**
+ * 挂在 `CACHE_TAGS.catalog` 下的 `/home` 旗舰主首页纯数据快照缓存：
+ * 仅缓存依赖产品库的纯展示摘要（商品数、五大生态计数、110/180 样板报价）；
+ * 请求级 `desktopAllowed` 留在页面层按 User-Agent 实时判定。
+ */
+export const getHomeHubSnapshot = memoize(
+  'catalog-home-hub-v1',
+  [CACHE_TAGS.catalog],
+  TTL,
+  async (): Promise<HomeHubSnapshot> => {
+    const [rawCatalog, plannerCatalog] = await Promise.all([
+      getCatalog(),
+      getPublicPlannerCatalog(),
+    ])
+    const { activeTotal, counts } = countEcosystemProducts(rawCatalog)
+    return buildHomeHubData(
+      plannerCatalog,
+      counts,
+      activeTotal > 0 ? activeTotal : plannerCatalog.length,
+    )
+  },
+)
+
+export type PublicCatalogCategoryBucket = {
+  total: number
+  shown: CatalogProduct[]
+}
+
+export type PublicCatalogViewData = {
+  activeCount: number
+  brandCount: number
+  groupsBySlug: Record<string, PublicCatalogCategoryBucket>
+}
+
+const PUBLIC_CATALOG_MAX_SHOWN_PER_GROUP = 8
+
+/**
+ * 挂在 `CACHE_TAGS.catalog` 下的 `/catalog` 公开产品选型库单次 O(N) 预分组快照：
+ * 消除每次 SSR 对 `active` 数组的 11 次全表扫描。
+ */
+export const getPublicCatalogViewData = memoize(
+  'catalog-public-view-v1',
+  [CACHE_TAGS.catalog],
+  TTL,
+  async (): Promise<PublicCatalogViewData> => {
+    const catalog = await getCatalog()
+    let activeCount = 0
+    const brandNameSet = new Set<string>()
+    const groupsBySlug: Record<string, PublicCatalogCategoryBucket> = {}
+
+    for (const p of catalog) {
+      if (p.status !== 'active') continue
+      activeCount += 1
+      if (p.brand?.name) brandNameSet.add(p.brand.name)
+      const slug = categoryOfType(p.deviceType)?.slug
+      if (!slug) continue
+      let bucket = groupsBySlug[slug]
+      if (!bucket) {
+        bucket = { total: 0, shown: [] }
+        groupsBySlug[slug] = bucket
+      }
+      bucket.total += 1
+      if (bucket.shown.length < PUBLIC_CATALOG_MAX_SHOWN_PER_GROUP) {
+        bucket.shown.push(p)
+      }
+    }
+
+    return {
+      activeCount,
+      brandCount: brandNameSet.size,
+      groupsBySlug,
+    }
+  },
+)
 
 /**
  * 单个项目的负责人下拉候选：只包含该项目当前负责人与已加入该项目的协作者，

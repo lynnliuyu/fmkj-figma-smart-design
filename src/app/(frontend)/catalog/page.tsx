@@ -11,8 +11,8 @@ import { ProductThumb } from '@/components/product-thumb'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { pageTitle } from '@/lib/brand'
-import { getCatalog } from '@/lib/cached-data'
-import { categoryOfType, DEVICE_GROUPS } from '@/lib/device-types'
+import { getPublicCatalogViewData, type PublicCatalogViewData } from '@/lib/cached-data'
+import { DEVICE_GROUPS } from '@/lib/device-types'
 import { PRICE_PENDING_LABEL } from '@/lib/product-display'
 import { hasCatalogPositivePrice, yuan } from '@/lib/quotes'
 import { canRequestAccessWorkspace } from '@/lib/workspace-access-server'
@@ -38,15 +38,18 @@ export const metadata: Metadata = {
   alternates: { canonical: '/catalog' },
 }
 
+const EMPTY_PUBLIC_CATALOG_VIEW: PublicCatalogViewData = {
+  activeCount: 0,
+  brandCount: 0,
+  groupsBySlug: {},
+}
+
 export default async function PublicCatalogPage() {
-  const [catalog, desktopAllowed] = await Promise.all([
-    getCatalog().catch(() => []),
+  const [view, desktopAllowed] = await Promise.all([
+    getPublicCatalogViewData().catch(() => EMPTY_PUBLIC_CATALOG_VIEW),
     canRequestAccessWorkspace(),
   ])
-  const active = catalog.filter((p) => p.status === 'active')
-  const brandNames = [
-    ...new Set(active.map((p) => p.brand?.name).filter((v): v is string => Boolean(v))),
-  ]
+  const { activeCount, brandCount, groupsBySlug } = view
 
   return (
     <div
@@ -61,8 +64,8 @@ export default async function PublicCatalogPage() {
           {/* 产品库为空时不能写「覆盖 0 个品牌、0 款在售产品」——那是把内部状态
               当宣传。部署方还没导入产品时改成只讲图例与规范本身。 */}
           <p className="mt-5 text-lead text-[#57534E]">
-            {active.length > 0
-              ? `统一全屋智能点位图符号、代号前缀与安装规格参考，覆盖 ${brandNames.length} 个主流品牌、${active.length} 款在售产品。`
+            {activeCount > 0
+              ? `统一全屋智能点位图符号、代号前缀与安装规格参考，覆盖 ${brandCount} 个主流品牌、${activeCount} 款在售产品。`
               : '统一全屋智能点位图符号、代号前缀与安装规格参考，涵盖 11 大系统与 30+ 种 CAD 标准图例。'}
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
@@ -78,7 +81,7 @@ export default async function PublicCatalogPage() {
               variant="secondary"
               className="h-11 rounded-full border border-[#1D1D1F]/15 bg-[#FAF8F4] px-6 text-base text-[#1D1D1F] hover:border-[#9E3820]/45"
               href="#products"
-              label={active.length > 0 ? `浏览在售产品（${active.length}）` : '查看点位图例'}
+              label={activeCount > 0 ? `浏览在售产品（${activeCount}）` : '查看点位图例'}
             />
           </div>
         </div>
@@ -137,20 +140,18 @@ export default async function PublicCatalogPage() {
         <section id="products" aria-labelledby="products-title" className="mt-24 scroll-mt-20">
           <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[#1D1D1F]/12 pb-4">
             <h2 id="products-title" className="text-2xl font-medium tracking-tight text-[#1D1D1F]">
-              {active.length > 0 ? '各系统主流选型参考' : '各系统图例与施工规范'}
+              {activeCount > 0 ? '各系统主流选型参考' : '各系统图例与施工规范'}
             </h2>
             <span className="text-sm text-[#57534E]">
-              共 {active.length} 款在售型号 · 登录工作台可查看完整产品库与批量选型
+              共 {activeCount} 款在售型号 · 登录工作台可查看完整产品库与批量选型
             </span>
           </div>
 
           <div className="mt-8 space-y-12">
             {DEVICE_GROUPS.map(({ category }) => {
-              const items = active.filter(
-                (p) => categoryOfType(p.deviceType)?.slug === category.slug,
-              )
-              if (!items.length) return null
-              const shown = items.slice(0, 8)
+              const bucket = groupsBySlug[category.slug]
+              if (!bucket || bucket.total === 0) return null
+              const { total, shown } = bucket
               return (
                 <div key={category.slug} className="space-y-4">
                   <div className="flex items-baseline justify-between">
@@ -161,9 +162,7 @@ export default async function PublicCatalogPage() {
                       />
                       <h3 className="text-base font-medium text-[#1D1D1F]">{category.name}系统</h3>
                     </div>
-                    <span className="text-xs text-[#57534E] tabular-nums">
-                      共 {items.length} 款型号
-                    </span>
+                    <span className="text-xs text-[#57534E] tabular-nums">共 {total} 款型号</span>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     {shown.map((p) => (

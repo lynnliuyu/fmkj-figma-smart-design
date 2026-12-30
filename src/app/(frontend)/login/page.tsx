@@ -36,11 +36,16 @@ export default async function LoginPage({
   // 2026-12-05（#291）：站内曾同时存在 `?next=` 与 `?from=`，而本页只读 `from`，
   // 用 `?next=` 的入口登录后会被丢到默认页。这里把 `next` 当 `from` 的别名兼容。
   const redirectTo = safeRedirectPath(from ?? next, '/projects')
-  if (!isPublicWebLoginPath(redirectTo) && !(await canRequestAccessWorkspace())) {
+  const needsWorkspaceGate = !isPublicWebLoginPath(redirectTo)
+  const shouldCheckCurrentUser = !switchAccount && mode !== 'register'
+  const [workspaceAllowed, currentUser] = await Promise.all([
+    needsWorkspaceGate ? canRequestAccessWorkspace() : Promise.resolve(true),
+    shouldCheckCurrentUser ? appAuth.getCurrentUser() : Promise.resolve(null),
+  ])
+  if (!workspaceAllowed) {
     return <DesktopOnlyGate variant="login" />
   }
-  if (!switchAccount && mode !== 'register' && (await appAuth.getCurrentUser()))
-    redirect(redirectTo)
+  if (currentUser) redirect(redirectTo)
   const previewDemo = previewDemoEnabled()
   const initialMode = mode === 'register' ? 'register' : 'login'
   const initialCode = typeof code === 'string' ? code.trim().toUpperCase().slice(0, 40) : ''
