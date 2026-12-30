@@ -26,7 +26,28 @@ export function ScaledDeckIframe({
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
+  const [inView, setInView] = useState(false)
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
+
+  useEffect(() => {
+    const el = hostRef.current
+    if (!el) return
+    if (typeof IntersectionObserver === 'undefined') {
+      setInView(true)
+      return
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setInView(true)
+          io.disconnect()
+        }
+      },
+      { rootMargin: '250px' },
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
 
   useEffect(() => {
     const el = hostRef.current
@@ -57,7 +78,7 @@ export function ScaledDeckIframe({
         className,
       )}
     >
-      {scale > 0 ? (
+      {inView && scale > 0 ? (
         <iframe
           key={src}
           title={title}

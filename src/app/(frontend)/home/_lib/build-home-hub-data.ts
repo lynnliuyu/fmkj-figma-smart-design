@@ -63,8 +63,8 @@ export function buildHomeHubData(
       typeof activeTotalOverride === 'number' ? activeTotalOverride : catalog.length,
     ecosystemCounts,
     demos: [
-      toCard('110', s110, '/editorial/3d/demo-110-3d-night.jpg', '/'),
-      toCard('180', s180, '/editorial/3d/demo-180-3d-sunset.jpg', `/?demo=${VILLA_PLAN_ID}`),
+      toCard('110', s110, '/editorial/3d/demo-110-3d-night.webp', '/'),
+      toCard('180', s180, '/editorial/3d/demo-180-3d-sunset.webp', `/?demo=${VILLA_PLAN_ID}`),
     ],
   }
 }

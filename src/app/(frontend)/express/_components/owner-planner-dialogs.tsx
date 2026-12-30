@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { ShieldCheck, X } from 'lucide-react'
+import { Loader2, ShieldCheck, X } from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
@@ -48,11 +48,17 @@ export function PlannerItemThumb({
 export function SwapProductDialog({
   swapLine,
   candidates,
+  loading = false,
+  error = null,
+  onRetry,
   onClose,
   onSelect,
 }: {
   swapLine: PlannerQuoteLine
   candidates: PlannerCatalogItem[]
+  loading?: boolean
+  error?: string | null
+  onRetry?: () => void
   onClose: () => void
   onSelect: (candidate: PlannerCatalogItem) => void
 }) {
@@ -80,7 +86,34 @@ export function SwapProductDialog({
         </div>
 
         <div className="max-h-96 space-y-2 overflow-y-auto p-4">
-          {candidates.length === 0 ? (
+          {loading ? (
+            <div
+              role="status"
+              data-slot="swap-catalog-loading"
+              className="flex flex-col items-center justify-center gap-2 rounded-xl bg-muted/35 p-6 text-center text-xs text-muted-foreground"
+            >
+              <Loader2 aria-hidden className="size-4 animate-spin text-foreground/70" />
+              <span>正在加载「{swapLine.deviceLabel}」实时在售候选商品…</span>
+            </div>
+          ) : error ? (
+            <div
+              role="alert"
+              data-slot="swap-catalog-error"
+              className="flex flex-col items-center justify-center gap-3 rounded-xl bg-destructive/8 p-5 text-center text-xs text-destructive ring-1 ring-destructive/20"
+            >
+              <span>{error}</span>
+              {onRetry ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  data-slot="swap-catalog-retry"
+                  label="重试"
+                  onClick={onRetry}
+                />
+              ) : null}
+            </div>
+          ) : candidates.length === 0 ? (
             <p className="rounded-xl bg-muted/35 p-4 text-center text-xs text-muted-foreground">
               当前商品库暂无更多「{swapLine.deviceLabel}
               」替代型号，登录后可在项目工作台自定义录入单价。

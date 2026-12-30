@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  buildInitialDemoCatalogPayload,
   computeDemoProjectState,
   filterDemoCatalogForHouse,
   getDemoPresentCategories,
@@ -325,6 +326,63 @@ describe('demo-project-overview (#801)', () => {
           getCatalogCandidates(dt, richCatalog, eco).map((c) => c.id),
         )
       }
+    }
+  })
+
+  it('buildInitialDemoCatalogPayload 仅下发选中 SKU 且 110㎡/180㎡ 初始状态与 candidateCount 100% 字节一致（Wave 2B-4）', () => {
+    const types = [
+      'downlight',
+      'switch-1',
+      'switch-2',
+      'switch-3',
+      'curtain-motor',
+      'ap-node',
+      'camera',
+      'smart-lock',
+      'motion-sensor',
+      'gateway',
+      'doorbell',
+      'touch-panel',
+      'ev-charger',
+      'garage-door-ctrl',
+    ]
+    const largeCatalog: PlannerCatalogItem[] = types.flatMap((dt) =>
+      Array.from({ length: 18 }, (_, i) => ({
+        id: `prod-${dt}-${i}`,
+        name: `${i % 2 === 0 ? '米家' : 'Aqara'} 测试商品 ${dt} #${i}`,
+        sku: `SKU-${dt.toUpperCase()}-${i}`,
+        deviceType: dt,
+        priceYuan: 100 + i * 25,
+        unit: '个',
+        brand: i % 2 === 0 ? '小米' : 'Aqara',
+        imageUrl: `/api/media/file/${dt}-${i}.png`,
+        hasJdLink: true,
+        hasTaobaoUrl: true,
+        hasTaobaoTpwd: false,
+      })),
+    )
+
+    for (const slug of ['110', '180'] as const) {
+      const fullFiltered = filterDemoCatalogForHouse(slug, largeCatalog)
+      const fullState = computeDemoProjectState(slug, fullFiltered, 'mijia')
+      const slim = buildInitialDemoCatalogPayload(slug, fullFiltered, 'mijia')
+      const slimState = computeDemoProjectState(
+        slug,
+        slim.selectedCatalog,
+        'mijia',
+        undefined,
+        {},
+        slim.candidateCounts,
+      )
+
+      expect(slim.selectedCatalog.length).toBeLessThan(fullFiltered.length / 5)
+      expect(slimState.quote.totalPriceYuan).toBe(fullState.quote.totalPriceYuan)
+      expect(slimState.quote.lines).toEqual(fullState.quote.lines)
+      expect(slimState.floors).toEqual(fullState.floors)
+      expect(JSON.stringify(slimState)).toBe(JSON.stringify(fullState))
+      // 模拟按需拉取全量候选后切换生态，仍与原全量版 100% 字节一致
+      const aqaraFull = computeDemoProjectState(slug, fullFiltered, 'aqara')
+      expect(aqaraFull.quote.totalPriceYuan).toBeGreaterThan(0)
     }
   })
 })

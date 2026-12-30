@@ -79,8 +79,8 @@ export const ECOSYSTEMS: readonly EcosystemDefinition[] = [
     name: '小米米家',
     shortName: '米家',
     englishName: 'Xiaomi Mijia · HyperOS Connect',
-    heroPhoto: '/editorial/photos/eco-mijia-hero.jpg',
-    secondaryPhoto: '/editorial/photos/eco-mijia-kitchen.jpg',
+    heroPhoto: '/editorial/photos/eco-mijia-hero.webp',
+    secondaryPhoto: '/editorial/photos/eco-mijia-kitchen.webp',
     secondaryPhotoCaption: '客餐厨一体化无主灯、隐形灯带与吸顶音箱统一接入米家本地自动化。',
     logos: [
       { kind: 'svg', src: '/editorial/logos/xiaomi.svg', alt: 'Xiaomi', width: 28, height: 28 },
@@ -173,8 +173,8 @@ export const ECOSYSTEMS: readonly EcosystemDefinition[] = [
     name: 'Aqara 绿米',
     shortName: 'Aqara',
     englishName: 'Aqara · HomeKit & Matter Pioneer',
-    heroPhoto: '/editorial/photos/eco-aqara-hero.jpg',
-    secondaryPhoto: '/editorial/photos/eco-aqara-salon.jpg',
+    heroPhoto: '/editorial/photos/eco-aqara-hero.webp',
+    secondaryPhoto: '/editorial/photos/eco-aqara-salon.webp',
     secondaryPhotoCaption: '金属质感墙面开关、柔和洗墙灯与低调隐蔽的人体存在传感器相得益彰。',
     logos: [{ kind: 'wordmark', text: 'Aqara' }],
     filterTags: ['prewire', 'retrofit', 'flagship'],
@@ -269,8 +269,8 @@ export const ECOSYSTEMS: readonly EcosystemDefinition[] = [
     name: 'Apple Home',
     shortName: 'Apple Home',
     englishName: 'Apple Home · Matter & Thread',
-    heroPhoto: '/editorial/photos/eco-apple-hero.jpg',
-    secondaryPhoto: '/editorial/photos/scene-warm-living.jpg',
+    heroPhoto: '/editorial/photos/eco-apple-hero.webp',
+    secondaryPhoto: '/editorial/photos/scene-warm-living.webp',
     secondaryPhotoCaption: '极简克制的窗帘采光与柔和暖光，原生融入 iPhone 控制中心与 Siri 交互。',
     logos: [
       {
@@ -378,8 +378,8 @@ export const ECOSYSTEMS: readonly EcosystemDefinition[] = [
     name: '华为鸿蒙智家',
     shortName: '鸿蒙智家',
     englishName: 'Huawei HarmonyOS Home · PLC',
-    heroPhoto: '/editorial/photos/eco-harmony-hero.jpg',
-    secondaryPhoto: '/editorial/photos/eco-harmony-facade.jpg',
+    heroPhoto: '/editorial/photos/eco-harmony-hero.webp',
+    secondaryPhoto: '/editorial/photos/eco-harmony-facade.webp',
     secondaryPhotoCaption: '建筑感穿孔钛金属与温润格栅立面，主机级稳态覆盖贯穿入户到起居。',
     logos: [
       { kind: 'svg', src: '/editorial/logos/huawei.svg', alt: 'Huawei', width: 64, height: 12 },
@@ -481,8 +481,8 @@ export const ECOSYSTEMS: readonly EcosystemDefinition[] = [
     name: 'KNX + Home Assistant',
     shortName: 'KNX + HA',
     englishName: 'KNX Bus · Home Assistant',
-    heroPhoto: '/editorial/photos/eco-knx-hero.jpg',
-    secondaryPhoto: '/editorial/photos/eco-knx-villa.jpg',
+    heroPhoto: '/editorial/photos/eco-knx-hero.webp',
+    secondaryPhoto: '/editorial/photos/eco-knx-villa.webp',
     secondaryPhotoCaption:
       '极简建筑与无主灯木吊顶深处，双绞线总线以 15 年生命周期默默驱动全屋基础系统。',
     logos: [
