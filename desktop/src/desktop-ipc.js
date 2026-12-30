@@ -53,6 +53,14 @@ function registerDesktopIpc({ ipcMain, fromTrusted, actions } = {}) {
     'desktop:save-batch-directory',
     guard((event, payload) => actions.saveBatchDirectory(payload && typeof payload === 'object' ? payload : {}, event)),
   )
+  // 渲染层收到主进程 desktop:go-back 后立即回执，告知主进程取消降级定时器并交由前端 runLeaveGuard 处理（#849）。
+  if (typeof ipcMain.on === 'function' && typeof actions.ackGoBack === 'function') {
+    ipcMain.on('desktop:go-back-ack', (event, requestId) => {
+      if (!fromTrusted(event)) return
+      if (typeof requestId !== 'string' || !requestId || requestId.length > 64) return
+      actions.ackGoBack(requestId, event)
+    })
+  }
 }
 
 module.exports = { registerDesktopIpc }

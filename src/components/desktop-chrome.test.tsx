@@ -7,9 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const routerPushMock = vi.fn()
+const routerBackMock = vi.fn()
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: routerPushMock }),
+  useRouter: () => ({ push: routerPushMock, back: routerBackMock }),
   usePathname: () => '/projects',
 }))
 
@@ -24,17 +25,22 @@ describe('DesktopChromeBridge (#528 D6 desktop:navigate SPA 守卫)', () => {
   let container: HTMLDivElement
   let root: Root
   let navHandler: ((pathname: string) => void) | null = null
+  let goBackHandler: (() => void) | null = null
   const setThemeMock = vi.fn().mockResolvedValue({ ok: true })
   const unsubMock = vi.fn()
+  const unsubGoBackMock = vi.fn()
 
   beforeEach(() => {
     routerPushMock.mockReset()
+    routerBackMock.mockReset()
     setThemeMock.mockClear()
     unsubMock.mockClear()
+    unsubGoBackMock.mockClear()
     navHandler = null
+    goBackHandler = null
     ;(window as unknown as { fanmengDesktop?: unknown }).fanmengDesktop = {
       isDesktop: true,
-      version: '1.5.3',
+      version: '1.5.4',
       platform: 'darwin',
       checkForUpdates: vi.fn().mockResolvedValue(undefined),
       openSettings: vi.fn().mockResolvedValue(undefined),
@@ -50,6 +56,10 @@ describe('DesktopChromeBridge (#528 D6 desktop:navigate SPA 守卫)', () => {
       onNavigate: (cb: (pathname: string) => void) => {
         navHandler = cb
         return unsubMock
+      },
+      onGoBack: (cb: () => void) => {
+        goBackHandler = cb
+        return unsubGoBackMock
       },
     }
     container = document.createElement('div')
@@ -106,6 +116,56 @@ describe('DesktopChromeBridge (#528 D6 desktop:navigate SPA 守卫)', () => {
       expect(routerPushMock).toHaveBeenCalledWith('/ai')
     } finally {
       unregisterAllow()
+    }
+  })
+
+  it('订阅 onGoBack（#849 鼠标侧键 / Alt+←）并尊重未保存离开守卫与并发去重', async () => {
+    await act(async () => {
+      root.render(<DesktopChromeBridge />)
+    })
+
+    expect(goBackHandler).toBeTypeOf('function')
+
+    // 无未保存守卫时直接后退
+    await act(async () => {
+      goBackHandler?.()
+    })
+    expect(routerBackMock).toHaveBeenCalledTimes(1)
+
+    // 有守卫且用户取消时阻止后退
+    const unregisterDeny = registerLeaveGuard(() => false)
+    try {
+      await act(async () => {
+        goBackHandler?.()
+      })
+      expect(routerBackMock).toHaveBeenCalledTimes(1)
+    } finally {
+      unregisterDeny()
+    }
+
+    // 异步确认框打开期间重复触发侧键不会叠加调用守卫或后退两次
+    let resolveGuard!: (ok: boolean) => void
+    const guardSpy = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveGuard = resolve
+        }),
+    )
+    const unregisterAsync = registerLeaveGuard(guardSpy)
+    try {
+      await act(async () => {
+        goBackHandler?.()
+        goBackHandler?.()
+      })
+      expect(guardSpy).toHaveBeenCalledTimes(1)
+      expect(routerBackMock).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        resolveGuard(true)
+      })
+      expect(routerBackMock).toHaveBeenCalledTimes(2)
+    } finally {
+      unregisterAsync()
     }
   })
 })

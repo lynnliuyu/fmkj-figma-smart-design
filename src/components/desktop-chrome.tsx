@@ -81,6 +81,32 @@ export function DesktopChromeBridge() {
   }, [router])
 
   React.useEffect(() => {
+    const bridge = bridgeFromWindow()
+    if (!bridge?.onGoBack) return
+    let inFlight = false
+    return bridge.onGoBack(() => {
+      if (inFlight) return
+      if (!hasLeaveGuard()) {
+        markDesktopPopState()
+        router.back()
+        return
+      }
+      inFlight = true
+      void runLeaveGuard()
+        .then((confirmed) => {
+          if (confirmed) {
+            markDesktopPopState()
+            router.back()
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false
+        })
+    })
+  }, [router])
+
+  React.useEffect(() => {
     if (resolvedTheme !== 'light' && resolvedTheme !== 'dark') return
     const bridge = bridgeFromWindow()
     if (!bridge) return

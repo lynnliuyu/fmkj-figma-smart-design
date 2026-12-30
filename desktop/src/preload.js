@@ -49,6 +49,22 @@ const api = {
       }
     }
   },
+  // 鼠标侧键 / Alt+← / Cmd+[ 后退走前端未保存离开守卫（#849）：收到后先立即 ACK 取消主进程降级定时器。
+  onGoBack: (handler) => {
+    if (typeof handler !== 'function' || typeof ipcRenderer.on !== 'function') return () => {}
+    const listener = (_event, requestId) => {
+      if (typeof requestId === 'string' && requestId && typeof ipcRenderer.send === 'function') {
+        ipcRenderer.send('desktop:go-back-ack', requestId)
+      }
+      handler()
+    }
+    ipcRenderer.on('desktop:go-back', listener)
+    return () => {
+      if (typeof ipcRenderer.removeListener === 'function') {
+        ipcRenderer.removeListener('desktop:go-back', listener)
+      }
+    }
+  },
   printToPdf: (options) =>
     ipcRenderer.invoke(
       'desktop:print-to-pdf',
