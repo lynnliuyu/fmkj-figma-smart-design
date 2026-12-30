@@ -1,7 +1,12 @@
 import type { ScaleSource } from '@/board/core/scale'
 import { SHEET } from '@/lib/sheet-spec'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
-import { clampOpeningOffsetToWall, deduplicateWallOpenings } from '@/lib/twin3d-vision-openings'
+import {
+  clampOpeningOffsetToWall,
+  deduplicateWallOpenings,
+  pruneBayWindowOuterDuplicates,
+  syncBackdropBoundsAfterWallPrune,
+} from '@/lib/twin3d-vision-openings'
 import {
   ACTIVITY_TABLE_LABEL_RE,
   BALCONY_PLANTER_LABEL_RE,
@@ -660,7 +665,6 @@ export function parseAndAlignTwin3dVisionResult(
       { wall, length: Math.hypot(wall.end[0] - wall.start[0], wall.end[1] - wall.start[1]) },
     ]),
   )
-  const wallIds = new Set(wallMeasureMap.keys())
 
   const normBounds = resolveOuterBoundsNorm(raw.outerBoundsNorm ?? raw.outer_bounds_norm, ctx.areas)
   const backdrop2d: Twin3dBackdrop2d = {
@@ -688,7 +692,6 @@ export function parseAndAlignTwin3dVisionResult(
     shiftY,
     wallMeasureMap,
   )
-  const openingIds = new Set(openings.map((o) => o.id))
 
   const rawRooms = Array.isArray(raw.rooms) ? raw.rooms : []
   const visionRooms: Array<Twin3dRoomSpec & { hasExplicitType: boolean }> = []
@@ -861,6 +864,16 @@ export function parseAndAlignTwin3dVisionResult(
     }
   }
 
+  const bayClean = pruneBayWindowOuterDuplicates({ walls, openings, rooms })
+  const cleanWalls = bayClean.walls
+  const cleanOpenings = bayClean.openings
+  const cleanWallIds = new Set(cleanWalls.map((w) => w.id))
+  const cleanOpeningIds = new Set(cleanOpenings.map((o) => o.id))
+  const cleanBackdrop2d =
+    bayClean.prunedWallIds.length > 0
+      ? syncBackdropBoundsAfterWallPrune(backdrop2d, cleanWalls)
+      : backdrop2d
+
   const roomBounds = pointsBounds(rooms.flatMap((r) => r.polygon))
 
   const roomsById = new Map(rooms.map((r) => [r.id, r]))
@@ -884,8 +897,8 @@ export function parseAndAlignTwin3dVisionResult(
       unitScale,
       shiftX,
       shiftY,
-      wallIds,
-      openingIds,
+      cleanWallIds,
+      cleanOpeningIds,
       roomIds,
       roomIdRemap,
     )
@@ -948,11 +961,11 @@ export function parseAndAlignTwin3dVisionResult(
 
   // 物理常识尺度兜底自检（仅非手动标定生效）：若 3D 房间/车库/门洞被异常缩水，先等比放大回真实人类尺度再贴合家具
   const calibrated = calibrateTwin3dGeometryByPhysicalAnchors({
-    walls,
-    openings,
+    walls: cleanWalls,
+    openings: cleanOpenings,
     rooms,
     furniture: visionFurniture,
-    backdrop2d,
+    backdrop2d: cleanBackdrop2d,
     scaleSource: ctx.scaleSource ?? null,
   })
   const finalWalls = calibrated.walls

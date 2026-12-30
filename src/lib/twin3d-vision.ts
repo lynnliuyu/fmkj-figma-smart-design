@@ -180,8 +180,8 @@ export async function extractTwin3dShellFromFloorplan(opts: {
   }
 
   const encoded = await encodeImageForVision(opts.imageBuffer, {
-    maxSide: 2400,
-    quality: 88,
+    maxSide: 1600,
+    quality: 84,
   }).catch(() => null)
   if (!encoded) {
     throw new Twin3dGenerateError('户型图编码失败，请确认图纸格式清晰有效', 400)
