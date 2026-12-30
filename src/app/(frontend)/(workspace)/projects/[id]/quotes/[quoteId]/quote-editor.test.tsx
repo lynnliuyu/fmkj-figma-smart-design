@@ -41,7 +41,6 @@ vi.mock('../actions', () => ({
   syncQuoteFromPointMap: quoteMocks.syncQuoteFromPointMap,
   setQuoteProjectDefault: vi.fn(async () => ({ ok: true })),
 }))
-vi.mock('../../contract/actions', () => ({ createContract: vi.fn(async () => ({ ok: true })) }))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     push: quoteMocks.push,

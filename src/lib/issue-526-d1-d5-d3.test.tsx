@@ -10,7 +10,6 @@ import { buildBoardSceneFixture } from '@/test-utils/twin3d-fixtures'
 import {
   catalogItem,
   expectText,
-  makeCompanyInfo,
   makeSingleFloorShowcase,
   showcaseLine,
   showcasePt as pt,
@@ -71,8 +70,6 @@ import { unlockShareLink } from '@/app/(frontend)/share/[token]/actions'
 import { Projects } from '@/collections/Projects'
 import { Quotes } from '@/collections/Quotes'
 import { PlanDemo } from '@/components/landing/plan-demo'
-import { ContractDocument } from '@/documents/contract-document'
-import { MINIMAL_STYLE } from '@/documents/minimal'
 import { buildExpressQuoteDraft, serializeExpressQuoteView } from '@/lib/express-plan'
 import { hashSharePassword, parseInviteConfig, resolveRawInviteConfig } from '@/lib/project-access'
 import { applyQuoteItemEdits, isPendingQuotePrice, quoteTotals } from '@/lib/quotes'
@@ -93,12 +90,6 @@ import { BUILTIN_PROPOSAL_TEMPLATES } from '@/plugins/proposal/templates'
 const TOKEN = 'share-token-issue-526-valid'
 const PROJ_UUID = '11111111-2222-3333-4444-555555555555'
 const OTHER_UUID = '99999999-8888-7777-6666-555555555555'
-const COMPANY = makeCompanyInfo({
-  slogan: '全屋智能方案',
-  phone: '18800000000',
-  qrCaption: null,
-  printProductImages: false,
-})
 
 const callBackdrop = (file: string, token = TOKEN) =>
   getBackdrop(new Request(`http://localhost/api/share/${token}/twin-3d/backdrop?file=${file}`), {
@@ -320,51 +311,7 @@ describe('Issue #526 D1 · 显式 pricePending 字段与 0 元赠品严格区分
     })
   })
 
-  it('合同附件（ContractDocument）与分享页（PlanDemo）准确展示「待报价」并排除总价，同时保留 0 元赠品 ¥0.00', () => {
-    const contract = {
-      id: 'c1',
-      number: 'HT-526',
-      status: 'draft',
-      amount: 258,
-      customerName: '林先生',
-      customerPhone: '13800138000',
-      address: '滨江豪庭 1-801',
-      payments: [],
-    } as never
-    const quote = {
-      id: 'q1',
-      title: '全屋智能报价',
-      productTotal: 258,
-      feeTotal: 0,
-      discount: 0,
-      total: 258,
-      items: [
-        qItem('1', '智能筒灯', 129, 2, false, { sku: 'DL-1', unit: '个' }),
-        qItem('2', '配套赠送线材', 0, 1, false, { sku: 'GIFT-1', unit: '套' }),
-        qItem('3', '集成商待报中控屏', 0, 1, true, { sku: 'PANEL-X', unit: '台' }),
-      ],
-      fees: [],
-    } as never
-    const contractHtml = renderToStaticMarkup(
-      <ContractDocument
-        contract={contract}
-        project={{ id: 'p1', name: '滨江豪庭' } as never}
-        quote={quote}
-        style={MINIMAL_STYLE}
-        company={COMPANY}
-        layout="full"
-      />,
-    )
-    expectText(contractHtml, [
-      '集成商待报中控屏',
-      '待报价',
-      '已定价合计',
-      '¥258.00',
-      '配套赠送线材',
-      '¥0.00',
-      '含 1 项待报价设备，未计入已定价合计',
-    ])
-
+  it('分享页（PlanDemo）准确展示「待报价」并排除总价，同时保留 0 元赠品 ¥0.00', () => {
     const planHtml = renderToStaticMarkup(
       <PlanDemo
         data={makeSingleFloorShowcase({
