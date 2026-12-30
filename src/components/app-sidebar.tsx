@@ -32,7 +32,7 @@ import { useDesktopBridge } from '@/components/desktop-chrome'
 import { WorkspaceNavLink } from '@/components/guarded-link'
 import { WechatContactDialog } from '@/components/wechat-contact-dialog'
 import { MembershipDialog } from '@/components/workspace-dialogs'
-import { useWorkspaceChrome } from '@/components/workspace-chrome'
+import { mergeSidebarProjects, useWorkspaceChrome } from '@/components/workspace-chrome'
 import { APP_NAME } from '@/lib/brand'
 import { hasLeaveGuard, runLeaveGuard } from '@/lib/leave-guard'
 import { activeNavUrl } from '@/lib/nav-active'
@@ -227,7 +227,7 @@ export function AppSidebar({
     [enabledCapabilities],
   )
 
-  const { sidebarCollapsed, setSidebarCollapsed } = useWorkspaceChrome()
+  const { sidebarCollapsed, setSidebarCollapsed, liveProjects } = useWorkspaceChrome()
   const collapsed = forceExpanded ? false : sidebarCollapsed
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const [membershipOpen, setMembershipOpen] = useState(false)
@@ -247,17 +247,20 @@ export function AppSidebar({
   const visibleSettingsNav = settingsNav.filter(
     (item) => showOperatorReports || item.url !== '/settings/reports',
   )
-  const totalProjectsCount = projectTotalCount ?? projects.length
-  const showProjectSearch = projects.length > 6
+  const { projects: mergedProjects, totalCount: totalProjectsCount } = useMemo(
+    () => mergeSidebarProjects(projects, projectTotalCount, liveProjects),
+    [projects, projectTotalCount, liveProjects],
+  )
+  const showProjectSearch = mergedProjects.length > 6
   const filteredProjects = useMemo(() => {
     const keyword = projectQuery.trim().toLowerCase()
-    if (!keyword) return projects
-    return projects.filter(
+    if (!keyword) return mergedProjects
+    return mergedProjects.filter(
       (project) =>
         project.name.toLowerCase().includes(keyword) ||
         (project.customerName?.toLowerCase().includes(keyword) ?? false),
     )
-  }, [projects, projectQuery])
+  }, [mergedProjects, projectQuery])
 
   async function handleLogout() {
     if (isLoggingOut) return

@@ -6,8 +6,8 @@ import {
   AlertCircle,
   ChevronDown,
   Coins,
+  History,
   Loader2,
-  MessageSquareText,
   MoreHorizontal,
   Settings,
   SquarePen,
@@ -36,9 +36,6 @@ import {
   buildSendPayload,
   QUICK_TEMPLATE_IDS,
   summarizeTextAttachment,
-  toChat,
-  type ConvSummary,
-  type StoredMessage,
 } from '@/components/ai/ai-dock-helpers'
 import { formatFileSize, isHeicFile } from '@/components/ai/ai-image-compress'
 import {
@@ -65,6 +62,9 @@ import {
   type AiDraftState,
 } from '@/lib/ai-draft'
 import { aiPageSuggestions, projectIdFromPath } from '@/lib/ai-page-context'
+import { AiRecentConversations } from '@/components/ai/ai-recent-conversations'
+import { useAiConversations } from '@/components/ai/use-ai-conversations'
+import { useWorkspaceChrome } from '@/components/workspace-chrome'
 import { cn } from '@/lib/utils'
 import { AI_MODELS, DEFAULT_AI_TEMPLATES } from '@/plugins/ai-copilot/templates'
 
@@ -106,6 +106,7 @@ export function AiSidebarDock({
   const suggestionsPath = pageContext ?? pathname
   const router = useRouter()
   const showToast = useToast()
+  const { upsertSidebarProject } = useWorkspaceChrome()
 
   const [projectList, setProjectList] = useState(initialProjects)
   useEffect(() => setProjectList(initialProjects), [initialProjects])
@@ -120,10 +121,6 @@ export function AiSidebarDock({
     plugins.filter((p) => p.status === 'ready' && p.enabled).map((p) => p.id),
   )
   const [credits, setCredits] = useState(initialCredits)
-  const [conversations, setConversations] = useState<ConvSummary[]>([])
-  const [activeId, setActiveId] = useState<string | null>(null)
-  const [messages, setMessages] = useState<AiChatMessage[]>([])
-  const [loadingHistory, setLoadingHistory] = useState(false)
   const [streaming, setStreaming] = useState(false)
   const [thinking, setThinking] = useState(false)
   const [statusText, setStatusText] = useState('')
@@ -133,6 +130,47 @@ export function AiSidebarDock({
   const abortRef = useRef<AbortController | null>(null)
   const abortReasonRef = useRef<AiAbortReason>(null)
   const blobUrlsRef = useRef<Set<string>>(new Set())
+
+  const revokeBlobUrl = useCallback((url: string | undefined) => {
+    if (!url || !url.startsWith('blob:')) return
+    blobUrlsRef.current.delete(url)
+    URL.revokeObjectURL(url)
+  }, [])
+
+  const clearAttachments = useCallback(() => {
+    setAttachments((prev) => {
+      for (const a of prev) revokeBlobUrl(a.url)
+      return []
+    })
+  }, [revokeBlobUrl])
+
+  const notifyError = useCallback(
+    (message: string) => showToast({ body: message, type: 'error' }),
+    [showToast],
+  )
+
+  const {
+    conversations,
+    activeId,
+    messages,
+    setMessages,
+    loadingHistory,
+    openConversation,
+    startNew,
+    deleteConversation,
+    recordMetaConversation,
+    bindConversationProject,
+  } = useAiConversations({
+    userId,
+    pathname,
+    floating,
+    routeProjectId,
+    availableModels,
+    streaming,
+    onSelectProjectId: setProjectId,
+    onClearAttachments: clearAttachments,
+    onError: notifyError,
+  })
 
   useEffect(() => {
     if (!dockDragging) return
@@ -147,12 +185,6 @@ export function AiSidebarDock({
     }
   }, [dockDragging])
 
-  const revokeBlobUrl = useCallback((url: string | undefined) => {
-    if (!url || !url.startsWith('blob:')) return
-    blobUrlsRef.current.delete(url)
-    URL.revokeObjectURL(url)
-  }, [])
-
   useEffect(() => {
     const urls = blobUrlsRef.current
     return () => {
@@ -164,7 +196,12 @@ export function AiSidebarDock({
   useEffect(() => setCredits(initialCredits), [initialCredits])
 
   const project = projectList.find((p) => p.id === projectId) ?? null
-  const activeTitle = conversations.find((c) => c.id === activeId)?.title ?? '新对话'
+  const activeConv = conversations.find((c) => c.id === activeId) ?? null
+  const headerTriggerLabel = activeConv
+    ? activeConv.title
+    : conversations.length > 0
+      ? '最近对话'
+      : '历史对话'
   const draftKey = aiDraftKey(userId, activeId)
 
   const [input, setInputState] = useState(
@@ -211,53 +248,8 @@ export function AiSidebarDock({
   }, [input, attachments])
 
   useEffect(() => {
-    void (async () => {
-      const res = await fetch('/ai/conversations').catch(() => null)
-      const data = (await res?.json().catch(() => null)) as { conversations?: ConvSummary[] } | null
-      if (data?.conversations) setConversations(data.conversations)
-    })()
-  }, [])
-
-  useEffect(() => {
     scroller.current?.scrollTo({ top: messages.length ? scroller.current.scrollHeight : 0 })
   }, [messages])
-
-  async function openConversation(id: string) {
-    if (streaming) return
-    setActiveId(id)
-    setLoadingHistory(true)
-    setMessages([])
-    try {
-      const res = await fetch(`/ai/conversations/${id}`)
-      const data = (await res.json()) as { messages?: StoredMessage[]; error?: string }
-      if (!res.ok || !data.messages) throw new Error(data.error)
-      setMessages(data.messages.map((m) => toChat(m, availableModels)))
-    } catch {
-      showToast({ body: '读取会话失败', type: 'error' })
-    } finally {
-      setLoadingHistory(false)
-    }
-  }
-
-  function startNew() {
-    if (streaming) return
-    setActiveId(null)
-    setMessages([])
-    setAttachments((prev) => {
-      for (const a of prev) revokeBlobUrl(a.url)
-      return []
-    })
-  }
-
-  async function deleteConversation(id: string) {
-    const res = await fetch(`/ai/conversations/${id}`, { method: 'DELETE' }).catch(() => null)
-    if (!res?.ok) {
-      showToast({ body: '删除失败', type: 'error' })
-      return
-    }
-    setConversations((prev) => prev.filter((c) => c.id !== id))
-    if (id === activeId) startNew()
-  }
 
   /**
    * 拖入/选择/粘贴文件仅做本地轻量暂存与缩略图预览（秒出缩略图，可点 × 移除或补充文字）；
@@ -434,13 +426,12 @@ export function AiSidebarDock({
       emitAcceptedClear(ev.type)
       if (ev.type === 'meta' && typeof ev.conversationId === 'string') {
         const cid = ev.conversationId
-        if (!activeId) {
-          setActiveId(cid)
-          setConversations((prev) => [
-            { id: cid, title: displayPrompt.slice(0, 30) },
-            ...prev.filter((c) => c.id !== cid),
-          ])
-        }
+        recordMetaConversation(
+          cid,
+          displayPrompt,
+          latestProjectId,
+          projectList.find((x) => x.id === latestProjectId)?.name ?? null,
+        )
         if (typeof ev.modelName === 'string' && ev.modelName) {
           patchReply((m) => ({ ...m, modelName: String(ev.modelName) }))
         }
@@ -470,6 +461,8 @@ export function AiSidebarDock({
         latestProjectId = p.id
         setProjectList((prev) => [p, ...prev.filter((x) => x.id !== p.id)])
         setProjectId(p.id)
+        upsertSidebarProject(p)
+        bindConversationProject(p.id, p.name)
       } else if (ev.type === 'status' && typeof ev.text === 'string') {
         setStatusText(ev.text)
       } else if (ev.type === 'reasoning' && typeof ev.text === 'string') {
@@ -491,14 +484,16 @@ export function AiSidebarDock({
         }))
         if (typeof ev.balance === 'number') setCredits(ev.balance)
         if (ev.mutated) {
+          const targetProjectId =
+            latestProjectId ??
+            (typeof ev.projectId === 'string' && ev.projectId ? ev.projectId : null)
+          router.refresh()
           if (
             touchedPointMap &&
-            latestProjectId &&
-            pathname !== `/projects/${latestProjectId}/point-map`
+            targetProjectId &&
+            pathname !== `/projects/${targetProjectId}/point-map`
           ) {
-            router.push(`/projects/${latestProjectId}/point-map`)
-          } else {
-            router.refresh()
+            router.push(`/projects/${targetProjectId}/point-map`)
           }
         }
       }
@@ -722,13 +717,20 @@ export function AiSidebarDock({
             <button
               {...props}
               type="button"
-              aria-label={`AI 对话：${activeTitle}`}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-[10px] px-2 py-1.5 text-left transition-colors hover:bg-[var(--openui-highlight)] focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
+              data-slot="ai-history-trigger"
+              title="切换历史对话"
+              aria-label={activeConv ? `切换历史对话：${activeConv.title}` : '查看历史对话'}
+              className="mr-auto flex max-w-full min-w-0 items-center gap-1.5 rounded-[10px] px-2 py-1.5 text-left transition-colors hover:bg-[var(--openui-highlight)] focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
             >
-              <MessageSquareText className="size-4 shrink-0 text-[var(--openui-accent-text)]" />
-              <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-foreground">
-                {activeTitle}
+              <History className="size-4 shrink-0 text-[var(--openui-accent-text)]" />
+              <span className="min-w-0 truncate text-[13.5px] font-medium text-foreground">
+                {headerTriggerLabel}
               </span>
+              {!activeConv && conversations.length > 0 ? (
+                <span className="shrink-0 rounded-full bg-[var(--openui-sunk-deep)] px-1.5 py-0.5 text-[11px] leading-none font-medium tabular-nums text-muted-foreground">
+                  {conversations.length}
+                </span>
+              ) : null}
               <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
             </button>
           )}
@@ -842,6 +844,10 @@ export function AiSidebarDock({
                   </button>
                 ))}
               </div>
+              <AiRecentConversations
+                conversations={conversations}
+                onOpen={(id) => void openConversation(id)}
+              />
             </div>
           </TickScrollArea>
         ) : (

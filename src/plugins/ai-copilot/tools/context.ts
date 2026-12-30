@@ -71,7 +71,11 @@ export type AiTool = {
   run: AiToolHandler
 }
 
-export async function refreshContextProject(ctx: ToolContext, targetProjectId: string) {
+export async function refreshContextProject(
+  ctx: ToolContext,
+  targetProjectId: string,
+  fallback?: ActiveProjectUpdate,
+) {
   ctx.projectId = targetProjectId
   if (ctx.mcp) return
   ctx.project = await loadProjectDocs(targetProjectId, ctx.user).catch(() => null)
@@ -83,5 +87,7 @@ export async function refreshContextProject(ctx: ToolContext, targetProjectId: s
       platform: ctx.project.project.platform ?? null,
       pointCount: ctx.project.points.length,
     })
+  } else if (fallback) {
+    ctx.onProjectChange?.(fallback)
   }
 }

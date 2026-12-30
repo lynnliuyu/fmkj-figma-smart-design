@@ -422,12 +422,39 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
 
       const ledger = new UsageLedger()
       const toolLog: ToolLogEntry[] = []
+      const pendingConvLinks: Promise<void>[] = []
+      let lastLinkedProjectId: string | null = convProjectId
+      const persistConversationProject = (targetProjectId: string) => {
+        if (!conversationId || !targetProjectId || targetProjectId === lastLinkedProjectId) return
+        lastLinkedProjectId = targetProjectId
+        const cid = conversationId
+        const write = payload
+          .update({
+            collection: 'ai-conversations',
+            id: cid,
+            data: { project: targetProjectId },
+            overrideAccess: true,
+            depth: 0,
+          })
+          .then(() => undefined)
+          .catch((error: unknown) => {
+            if (lastLinkedProjectId === targetProjectId) lastLinkedProjectId = null
+            console.error('[ai] bind conversation project failed', {
+              conversationId: cid,
+              projectId: targetProjectId,
+              error: error instanceof Error ? error.message : String(error),
+            })
+          })
+        pendingConvLinks.push(write)
+      }
+      if (projectId) persistConversationProject(projectId)
       const ctx: ToolContext = {
         user,
         projectId,
         project,
         mutated: false,
         onProjectChange(proj) {
+          persistConversationProject(proj.id)
           send({ type: 'project', project: proj })
         },
         images,
@@ -655,6 +682,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
           reason: `AI 对话 · ${ledger.summary()}`,
           ledgerModel: activeModel.id,
         })
+        if (pendingConvLinks.length) await Promise.allSettled(pendingConvLinks)
         await payload
           .update({
             collection: 'ai-conversations',
@@ -666,7 +694,13 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
             overrideAccess: true,
             depth: 0,
           })
-          .catch(() => null)
+          .catch((error: unknown) => {
+            console.error('[ai] update conversation metadata failed', {
+              conversationId,
+              projectId: ctx.projectId,
+              error: error instanceof Error ? error.message : String(error),
+            })
+          })
         send({
           type: 'done',
           messageId: String(billed.messageId),
