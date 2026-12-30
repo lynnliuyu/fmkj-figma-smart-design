@@ -289,3 +289,28 @@ it('Issue #669: gpt-6.3-astra 省略 temperature、留足 max_tokens，且外部
     vi.unstubAllGlobals()
   }
 })
+
+it('hardCapMs 会收紧重思考模型的 firstByteMs / idleMs 上限（防止同步上传挂死 7.5 分钟）', async () => {
+  const neon = model({ id: 'gemini-4-neon', name: 'Neon', reasoning: true })
+  const fetchMock = vi.fn(async () =>
+    Response.json({ choices: [{ message: { content: '{"kind":"photo"}' } }] }),
+  )
+  const timer = vi.spyOn(globalThis, 'setTimeout')
+  vi.stubGlobal('fetch', fetchMock)
+  try {
+    const res = await callVision({
+      models: [neon],
+      images: ['data:image/png;base64,AA=='],
+      prompt: '分类',
+      timeoutMs: 60_000,
+      hardCapMs: 75_000,
+    })
+    expect(res?.text).toBe('{"kind":"photo"}')
+    const delays = timer.mock.calls.map(([, d]) => d)
+    expect(delays).toContain(75_000)
+    expect(delays.every((d) => typeof d !== 'number' || d <= 75_000)).toBe(true)
+  } finally {
+    timer.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})

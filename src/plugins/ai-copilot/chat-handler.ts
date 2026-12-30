@@ -472,6 +472,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
               models: visionModels,
               maxTokens: 1800,
               timeoutMs: 75_000,
+              hardCapMs: 120_000,
               signal: request.signal,
               recordUsage: ctx.recordUsage,
             })

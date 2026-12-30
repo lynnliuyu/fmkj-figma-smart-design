@@ -217,6 +217,8 @@ const nextConfig: NextConfig = {
     optimizePackageImports: ['lucide-react', 'radix-ui'],
     // Caps static build workers (~250-380 MB each) to lower `next build` peak memory
     cpus: 2,
+    // Keep proxy request-body cloning above SHEET.maxUploadBytes (12 MB) so /ai/upload isn't truncated at the 10 MB default.
+    proxyClientMaxBodySize: '16mb',
     // Payload Admin uses Next Server Actions. In the Make preview proxy, the
     // browser origin is the public sandbox host while `x-forwarded-host` points
     // at the local dev server. Allow only that exact platform-provisioned host.

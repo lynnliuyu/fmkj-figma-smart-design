@@ -141,6 +141,7 @@ export async function callVision<
   maxTokens?: number
   temperature?: number
   timeoutMs?: number
+  hardCapMs?: number
   maxAttempts?: number
   signal?: AbortSignal
 }): Promise<VisionCallResult<T> | null> {
@@ -170,12 +171,15 @@ export async function callVision<
     }
     if (!heavy) body.temperature = opts.temperature ?? 0.1
 
-    // 首包等待 + 流式分片空闲续期：只要模型仍在持续吐字，就不会因为总时长满 60s 被强制掐断
-    const firstByteMs = Math.max(opts.timeoutMs ?? 60_000, heavy ? 120_000 : 0)
-    const idleMs = heavy
+    // 首包等待 + 流式分片空闲续期：只要模型仍在持续吐字，就不会因为总时长满 60s 被强制掐断；
+    // 调用方可传入更紧的 hardCapMs（例如同步上传识图避免前端/代理挂死）。
+    const rawFirstByteMs = Math.max(opts.timeoutMs ?? 60_000, heavy ? 120_000 : 0)
+    const hardCapMs = opts.hardCapMs ?? Math.max(rawFirstByteMs * 3, 180_000)
+    const firstByteMs = Math.min(rawFirstByteMs, hardCapMs)
+    const rawIdleMs = heavy
       ? firstByteMs
       : Math.min(Math.max(Math.round(firstByteMs * 0.6), 20_000), 45_000)
-    const hardCapMs = Math.max(firstByteMs * 3, 180_000)
+    const idleMs = Math.min(rawIdleMs, hardCapMs)
     const abortCtrl = new AbortController()
     const abortTimeout = () =>
       abortCtrl.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))

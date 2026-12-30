@@ -204,3 +204,53 @@ it('DXF 矢量路径直接提取坐标，视觉上游不调用', async () => {
   )
   expect(fetch).not.toHaveBeenCalled()
 })
+
+it('上传 HEIC 原图时明确提示转存 JPG/PNG，且客户端取消上传时不落库孤儿媒体', async () => {
+  const heicForm = new FormData()
+  heicForm.append(
+    'file',
+    new File([new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112])], 'IMG_01.HEIC', {
+      type: 'image/heic',
+    }),
+  )
+  const heicResult = await prepareFloorPlanUpload(
+    new Request('http://localhost/ai/upload', { method: 'POST', body: heicForm }),
+    'member',
+  )
+  expect(heicResult.error?.status).toBe(400)
+  expect(await heicResult.error?.json()).toMatchObject({
+    error: expect.stringContaining('HEIC'),
+  })
+
+  const abortCtrl = new AbortController()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: string, init?: RequestInit) => {
+      abortCtrl.abort()
+      await new Promise((_r, reject) => {
+        if (init?.signal?.aborted) reject(new DOMException('Aborted', 'AbortError'))
+        init?.signal?.addEventListener('abort', () =>
+          reject(new DOMException('Aborted', 'AbortError')),
+        )
+      })
+      return new Response(null, { status: 200 })
+    }),
+  )
+  const png = await sharp({
+    create: { width: 120, height: 120, channels: 3, background: '#ffffff' },
+  })
+    .png()
+    .toBuffer()
+  const form = new FormData()
+  form.append('file', new File([new Uint8Array(png)], 'cancel.png', { type: 'image/png' }))
+  const aborted = await prepareFloorPlanUpload(
+    new Request('http://localhost/ai/upload', {
+      method: 'POST',
+      body: form,
+      signal: abortCtrl.signal,
+    }),
+    'member',
+  )
+  expect(aborted.error?.status).toBe(499)
+  expect(mocks.create).not.toHaveBeenCalled()
+})
