@@ -20,7 +20,6 @@
       "get_project_details": 0.2,
       "create_or_update_quote": 1,
       "create_quote_from_competitor": 2,
-      "create_or_update_contract": 1,
       "get_document_links": 0.2,
       "plan_points_with_vision": 2,
       "generate_image": 0,
@@ -574,8 +573,8 @@
       "cost": 0.2,
       "scope": "project",
       "mutates": false,
-      "permissions": ["projects:read", "point-map:read", "quotes:read", "contracts:read"],
-      "description": "读取当前关联项目的详细点位清单、已汇总的产品金额、以及项目下最近 5 份报价单（含每行产品明细与行 id）和合同信息。修改报价明细前先用本工具拿到每行的 id。",
+      "permissions": ["projects:read", "point-map:read", "quotes:read"],
+      "description": "读取当前关联项目的详细点位清单、已汇总的产品金额、以及项目下最近 5 份预算报价单（含每行产品明细与行 id）。修改报价明细前先用本工具拿到每行的 id。",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -764,68 +763,6 @@
       }
     },
     {
-      "name": "create_or_update_contract",
-      "title": "合同生成与管理",
-      "pluginId": null,
-      "cost": 1,
-      "scope": "project",
-      "mutates": true,
-      "permissions": ["contracts:write"],
-      "description": "为当前关联项目生成合同（若尚无合同则基于最新报价单自动创建），或修改已有合同的金额、工期、质保期、付款分期比例（合计需 100%）、合同条款、签订状态（draft/signed）及各期收款登记。",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "quoteId": {
-            "type": "string",
-            "description": "依据的报价单 ID（可选，不传则自动取项目最新报价单）"
-          },
-          "amount": {
-            "type": "number",
-            "description": "合同总金额（元，可选）"
-          },
-          "durationDays": {
-            "type": "number",
-            "description": "工期天数（1–365，可选）"
-          },
-          "warrantyMonths": {
-            "type": "number",
-            "description": "质保月数（0–120，可选）"
-          },
-          "payments": {
-            "type": "array",
-            "description": "付款节点列表（各期 percent 合计需为 100）",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "description": "款项节点名称（如 签约预付款 / 设备到场款 / 验收尾款）"
-                },
-                "percent": {
-                  "type": "number",
-                  "description": "比例（0–100）"
-                },
-                "received": {
-                  "type": "boolean",
-                  "description": "是否已收款"
-                }
-              },
-              "required": ["name", "percent"]
-            }
-          },
-          "terms": {
-            "type": "string",
-            "description": "合同条款正文（可选）"
-          },
-          "status": {
-            "type": "string",
-            "enum": ["draft", "signed"],
-            "description": "合同状态：draft 草稿 / signed 已签订"
-          }
-        }
-      }
-    },
-    {
       "name": "get_document_links",
       "title": "打印与导出文档",
       "pluginId": null,
@@ -833,7 +770,7 @@
       "scope": "project",
       "mutates": false,
       "permissions": ["documents:read"],
-      "description": "获取当前项目所有可打印/导出 PDF 文档的直达链接（点位图、点位交底清单、报价单、合同、方案演示与已启用插件的工程单据），支持指定风格与模板。",
+      "description": "获取当前项目所有可打印/导出 PDF 文档的直达链接（点位图、点位清单、预算报价单与我的智能家方案）。支持指定风格与模板。",
       "parameters": {
         "type": "object",
         "properties": {

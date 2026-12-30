@@ -141,7 +141,6 @@ const reused = {
   setup_rooms_and_points: { readOnly: false, destructive: true },
   create_or_update_quote: { readOnly: false, destructive: true },
   create_quote_from_competitor: { readOnly: false, destructive: false },
-  create_or_update_contract: { readOnly: false, destructive: true },
 } as const
 
 export type McpBusinessTool = {

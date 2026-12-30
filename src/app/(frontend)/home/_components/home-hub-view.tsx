@@ -100,15 +100,18 @@ export function HomeHubView({
       <section aria-labelledby="home-hub-title" data-slot="home-hub-hero" className="bg-white">
         <div className="mx-auto max-w-[1440px] px-3 pt-3 sm:px-5 sm:pt-4 lg:px-6">
           <div className="relative flex min-h-[540px] w-full flex-col justify-between overflow-hidden rounded-3xl bg-[#111318] text-white shadow-[0_20px_60px_rgb(0_0_0/0.12)] lg:min-h-[600px]">
-            {/* eslint-disable-next-line @next/next/no-img-element -- 满幅高定建筑摄影首屏，object-cover 零拉伸 */}
-            <img
-              src="/editorial/photos/home-hero-villa.jpg"
-              alt="暮色现代玻璃独栋暖光全景"
-              width={1600}
-              height={1067}
-              fetchPriority="high"
-              className="absolute inset-0 size-full object-cover object-center"
-            />
+            <picture className="contents">
+              <source srcSet="/editorial/photos/home-hero-villa.webp" type="image/webp" />
+              <img
+                src="/editorial/photos/home-hero-villa.jpg"
+                alt="暮色现代玻璃独栋暖光全景"
+                width={1440}
+                height={959}
+                fetchPriority="high"
+                decoding="async"
+                className="absolute inset-0 size-full object-cover object-center"
+              />
+            </picture>
             <div
               aria-hidden
               className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B0D12]/88 via-[#0B0D12]/54 to-[#0B0D12]/16"
@@ -231,14 +234,18 @@ export function HomeHubView({
                   data-slot={`home-eco-card-${eco.slug}`}
                   className="group relative flex h-[340px] flex-col justify-between overflow-hidden rounded-3xl bg-[#14151A] p-6 text-white shadow-[0_1px_3px_rgb(0_0_0/0.06)] sm:p-8 lg:h-[400px]"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element -- 生态实景高清摄影 */}
-                  <img
-                    src={eco.heroPhoto}
-                    alt={`${eco.name} 实景空间`}
-                    width={1600}
-                    height={1067}
-                    className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                  />
+                  <picture className="contents">
+                    <source srcSet={eco.heroPhoto.replace(/\.jpg$/i, '.webp')} type="image/webp" />
+                    <img
+                      src={eco.heroPhoto}
+                      alt={`${eco.name} 实景空间`}
+                      width={1440}
+                      height={960}
+                      loading="lazy"
+                      decoding="async"
+                      className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                    />
+                  </picture>
                   <div
                     aria-hidden
                     className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/84 via-black/30 to-black/14"
@@ -283,14 +290,18 @@ export function HomeHubView({
                   data-slot={`home-eco-card-${eco.slug}`}
                   className="group relative flex h-[300px] flex-col justify-between overflow-hidden rounded-3xl bg-[#14151A] p-6 text-white shadow-[0_1px_3px_rgb(0_0_0/0.06)] lg:h-[340px]"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element -- 生态实景高清摄影 */}
-                  <img
-                    src={eco.heroPhoto}
-                    alt={`${eco.name} 实景空间`}
-                    width={1600}
-                    height={1067}
-                    className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                  />
+                  <picture className="contents">
+                    <source srcSet={eco.heroPhoto.replace(/\.jpg$/i, '.webp')} type="image/webp" />
+                    <img
+                      src={eco.heroPhoto}
+                      alt={`${eco.name} 实景空间`}
+                      width={1440}
+                      height={960}
+                      loading="lazy"
+                      decoding="async"
+                      className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                    />
+                  </picture>
                   <div
                     aria-hidden
                     className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/86 via-black/34 to-black/14"
@@ -392,14 +403,18 @@ export function HomeHubView({
               key={scene.src}
               className={`group relative flex h-[300px] flex-col justify-end overflow-hidden rounded-3xl bg-[#14151A] p-6 text-white sm:p-8 lg:h-[360px] ${scene.span}`}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element -- 高定光影生活摄影 */}
-              <img
-                src={scene.src}
-                alt={scene.title}
-                width={1600}
-                height={1067}
-                className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-              />
+              <picture className="contents">
+                <source srcSet={scene.src.replace(/\.jpg$/i, '.webp')} type="image/webp" />
+                <img
+                  src={scene.src}
+                  alt={scene.title}
+                  width={1440}
+                  height={960}
+                  loading="lazy"
+                  decoding="async"
+                  className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                />
+              </picture>
               <div
                 aria-hidden
                 className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/82 via-black/26 to-transparent"

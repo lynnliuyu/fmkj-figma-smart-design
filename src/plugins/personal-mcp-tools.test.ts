@@ -30,14 +30,13 @@ describe('personal-mcp-tools 延迟加载与防环约束（#271）', () => {
     mocks.getVisionModels.mockReset()
   })
 
-  it('调用 getMcpBusinessTools() 注册 16 个工具时不提前初始化 registry 与 vision', () => {
+  it('调用 getMcpBusinessTools() 注册 15 个工具时不提前初始化 registry 与 vision', () => {
     const tools = getMcpBusinessTools()
 
     expect(mocks.registryInitCount).toBe(0)
     expect(mocks.visionInitCount).toBe(0)
     expect(Object.keys(tools).sort()).toEqual([
       'add_floor_sheet',
-      'create_or_update_contract',
       'create_or_update_quote',
       'create_project',
       'create_quote_from_competitor',

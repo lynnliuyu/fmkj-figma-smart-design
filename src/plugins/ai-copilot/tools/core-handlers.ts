@@ -1,10 +1,6 @@
-import { randomBytes } from 'node:crypto'
-
 import { allStyles } from '@/documents/registry'
 import { relId } from '@/lib/access'
 import { getCatalog, getCompanyInfo, loadCatalog } from '@/lib/cached-data'
-import { contractNumberPrefix, isContractStatus, paymentPercentTotal } from '@/lib/contracts'
-import { buildDefaultContractData } from '@/lib/services/contract-service'
 import { chargeAiCredits } from '@/lib/credit-charge'
 import { deviceTypeOf, isDeviceType } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
@@ -601,160 +597,24 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     }
   },
 
-  async create_or_update_contract(args, ctx) {
-    if (!ctx.projectId) return toolError('没有关联项目，请先新建或选择项目', '未关联项目')
-    const payload = await getPayloadClient()
-    const [project, existingContracts, quotesRes, company] = await Promise.all([
-      findUserProject(payload, ctx.projectId, ctx.user),
-      payload.find({
-        collection: 'contracts',
-        where: { project: { equals: ctx.projectId } },
-        limit: 1,
-        pagination: false,
-        depth: 0,
-        user: ctx.user,
-        overrideAccess: false,
-      }),
-      payload.find({
-        collection: 'quotes',
-        where: { project: { equals: ctx.projectId } },
-        sort: '-updatedAt',
-        limit: 5,
-        pagination: false,
-        depth: 0,
-        user: ctx.user,
-        overrideAccess: false,
-        select: { total: true },
-      }),
-      loadDocumentDefaults(ctx),
-    ])
-    if (!project) return toolError('项目不存在或无权限', '项目不可用')
-
-    let contract = existingContracts.docs[0] ?? null
-    const targetQuoteId = trimStr(args.quoteId, 64) || null
-    const quote =
-      (targetQuoteId ? quotesRes.docs.find((q) => String(q.id) === targetQuoteId) : null) ??
-      quotesRes.docs[0] ??
-      null
-
-    if (!contract) {
-      if (!quote) {
-        return {
-          result: {
-            error: '该项目还没有报价单，请先调用 create_or_update_quote 生成报价单后再创建合同',
-          },
-          summary: '缺少报价单',
-          href: `/projects/${ctx.projectId}/quotes`,
-        }
-      }
-      contract = await payload.create({
-        collection: 'contracts',
-        data: {
-          ...(ctx.mcp
-            ? { number: contractNumberPrefix() + '-M' + randomBytes(10).toString('hex') }
-            : {}),
-          ...buildDefaultContractData(project, quote, company.contractTerms),
-        } as never,
-        user: ctx.user,
-        overrideAccess: false,
-        depth: 0,
-      })
-    }
-
-    const patch: Record<string, unknown> = {}
-    if (contract.status !== 'signed') {
-      if (typeof args.amount === 'number' && args.amount >= 0) patch.amount = round2(args.amount)
-      if (
-        typeof args.durationDays === 'number' &&
-        args.durationDays >= 1 &&
-        args.durationDays <= 365
-      )
-        patch.durationDays = Math.round(args.durationDays)
-      if (
-        typeof args.warrantyMonths === 'number' &&
-        args.warrantyMonths >= 0 &&
-        args.warrantyMonths <= 120
-      )
-        patch.warrantyMonths = Math.round(args.warrantyMonths)
-      if (trimStr(args.terms, 5000)) patch.terms = trimStr(args.terms, 5000)
-      if (Array.isArray(args.payments) && args.payments.length > 0 && args.payments.length <= 6) {
-        const parsed = (
-          args.payments as { name?: unknown; percent?: unknown; received?: unknown }[]
-        )
-          .map((p) => ({
-            name: trimStr(p.name, 40),
-            percent: typeof p.percent === 'number' ? round2(p.percent) : 0,
-            received: Boolean(p.received),
-          }))
-          .filter((p) => p.name && p.percent >= 0 && p.percent <= 100)
-        if (parsed.length && Math.abs(paymentPercentTotal(parsed) - 100) < 0.01)
-          patch.payments = parsed
-      }
-    } else if (Array.isArray(args.payments)) {
-      const receivedFlags = (args.payments as { received?: unknown }[]).map((p) =>
-        Boolean(p?.received),
-      )
-      patch.payments = (contract.payments ?? []).map((p, i) => ({
-        id: p.id,
-        name: p.name,
-        percent: p.percent,
-        received: receivedFlags[i] ?? Boolean(p.received),
-      }))
-    }
-    if (isContractStatus(args.status) && args.status !== contract.status) {
-      patch.status = args.status
-      if (args.status === 'signed') patch.signedAt = new Date().toISOString()
-    }
-
-    if (Object.keys(patch).length > 0) {
-      contract = await payload.update({
-        collection: 'contracts',
-        id: contract.id,
-        data: patch as never,
-        user: ctx.user,
-        overrideAccess: false,
-        depth: 0,
-      })
-    }
-
-    ctx.mutated = true
-    await refreshContextProject(ctx, ctx.projectId)
-    return {
-      result: {
-        contractId: String(contract.id),
-        number: contract.number,
-        status: contract.status,
-        amount: contract.amount,
-        durationDays: contract.durationDays,
-        warrantyMonths: contract.warrantyMonths,
-        payments: contract.payments ?? [],
-      },
-      summary: `合同「${contract.number}」（¥${contract.amount}，${contract.status === 'signed' ? '已签订' : '草稿'}）`,
-      href: `/projects/${ctx.projectId}/contract`,
-      hrefLabel: '打开合同页',
-    }
-  },
-
   async get_document_links(args, ctx) {
     if (!ctx.projectId || !ctx.project) return toolError('没有关联项目', '未关联项目')
     const style = allStyles().find((item) => item.id === args.style)?.id ?? 'qixu'
     const template = trimStr(args.template, 80) || 'qixu'
     const pid = ctx.projectId
     const qid = ctx.project.quote ? String(ctx.project.quote.id) : null
-    const cid = ctx.project.contract ? String(ctx.project.contract.id) : null
     const links = {
       plans: `/print/projects/${pid}/plans?style=${style}`,
       checklist: `/print/projects/${pid}/checklist?style=${style}`,
       proposalQixu: `/print/projects/${pid}/proposal?${new URLSearchParams({ template })}`,
       quote: qid ? `/print/quotes/${qid}?style=${style}` : null,
-      contract: cid ? `/print/contracts/${cid}?style=${style}` : null,
       archive: `/projects/${pid}/archive`,
     }
     return {
       result: { project: ctx.project.project.name, style, links },
       summary: `已生成「${ctx.project.project.name}」的文档打印链接`,
       href: `/projects/${pid}/archive`,
-      hrefLabel: '打开项目归档与文档页',
+      hrefLabel: '打开方案与文档页',
     }
   },
 

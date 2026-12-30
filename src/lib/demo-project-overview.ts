@@ -891,3 +891,27 @@ export function computeDemoProjectState(
     },
   }
 }
+
+/**
+ * 裁剪公开示例页（`/demo/110`、`/demo/180`）下发给客户端的产品目录（Issue #848）：
+ * - 按 `getCatalogCandidates(dt, catalog)`（含别名与子串规则，跨生态全收）求并集构建保留集合，
+ *   确保 `ceiling-ap` / `touch-panel` / `smart-lock-*` 等别名与子串候选 100% 留存；
+ * - 筛选前后默认选型、`SwapProductDialog` 候选列表与报价总额（`¥`）严格字节一致。
+ */
+export function filterDemoCatalogForHouse(
+  slug: DemoHouseSlug,
+  catalog: readonly PlannerCatalogItem[],
+): PlannerCatalogItem[] {
+  const spec = DEMO_PROJECT_SPECS[slug]
+  const usedTypes = new Set<string>()
+  for (const floor of spec.floors) {
+    for (const pt of floor.points) usedTypes.add(pt.deviceType)
+  }
+  const keptIds = new Set<string>()
+  for (const dt of usedTypes) {
+    for (const candidate of getCatalogCandidates(dt, catalog)) {
+      keptIds.add(candidate.id)
+    }
+  }
+  return catalog.filter((item) => keptIds.has(item.id))
+}

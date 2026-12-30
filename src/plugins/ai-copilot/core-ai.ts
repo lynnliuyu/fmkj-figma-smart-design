@@ -292,8 +292,8 @@ export const coreAiSpec: PluginAiSpec = {
     toolSpec(
       'get_project_details',
       '项目点位与报价明细',
-      '读取当前关联项目的详细点位清单、已汇总的产品金额、以及项目下最近 5 份报价单（含每行产品明细与行 id）和合同信息。修改报价明细前先用本工具拿到每行的 id。',
-      ['projects:read', 'point-map:read', 'quotes:read', 'contracts:read'],
+      '读取当前关联项目的详细点位清单、已汇总的产品金额、以及项目下最近 5 份预算报价单（含每行产品明细与行 id）。修改报价明细前先用本工具拿到每行的 id。',
+      ['projects:read', 'point-map:read', 'quotes:read'],
       obj({}),
       { creditCost: 0.2 },
     ),
@@ -362,35 +362,9 @@ export const coreAiSpec: PluginAiSpec = {
       { creditCost: 2, mutates: true },
     ),
     toolSpec(
-      'create_or_update_contract',
-      '合同生成与管理',
-      '为当前关联项目生成合同（若尚无合同则基于最新报价单自动创建），或修改已有合同的金额、工期、质保期、付款分期比例（合计需 100%）、合同条款、签订状态（draft/signed）及各期收款登记。',
-      ['contracts:write'],
-      obj({
-        quoteId: str('依据的报价单 ID（可选，不传则自动取项目最新报价单）'),
-        amount: num('合同总金额（元，可选）'),
-        durationDays: num('工期天数（1–365，可选）'),
-        warrantyMonths: num('质保月数（0–120，可选）'),
-        payments: arr(
-          obj(
-            {
-              name: str('款项节点名称（如 签约预付款 / 设备到场款 / 验收尾款）'),
-              percent: num('比例（0–100）'),
-              received: bool('是否已收款'),
-            },
-            ['name', 'percent'],
-          ),
-          '付款节点列表（各期 percent 合计需为 100）',
-        ),
-        terms: str('合同条款正文（可选）'),
-        status: enm(['draft', 'signed'], '合同状态：draft 草稿 / signed 已签订'),
-      }),
-      { creditCost: 1, mutates: true },
-    ),
-    toolSpec(
       'get_document_links',
       '打印与导出文档',
-      '获取当前项目所有可打印/导出 PDF 文档的直达链接（点位图、点位交底清单、报价单、合同、方案演示与已启用插件的工程单据），支持指定风格与模板。',
+      '获取当前项目所有可打印/导出 PDF 文档的直达链接（点位图、点位清单、预算报价单与我的智能家方案）。支持指定风格与模板。',
       ['documents:read'],
       obj({
         style: enm(
