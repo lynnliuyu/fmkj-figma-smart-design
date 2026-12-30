@@ -34,7 +34,6 @@ describe('whitelistTools 只泻白名单', () => {
         'get_project_details',
         'create_or_update_quote',
         'create_quote_from_competitor',
-        'create_or_update_contract',
       ]),
     )
   })
@@ -74,7 +73,7 @@ describe('whitelistTools 只泻白名单', () => {
     const names = whitelistTools()
       .map((t) => t.name)
       .sort()
-    // 明确允许的集合（改项目/布点位/改报价/改合同 + 只读支撑）。
+    // 明确允许的集合（改项目/布点位/改报价 + 只读支撑；施工合同工具已下线）。
     const allowed = new Set([
       'list_projects',
       'create_project',
@@ -86,7 +85,6 @@ describe('whitelistTools 只泻白名单', () => {
       'get_project_details',
       'create_or_update_quote',
       'create_quote_from_competitor',
-      'create_or_update_contract',
       'plan_points_with_vision',
       'list_point_map',
       'edit_point_map',
@@ -158,7 +156,7 @@ describe('runHarnessTool', () => {
     runnerMocks.runTool.mockImplementation(run)
 
     // mutates 工具 → 审计
-    await runHarnessTool('user_A', 'create_or_update_contract', {
+    await runHarnessTool('user_A', 'create_or_update_quote', {
       [RESERVED_PROJECT_ARG]: 'proj-1',
     })
     // 只读工具 → 不审计
@@ -166,7 +164,7 @@ describe('runHarnessTool', () => {
 
     expect(audits).toHaveLength(1)
     const entry = audits[0] as { tool: string; userId: string; projectId?: string; kind: string }
-    expect(entry.tool).toBe('create_or_update_contract')
+    expect(entry.tool).toBe('create_or_update_quote')
     expect(entry.userId).toBe('user_A')
     expect(entry.projectId).toBe('proj-1')
     expect(entry.kind).toBe('harness.audit')

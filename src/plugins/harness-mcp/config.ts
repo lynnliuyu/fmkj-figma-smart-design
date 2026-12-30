@@ -97,8 +97,6 @@ export const WHITELIST_TOOLS: ReadonlySet<string> = new Set([
   // 改报价
   'create_or_update_quote',
   'create_quote_from_competitor',
-  // 改合同
-  'create_or_update_contract',
   // 支撑只读
   'search_products',
 ])

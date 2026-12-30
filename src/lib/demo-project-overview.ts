@@ -891,3 +891,22 @@ export function computeDemoProjectState(
     },
   }
 }
+
+/**
+ * 裁剪公开示例页（`/demo/110`、`/demo/180`）下发给客户端的产品目录（Issue #848）：
+ * - 仅保留本户型实际用到的 `deviceType` 且具备正价有效选型字段的商品，避免将全库无关 SKU 整包序列化进 SSR Flight HTML；
+ * - 保留同 `deviceType` 下的全部在售正价候选商品，换品弹窗（`SwapProductDialog`）交互零损失。
+ */
+export function filterDemoCatalogForHouse(
+  slug: DemoHouseSlug,
+  catalog: readonly PlannerCatalogItem[],
+): PlannerCatalogItem[] {
+  const spec = DEMO_PROJECT_SPECS[slug]
+  const usedTypes = new Set<string>()
+  for (const floor of spec.floors) {
+    for (const pt of floor.points) usedTypes.add(pt.deviceType)
+  }
+  return catalog.filter(
+    (item) => usedTypes.has(item.deviceType) && isValidDemoCatalogSelection(item),
+  )
+}

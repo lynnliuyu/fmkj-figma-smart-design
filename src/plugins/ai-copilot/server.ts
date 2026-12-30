@@ -50,6 +50,25 @@ export function stripDsml(text: string | null | undefined): string {
     .trim()
 }
 
+const CJK_RE = /[\u4e00-\u9fff]/
+const ENGLISH_PROSE_RE = /[a-zA-Z]{2,}\s+[a-zA-Z]{2,}/
+
+/**
+ * 兜底丢弃调用工具前漏出的纯拉丁英文过渡旁白（如 `"I'll start by creating the project..."`）。
+ * 仅在纯英文（无中文字符）且形如英文句子时过滤，避免误伤中文正文、型号或 JSON。
+ */
+export function stripPreToolEnglishLead(
+  text: string | null | undefined,
+  opts?: { hasToolCalls?: boolean },
+): string {
+  const cleaned = stripDsml(text)
+  if (!cleaned) return ''
+  if (opts?.hasToolCalls && !CJK_RE.test(cleaned) && ENGLISH_PROSE_RE.test(cleaned)) {
+    return ''
+  }
+  return cleaned
+}
+
 export const aiConfigured = (models?: AiModelConfig[]) =>
   rankModelsForScene(models, 'fast').length > 0
 
@@ -225,7 +244,8 @@ export async function complete(
   const msg: { content?: string | null; tool_calls?: LlmToolCall[]; usage?: TokenUsage } = json
     .choices?.[0]?.message ?? { content: '' }
   if (typeof msg.content === 'string') {
-    msg.content = stripDsml(msg.content)
+    const hasToolCalls = Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0
+    msg.content = stripPreToolEnglishLead(msg.content, { hasToolCalls })
   }
   msg.usage = json.usage
   return msg
@@ -324,13 +344,16 @@ export async function streamTurn(
       usage?: TokenUsage
     }
     const msg = json.choices?.[0]?.message
-    const content = stripDsml(msg?.content ?? '')
+    const toolCalls = msg?.tool_calls ?? []
+    const content = stripPreToolEnglishLead(msg?.content ?? '', {
+      hasToolCalls: toolCalls.length > 0,
+    })
     if (msg?.reasoning_content) opts.onReasoning?.(msg.reasoning_content)
     if (content) opts.onDelta?.(content)
     return {
       content,
       reasoning: msg?.reasoning_content ?? '',
-      tool_calls: msg?.tool_calls ?? [],
+      tool_calls: toolCalls,
       usage: json.usage ?? null,
     }
   }
@@ -338,7 +361,37 @@ export async function streamTurn(
   let reasoning = ''
   let usage: TokenUsage | null = null
   const calls: { id: string; name: string; args: string }[] = []
+  // 流式阶段先缓冲纯拉丁英文开场白：一旦发现中文立即放行，一旦收到 tool_call 立即整段丢弃，彻底杜绝 `"I'll start by..."` 闪出
+  let preToolBuffer = ''
+  let preToolDecided = false
+  let sawToolCall = false
   const filter = createDsmlFilter((t) => {
+    if (!preToolDecided) {
+      if (sawToolCall) {
+        if (CJK_RE.test(t)) {
+          preToolDecided = true
+          preToolBuffer = ''
+          content += t
+          opts.onDelta?.(t)
+        }
+        return
+      }
+      preToolBuffer += t
+      if (CJK_RE.test(preToolBuffer)) {
+        preToolDecided = true
+        content += preToolBuffer
+        opts.onDelta?.(preToolBuffer)
+        preToolBuffer = ''
+        return
+      }
+      if (preToolBuffer.length > 260 && !ENGLISH_PROSE_RE.test(preToolBuffer)) {
+        preToolDecided = true
+        content += preToolBuffer
+        opts.onDelta?.(preToolBuffer)
+        preToolBuffer = ''
+      }
+      return
+    }
     content += t
     opts.onDelta?.(t)
   })
@@ -368,6 +421,12 @@ export async function streamTurn(
             reasoning += delta.reasoning_content
             opts.onReasoning?.(delta.reasoning_content)
           }
+          if (delta.tool_calls?.length) {
+            sawToolCall = true
+            if (!preToolDecided && preToolBuffer && !CJK_RE.test(preToolBuffer)) {
+              preToolBuffer = ''
+            }
+          }
           if (delta.content) filter.push(delta.content)
           for (const tc of delta.tool_calls ?? []) {
             const i = typeof tc.index === 'number' ? tc.index : calls.length
@@ -396,7 +455,23 @@ export async function streamTurn(
       type: 'function' as const,
       function: { name: c.name, arguments: c.args || '{}' },
     }))
-  return { content: stripDsml(content), reasoning, tool_calls, usage }
+  if (!preToolDecided && preToolBuffer) {
+    if (
+      tool_calls.length === 0 ||
+      CJK_RE.test(preToolBuffer) ||
+      !ENGLISH_PROSE_RE.test(preToolBuffer)
+    ) {
+      content += preToolBuffer
+      opts.onDelta?.(preToolBuffer)
+    }
+    preToolBuffer = ''
+  }
+  return {
+    content: stripPreToolEnglishLead(content, { hasToolCalls: tool_calls.length > 0 }),
+    reasoning,
+    tool_calls,
+    usage,
+  }
 }
 
 export type PromptExtra = {
@@ -424,12 +499,13 @@ export function systemPrompt(
     minute: '2-digit',
   })
   const lines = [
-    '你是「繁梦空间」（FMKJ）全屋智能家居方案设计平台的 AI 助手，服务对象是方案设计师和安装团队。',
-    `现在是北京时间 ${now}。${extra.userName ? `当前用户：${extra.userName}${extra.credits != null ? `（剩余 ${extra.credits} 积分）` : ''}。` : ''}${extra.pageLabel ? `用户当前所在页面：${extra.pageLabel}。` : ''}`,
-    '平台主流程：项目信息 → 点位图 → 报价 → 合同 → 归档。',
-    '用本轮提供的工具直接完成用户要求的操作，允许连续调用。信息不足又无法合理默认时，只问最关键的问题。需要撤下项目时可归档。',
-    '带图消息中的「【视觉识图结论】」是看图依据。引用可确认的房间、数量、文字和型号，提醒用户核对存疑内容；识别中或失败时说明状态。实景照片、报价单和效果图不能当作户型图导入。',
-    '回答格式：简体中文 + Markdown（小标题、要点列表、表格），先给结论再给细节，数字与型号要准确；完成工具操作后用 2~4 句话总结结果（做了什么、数量/金额、需要用户核对的地方），再给 1~3 个可直接执行的下一步建议。',
+    '你是「繁梦空间」（FMKJ）的 AI 全屋智能助手，直接服务于准备装修或升级全屋智能的业主本人。',
+    `现在是北京时间 ${now}。${extra.userName ? `当前业主：${extra.userName}${extra.credits != null ? `（剩余 ${extra.credits} 积分）` : ''}。` : ''}${extra.pageLabel ? `当前所在页面：${extra.pageLabel}。` : ''}`,
+    '核心体验主流程：户型上传 → 2D 点位规划 → 预算选型 → 3D 空间预览 → 我的智能家方案。',
+    '用本轮提供的工具直接帮业主完成操作，允许连续调用。信息不足又无法合理默认时，只问最关键的 1~2 个问题。',
+    '带图消息中的「【视觉识图结论】」是看图依据。引用可确认的房间、数量、文字和型号，提醒业主核对存疑内容；识别中或失败时说明状态。实景照片、报价单和效果图不能当作户型图导入。',
+    '语言强约束：无论任何阶段（包括调用工具前的过渡说明、进度旁白、思考摘要与最终回复），一律 100% 使用简体中文，严禁输出任何英文句子（例如 "I\'ll start by..." 或 "Let me..."）；调用工具前若无需说明，请直接静默调用工具。',
+    '回答格式：简体中文 + Markdown（小标题、要点列表、表格），先给结论再给细节，数字与型号要准确；完成工具操作后用 2~4 句话总结结果（做了什么、数量/金额、需要核对的地方），再给 1~3 个可直接执行的下一步建议。',
   ]
   if (tools.some((tool) => tool.spec.name === 'generate_twin_3d')) {
     lines.push(
@@ -454,7 +530,7 @@ export function systemPrompt(
       : '暂无已上传图纸（当前为空白示意图）'
     lines.push(
       '',
-      `当前关联项目：${p.name}（ID: ${p.id}，客户：${p.customerName || '未填写'}，主平台：${p.platform || '待定'}）`,
+      `当前关联方案：${p.name}（ID: ${p.id}，生态平台：${p.platform || '待定'}）`,
       `点位 ${project.points.length} 个，房间 ${project.rooms.length} 个，图纸 ${project.sheets.length} 张，${project.pending} 个点位待选型。`,
       `当前项目已有图纸：${sheetSummary}`,
       `设备构成：${project.categories.map((c) => `${c.name} ${c.count}`).join('、') || '暂无'}`,

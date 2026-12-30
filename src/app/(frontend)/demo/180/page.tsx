@@ -1,4 +1,4 @@
-import { parseDemoEcosystem } from '@/lib/demo-project-overview'
+import { filterDemoCatalogForHouse, parseDemoEcosystem } from '@/lib/demo-project-overview'
 
 import { DemoProjectOverview } from '../_components/demo-project-overview'
 import { loadPublicDemoCatalog } from '../_components/load-demo-catalog'
@@ -25,7 +25,7 @@ export default async function Demo180Page({
   return (
     <DemoProjectOverview
       slug="180"
-      catalog={catalog}
+      catalog={filterDemoCatalogForHouse('180', catalog)}
       returnFrom={rawFrom}
       initialEcosystem={rawEco ? parseDemoEcosystem(rawEco) : undefined}
     />

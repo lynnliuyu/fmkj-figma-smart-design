@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   computeDemoProjectState,
+  filterDemoCatalogForHouse,
   getDemoPresentCategories,
   resolveDemoOverviewBack,
   sanitizeDemoAssetUrl,
@@ -250,5 +251,34 @@ describe('demo-project-overview (#801)', () => {
       href: '/',
       label: '返回 110㎡ 首页',
     })
+  })
+
+  it('filterDemoCatalogForHouse 仅保留本户型实有 deviceType 的有效正价候选商品，削减 SSR 载荷且不丢换品选项（#848）', () => {
+    const richCatalog: PlannerCatalogItem[] = [
+      ...SAMPLE_REAL_CATALOG,
+      {
+        id: 'p-unused-vrf',
+        name: '无关 VRF 控制器',
+        sku: 'VRF-999',
+        deviceType: 'vrf-controller',
+        priceYuan: 1299,
+        unit: '台',
+        brand: '大金',
+      },
+      {
+        id: 'p-zero-dl',
+        name: '零元无效筒灯',
+        sku: 'DL-0',
+        deviceType: 'downlight',
+        priceYuan: 0,
+        unit: '套',
+        brand: '测试',
+      },
+    ]
+    const filtered110 = filterDemoCatalogForHouse('110', richCatalog)
+    expect(filtered110.map((p) => p.id)).toEqual(['p-dl', 'p-sw2'])
+    expect(computeDemoProjectState('110', filtered110, 'mijia').quote.totalPriceYuan).toBe(
+      computeDemoProjectState('110', richCatalog, 'mijia').quote.totalPriceYuan,
+    )
   })
 })

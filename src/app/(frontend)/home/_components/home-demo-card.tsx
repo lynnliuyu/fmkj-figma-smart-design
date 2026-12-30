@@ -51,14 +51,18 @@ export function HomeDemoCard({ demo }: { demo: HomeDemoCardData }) {
           )}
         >
           {view === '3d' ? (
-            // eslint-disable-next-line @next/next/no-img-element -- 繁梦空间自有 3D 实景渲染大片，铺满圆角展框
-            <img
-              src={demo.render3dUrl}
-              alt={`${demo.title} 3D 实景渲染`}
-              width={1600}
-              height={1000}
-              className="size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-            />
+            <picture className="contents">
+              <source srcSet={demo.render3dUrl.replace(/\.jpg$/i, '.webp')} type="image/webp" />
+              <img
+                src={demo.render3dUrl}
+                alt={`${demo.title} 3D 实景渲染`}
+                width={1440}
+                height={900}
+                loading="lazy"
+                decoding="async"
+                className="size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+              />
+            </picture>
           ) : (
             // eslint-disable-next-line @next/next/no-img-element -- 2D 建筑图纸严格等比缩放零拉伸
             <img
@@ -66,6 +70,8 @@ export function HomeDemoCard({ demo }: { demo: HomeDemoCardData }) {
               alt={`${demo.title} 2D 户型平面图`}
               width={demo.thumbnailWidth}
               height={demo.thumbnailHeight}
+              loading="lazy"
+              decoding="async"
               className="h-auto max-h-full w-auto max-w-full rounded-lg object-contain shadow-2xs transition-transform duration-500 ease-out group-hover:scale-[1.015]"
             />
           )}
