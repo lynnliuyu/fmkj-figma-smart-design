@@ -106,6 +106,59 @@ export function summarizeTextAttachment(trimmed: string, isJson: boolean, size: 
   return `${Math.max(1, Math.round(size / 1024))} KB`
 }
 
+export const AI_UPLOAD_TIMEOUT_MS = 90_000
+export const AI_CHAT_IDLE_TIMEOUT_MS = 60_000
+
+/** 根据 HTTP 状态码与服务端错误信息生成可重试、清晰的上传失败文案（兼容代理返回 HTML 413/502/504）。 */
+export function formatHttpUploadError(
+  status: number,
+  fileName: string,
+  serverError?: string,
+): string {
+  const trimmed = serverError?.trim()
+  if (trimmed) return trimmed
+  if (status === 413) return `${fileName} 体积过大（超过 12MB 限制），请压缩或裁剪后重试`
+  if (status === 401) return '登录已过期，请重新登录后再上传'
+  if (status === 502 || status === 503 || status === 504) {
+    return `${fileName} 上传或识别服务超时（HTTP ${status}），请稍后重试`
+  }
+  return `${fileName} 上传失败（HTTP ${status}），请稍后重试`
+}
+
+/** 根据 HTTP 状态码与服务端错误信息生成清晰的对话请求失败文案。 */
+export function formatHttpChatError(status: number, serverError?: string): string {
+  const trimmed = serverError?.trim()
+  if (trimmed) return trimmed
+  if (status === 401) return '登录已过期，请重新登录'
+  if (status === 413) return '消息或附件过大，请精简后重试'
+  if (status === 502 || status === 503 || status === 504) {
+    return `AI 服务暂时不可用或超时（HTTP ${status}），请稍后重试`
+  }
+  return `发送失败（HTTP ${status}），请稍后重试`
+}
+
+/** 创建可续期的空闲超时器，避免上传/流式响应在无心跳挂死时永久旋转。 */
+export function createIdleAbort(
+  controller: AbortController,
+  timeoutMs: number,
+  onTimeout: () => void,
+) {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const clear = () => {
+    if (timer) clearTimeout(timer)
+    timer = null
+  }
+  const touch = () => {
+    clear()
+    timer = setTimeout(() => {
+      onTimeout()
+      controller.abort()
+    }, timeoutMs)
+  }
+  touch()
+  return { touch, clear }
+}
+
 export function buildSendPayload(
   text: string,
   readyAtts: AiAttachment[],

@@ -326,21 +326,27 @@ async function recognizeImage(args: {
   models: VisionCapableModelEntry[]
   profile: RecognitionProfile
   classify?: boolean
+  timeoutMs?: number
+  hardCapMs?: number
+  signal?: AbortSignal
   recordUsage?: Parameters<typeof callVision>[0]['recordUsage']
 }): Promise<CachedDetectedBundle> {
   if (!args.models.length)
     return emptyBundle('floor-plan', { status: 'unavailable', error: VISION_UNAVAILABLE })
   const t0 = Date.now()
-  const fullImage = await encodeImageForVision(args.png, { maxSide: 2400, quality: 88 }).catch(
-    () => null,
-  )
+  const fullImage = await encodeImageForVision(args.png, {
+    maxSide: args.classify ? 2048 : 2400,
+    quality: args.classify ? 84 : 88,
+  }).catch(() => null)
   const response = await callVision({
     images: fullImage ? [fullImage] : [],
     system: FLOORPLAN_SYSTEM,
     models: args.models,
     maxTokens: args.models.some(isHeavyThinkingVisionModel) ? 24_000 : 6000,
-    timeoutMs: 150_000,
+    timeoutMs: args.timeoutMs ?? 150_000,
+    hardCapMs: args.hardCapMs,
     maxAttempts: 1,
+    signal: args.signal,
     recordUsage: args.recordUsage,
     prompt: [
       args.classify ? IMAGE_KIND_RULE : '这张上传图片是户型/点位图纸，kind 返回 floor-plan。',
@@ -661,15 +667,26 @@ async function prepareUpload(
     })
   }
 
+  const isHeicExt = /\.(heic|heif)$/i.test(file.name)
   try {
     const meta = await sharp(rawBuffer, { failOn: 'none' }).metadata()
+    if (meta.format === 'heif' && (meta.compression === 'hevc' || isHeicExt)) {
+      return { error: fail(400, '暂不支持 HEIC 原图格式，请先另存为 JPG 或 PNG 后再上传') }
+    }
     if (
       !meta.format ||
       !['png', 'jpeg', 'jpg', 'webp', 'gif', 'heif', 'tiff'].includes(meta.format)
     )
       throw new Error('UNSUPPORTED')
   } catch {
-    return { error: fail(400, '图片无法读取，支持 PNG、JPG、WebP 或 CAD .dxf 格式') }
+    return {
+      error: fail(
+        400,
+        isHeicExt
+          ? '暂不支持 HEIC 原图格式，请先另存为 JPG 或 PNG 后再上传'
+          : '图片无法读取，支持 PNG、JPG、WebP 或 CAD .dxf 格式',
+      ),
+    }
   }
 
   const models =
@@ -687,8 +704,20 @@ async function prepareUpload(
   }
   const classified =
     !kindHint && normalized && models.length
-      ? await recognizeImage({ png: normalized.png, models, profile, classify: true, recordUsage })
+      ? await recognizeImage({
+          png: normalized.png,
+          models,
+          profile,
+          classify: true,
+          timeoutMs: 60_000,
+          hardCapMs: 75_000,
+          signal: request.signal,
+          recordUsage,
+        })
       : null
+  if (request.signal.aborted) {
+    return { error: fail(499, '上传已取消') }
+  }
   const kind =
     kindHint ??
     (classified?.vision?.status !== 'failed' ? classified?.imageKind : null) ??
@@ -699,10 +728,10 @@ async function prepareUpload(
     const pipeline = sharp(rawBuffer, { failOn: 'none' })
       .rotate()
       .flatten({ background: '#ffffff' })
-      .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
+      .resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true })
     const out = isPhotoLike
-      ? await pipeline.jpeg({ quality: 86, mozjpeg: true }).toBuffer()
-      : await pipeline.png({ compressionLevel: 9 }).toBuffer()
+      ? await pipeline.jpeg({ quality: 84 }).toBuffer()
+      : await pipeline.png({ compressionLevel: 6 }).toBuffer()
     const dims = await sharp(out).metadata()
     const bundle = emptyBundle(kind, { ...classified?.vision, status: 'skipped', error: undefined })
     const saved = await persistUploadMedia(

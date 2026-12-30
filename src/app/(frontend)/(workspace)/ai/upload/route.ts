@@ -1,6 +1,8 @@
 import { appAuth } from '@/lib/app-auth'
 import { handleAiUpload, recognitionStatusPayload } from '@/plugins/ai-copilot/upload-handler'
 
+export const maxDuration = 300
+
 /** AI 对话框上传图片（逻辑见 upload-handler，微信小程序共用）。 */
 export async function POST(request: Request) {
   const user = await appAuth.getCurrentUser()

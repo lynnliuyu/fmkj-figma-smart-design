@@ -26,7 +26,13 @@ import {
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { useToast } from '@astryxdesign/core/Toast'
 import {
-  attachmentSummary,
+  readAiChatStream,
+  resolveAiRequestError,
+  uploadStagedAttachments,
+  type AiAbortReason,
+  type AiStreamEvent,
+} from '@/components/ai/ai-chat-client'
+import {
   buildSendPayload,
   QUICK_TEMPLATE_IDS,
   summarizeTextAttachment,
@@ -34,6 +40,7 @@ import {
   type ConvSummary,
   type StoredMessage,
 } from '@/components/ai/ai-dock-helpers'
+import { formatFileSize, isHeicFile } from '@/components/ai/ai-image-compress'
 import {
   AiMessageBubble,
   AiPromptComposer,
@@ -124,7 +131,21 @@ export function AiSidebarDock({
   const [dockDragging, setDockDragging] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const abortReasonRef = useRef<AiAbortReason>(null)
   const blobUrlsRef = useRef<Set<string>>(new Set())
+
+  useEffect(() => {
+    if (!dockDragging) return
+    const clear = () => setDockDragging(false)
+    window.addEventListener('drop', clear, true)
+    window.addEventListener('dragend', clear, true)
+    window.addEventListener('blur', clear)
+    return () => {
+      window.removeEventListener('drop', clear, true)
+      window.removeEventListener('dragend', clear, true)
+      window.removeEventListener('blur', clear)
+    }
+  }, [dockDragging])
 
   const revokeBlobUrl = useCallback((url: string | undefined) => {
     if (!url || !url.startsWith('blob:')) return
@@ -244,9 +265,17 @@ export function AiSidebarDock({
    */
   const handleAddFiles = useCallback(
     async (fileList: FileList | File[]) => {
+      setDockDragging(false)
       for (const file of Array.from(fileList)) {
         const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
         const lower = file.name.toLowerCase()
+        if (isHeicFile(file)) {
+          showToast({
+            body: `暂不支持「${file.name}」的 HEIC 原图格式，请先另存为 JPG / PNG 后上传`,
+            type: 'error',
+          })
+          continue
+        }
         const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|dxf)$/i.test(lower)
         const isJson = file.type === 'application/json' || /\.(json|excalidraw)$/i.test(lower)
         const isText = file.type.startsWith('text/') || /\.(csv|txt|md|tsv)$/i.test(lower)
@@ -266,10 +295,7 @@ export function AiSidebarDock({
             previewUrl = URL.createObjectURL(file)
             blobUrlsRef.current.add(previewUrl)
           }
-          const sizeLabel =
-            file.size >= 1024 * 1024
-              ? `${(file.size / 1024 / 1024).toFixed(1)} MB`
-              : `${Math.max(1, Math.round(file.size / 1024))} KB`
+          const sizeLabel = formatFileSize(file.size)
           setAttachments((prev) => [
             ...prev,
             {
@@ -379,7 +405,7 @@ export function AiSidebarDock({
     setThinking(true)
     setStatusText(
       hasStagedImages
-        ? '正在上传并识别户型图…'
+        ? '正在上传并识别图片…'
         : readyAtts.some((a) => a.kind === 'image')
           ? '正在由视觉模型看图…'
           : '',
@@ -394,57 +420,100 @@ export function AiSidebarDock({
 
     const controller = new AbortController()
     abortRef.current = controller
+    abortReasonRef.current = null
     let latestProjectId: string | null = projectId
     let touchedPointMap = false
     let uploadedAtts = readyAtts
 
+    const handleStreamEvent = (ev: AiStreamEvent) => {
+      if (ev.type === 'error') {
+        const err = new Error(String(ev.error)) as Error & { code?: string }
+        err.code = typeof ev.code === 'string' ? ev.code : undefined
+        throw err
+      }
+      emitAcceptedClear(ev.type)
+      if (ev.type === 'meta' && typeof ev.conversationId === 'string') {
+        const cid = ev.conversationId
+        if (!activeId) {
+          setActiveId(cid)
+          setConversations((prev) => [
+            { id: cid, title: displayPrompt.slice(0, 30) },
+            ...prev.filter((c) => c.id !== cid),
+          ])
+        }
+        if (typeof ev.modelName === 'string' && ev.modelName) {
+          patchReply((m) => ({ ...m, modelName: String(ev.modelName) }))
+        }
+      } else if (ev.type === 'tool') {
+        const href = typeof ev.href === 'string' ? ev.href : undefined
+        if (href?.includes('/point-map')) touchedPointMap = true
+        patchReply((m) => ({
+          ...m,
+          toolCalls: [
+            ...(m.toolCalls ?? []),
+            {
+              pluginId: String(ev.pluginId),
+              pluginName: String(ev.pluginName),
+              action: '',
+              summary: String(ev.summary ?? ''),
+              details: Array.isArray(ev.details)
+                ? (ev.details as unknown[]).filter((d): d is string => typeof d === 'string')
+                : [],
+              href,
+              hrefLabel: ev.hrefLabel as string | undefined,
+              imageUrl: typeof ev.imageUrl === 'string' ? ev.imageUrl : undefined,
+            },
+          ],
+        }))
+      } else if (ev.type === 'project' && ev.project && typeof ev.project === 'object') {
+        const p = ev.project as AiProjectContext
+        latestProjectId = p.id
+        setProjectList((prev) => [p, ...prev.filter((x) => x.id !== p.id)])
+        setProjectId(p.id)
+      } else if (ev.type === 'status' && typeof ev.text === 'string') {
+        setStatusText(ev.text)
+      } else if (ev.type === 'reasoning' && typeof ev.text === 'string') {
+        const piece = ev.text
+        setThinking(false)
+        patchReply((m) => ({ ...m, reasoning: (m.reasoning ?? '') + piece }))
+      } else if (ev.type === 'delta') {
+        setThinking(false)
+        setStatusText('')
+        patchReply((m) => ({ ...m, content: m.content + String(ev.text) }))
+      } else if (ev.type === 'done') {
+        patchReply((m) => ({
+          ...m,
+          id: String(ev.messageId),
+          cost: Number(ev.cost),
+          ...(typeof ev.modelName === 'string' && ev.modelName
+            ? { modelName: String(ev.modelName) }
+            : {}),
+        }))
+        if (typeof ev.balance === 'number') setCredits(ev.balance)
+        if (ev.mutated) {
+          if (
+            touchedPointMap &&
+            latestProjectId &&
+            pathname !== `/projects/${latestProjectId}/point-map`
+          ) {
+            router.push(`/projects/${latestProjectId}/point-map`)
+          } else {
+            router.refresh()
+          }
+        }
+      }
+    }
+
     try {
       if (hasStagedImages) {
-        const nextAtts: AiAttachment[] = []
-        for (const att of readyAtts) {
-          if (!att.staged || !att.file) {
-            nextAtts.push(att)
-            continue
-          }
-          const form = new FormData()
-          form.append('file', att.file)
-          const uploadRes = await fetch('/ai/upload', {
-            method: 'POST',
-            body: form,
-            signal: controller.signal,
-          })
-          const uploadData = (await uploadRes.json().catch(() => ({}))) as {
-            ok?: boolean
-            url?: string
-            mediaId?: string
-            imageKind?: string
-            visionStatus?: string
-            detectedPointCount?: number
-            detectedSwitchCount?: number
-            detectedLightCount?: number
-            detectedPoints?: { type: string; x: number; y: number }[]
-            error?: string
-          }
-          if (!uploadRes.ok || !uploadData.ok || !uploadData.url) {
-            throw new Error(uploadData.error ?? `${att.name} 上传失败，请稍后重试`)
-          }
-          const updatedAtt: AiAttachment = {
-            ...att,
-            staged: false,
-            file: undefined,
-            status: 'ready',
-            url: uploadData.url,
-            mediaId: uploadData.mediaId,
-            imageKind: uploadData.imageKind ?? 'floor-plan',
-            visionStatus: uploadData.visionStatus,
-            detectedPoints: uploadData.detectedPoints ?? [],
-            detectedSwitchCount: uploadData.detectedSwitchCount ?? 0,
-            detectedLightCount: uploadData.detectedLightCount ?? 0,
-            summary: attachmentSummary(uploadData),
-          }
-          nextAtts.push(updatedAtt)
-        }
-        uploadedAtts = nextAtts
+        uploadedAtts = await uploadStagedAttachments({
+          attachments: readyAtts,
+          controller,
+          onStatus: setStatusText,
+          onTimeout: () => {
+            abortReasonRef.current = 'upload_timeout'
+          },
+        })
         setAttachments((prev) => prev.map((a) => uploadedAtts.find((u) => u.id === a.id) ?? a))
         setMessages((prev) =>
           prev.map((m) =>
@@ -472,116 +541,23 @@ export function AiSidebarDock({
         prev.map((m) => (m.id === userMsgId ? { ...m, rawContent: fullPayloadMessage } : m)),
       )
 
-      const res = await fetch('/ai/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      await readAiChatStream({
+        payload: {
           conversationId: activeId,
           message: fullPayloadMessage,
           modelId: 'auto',
           projectId,
           pluginIds: connected,
           pagePath: suggestionsPath,
-        }),
-        signal: controller.signal,
+        },
+        controller,
+        onEvent: handleStreamEvent,
+        onTimeout: () => {
+          abortReasonRef.current = 'chat_timeout'
+        },
       })
-      if (!res.ok || !res.body) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string }
-        throw new Error(data.error ?? '发送失败，请稍后重试')
-      }
-
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() ?? ''
-        for (const line of lines) {
-          if (!line.trim()) continue
-          const ev = JSON.parse(line) as { type: string; [k: string]: unknown }
-          if (ev.type === 'error') {
-            const err = new Error(String(ev.error)) as Error & { code?: string }
-            err.code = typeof ev.code === 'string' ? ev.code : undefined
-            throw err
-          }
-          emitAcceptedClear(ev.type)
-          if (ev.type === 'meta' && typeof ev.conversationId === 'string') {
-            const cid = ev.conversationId
-            if (!activeId) {
-              setActiveId(cid)
-              setConversations((prev) => [
-                { id: cid, title: displayPrompt.slice(0, 30) },
-                ...prev.filter((c) => c.id !== cid),
-              ])
-            }
-            if (typeof ev.modelName === 'string' && ev.modelName) {
-              patchReply((m) => ({ ...m, modelName: String(ev.modelName) }))
-            }
-          } else if (ev.type === 'tool') {
-            const href = typeof ev.href === 'string' ? ev.href : undefined
-            if (href?.includes('/point-map')) touchedPointMap = true
-            patchReply((m) => ({
-              ...m,
-              toolCalls: [
-                ...(m.toolCalls ?? []),
-                {
-                  pluginId: String(ev.pluginId),
-                  pluginName: String(ev.pluginName),
-                  action: '',
-                  summary: String(ev.summary ?? ''),
-                  details: Array.isArray(ev.details)
-                    ? (ev.details as unknown[]).filter((d): d is string => typeof d === 'string')
-                    : [],
-                  href,
-                  hrefLabel: ev.hrefLabel as string | undefined,
-                  imageUrl: typeof ev.imageUrl === 'string' ? ev.imageUrl : undefined,
-                },
-              ],
-            }))
-          } else if (ev.type === 'project' && ev.project && typeof ev.project === 'object') {
-            const p = ev.project as AiProjectContext
-            latestProjectId = p.id
-            setProjectList((prev) => [p, ...prev.filter((x) => x.id !== p.id)])
-            setProjectId(p.id)
-          } else if (ev.type === 'status' && typeof ev.text === 'string') {
-            setStatusText(ev.text)
-          } else if (ev.type === 'reasoning' && typeof ev.text === 'string') {
-            const piece = ev.text
-            setThinking(false)
-            patchReply((m) => ({ ...m, reasoning: (m.reasoning ?? '') + piece }))
-          } else if (ev.type === 'delta') {
-            setThinking(false)
-            setStatusText('')
-            patchReply((m) => ({ ...m, content: m.content + String(ev.text) }))
-          } else if (ev.type === 'done') {
-            patchReply((m) => ({
-              ...m,
-              id: String(ev.messageId),
-              cost: Number(ev.cost),
-              ...(typeof ev.modelName === 'string' && ev.modelName
-                ? { modelName: String(ev.modelName) }
-                : {}),
-            }))
-            if (typeof ev.balance === 'number') setCredits(ev.balance)
-            if (ev.mutated) {
-              if (
-                touchedPointMap &&
-                latestProjectId &&
-                pathname !== `/projects/${latestProjectId}/point-map`
-              ) {
-                router.push(`/projects/${latestProjectId}/point-map`)
-              } else {
-                router.refresh()
-              }
-            }
-          }
-        }
-      }
     } catch (error) {
-      const err = error as Error & { code?: string }
+      const err = resolveAiRequestError(error, abortReasonRef.current)
       const decision = resolveDraftOnFailure(
         acceptedRef.current,
         getDraftStorage(),
@@ -605,7 +581,11 @@ export function AiSidebarDock({
       } else {
         patchReply((m) =>
           m.content
-            ? m
+            ? {
+                ...m,
+                content: `${m.content}\n\n（${err.message || '响应中断，请重试'}）`,
+                error: true,
+              }
             : { ...m, content: `发送失败：${err.message || '请稍后重试'}`, error: true },
         )
       }
@@ -614,6 +594,7 @@ export function AiSidebarDock({
       setThinking(false)
       setStatusText('')
       abortRef.current = null
+      abortReasonRef.current = null
     }
   }
 
@@ -680,7 +661,10 @@ export function AiSidebarDock({
       onChange={setInput}
       onSubmit={() => submit(input, true)}
       streaming={streaming}
-      onStop={() => abortRef.current?.abort()}
+      onStop={() => {
+        abortReasonRef.current = 'user'
+        abortRef.current?.abort()
+      }}
       plugins={plugins}
       connectedPluginIds={connected}
       onTogglePlugin={(id) =>
@@ -716,10 +700,11 @@ export function AiSidebarDock({
         if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
         setDockDragging(false)
       }}
+      onDragEnd={() => setDockDragging(false)}
       onDrop={(e) => {
+        setDockDragging(false)
         if (!e.dataTransfer?.files?.length) return
         e.preventDefault()
-        setDockDragging(false)
         void handleAddFiles(e.dataTransfer.files)
       }}
       data-slot="ai-sidebar-dock"

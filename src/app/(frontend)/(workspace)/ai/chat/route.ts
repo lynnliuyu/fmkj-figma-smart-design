@@ -1,6 +1,8 @@
 import { appAuth } from '@/lib/app-auth'
 import { handleAiChat } from '@/plugins/ai-copilot/chat-handler'
 
+export const maxDuration = 300
+
 /** 网页侧栏的 AI 对话（逻辑见 chat-handler，微信小程序共用）。 */
 export async function POST(request: Request) {
   const user = await appAuth.getCurrentUser()

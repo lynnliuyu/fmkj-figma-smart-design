@@ -219,12 +219,18 @@ function AttachmentGlyph({
   imgClass: string
   iconClass: string
 }) {
+  const [imgFailed, setImgFailed] = useState(false)
+  useEffect(() => {
+    setImgFailed(false)
+  }, [url])
   if (status === 'uploading') {
     return <Loader2 className={cn(iconClass, 'animate-spin text-muted-foreground')} />
   }
-  if (kind === 'image' && url) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={url} alt={name} className={imgClass} />
+  if (kind === 'image' && url && !imgFailed) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={url} alt={name} className={imgClass} onError={() => setImgFailed(true)} />
+    )
   }
   if (kind === 'image')
     return <ImageIcon className={cn(iconClass, 'text-[var(--openui-accent-text)]')} />
@@ -431,7 +437,14 @@ export function AiMessageBubble({
       ) : null}
 
       <div className="flex items-center gap-1 text-muted-foreground">
-        <div className="flex items-center gap-0.5 opacity-80 transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
+        <div
+          className={cn(
+            'flex items-center gap-0.5 transition-opacity',
+            message.error
+              ? 'opacity-100'
+              : 'opacity-80 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100',
+          )}
+        >
           <IconButton
             type="button"
             variant="ghost"
@@ -523,6 +536,19 @@ export function AiPromptComposer({
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`
   }, [value])
 
+  useEffect(() => {
+    if (!dragging) return
+    const clear = () => setDragging(false)
+    window.addEventListener('drop', clear, true)
+    window.addEventListener('dragend', clear, true)
+    window.addEventListener('blur', clear)
+    return () => {
+      window.removeEventListener('drop', clear, true)
+      window.removeEventListener('dragend', clear, true)
+      window.removeEventListener('blur', clear)
+    }
+  }, [dragging])
+
   return (
     <div
       data-slot="ai-composer"
@@ -536,11 +562,12 @@ export function AiPromptComposer({
         if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
         setDragging(false)
       }}
+      onDragEnd={() => setDragging(false)}
       onDrop={(e) => {
+        setDragging(false)
         if (!e.dataTransfer?.files?.length) return
         e.preventDefault()
         e.stopPropagation()
-        setDragging(false)
         onAddFiles?.(e.dataTransfer.files)
       }}
       className={cn(
