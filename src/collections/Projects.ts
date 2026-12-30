@@ -297,8 +297,7 @@ export const Projects: CollectionConfig = {
       label: '交付资料',
       admin: {
         initCollapsed: true,
-        description:
-          '交付资料包使用的定稿报价和方案模板；留空时自动选择（合同依据的报价 → 已接受的报价 → 最新报价）',
+        description: '方案书使用的定稿报价和方案模板；留空时自动选择（已接受的报价 → 最新报价）',
       },
       fields: [
         {

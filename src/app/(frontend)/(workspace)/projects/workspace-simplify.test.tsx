@@ -36,14 +36,6 @@ vi.mock('./[id]/archive/actions', () => ({
   setProjectArchived: vi.fn(async () => ({ ok: true as const })),
 }))
 
-vi.mock('./[id]/project-share-dialog', () => ({
-  ProjectShareDialog: ({ projectName }: { projectName: string }) => (
-    <button type="button" data-testid="mock-share-btn">
-      分享 {projectName}
-    </button>
-  ),
-}))
-
 import { WorkspaceChromeProvider, useWorkspaceChrome } from '@/components/workspace-chrome'
 import { hasLeaveGuard, registerLeaveGuard, runLeaveGuard } from '@/lib/leave-guard'
 import {
