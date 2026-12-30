@@ -27,26 +27,28 @@
           "images:generate"
         ],
         "guidance": [
-          "开关、插座和灯具只照图识别。纯户型图或家具布置图可以规划智能设备。添加或重新识别户型图时读取服务端结果，复用已有图纸，禁止手填猜测坐标。",
+          "原图已有开关、插座、灯具符号时 100% 忠实保留；纯户型图或缺失项由视觉模型 plan_points_with_vision 默认补全开关（switch-1/2/3/4）、灯具与智能设备（插座仍仅照图识别）。",
+          "【严禁盲猜坐标】只要当前项目已上传户型图，严禁用纯文本模式调用 edit_point_map 凭房间框瞎猜 (x, y) 坐标新增开关、灯具或任何设备！新增、补齐或重排点位必须调用 plan_points_with_vision（支持传 deviceTypes 按品类增量补点，如 [\"switch-1\",\"switch-2\",\"switch-3\"]，不会误删已有其他设备）；edit_point_map 仅用于删除、改名、换型号、修改房间或按明确要求小幅微调。",
+          "为开关等设备批量选型或设置默认型号时，尽量保持同一生态平台与同一外观色系，避免混色。",
           "处理竞品报价时，先核对识图结论或用户提供的逐行数据，把安装、调试与辅材列为费用；有看不清的型号或单价先向用户确认。"
         ],
         "knowledge": [
           {
             "id": "core-workflow",
-            "title": "平台五步核心业务主链路",
-            "summary": "项目信息 → 点位图设计 → 报价台 → 施工合同 → 归档导出",
+            "title": "平台五步核心体验主链路",
+            "summary": "户型上传 → 2D 点位规划 → 预算选型 → 3D 空间预览 → 我的智能家方案",
             "rules": [
-              "主链路固定为：1. 项目信息 → 2. 点位图（fmkj-board-system）→ 3. 报价单（与点位双向同步）→ 4. 施工合同（三阶段分期付款）→ 5. 归档与交付资料包。",
+              "主链路为：1. 户型上传与项目信息 → 2. 2D 点位规划（fmkj-board-system）→ 3. 选型与预算报价（与点位双向同步）→ 4. 3D 空间预览 → 5. 我的智能家方案（点位图、清单与报价导出）。",
               "支持的生态主平台：米家、Aqara Home、Apple Home、华为鸿蒙智家、KNX、Control4、网络/弱电、待定。",
               "设备 11 大类及编号前缀：开关(K)、插座(Z)、灯具(L)、传感器(S)、门锁(D)、监控(V)、窗帘(C)、网关中控(G)、全屋 WiFi(N)、VRF 控制器(AC)、其他(Q)。"
             ]
           },
           {
             "id": "point-design-rules",
-            "title": "点位图照图识别与默认设计规范",
-            "summary": "强电开关插座灯具只照图识别，弱电与传感器按数量规范布置",
+            "title": "点位图看图识别与全品类布点规范",
+            "summary": "原图电气/灯光符号忠实保留；纯户型默认补齐开关、灯具与智能设备，插座仅照图识别",
             "rules": [
-              "开关、插座、灯具只在图纸上已有准确点位符号时照图生成（source 标为 \"drawing\"）；图上没有就不要生成，不得凭经验推测。其余默认设计：全屋 WiFi（ap-node、network-panel）、窗帘电轨 curtain-track、智能网关 gateway、VRF 控制器 vrf-controller、人体传感器 motion-sensor、智能音箱 speaker、摄像头 camera（source 标为 \"design\"）。数量规范：VRF 控制器每层只放 1 个且放在客厅；智能音箱与中控屏每个区域只放其中一种、只放 1 个，不能共存；智能音箱一般只放客厅和书房；中控屏 touch-panel 要对照开关点位布置，图上没有开关点位时不要加入；摄像头一般只放 2 个——客厅 1 个、入户门口 1 个。",
+              "原图已有开关、插座、灯具点位符号时 100% 忠实保留（source 标为 \"drawing\"）；纯户型图或原图缺失时，默认允许视觉模型补齐开关（switch-1/2/3/4）、灯具（downlight/spotlight/ceiling-light/pendant-light/light-strip/track-light/wall-light/panel-light）以及弱电智能设备（ap-node、network-panel、curtain-track、gateway、vrf-controller、motion-sensor、speaker、camera，source 标为 \"design\"）；插座仍仅照图识别，不凭空生成。位置规范：开关紧贴各房间真实门洞锁侧（把手侧）实墙内侧，严禁落门弧正中、墙芯、衣柜内、半空、沙发缝或阳台推拉门玻璃上；灯具居中或沿墙吊顶排布；中控屏 touch-panel 仅放玄关、客厅或走廊主入口墙面，严禁落卫生间，且需有开关点位配套。数量规范：VRF 控制器每层只放 1 个且放在客厅；智能音箱与中控屏每个区域只放其中一种、只放 1 个，不能共存；智能音箱一般只放客厅和书房；摄像头一般只放 2 个——客厅 1 个、入户门口 1 个。",
               "导出点位图与方案平面图时统一直接展示标准化 SVG 设备图标，不使用纯数字圆点代号。"
             ]
           }
@@ -253,7 +255,7 @@
               "顶层结构：{ \"format\": \"fmkj-points\", \"version\": 1, \"sheets\": [{ \"name\": \"一层平面图\", \"areas\": [...], \"points\": [...] }] }。",
               "区域坐标：x, y, width, height 均为 0~1 相对图纸宽高的比例值，可选 polygon 多边形顶点数组。",
               "点位坐标：type 为标准设备类型代号，x, y 为 0~1 比例中心坐标，source 区分 \"drawing\"（照图识别）与 \"design\"（智能设计）。",
-              "开关、插座、灯具只在图纸上已有准确点位符号时照图生成（source 标为 \"drawing\"）；图上没有就不要生成，不得凭经验推测。其余默认设计：全屋 WiFi（ap-node、network-panel）、窗帘电轨 curtain-track、智能网关 gateway、VRF 控制器 vrf-controller、人体传感器 motion-sensor、智能音箱 speaker、摄像头 camera（source 标为 \"design\"）。数量规范：VRF 控制器每层只放 1 个且放在客厅；智能音箱与中控屏每个区域只放其中一种、只放 1 个，不能共存；智能音箱一般只放客厅和书房；中控屏 touch-panel 要对照开关点位布置，图上没有开关点位时不要加入；摄像头一般只放 2 个——客厅 1 个、入户门口 1 个。"
+              "原图已有开关、插座、灯具点位符号时 100% 忠实保留（source 标为 \"drawing\"）；纯户型图或原图缺失时，默认允许视觉模型补齐开关（switch-1/2/3/4）、灯具（downlight/spotlight/ceiling-light/pendant-light/light-strip/track-light/wall-light/panel-light）以及弱电智能设备（ap-node、network-panel、curtain-track、gateway、vrf-controller、motion-sensor、speaker、camera，source 标为 \"design\"）；插座仍仅照图识别，不凭空生成。位置规范：开关紧贴各房间真实门洞锁侧（把手侧）实墙内侧，严禁落门弧正中、墙芯、衣柜内、半空、沙发缝或阳台推拉门玻璃上；灯具居中或沿墙吊顶排布；中控屏 touch-panel 仅放玄关、客厅或走廊主入口墙面，严禁落卫生间，且需有开关点位配套。数量规范：VRF 控制器每层只放 1 个且放在客厅；智能音箱与中控屏每个区域只放其中一种、只放 1 个，不能共存；智能音箱一般只放客厅和书房；摄像头一般只放 2 个——客厅 1 个、入户门口 1 个。"
             ]
           }
         ],

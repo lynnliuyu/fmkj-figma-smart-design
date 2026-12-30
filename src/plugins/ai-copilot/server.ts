@@ -25,7 +25,7 @@ import {
   visionScore,
   type AiModelConfig,
 } from './templates'
-import { readSseData } from './vision'
+import { isHeavyThinkingVisionModel, readSseData } from './vision'
 
 export {
   AiError,
@@ -146,6 +146,7 @@ async function post(
   modelOrId: AiModelConfig | string,
   body: Record<string, unknown>,
   timeoutMs: number,
+  opts: { preserveImages?: boolean } = {},
 ) {
   const model = toModelConfig(modelOrId)
   const { url, apiKey, envKey } = resolveModelEndpoint(model)
@@ -173,8 +174,13 @@ async function post(
       if (res.ok) return res
     }
   }
-  // 如果网关中的该模型不支持多模态 image_url 数组结构而返回 400/422，自动退回纯文本消息重试一次，确保对话绝不中断
-  if ((res.status === 400 || res.status === 422) && Array.isArray(payloadBody.messages)) {
+  // 如果网关中的该模型不支持多模态 image_url 数组结构而返回 400/422，按调用方允许时退回纯文本消息重试一次；
+  // 多模态主路由（preserveImages: true）禁止静默剥图，避免视觉模型“盲答”，由调用方切换备用视觉模型或识图摘要降级。
+  if (
+    !opts.preserveImages &&
+    (res.status === 400 || res.status === 422) &&
+    Array.isArray(payloadBody.messages)
+  ) {
     const hasArrayContent = (payloadBody.messages as LlmMessage[]).some((m) =>
       Array.isArray(m.content),
     )
@@ -226,16 +232,21 @@ export async function complete(
   model: AiModelConfig | string,
   messages: LlmMessage[],
   tools?: unknown[],
+  opts: { preserveImages?: boolean } = {},
 ) {
+  const cfg = toModelConfig(model)
+  const heavy = isHeavyThinkingVisionModel(cfg)
   const res = await post(
     model,
     {
       messages,
       ...(tools?.length ? { tools } : {}),
-      ...samplingParams(toModelConfig(model)),
+      ...(heavy ? { max_tokens: 32_768 } : {}),
+      ...samplingParams(cfg),
       stream: false,
     },
     90_000,
+    opts,
   )
   const json = (await res.json()) as {
     choices?: { message?: { content?: string | null; tool_calls?: LlmToolCall[] } }[]
@@ -251,10 +262,15 @@ export async function complete(
   return msg
 }
 
-/** 工具调用场景用较低温度保证稳定；推理模型不支持温度参数时不传。 */
+/** 工具调用场景用较低温度保证稳定；推理模型与重型多模态思考模型不支持温度参数时不传。 */
 function samplingParams(model: AiModelConfig): Record<string, unknown> {
   const s = routeText(model)
-  if (model.reasoning || /reasoner|deepseek-r1|\br1\b|qwq|qvq|thinking/.test(s)) return {}
+  if (
+    model.reasoning ||
+    isHeavyThinkingVisionModel(model) ||
+    /reasoner|deepseek-r1|\br1\b|qwq|qvq|thinking/.test(s)
+  )
+    return {}
   return { temperature: 0.5 }
 }
 
@@ -316,18 +332,22 @@ export async function streamTurn(
     onDelta?: (text: string) => void
     onReasoning?: (text: string) => void
     signal?: AbortSignal
+    preserveImages?: boolean
   } = {},
 ): Promise<StreamTurnResult> {
+  const heavy = isHeavyThinkingVisionModel(model)
   const res = await post(
     model,
     {
       messages,
       ...(opts.tools?.length ? { tools: opts.tools } : {}),
+      ...(heavy ? { max_tokens: 32_768 } : {}),
       ...samplingParams(model),
       stream: true,
       stream_options: { include_usage: true },
     },
     180_000,
+    { preserveImages: opts.preserveImages },
   )
   if (!res.body) throw new AiError('AI 服务没有返回内容，请稍后重试')
   const ctype = res.headers.get('content-type') ?? ''
@@ -511,7 +531,7 @@ export function systemPrompt(
     `现在是北京时间 ${now}。${extra.userName ? `当前业主：${extra.userName}${extra.credits != null ? `（剩余 ${extra.credits} 积分）` : ''}。` : ''}${extra.pageLabel ? `当前所在页面：${extra.pageLabel}。` : ''}`,
     '核心体验主流程：户型上传 → 2D 点位规划 → 预算选型 → 3D 空间预览 → 我的智能家方案。',
     '用本轮提供的工具直接帮业主完成操作，允许连续调用。信息不足又无法合理默认时，只问最关键的 1~2 个问题。',
-    '带图消息中的「【视觉识图结论】」是看图依据。引用可确认的房间、数量、文字和型号，提醒业主核对存疑内容；识别中或失败时说明状态。实景照片、报价单和效果图不能当作户型图导入。',
+    '带图消息中的图片像素（或降级时的「【视觉识图结论】」）是看图依据。引用可确认的房间、数量、文字和型号，提醒业主核对存疑内容；识别中或失败时说明状态。实景照片、报价单和效果图不能当作户型图导入。已上传户型图时严禁用 edit_point_map 盲猜坐标新增开关、灯具或设备，必须调用 plan_points_with_vision 看图落位。',
     '语言强约束：无论任何阶段（包括调用工具前的过渡说明、进度旁白、思考摘要与最终回复），一律 100% 使用简体中文，严禁输出任何英文句子（例如 "I\'ll start by..." 或 "Let me..."）；调用工具前若无需说明，请直接静默调用工具。',
     '回答格式：简体中文 + Markdown（小标题、要点列表、表格），先给结论再给细节，数字与型号要准确；完成工具操作后用 2~4 句话总结结果（做了什么、数量/金额、需要核对的地方），再给 1~3 个可直接执行的下一步建议。',
   ]

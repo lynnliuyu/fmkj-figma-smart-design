@@ -34,24 +34,26 @@ export const coreAiSpec: PluginAiSpec = {
     'images:generate',
   ],
   guidance: [
-    '开关、插座和灯具只照图识别。纯户型图或家具布置图可以规划智能设备。添加或重新识别户型图时读取服务端结果，复用已有图纸，禁止手填猜测坐标。',
+    '原图已有开关、插座、灯具符号时 100% 忠实保留；纯户型图或缺失项由视觉模型 plan_points_with_vision 默认补全开关（switch-1/2/3/4）、灯具与智能设备（插座仍仅照图识别）。',
+    '【严禁盲猜坐标】只要当前项目已上传户型图，严禁用纯文本模式调用 edit_point_map 凭房间框瞎猜 (x, y) 坐标新增开关、灯具或任何设备！新增、补齐或重排点位必须调用 plan_points_with_vision（支持传 deviceTypes 按品类增量补点，如 ["switch-1","switch-2","switch-3"]，不会误删已有其他设备）；edit_point_map 仅用于删除、改名、换型号、修改房间或按明确要求小幅微调。',
+    '为开关等设备批量选型或设置默认型号时，尽量保持同一生态平台与同一外观色系，避免混色。',
     '处理竞品报价时，先核对识图结论或用户提供的逐行数据，把安装、调试与辅材列为费用；有看不清的型号或单价先向用户确认。',
   ],
   knowledge: [
     {
       id: 'core-workflow',
-      title: '平台五步核心业务主链路',
-      summary: '项目信息 → 点位图设计 → 报价台 → 施工合同 → 归档导出',
+      title: '平台五步核心体验主链路',
+      summary: '户型上传 → 2D 点位规划 → 预算选型 → 3D 空间预览 → 我的智能家方案',
       rules: [
-        '主链路固定为：1. 项目信息 → 2. 点位图（fmkj-board-system）→ 3. 报价单（与点位双向同步）→ 4. 施工合同（三阶段分期付款）→ 5. 归档与交付资料包。',
+        '主链路为：1. 户型上传与项目信息 → 2. 2D 点位规划（fmkj-board-system）→ 3. 选型与预算报价（与点位双向同步）→ 4. 3D 空间预览 → 5. 我的智能家方案（点位图、清单与报价导出）。',
         `支持的生态主平台：${PROJECT_PLATFORMS.join('、')}。`,
         `设备 11 大类及编号前缀：${DEVICE_CATEGORIES.map((c) => `${c.name}(${c.code})`).join('、')}。`,
       ],
     },
     {
       id: 'point-design-rules',
-      title: '点位图照图识别与默认设计规范',
-      summary: '强电开关插座灯具只照图识别，弱电与传感器按数量规范布置',
+      title: '点位图看图识别与全品类布点规范',
+      summary: '原图电气/灯光符号忠实保留；纯户型默认补齐开关、灯具与智能设备，插座仅照图识别',
       rules: [
         DESIGN_RULE_TEXT,
         '导出点位图与方案平面图时统一直接展示标准化 SVG 设备图标，不使用纯数字圆点代号。',
@@ -212,7 +214,7 @@ export const coreAiSpec: PluginAiSpec = {
     toolSpec(
       'setup_rooms_and_points',
       '点位图房间与布点',
-      '仅用于【没有上传户型图】的纯文字需求项目，在空白示意图上创建房间框和设备点位。只布置 WiFi AP、网络面板、窗帘电轨、网关、中控屏、VRF 控制器、人体传感器、音箱、摄像头；开关、插座、灯具没有图纸准确点位时不生成。',
+      '仅用于【没有上传户型图】的纯文字需求项目，在空白示意图上创建房间框和设备点位。允许布置开关、灯具与 WiFi AP、网络面板、窗帘电轨、网关、中控屏、VRF 控制器、人体传感器、音箱、摄像头；插座仍仅照图识别不凭空生成。已有户型图的项目禁止使用本工具，请改用 plan_points_with_vision。',
       ['point-map:write'],
       obj(
         {
@@ -380,16 +382,18 @@ export const coreAiSpec: PluginAiSpec = {
     toolSpec(
       'plan_points_with_vision',
       '视觉智能布点',
-      '对当前项目已上传的户型图，调用视觉大模型看图，并按平台设计规范规划智能设备点位：全屋 WiFi（ap-node / ceiling-ap / network-panel）、窗帘电轨 curtain-track、智能网关 gateway、VRF 控制器 vrf-controller、人体传感器 motion-sensor、智能音箱 speaker、中控屏 touch-panel、摄像头 camera，以及门磁 contact-sensor、水浸 water-sensor、烟感 smoke-sensor。开关、插座、灯具只照图识别，本工具不会生成。用户说「帮我规划/补齐/布置 AP、窗帘、传感器、摄像头」「按户型把智能设备点位布好」时调用；重复调用会先替换上次规划的点位。',
+      '对当前项目已上传的户型图，调用视觉大模型看图并精确落位规划全品类点位：默认包含开关（switch-1/2/3/4）、灯具（downlight / spotlight / ceiling-light / pendant-light / light-strip / track-light / wall-light / panel-light）、全屋 WiFi（ap-node / ceiling-ap / network-panel）、窗帘电轨 curtain-track、智能网关 gateway、VRF 控制器 vrf-controller、人体传感器 motion-sensor、智能音箱 speaker、中控屏 touch-panel、摄像头 camera、门磁 contact-sensor、水浸 water-sensor、烟感 smoke-sensor（插座仍仅照图识别）。严格要求开关贴真实门洞锁侧墙面，禁止落门弧/墙芯/衣柜/半空/推拉门玻璃，中控屏严禁落卫生间。用户说「加上开关」「补灯具」「帮我规划/补齐智能设备」「按户型布点」时必须调用本工具；支持传 deviceTypes 按品类增量补点（仅替换本次指定品类且带 aiPlanned 标记的旧点位，不误删已有其他设备或原图点位）。',
       ['point-map:write'],
       obj({
         deviceTypes: strList(
-          '要规划的设备类型代号（留空 = 按规范规划全部默认智能设备），如 ["ap-node","curtain-track","motion-sensor"]',
+          '要规划的设备类型代号（留空 = 按规范规划全部默认开关、灯具与智能设备；增量补开关传 ["switch-1","switch-2","switch-3"]，增量补灯具传 ["downlight","spotlight","ceiling-light","pendant-light","light-strip"]，不会误删其他品类）',
         ),
         rooms: strList('只规划这些房间（留空 = 全屋），如 ["主卧","客厅"]'),
         sheetName: str('多张图纸时指定图纸名称（留空 = 全部已上传图纸，最多 3 张）'),
         requirements: str('客户的额外要求，如「老人房加人体传感器」「全屋 AP 用吸顶款」'),
-        replacePlanned: bool('是否先移除本工具之前规划的点位再重新规划（默认 true）'),
+        replacePlanned: bool(
+          '是否先移除本次请求品类里本工具之前规划的点位再重新规划（默认 true，不影响其他品类与原图/手动点位）',
+        ),
         allowOriginalFallback: fallbackProp('进行视觉智能布点'),
       }),
       { creditCost: 2, mutates: true },

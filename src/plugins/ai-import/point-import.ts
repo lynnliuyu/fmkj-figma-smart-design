@@ -194,7 +194,7 @@ export function parsePointImport(
         continue
       }
       const resolved = resolveDeviceType(p.type ?? p.deviceType ?? p.name)
-      // 设计规范：开关 / 插座 / 灯具只照图识别，AI 自行设计（source: design）的一律不导入
+      // 设计规范：插座只照图识别，AI 自行设计（source: design）的不导入；开关与灯具允许默认补齐
       if (resolved && p.source === 'design' && isDrawingOnlyType(resolved)) {
         ruleSkipped++
         continue
@@ -256,7 +256,7 @@ export function parsePointImport(
     )
   if (ruleSkipped)
     warnings.push(
-      `按设计规范，${ruleSkipped} 个 AI 推测的点位未导入（开关 / 插座 / 灯具只照图生成；没有开关点位时不加中控屏）`,
+      `按设计规范，${ruleSkipped} 个 AI 推测的点位未导入（插座只照图生成；没有开关点位时不加中控屏）`,
     )
   if (skipped) warnings.push(`${skipped} 条数据缺少坐标或名称，已跳过`)
   if (!plan.pointCount && !plan.areaCount)

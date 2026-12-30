@@ -28,10 +28,24 @@ export const AiConversations: CollectionConfig = {
   },
   hooks: {
     beforeChange: [
-      // 归属人只能由服务端按当前登录成员设置，不接受客户端提交
-      ({ data, req, operation }) => {
+      // 归属人只能由服务端按当前登录成员设置，更新时锁定原归属人（避免清空必填 owner 导致校验失败或被越权篡改）
+      ({ data, req, operation, originalDoc }) => {
         if (operation === 'create' && req.user?.collection === 'users') data.owner = req.user.id
-        if (operation === 'update') delete data.owner
+        if (operation === 'update') {
+          const existingOwner =
+            originalDoc && typeof originalDoc === 'object' && 'owner' in originalDoc
+              ? (originalDoc.owner as { id?: string | number } | string | number | null | undefined)
+              : undefined
+          const ownerId =
+            existingOwner && typeof existingOwner === 'object' && 'id' in existingOwner
+              ? existingOwner.id
+              : existingOwner
+          if (ownerId !== undefined && ownerId !== null && ownerId !== '') {
+            data.owner = ownerId
+          } else {
+            delete data.owner
+          }
+        }
         return data
       },
     ],

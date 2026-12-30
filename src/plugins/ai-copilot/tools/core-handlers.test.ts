@@ -199,13 +199,15 @@ describe('setup_rooms_and_points', () => {
     { name: '玄关', devices: devs('touch-panel:1') },
   ]
 
-  it('保存纯文字中控屏与 WiFi AP 点位，开关、灯具、插座跳过', async () => {
+  it('保存纯文字中控屏、WiFi AP、开关与灯具点位，仅跳过插座 (#858)', async () => {
     mocks.findByID.mockResolvedValue({ status: 'active', owner: userId })
     const { result } = await core.setup_rooms_and_points({ rooms }, ctx())
-    expect(result).toMatchObject({ addedAreas: 2, addedPoints: 3, skippedDrawingOnly: 3 })
+    expect(result).toMatchObject({ addedAreas: 2, addedPoints: 5, skippedDrawingOnly: 1 })
     const { areas, points } = analyzeScene(mocks.update.mock.lastCall?.[0].data.pointMap)
     expect(points.map((p) => [p.deviceType, areas.find((a) => a.id === p.areaId)?.name])).toEqual([
       ['touch-panel', '客厅'],
+      ['switch-1', '客厅'],
+      ['ceiling-light', '客厅'],
       ['ap-node', '客厅'],
       ['touch-panel', '玄关'],
     ])
@@ -437,5 +439,87 @@ describe('底图规范复刻前置门禁：AI 点位生成拦截 vs 人工手动
     )
     expect((await core.plan_points_with_vision({}, visionCtx)).result).toMatchObject({ created: 1 })
     expectVisionUrl('/api/media/file/std-plan.png')
+  })
+
+  it('默认放行开关与灯具、增量补开关不误删其他设备、卫生间严禁放中控屏、插座仍拦截 (#858)', async () => {
+    const projectId = 'proj-switches-858'
+    const stdSheet = buildSheetElements({
+      index: 0,
+      name: '94㎡ 一层标准图',
+      fileId: 'sh-std',
+      mediaId: 'm-std',
+    })
+    const sheetEl = stdSheet.find((e) => e.customData?.kind === 'sheet')!
+    sheetEl.customData = {
+      ...(sheetEl.customData ?? {}),
+      standardizedImageUrl: '/api/media/file/std-94m2.png',
+      standardizedMediaId: 'm-std',
+      originalImageUrl: '/api/media/file/raw-94m2.png',
+      originalMediaId: 'm-raw',
+      activeBackdrop: 'standardized',
+    }
+    const store = bindSceneStore(
+      projectId,
+      {
+        elements: stdSheet,
+        files: {
+          'sh-std': {
+            id: 'sh-std',
+            dataURL: '/api/media/file/std-94m2.png',
+            mimeType: 'image/png',
+          },
+        },
+      },
+      { name: '94㎡ A户型' },
+    )
+    const visionCtx = ctx({
+      projectId,
+      visionModels: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon', cost: 0 }] as never,
+    })
+
+    // 1) 插座仍仅照图识别，不可由 AI 凭空规划
+    const socketBlocked = await core.plan_points_with_vision({ deviceTypes: ['socket'] }, visionCtx)
+    expect(socketBlocked.result).toHaveProperty('error')
+
+    // 2) 全品类默认放行开关 + 灯具 + 智能设备，同时拦截卫生间中控屏（客厅中控屏因同批含开关而放行）
+    mocks.callVision.mockResolvedValueOnce(
+      visionReply([
+        { deviceType: 'gateway', x: 0.25, y: 0.65, room: '客厅', reason: '电视柜旁' },
+        { deviceType: 'switch-2', x: 0.45, y: 0.42, room: '客厅', reason: '入户门锁侧' },
+        { deviceType: 'downlight', x: 0.35, y: 0.55, room: '客厅', reason: '客厅吊顶' },
+        { deviceType: 'touch-panel', x: 0.55, y: 0.35, room: '卫生间', reason: '错误落位应拦' },
+        { deviceType: 'touch-panel', x: 0.4, y: 0.42, room: '客厅', reason: '客厅主入口墙面' },
+      ]),
+    )
+    const fullRes = await core.plan_points_with_vision({}, visionCtx)
+    expect(fullRes.result).toMatchObject({
+      created: 4,
+      byType: { gateway: 1, 'switch-2': 1, downlight: 1, 'touch-panel': 1 },
+    })
+    const promptSent = String(mocks.callVision.mock.calls.at(-1)?.[0]?.prompt ?? '')
+    expect(promptSent).toContain('锁侧')
+    expect(promptSent).toContain('严禁放进卫生间')
+
+    // 3) 增量补开关（deviceTypes: ['switch-1','switch-2','switch-3']）仅替换同品类旧 aiPlanned 点位，不误删 gateway/downlight/touch-panel
+    mocks.callVision.mockResolvedValueOnce(
+      visionReply([
+        { deviceType: 'switch-3', x: 0.42, y: 0.25, room: '餐厅', reason: '入户门右侧实墙' },
+        { deviceType: 'switch-2', x: 0.65, y: 0.58, room: '主卧室', reason: '主卧门锁侧实墙' },
+        { deviceType: 'gateway', x: 0.2, y: 0.2, room: '餐厅', reason: '越界品类应被过滤' },
+      ]),
+    )
+    const incRes = await core.plan_points_with_vision(
+      { deviceTypes: ['switch-1', 'switch-2', 'switch-3'] },
+      visionCtx,
+    )
+    expect(incRes.result).toMatchObject({
+      created: 2,
+      byType: { 'switch-3': 1, 'switch-2': 1 },
+    })
+    const afterTypes = store
+      .pts()
+      .map((p) => p.deviceType)
+      .sort()
+    expect(afterTypes).toEqual(['downlight', 'gateway', 'switch-2', 'switch-3', 'touch-panel'])
   })
 })
