@@ -31,6 +31,7 @@ import {
   DropdownMenuSubMenu,
 } from '@astryxdesign/core/DropdownMenu'
 import { IconButton } from '@astryxdesign/core/IconButton'
+import { sanitizeSafeAiHref, sanitizeSafeAiImageUrl } from '@/components/ai/ai-dock-helpers'
 import { cn } from '@/lib/utils'
 
 import { MarkdownText } from './markdown'
@@ -255,8 +256,8 @@ function OpenUiToolCallCard({ call }: { call: AiToolCall }) {
   const pluginName =
     typeof call.pluginName === 'string' && call.pluginName.trim() ? call.pluginName : '工具'
   const summary = typeof call.summary === 'string' ? call.summary : ''
-  const imageUrl = typeof call.imageUrl === 'string' && call.imageUrl ? call.imageUrl : null
-  const href = typeof call.href === 'string' && call.href ? call.href : null
+  const imageUrl = sanitizeSafeAiImageUrl(call.imageUrl) ?? null
+  const href = sanitizeSafeAiHref(call.href) ?? null
 
   return (
     <div

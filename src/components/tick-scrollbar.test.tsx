@@ -170,14 +170,20 @@ describe('TickScrollArea / TickScrollbar', () => {
     })
 
     // 1. 直接点击轨道 80% 处（y = 260）
+    // happy-dom 的 scrollTo({ behavior: 'smooth' }) 会排一个不可取消的 window.setTimeout 回写 scrollTop：
+    // 高负载下既会让步骤 1 偶现 +0（#850），也会晚到覆写步骤 2 的 scrollTop=250；
+    // 拦截 scrollTo 消除异步定时器竞争，同时严格断言 smooth 调用参数与进度。
+    const scrollToSpy = vi.spyOn(viewport, 'scrollTo').mockImplementation(() => {})
     await act(async () => {
       bar.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientY: 260, bubbles: true }))
+    })
+    await act(async () => {
       bar.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientY: 260, bubbles: true }))
     })
-    expect(viewport.scrollTop).toBe(800)
+    expect(scrollToSpy).toHaveBeenLastCalledWith({ top: 800, behavior: 'smooth' })
     expect(bar.getAttribute('aria-valuenow')).toBe('80')
 
-    // 2. 按住拖动到轨道 25% 处（y = 150）
+    // 2. 按住拖动到轨道 25% 处（y = 150，smooth=false 直接同步写 scrollTop）
     await act(async () => {
       bar.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientY: 260, bubbles: true }))
       bar.dispatchEvent(new PointerEvent('pointermove', { button: 0, clientY: 150, bubbles: true }))
@@ -191,8 +197,7 @@ describe('TickScrollArea / TickScrollbar', () => {
     })
     expect(bar.getAttribute('data-dragging')).toBe('false')
 
-    // 3. 键盘 End / Home 快速跳转（happy-dom 的 scrollTo 在 top=0 时不回写 scrollTop，校验 smooth 调用与进度归零）
-    const scrollToSpy = vi.spyOn(viewport, 'scrollTo')
+    // 3. 键盘 End / Home 快速跳转（同样通过 smooth 调用参数与进度断言，避免 happy-dom 异步定时器抖动）
     await act(async () => {
       bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
     })

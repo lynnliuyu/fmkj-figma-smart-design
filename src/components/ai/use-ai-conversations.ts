@@ -47,6 +47,7 @@ export function useAiConversations({
   const activeIdRef = useRef<string | null>(null)
   const explicitNewRef = useRef(false)
   const restoredForKeyRef = useRef<string | null>(null)
+  const openSeqRef = useRef(0)
 
   const syncActiveId = useCallback((nextId: string | null) => {
     activeIdRef.current = nextId
@@ -56,10 +57,9 @@ export function useAiConversations({
   const openConversation = useCallback(
     async (id: string, opts?: { silentIfMissing?: boolean }) => {
       if (streaming) return
+      const seq = ++openSeqRef.current
       explicitNewRef.current = false
       syncActiveId(id)
-      writeActiveConvId(getConvStorage(), userId, id)
-      if (!floating) syncConvIdToUrl(pathname, id)
       setLoadingHistory(true)
       setMessages([])
       try {
@@ -69,6 +69,7 @@ export function useAiConversations({
           projectId?: string | null
           error?: string
         }
+        if (openSeqRef.current !== seq) return
         if (!res.ok || !Array.isArray(data.messages)) {
           if (res.status === 404 && opts?.silentIfMissing) {
             syncActiveId(null)
@@ -78,6 +79,9 @@ export function useAiConversations({
           }
           throw new Error(data.error)
         }
+        // 仅在接口确认会话存在且仍为最新点击时才写入持久化键与 URL 参数（#838）
+        writeActiveConvId(getConvStorage(), userId, id)
+        if (!floating) syncConvIdToUrl(pathname, id)
         const safeMessages = data.messages.filter((m): m is StoredMessage =>
           Boolean(m && typeof m === 'object'),
         )
@@ -86,9 +90,9 @@ export function useAiConversations({
           onSelectProjectId(data.projectId)
         }
       } catch {
-        onError('读取会话失败')
+        if (openSeqRef.current === seq) onError('读取会话失败')
       } finally {
-        setLoadingHistory(false)
+        if (openSeqRef.current === seq) setLoadingHistory(false)
       }
     },
     [
@@ -145,6 +149,8 @@ export function useAiConversations({
 
   const startNew = useCallback(() => {
     if (streaming) return
+    openSeqRef.current += 1
+    setLoadingHistory(false)
     explicitNewRef.current = true
     syncActiveId(null)
     writeActiveConvId(getConvStorage(), userId, null)
@@ -168,6 +174,8 @@ export function useAiConversations({
 
   const recordMetaConversation = useCallback(
     (cid: string, title: string, projectId: string | null, projectName: string | null) => {
+      openSeqRef.current += 1
+      setLoadingHistory(false)
       explicitNewRef.current = false
       const wasActive = Boolean(activeIdRef.current)
       activeIdRef.current = cid

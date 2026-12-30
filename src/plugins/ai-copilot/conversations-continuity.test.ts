@@ -199,3 +199,80 @@ it('Issue #839: project_id 为 NULL 的历史会话（如 81026911）从 toolCal
   expect(detail?.projectId).toBe(PROJ_ID)
   expect(detail?.messages[0]?.content).toBe('')
 })
+
+it('Issue #842: 异常推断 href 查询失败不影响直接关联项目名，且 detail 仅查 assistant 并去重', async () => {
+  const DIRECT_PROJ = '11111111-1111-4111-8111-111111111111'
+  payloadMocks.find.mockImplementation(
+    async (args: { collection: string; where?: { id?: { in?: string[] } } }) => {
+      if (args.collection === 'ai-conversations') {
+        return {
+          docs: [
+            { id: 'c-direct', title: '正常项目会话', updatedAt: 't1', project: DIRECT_PROJ },
+            { id: 'c-orphan', title: '畸形引用会话', updatedAt: 't2', project: null },
+          ],
+        }
+      }
+      if (args.collection === 'ai-messages') {
+        return {
+          docs: [{ conversation: 'c-orphan', toolCalls: [{ href: '/projects/not-a-valid-uuid' }] }],
+        }
+      }
+      if (args.collection === 'projects') {
+        const ids = args.where?.id?.in ?? []
+        if (ids.includes('not-a-valid-uuid')) {
+          throw new Error('invalid input syntax for type uuid')
+        }
+        return { docs: [{ id: DIRECT_PROJ, name: '直接关联项目名' }] }
+      }
+      return { docs: [] }
+    },
+  )
+
+  const list = await listConversations({ id: 'u1' } as never)
+  expect(list[0]).toMatchObject({
+    id: 'c-direct',
+    projectId: DIRECT_PROJ,
+    projectName: '直接关联项目名',
+  })
+  expect(list[1]).toMatchObject({
+    id: 'c-orphan',
+    projectId: null,
+    projectName: null,
+  })
+
+  payloadMocks.findByID.mockImplementation(async (args: { collection: string; id: string }) => {
+    if (args.collection === 'ai-conversations') return { id: args.id, project: null }
+    return null
+  })
+  payloadMocks.find.mockResolvedValueOnce({
+    docs: [
+      {
+        id: 'm1',
+        role: 'assistant',
+        content: 'a1',
+        toolCalls: [{ href: '/projects/missing-proj' }],
+        createdAt: 't1',
+      },
+      {
+        id: 'm2',
+        role: 'assistant',
+        content: 'a2',
+        toolCalls: [{ href: '/projects/missing-proj' }],
+        createdAt: 't2',
+      },
+      {
+        id: 'm3',
+        role: 'user',
+        content: 'u3',
+        toolCalls: [{ href: '/projects/user-role-ignored' }],
+        createdAt: 't3',
+      },
+    ],
+  })
+  const detail = await getConversationDetail({ id: 'u1' } as never, 'c-orphan')
+  expect(detail?.projectId).toBeNull()
+  const queriedProjectIds = payloadMocks.findByID.mock.calls
+    .filter(([arg]) => (arg as { collection: string }).collection === 'projects')
+    .map(([arg]) => (arg as { id: string }).id)
+  expect(queriedProjectIds).toEqual(['missing-proj'])
+})

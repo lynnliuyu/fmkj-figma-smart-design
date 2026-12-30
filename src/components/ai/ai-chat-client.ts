@@ -22,6 +22,7 @@ export async function uploadStagedAttachments(args: {
   controller: AbortController
   onStatus: (text: string) => void
   onTimeout: () => void
+  onUploaded?: (updated: AiAttachment) => void
   uploadTimeoutMs?: number
 }): Promise<AiAttachment[]> {
   const {
@@ -29,6 +30,7 @@ export async function uploadStagedAttachments(args: {
     controller,
     onStatus,
     onTimeout,
+    onUploaded,
     uploadTimeoutMs = AI_UPLOAD_TIMEOUT_MS,
   } = args
   const nextAtts: AiAttachment[] = []
@@ -63,6 +65,13 @@ export async function uploadStagedAttachments(args: {
         body: form,
         signal: controller.signal,
       })
+      const contentType = (uploadRes.headers.get('content-type') ?? '').toLowerCase()
+      if (uploadRes.ok && contentType.includes('text/html')) {
+        clearTimer()
+        throw new Error(
+          `${att.name} 上传失败：登录态可能已失效或网关返回异常页面，请刷新页面重新登录后重试`,
+        )
+      }
       const uploadData = (await uploadRes.json().catch(() => ({}))) as {
         ok?: boolean
         url?: string
@@ -79,7 +88,7 @@ export async function uploadStagedAttachments(args: {
       if (!uploadRes.ok || !uploadData.ok || !uploadData.url) {
         throw new Error(formatHttpUploadError(uploadRes.status, att.name, uploadData.error))
       }
-      nextAtts.push({
+      const uploaded: AiAttachment = {
         ...att,
         staged: false,
         file: undefined,
@@ -92,7 +101,9 @@ export async function uploadStagedAttachments(args: {
         detectedSwitchCount: uploadData.detectedSwitchCount ?? 0,
         detectedLightCount: uploadData.detectedLightCount ?? 0,
         summary: attachmentSummary(uploadData),
-      })
+      }
+      onUploaded?.(uploaded)
+      nextAtts.push(uploaded)
     }
     return nextAtts
   } finally {
