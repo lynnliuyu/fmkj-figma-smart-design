@@ -73,7 +73,6 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
     resolveProposalTemplate(DEFAULT_PROPOSAL_TEMPLATE, deckTemplates) ??
     deckTemplates[0] ??
     null
-  const construction = templates.find((t) => t.framework === 'construction') ?? null
 
   const buildProposalUrl = (
     templateValue: string,
@@ -123,34 +122,12 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
     }
   })
 
-  const constructionEmbedUrl =
-    construction && points > 0
-      ? `/print/projects/${pid}/proposal?template=${encodeURIComponent(construction.value)}&embed=1`
-      : null
-  const constructionFullUrl =
-    construction && points > 0
-      ? appendReturnTo(
-          `/print/projects/${pid}/proposal?template=${encodeURIComponent(construction.value)}`,
-          selfPath,
-        )
-      : null
-
   const zipDocs: ProposalZipDoc[] =
     points > 0
       ? [
           ...(tpl
             ? [{ key: 'proposal', title: '我的智能家方案', url: buildProposalUrl(tpl.value) }]
             : []),
-          ...(construction
-            ? [
-                {
-                  key: 'construction',
-                  title: '水电施工交底版',
-                  url: `/print/projects/${pid}/proposal?template=${encodeURIComponent(construction.value)}`,
-                },
-              ]
-            : []),
-          { key: 'wiring', title: '水电交底单', url: `/print/projects/${pid}/wiring` },
           { key: 'plans', title: '点位图', url: `/print/projects/${pid}/plans` },
           { key: 'checklist', title: '点位交底清单', url: `/print/projects/${pid}/checklist` },
           ...(finalQuote
@@ -173,8 +150,6 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
       editable={!readOnly}
       activeTemplate={tpl?.value ?? null}
       styles={styles}
-      constructionEmbedUrl={constructionEmbedUrl}
-      constructionFullUrl={constructionFullUrl}
       shareToken={shareConfig.token}
       shareConfig={presentShareConfig(shareConfig)}
       cadDownloadUrl={points > 0 ? `/api/projects/${pid}/cad-dxf` : null}
@@ -183,7 +158,6 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
           ? appendReturnTo(`/capabilities/cad?project=${encodeURIComponent(pid)}`, selfPath)
           : null
       }
-      wiringPrintUrl={points > 0 ? appendReturnTo(`/print/projects/${pid}/wiring`, selfPath) : null}
       plansPrintUrl={points > 0 ? appendReturnTo(`/print/projects/${pid}/plans`, selfPath) : null}
       checklistPrintUrl={
         points > 0 ? appendReturnTo(`/print/projects/${pid}/checklist`, selfPath) : null

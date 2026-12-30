@@ -24,10 +24,7 @@ export default async function PluginToolsPage() {
   return (
     <section className={WORKBENCH_PAGE_CLASS}>
       <PageHeader title="实用小工具" />
-      <div
-        data-slot="tools-card-grid"
-        className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3"
-      >
+      <div data-slot="tools-card-grid" className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
         {tools.map((tool) => {
           const meta = TOOL_CARD_META[tool.id as keyof typeof TOOL_CARD_META]
           return (
@@ -42,7 +39,7 @@ export default async function PluginToolsPage() {
                   src={meta.cover}
                   alt={meta.coverAlt}
                   fill
-                  sizes="(min-width: 1024px) 320px, (min-width: 640px) 48vw, 100vw"
+                  sizes="(min-width: 640px) 48vw, 100vw"
                   className="object-cover transition-transform duration-300 motion-safe:group-hover:scale-[1.03]"
                 />
                 <span className="liquid-glass absolute top-2 left-2 rounded-full border border-glass-border px-2 py-0.5 text-[11px] font-medium text-foreground">

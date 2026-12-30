@@ -110,7 +110,7 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
     ])
   })
 
-  it('ProposalWorkspace 首屏展示 1 键版本切换、4 套免费风格圆点与 3 个顶栏动作，零底部冗余大表单', async () => {
+  it('ProposalWorkspace 首屏展示纯粹「我的智能家方案」、4 套免费风格圆点与 3 个顶栏动作，零水电交底入口', async () => {
     const dom = createDomHarness()
     dom.render(
       <ProposalWorkspace
@@ -120,13 +120,10 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
         editable={true}
         activeTemplate="qixu"
         styles={STYLES}
-        constructionEmbedUrl="/print/projects/p1/proposal?template=construction-pack&embed=1"
-        constructionFullUrl="/print/projects/p1/proposal?template=construction-pack&from=%2Fprojects%2Fp1%2Fproposal"
         shareToken="tok-123"
         shareConfig={SHARE_CONFIG}
         cadDownloadUrl="/api/projects/p1/dxf"
         cadPreviewUrl="/capabilities/cad?project=p1&from=%2Fprojects%2Fp1%2Fproposal"
-        wiringPrintUrl="/print/projects/p1/wiring?from=%2Fprojects%2Fp1%2Fproposal"
         plansPrintUrl="/print/projects/p1/plans?from=%2Fprojects%2Fp1%2Fproposal"
         checklistPrintUrl="/print/projects/p1/checklist?from=%2Fprojects%2Fp1%2Fproposal"
         zipDocs={[
@@ -141,7 +138,8 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
 
     const text = dom.el.textContent ?? ''
     expect(text).toContain('我的智能家方案')
-    expect(text).toContain('水电施工交底版')
+    expect(text).not.toContain('水电施工交底版')
+    expect(text).not.toContain('水电交底单')
     expect(text).toContain('导出 PDF')
     expect(text).toContain('分享给家人 / 电工')
     expect(text).toContain('施工交付包')
@@ -176,18 +174,7 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
       '/print/projects/p1/proposal?template=atelier&embed=1',
     )
 
-    // 点击「水电施工交底版」切换至施工交底 iframe
-    const constructionTab = dom
-      .qa<HTMLButtonElement>('button')
-      .find((b) => b.textContent?.includes('水电施工交底版'))
-    await act(async () => {
-      constructionTab?.click()
-    })
-    expect(dom.q('[data-iframe-src]')?.getAttribute('data-iframe-src')).toBe(
-      '/print/projects/p1/proposal?template=construction-pack&embed=1',
-    )
-
-    // 点击「分享给家人 / 电工」打开轻弹窗
+    // 点击「分享给家人 / 电工」打开轻弹窗，且不含「水电交底」文案
     const shareBtn = dom
       .qa<HTMLButtonElement>('button')
       .find((b) => b.textContent?.includes('分享给家人 / 电工'))
@@ -196,6 +183,7 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
     })
     expect(document.body.textContent).toContain('免登录只读分享链接')
     expect(document.body.textContent).toContain('复制链接')
+    expect(document.body.textContent).not.toContain('水电交底')
 
     dom.unmount()
   })
@@ -210,13 +198,10 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
         editable={true}
         activeTemplate="qixu"
         styles={STYLES}
-        constructionEmbedUrl={null}
-        constructionFullUrl={null}
         shareToken="tok-123"
         shareConfig={SHARE_CONFIG}
         cadDownloadUrl={null}
         cadPreviewUrl={null}
-        wiringPrintUrl={null}
         plansPrintUrl={null}
         checklistPrintUrl={null}
         zipDocs={[]}
@@ -224,6 +209,7 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
     )
 
     expect(dom.el.textContent).toContain('尚未布置设备点位')
+    expect(dom.el.textContent).not.toContain('水电施工交底版')
     const goPointMap = dom
       .qa<HTMLAnchorElement>('a')
       .find((a) => a.textContent?.includes('去布置点位'))

@@ -38,20 +38,21 @@ vi.mock('@/plugins/state', () => ({
 import PluginToolsPage from './page'
 
 describe('PluginToolsPage (/capabilities/tools · #617 紧凑小卡片与全局去蓝框)', () => {
-  it('去掉冗余「返回能力中心」顶条，采用 3 列紧凑小卡片（h-28 封面、p-3 内边距、单行短摘要）', async () => {
+  it('去掉冗余「返回能力中心」顶条，采用 2 列紧凑小卡片（h-28 封面、p-3 内边距、无水电布线图入口）', async () => {
     const html = renderToStaticMarkup(await PluginToolsPage())
     expect(html).toContain('实用小工具')
     expect(html).not.toContain('返回能力中心')
     expect(html).toContain('data-slot="tools-card-grid"')
-    expect(html).toContain('lg:grid-cols-3')
+    expect(html).toContain('sm:grid-cols-2')
+    expect(html).not.toContain('lg:grid-cols-3')
     expect(html).toContain('data-slot="tool-compact-card"')
     expect(html).toContain('h-28')
     expect(html).toContain('p-3')
     expect(html).not.toContain('aspect-[16/10]')
     expect(html).toContain('名片')
     expect(html).toContain('户型图风格化')
-    expect(html).toContain('水电布线图')
-    expect(html).toContain('/capabilities/wiring')
+    expect(html).not.toContain('水电布线图')
+    expect(html).not.toContain('/capabilities/wiring')
   })
 
   it('styles.css 禁用点击蓝框（:focus:not(:focus-visible) 无 outline）并将焦点环收敛为低对比中性色', () => {

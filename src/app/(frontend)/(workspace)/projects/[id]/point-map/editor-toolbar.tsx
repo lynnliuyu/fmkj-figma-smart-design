@@ -30,7 +30,6 @@ import {
   Trash2,
   Undo2,
   Wand2,
-  Wrench,
 } from 'lucide-react'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
@@ -805,22 +804,6 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                   </span>
                 ),
                 onClick: () => openCadPreview?.(),
-              },
-              {
-                id: 'wiring',
-                label: (
-                  <span data-slot="point-map-open-wiring" className="flex items-center gap-2">
-                    <Wrench className="size-4" />
-                    水电交底单（含 BOM）
-                  </span>
-                ),
-                onClick: () =>
-                  void openLinkedPage(
-                    appendReturnTo(
-                      `/print/projects/${projectId}/wiring`,
-                      `/projects/${projectId}/point-map`,
-                    ),
-                  ),
               },
               { type: 'divider' as const },
               {

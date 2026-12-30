@@ -67,7 +67,7 @@ const LIVING_SCENES = [
 const GUIDE_HIGHLIGHTS = [
   '五大主流生态对比（米家 / Aqara / Apple Home / 鸿蒙智家 / KNX）',
   '七大核心品类选型参数与真库在售参考价直连',
-  '水电布线 · 木工吊顶 · 调试收尾四阶段避坑清单',
+  '木工吊顶 · 设备安装 · 调试收尾多阶段避坑清单',
   '10 大业主高频决策 FAQ，免登录随时查阅',
 ] as const
 

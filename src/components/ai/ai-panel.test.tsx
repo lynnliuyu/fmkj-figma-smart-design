@@ -16,12 +16,15 @@ it.each([
   expect(aiPageSuggestions(pathname)[0]?.label).toBe(label)
 })
 
-it('uses the visited project for local actions and excludes the new-project route', () => {
+it('uses the visited project for local actions and excludes the new-project route and removed wiring shortcut', () => {
   expect(projectIdFromPath('/projects/new')).toBeNull()
-  expect(aiPageSuggestions('/projects/p2/point-map')).toContainEqual(
+  const suggestions = aiPageSuggestions('/projects/p2/point-map')
+  expect(suggestions).toContainEqual(
     expect.objectContaining({
-      label: '强弱电布线',
-      href: '/print/projects/p2/wiring?from=%2Fprojects%2Fp2%2Fpoint-map',
+      label: '同步点位到报价单',
+      action: 'sync-quote',
     }),
   )
+  expect(suggestions.some((s) => s.label === '强弱电布线')).toBe(false)
+  expect(suggestions.some((s) => 'href' in s && s.href.includes('/wiring'))).toBe(false)
 })

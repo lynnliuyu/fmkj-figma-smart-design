@@ -158,7 +158,7 @@ export function GuideInteractive({
             我应该如何制作我的智能家居方案
           </h1>
           <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
-            不卖玄学概念，也不堆砌营销话术。这份手册按真实装修时间线，一次讲清五大主流生态怎么选、七大核心品类看什么参数、水电木工油漆怎么交底验收，以及业主最常踩的
+            不卖玄学概念，也不堆砌营销话术。这份手册按真实装修时间线，一次讲清五大主流生态怎么选、七大核心品类看什么参数、装修布线与木工油漆怎么配合验收，以及业主最常踩的
             10 个坑——并直接连通真实在售产品库，帮你 10 分钟做出可落地、能直接交底的自家方案。
           </p>
         </div>
@@ -624,7 +624,7 @@ export function GuideInteractive({
             </div>
           </section>
 
-          {/* 第 3 章：安装、布线、水电对接与调试 4 阶段避坑清单 */}
+          {/* 第 3 章：安装、预留、施工配合与调试 4 阶段避坑清单 */}
           <section id="construction" aria-labelledby="sec-construction" className="scroll-mt-28">
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border/70 pb-4">
               <div className="space-y-1">
@@ -633,7 +633,7 @@ export function GuideInteractive({
                   id="sec-construction"
                   className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
                 >
-                  安装、布线、水电对接与调试 4 阶段避坑清单
+                  安装、预留、施工配合与调试 4 阶段避坑清单
                 </h2>
               </div>
               <div className="flex items-center gap-2 text-xs">
@@ -658,7 +658,7 @@ export function GuideInteractive({
 
             <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
               以下为<strong>纯前端阅读辅助核对清单</strong>
-              （供水电交底与竣工验收时逐条核对，不会修改项目数据库）。标有
+              （供现场施工核对与竣工验收时逐条对照，不会修改项目数据库）。标有
               <span className="mx-1 inline-block rounded bg-warning/15 px-1.5 py-0.5 text-[11px] font-medium text-warning">
                 必查
               </span>
@@ -812,7 +812,7 @@ export function GuideInteractive({
                 </h2>
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   不用从零画
-                  CAD，也不用被不透明套餐绑架。直接上传你家户型图，按房间勾选需要的品类与在售型号，生成透明报价与水电参考。
+                  CAD，也不用被不透明套餐绑架。直接上传你家户型图，按房间勾选需要的品类与在售型号，生成透明报价与设备清单。
                 </p>
               </div>
 
@@ -834,7 +834,7 @@ export function GuideInteractive({
                       />
                     </div>
                     <p className="text-xs opacity-80">
-                      上传开发商户型图或手机照片，一键生成全屋点位、实时报价与水电参考。
+                      上传开发商户型图或手机照片，一键生成全屋点位与实时报价清单。
                     </p>
                   </div>
                 </Link>

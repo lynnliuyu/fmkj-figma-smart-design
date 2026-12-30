@@ -16,7 +16,6 @@ import {
   Link2,
   MapPinned,
   Share2,
-  Wrench,
   X,
 } from 'lucide-react'
 
@@ -26,7 +25,6 @@ import { Card } from '@astryxdesign/core/Card'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { DropdownMenu, type DropdownMenuOption } from '@astryxdesign/core/DropdownMenu'
 import { IconButton } from '@astryxdesign/core/IconButton'
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { useToast } from '@astryxdesign/core/Toast'
 import { ExpertReviewEntry } from '@/components/expert-review-dialog'
 import { InstallOrderEntry } from '@/components/install-marketplace/order-chips'
@@ -46,14 +44,12 @@ export type ProposalDeckStyle = {
   fullUrl: string
 }
 
-type DeckMode = 'owner' | 'construction'
-
 /**
- * 全新极简「方案」页工作台（Issue #783）：
- * - 首屏 80%+ 面积沉浸直出实时方案书画册（1 键切换「业主方案书 / 施工交底版」）；
+ * 全新极简「方案」页工作台（Issue #783 / #845）：
+ * - 首屏 80%+ 面积沉浸直出「我的智能家方案」实时画册；
  * - 顶部 1 行 3–4 套免费高定风格小圆点秒切换（移除臃肿模板弹窗）；
- * - 顶部仅收敛 3 个高频动作：①「导出 PDF」、②「分享给业主」（轻弹窗）、③「施工交付包 ▾」（CAD / 水电交底单 / 一键 ZIP）；
- * - 彻底移除页面底部冗长勾选大表单、合同与售后占位。
+ * - 顶部仅收敛 3 个高频动作：①「导出 PDF」、②「分享给家人 / 电工」（轻弹窗）、③「施工交付包 ▾」（CAD / 点位图 / 清单 / 一键 ZIP）；
+ * - 彻底移除页面底部冗长勾选大表单、合同与售后占位，以及水电施工交底视图。
  */
 export function ProposalWorkspace({
   projectId,
@@ -62,13 +58,10 @@ export function ProposalWorkspace({
   editable,
   activeTemplate,
   styles,
-  constructionEmbedUrl,
-  constructionFullUrl,
   shareToken,
   shareConfig,
   cadDownloadUrl,
   cadPreviewUrl,
-  wiringPrintUrl,
   plansPrintUrl,
   checklistPrintUrl,
   zipDocs,
@@ -79,20 +72,16 @@ export function ProposalWorkspace({
   editable: boolean
   activeTemplate: string | null
   styles: readonly ProposalDeckStyle[]
-  constructionEmbedUrl: string | null
-  constructionFullUrl: string | null
   shareToken: string
   shareConfig: ReturnType<typeof presentShareConfig>
   cadDownloadUrl: string | null
   cadPreviewUrl: string | null
-  wiringPrintUrl: string | null
   plansPrintUrl: string | null
   checklistPrintUrl: string | null
   zipDocs: readonly ProposalZipDoc[]
 }) {
   const router = useRouter()
   const showToast = useToast()
-  const [mode, setMode] = useState<DeckMode>('owner')
   const [selectedTemplate, setSelectedTemplate] = useState<string>(
     activeTemplate ?? styles[0]?.value ?? '',
   )
@@ -120,9 +109,8 @@ export function ProposalWorkspace({
     [styles, selectedTemplate],
   )
 
-  const isConstruction = mode === 'construction' && Boolean(constructionEmbedUrl)
-  const activeEmbedUrl = isConstruction ? constructionEmbedUrl : (activeStyle?.embedUrl ?? null)
-  const activeFullUrl = isConstruction ? constructionFullUrl : (activeStyle?.fullUrl ?? null)
+  const activeEmbedUrl = activeStyle?.embedUrl ?? null
+  const activeFullUrl = activeStyle?.fullUrl ?? null
 
   function handleSelectStyle(style: ProposalDeckStyle) {
     if (style.value === selectedTemplate || savingStyle) return
@@ -230,20 +218,6 @@ export function ProposalWorkspace({
           },
         ]
       : []),
-    ...(wiringPrintUrl
-      ? [
-          {
-            id: 'wiring',
-            label: (
-              <span className="flex items-center gap-2">
-                <Wrench className="size-4 text-muted-foreground" />
-                <span>水电交底单（含 BOM）</span>
-              </span>
-            ),
-            onClick: () => router.push(wiringPrintUrl),
-          },
-        ]
-      : []),
     ...(plansPrintUrl
       ? [
           {
@@ -312,26 +286,11 @@ export function ProposalWorkspace({
           className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-4 py-3 sm:px-5"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-3">
-            {constructionEmbedUrl ? (
-              <div data-slot="proposal-mode-switcher">
-                <SegmentedControl
-                  size="sm"
-                  layout="hug"
-                  label="切换我的智能家方案与水电施工交底版"
-                  value={mode}
-                  onChange={(v) => setMode(v === 'construction' ? 'construction' : 'owner')}
-                >
-                  <SegmentedControlItem value="owner" label="我的智能家方案" />
-                  <SegmentedControlItem value="construction" label="水电施工交底版" />
-                </SegmentedControl>
-              </div>
-            ) : (
-              <span className="text-sm font-medium tracking-[-0.01em] text-foreground">
-                我的智能家方案
-              </span>
-            )}
+            <span className="text-sm font-medium tracking-[-0.01em] text-foreground">
+              我的智能家方案
+            </span>
 
-            {!isConstruction && styles.length > 0 ? (
+            {styles.length > 0 ? (
               <div
                 role="radiogroup"
                 aria-label="切换方案风格"
@@ -433,8 +392,8 @@ export function ProposalWorkspace({
           {hasPoints && activeEmbedUrl ? (
             <ScaledDeckIframe
               src={activeEmbedUrl}
-              nativeWidth={isConstruction ? 1160 : 1480}
-              title={`${projectName} · ${isConstruction ? '水电施工交底版' : (activeStyle?.label ?? '我的智能家方案')}`}
+              nativeWidth={1480}
+              title={`${projectName} · ${activeStyle?.label ?? '我的智能家方案'}`}
               dataSlot="proposal-deck-iframe-host"
               className="h-[calc(100svh-11.5rem)] min-h-[540px] max-h-[860px] rounded-xl"
               loadingText="正在加载本项目实时方案书画册…"
@@ -449,7 +408,7 @@ export function ProposalWorkspace({
               </span>
               <p className="mt-4 text-base font-medium text-foreground">尚未布置设备点位</p>
               <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                完成户型底图上传与点位布置后，这里将实时生成高清「我的智能家方案」与「水电施工交底版」，支持免费切换全部高定风格并一键导出。
+                完成户型底图上传与点位布置后，这里将实时生成高清「我的智能家方案」，支持免费切换全部高定风格并一键导出。
               </p>
               <div className="mt-6">
                 <Button
@@ -515,7 +474,7 @@ export function ProposalWorkspace({
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-foreground">免登录只读分享链接</p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    发给家人商量方案，或直接发给电工 / 工长查看 2D 点位、预算与水电交底
+                    发给家人商量方案，或分享给施工方查看 2D 点位与预算清单
                   </p>
                 </div>
                 {editable ? (

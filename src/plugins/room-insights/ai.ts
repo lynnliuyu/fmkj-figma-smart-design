@@ -3,7 +3,7 @@ import type { PluginAiSpec } from '@/plugins/ai-types'
 export const roomInsightsAiSpec: PluginAiSpec = {
   permissions: ['point-map:read'],
   guidance: [
-    '当用户询问某房间的点位是否合理、是否有遗漏、或者需要生成水电施工交底注意事项时，先调用 room_insights 获取每个房间的完整度评分与缺失项，再给出结构化建议。',
+    '当用户询问某房间的点位是否合理或是否有遗漏时，先调用 room_insights 获取每个房间的完整度评分与缺失项，再给出结构化建议。',
   ],
   knowledge: [
     {
@@ -43,15 +43,6 @@ export const roomInsightsAiSpec: PluginAiSpec = {
       requiredPlugins: ['room-insights'],
       promptTemplate:
         '请按【当前项目的实际户型】户型标准，调用「房间智能分析」插件审查当前项目的点位配置（重点关注：智能设备与控制开关），列出缺失点位、原因及推荐联动场景。',
-    },
-    {
-      id: 'tpl-wiring-deep',
-      name: '水电交底与零火线预留清单',
-      category: '点位审查',
-      description: '针对现场水电施工交底，按点位汇总零火线、窗帘盒电源、网口与网关位置要求',
-      requiredPlugins: ['room-insights', 'proposal'],
-      promptTemplate:
-        '当前项目处于【水电开槽布管前】阶段，请结合项目点位生成一份给水电工与项目经理的强弱电预留交底注意事项（含零火线、底盒深度、窗帘电源与网关网口要求）。',
     },
   ],
 }
