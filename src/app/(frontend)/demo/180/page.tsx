@@ -1,4 +1,4 @@
-import { filterDemoCatalogForHouse, parseDemoEcosystem } from '@/lib/demo-project-overview'
+import { buildInitialDemoCatalogPayload, parseDemoEcosystem } from '@/lib/demo-project-overview'
 
 import { DemoProjectOverview } from '../_components/demo-project-overview'
 import { loadPublicDemoCatalog } from '../_components/load-demo-catalog'
@@ -22,12 +22,19 @@ export default async function Demo180Page({
   ])
   const rawFrom = Array.isArray(sp?.from) ? sp.from[0] : sp?.from
   const rawEco = Array.isArray(sp?.eco) ? sp.eco[0] : sp?.eco
+  const initialEcosystem = rawEco ? parseDemoEcosystem(rawEco) : 'mijia'
+  const { selectedCatalog, candidateCounts } = buildInitialDemoCatalogPayload(
+    '180',
+    catalog,
+    initialEcosystem,
+  )
   return (
     <DemoProjectOverview
       slug="180"
-      catalog={filterDemoCatalogForHouse('180', catalog)}
+      catalog={selectedCatalog}
+      initialCandidateCounts={candidateCounts}
       returnFrom={rawFrom}
-      initialEcosystem={rawEco ? parseDemoEcosystem(rawEco) : undefined}
+      initialEcosystem={initialEcosystem}
     />
   )
 }

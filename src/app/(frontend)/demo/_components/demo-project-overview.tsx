@@ -83,11 +83,14 @@ function triggerFileDownload(content: string, filename: string, mime: string) {
 export function DemoProjectOverview({
   slug,
   catalog,
+  initialCandidateCounts,
   returnFrom,
   initialEcosystem = 'mijia',
 }: {
   slug: DemoHouseSlug
   catalog: PlannerCatalogItem[]
+  /** 精简 SSR 模式下各设备类型的真实候选总数；按需拉取全量候选后自动以真实列表长度为准 */
+  initialCandidateCounts?: Record<string, number>
   returnFrom?: string | null
   initialEcosystem?: PlannerEcosystem
 }) {
@@ -102,10 +105,53 @@ export function DemoProjectOverview({
   const [enabledCategories, setEnabledCategories] = useState<PlannerModuleKey[] | undefined>(
     undefined,
   )
+  const [fullCatalog, setFullCatalog] = useState<PlannerCatalogItem[] | null>(
+    initialCandidateCounts ? null : catalog,
+  )
+  const [catalogLoading, setCatalogLoading] = useState(false)
+  const [catalogError, setCatalogError] = useState<string | null>(null)
+  const activeCatalog = fullCatalog ?? catalog
+
+  const fetchHouseCatalog = async (targetEco?: PlannerEcosystem) => {
+    if (fullCatalog) return fullCatalog
+    setCatalogLoading(true)
+    setCatalogError(null)
+    try {
+      const qs = new URLSearchParams({ house: slug })
+      if (targetEco) qs.set('eco', targetEco)
+      const res = await fetch(`/api/demo/catalog?${qs.toString()}`)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = (await res.json()) as { items?: PlannerCatalogItem[] }
+      const items = Array.isArray(data.items) ? data.items : []
+      setFullCatalog(items)
+      return items
+    } catch {
+      setCatalogError('产品候选加载失败，请点击重试')
+      return null
+    } finally {
+      setCatalogLoading(false)
+    }
+  }
 
   const state = useMemo(
-    () => computeDemoProjectState(slug, catalog, ecosystem, enabledCategories, selectedOverrides),
-    [slug, catalog, ecosystem, enabledCategories, selectedOverrides],
+    () =>
+      computeDemoProjectState(
+        slug,
+        activeCatalog,
+        ecosystem,
+        enabledCategories,
+        selectedOverrides,
+        fullCatalog ? undefined : initialCandidateCounts,
+      ),
+    [
+      slug,
+      activeCatalog,
+      ecosystem,
+      enabledCategories,
+      selectedOverrides,
+      fullCatalog,
+      initialCandidateCounts,
+    ],
   )
   const [selectedFloorId, setSelectedFloorId] = useState<string>(state.floors[0]?.id ?? '')
   const activeFloor = state.floors.find((f) => f.id === selectedFloorId) ?? state.floors[0] ?? null
@@ -224,8 +270,10 @@ export function DemoProjectOverview({
               layout="hug"
               value={ecosystem}
               onChange={(next) => {
-                setEcosystem(next === 'aqara' ? 'aqara' : 'mijia')
+                const nextEco = next === 'aqara' ? 'aqara' : 'mijia'
+                setEcosystem(nextEco)
                 setSelectedOverrides({})
+                if (!fullCatalog) void fetchHouseCatalog(nextEco)
               }}
             >
               <SegmentedControlItem value="mijia" label="米家实战版" />
@@ -418,6 +466,23 @@ export function DemoProjectOverview({
                 当前勾选 {state.quote.totalDevices} 个点位 · {state.quote.lines.length} 类设备
                 {pricedLines.length > 0 ? ` · 仅汇总已定价在售型号` : ' · 产品库暂未上架匹配型号'}
               </p>
+              {catalogLoading ? (
+                <p role="status" className="mt-1.5 text-xs text-muted-foreground">
+                  正在加载实时在售候选商品…
+                </p>
+              ) : null}
+              {catalogError ? (
+                <p role="alert" className="mt-1.5 flex items-center gap-2 text-xs text-destructive">
+                  <span>{catalogError}</span>
+                  <button
+                    type="button"
+                    onClick={() => void fetchHouseCatalog(ecosystem)}
+                    className="cursor-pointer font-medium underline underline-offset-2"
+                  >
+                    重试
+                  </button>
+                </p>
+              ) : null}
             </div>
 
             <div className="flex-1 border-t border-border/60 px-6 py-4">
@@ -439,7 +504,10 @@ export function DemoProjectOverview({
                             <button
                               type="button"
                               data-slot={`demo-swap-product-${line.deviceType}`}
-                              onClick={() => setSwapLine(line)}
+                              onClick={() => {
+                                setSwapLine(line)
+                                if (!fullCatalog) void fetchHouseCatalog(ecosystem)
+                              }}
                               className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground ring-1 ring-border/70 transition-colors hover:bg-muted"
                             >
                               <ArrowUpDown className="size-3" />
@@ -599,7 +667,7 @@ export function DemoProjectOverview({
       {swapLine ? (
         <SwapProductDialog
           swapLine={swapLine}
-          candidates={getCatalogCandidates(swapLine.deviceType, catalog, ecosystem)}
+          candidates={getCatalogCandidates(swapLine.deviceType, activeCatalog, ecosystem)}
           onClose={() => setSwapLine(null)}
           onSelect={(cand) => {
             setSelectedOverrides((prev) => ({ ...prev, [swapLine.deviceType]: cand.id }))

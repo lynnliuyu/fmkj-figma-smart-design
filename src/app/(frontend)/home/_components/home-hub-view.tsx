@@ -35,28 +35,28 @@ export type HomeHubViewProps = {
 
 const LIVING_SCENES = [
   {
-    src: '/editorial/photos/eco-harmony-hero.jpg',
+    src: '/editorial/photos/eco-harmony-hero.webp',
     eyebrow: 'LIGHTING ARCHITECTURE',
     title: '无主灯层次光影',
     caption: '昼夜色温随自然光呼吸过渡，归家一瞬从玄关缓缓点亮至客厅幕墙。',
     span: 'md:col-span-7',
   },
   {
-    src: '/editorial/photos/eco-harmony-facade.jpg',
+    src: '/editorial/photos/eco-harmony-facade.webp',
     eyebrow: 'ARRIVAL & SECURITY',
     title: '归家迎宾与安防',
     caption: '门锁、庭院照明与离家布防联动，每一道入户光瀑都在替你守家。',
     span: 'md:col-span-5',
   },
   {
-    src: '/editorial/photos/eco-mijia-kitchen.jpg',
+    src: '/editorial/photos/eco-mijia-kitchen.webp',
     eyebrow: 'KITCHEN & SENSING',
     title: '餐厨与无感传感',
     caption: '隐形灯带、吸顶音箱与水浸烟雾哨兵各就其位，不用拿起手机也被照顾。',
     span: 'md:col-span-5',
   },
   {
-    src: '/editorial/photos/scene-tea-lighting.jpg',
+    src: '/editorial/photos/scene-tea-lighting.webp',
     eyebrow: 'QUIET RITUALS',
     title: '静谧茶室与场景联动',
     caption: '一键切换会客、阅读与茶歇光氛，让好材质与好灯光一起静下来。',

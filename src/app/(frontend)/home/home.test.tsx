@@ -104,8 +104,8 @@ describe('/home 旗舰主首页（Issue #809 / #813）', () => {
   it('渲染满幅摄影首屏、五大生态 Bento 摄影画廊、3D⇄2D 样板卡与四大光影体验墙', () => {
     const data = buildHomeHubData(REAL_CATALOG, SAMPLE_ECO_COUNTS, 26)
     expect(data.activeCatalogCount).toBe(26)
-    expect(data.demos[0]?.render3dUrl).toBe('/editorial/3d/demo-110-3d-night.jpg')
-    expect(data.demos[1]?.render3dUrl).toBe('/editorial/3d/demo-180-3d-sunset.jpg')
+    expect(data.demos[0]?.render3dUrl).toBe('/editorial/3d/demo-110-3d-night.webp')
+    expect(data.demos[1]?.render3dUrl).toBe('/editorial/3d/demo-180-3d-sunset.webp')
 
     const html = renderToStaticMarkup(<HomeHubView {...data} desktopAllowed={false} />)
     expect(html).toContain('好方案，')
@@ -142,7 +142,7 @@ describe('/home 旗舰主首页（Issue #809 / #813）', () => {
 
     // 默认 3D 实景，点击切换为 2D 图纸后使用 object-contain 与真实 floor url（110㎡ + 180㎡ 单层双车位）
     expect(dom.q('[data-slot="home-demo-card-110"] img')?.getAttribute('src')).toBe(
-      '/editorial/3d/demo-110-3d-night.jpg',
+      '/editorial/3d/demo-110-3d-night.webp',
     )
     const toggle110_2d = dom
       .qa('[data-slot="home-demo-toggle-110"] button')

@@ -621,6 +621,7 @@ export function computeDemoProjectState(
   ecosystem: PlannerEcosystem,
   enabledCategories?: readonly PlannerModuleKey[],
   selectedOverrides: Readonly<Record<string, string>> = {},
+  candidateCountOverrides?: Readonly<Record<string, number>>,
 ): DemoProjectComputedState {
   const spec = DEMO_PROJECT_SPECS[slug]
   const countsByCategory: Record<PlannerModuleKey, number> = {
@@ -795,6 +796,11 @@ export function computeDemoProjectState(
 
   for (const [deviceType, entry] of grouped.entries()) {
     const candidates = candidatesByType.get(deviceType) ?? []
+    const candidateCount =
+      candidateCountOverrides &&
+      Object.prototype.hasOwnProperty.call(candidateCountOverrides, deviceType)
+        ? candidateCountOverrides[deviceType]!
+        : candidates.length
     const chosen = chosenByType.get(deviceType) ?? null
     const typeLabel = deviceTypeOf(deviceType)?.name ?? deviceType
     totalDevices += entry.quantity
@@ -828,7 +834,7 @@ export function computeDemoProjectState(
         hasJdLink: false,
         hasTaobaoUrl: false,
         hasTaobaoTpwd: false,
-        candidateCount: candidates.length,
+        candidateCount,
       })
       continue
     }
@@ -855,7 +861,7 @@ export function computeDemoProjectState(
       hasJdLink: Boolean(valid.hasJdLink),
       hasTaobaoUrl: Boolean(valid.hasTaobaoUrl),
       hasTaobaoTpwd: Boolean(valid.hasTaobaoTpwd),
-      candidateCount: candidates.length,
+      candidateCount,
     })
   }
 
@@ -914,4 +920,31 @@ export function filterDemoCatalogForHouse(
     }
   }
   return catalog.filter((item) => keptIds.has(item.id))
+}
+
+/**
+ * 为 `/demo/110` 与 `/demo/180` 构造极简初始 SSR 目录载荷（Wave 2B-4）：
+ * - 仅序列化当前生态实际选中的约 10–18 款在售 SKU，不把数百款未选中候选打进 HTML `__next_f`；
+ * - 同步携带各设备类型的真实 `candidateCounts`，保证首屏总价、选品与候选数 100% 字节等价；
+ * - 用户点击「更换商品」或切换生态时，再按需请求 `/api/demo/catalog` 拉取真实候选列表。
+ */
+export function buildInitialDemoCatalogPayload(
+  slug: DemoHouseSlug,
+  catalog: readonly PlannerCatalogItem[],
+  ecosystem: PlannerEcosystem = 'mijia',
+): {
+  selectedCatalog: PlannerCatalogItem[]
+  candidateCounts: Record<string, number>
+} {
+  const state = computeDemoProjectState(slug, catalog, ecosystem)
+  const selectedIds = new Set<string>()
+  const candidateCounts: Record<string, number> = {}
+  for (const line of state.quote.lines) {
+    candidateCounts[line.deviceType] = line.candidateCount
+    if (line.productId) selectedIds.add(line.productId)
+  }
+  return {
+    selectedCatalog: catalog.filter((item) => selectedIds.has(item.id)),
+    candidateCounts,
+  }
 }

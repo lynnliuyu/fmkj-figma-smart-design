@@ -52,7 +52,9 @@ export function HomeDemoCard({ demo }: { demo: HomeDemoCardData }) {
         >
           {view === '3d' ? (
             <picture className="contents">
-              <source srcSet={demo.render3dUrl.replace(/\.jpg$/i, '.webp')} type="image/webp" />
+              {/\.jpg$/i.test(demo.render3dUrl) ? (
+                <source srcSet={demo.render3dUrl.replace(/\.jpg$/i, '.webp')} type="image/webp" />
+              ) : null}
               <img
                 src={demo.render3dUrl}
                 alt={`${demo.title} 3D 实景渲染`}
@@ -64,16 +66,20 @@ export function HomeDemoCard({ demo }: { demo: HomeDemoCardData }) {
               />
             </picture>
           ) : (
-            // eslint-disable-next-line @next/next/no-img-element -- 2D 建筑图纸严格等比缩放零拉伸
-            <img
-              src={demo.thumbnailUrl}
-              alt={`${demo.title} 2D 户型平面图`}
-              width={demo.thumbnailWidth}
-              height={demo.thumbnailHeight}
-              loading="lazy"
-              decoding="async"
-              className="h-auto max-h-full w-auto max-w-full rounded-lg object-contain shadow-2xs transition-transform duration-500 ease-out group-hover:scale-[1.015]"
-            />
+            <picture className="contents">
+              {demo.thumbnailUrl === '/brand/villa-garage-180-2d.png' ? (
+                <source srcSet="/brand/villa-garage-180-2d.webp" type="image/webp" />
+              ) : null}
+              <img
+                src={demo.thumbnailUrl}
+                alt={`${demo.title} 2D 户型平面图`}
+                width={demo.thumbnailWidth}
+                height={demo.thumbnailHeight}
+                loading="lazy"
+                decoding="async"
+                className="h-auto max-h-full w-auto max-w-full rounded-lg object-contain shadow-2xs transition-transform duration-500 ease-out group-hover:scale-[1.015]"
+              />
+            </picture>
           )}
         </Link>
 
