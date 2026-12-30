@@ -443,10 +443,11 @@ export function AiSidebarDock({
           toolCalls: [
             ...(m.toolCalls ?? []),
             {
-              pluginId: String(ev.pluginId),
-              pluginName: String(ev.pluginName),
+              pluginId: typeof ev.pluginId === 'string' && ev.pluginId ? ev.pluginId : 'core',
+              pluginName:
+                typeof ev.pluginName === 'string' && ev.pluginName.trim() ? ev.pluginName : '工具',
               action: '',
-              summary: String(ev.summary ?? ''),
+              summary: typeof ev.summary === 'string' ? ev.summary : '',
               details: Array.isArray(ev.details)
                 ? (ev.details as unknown[]).filter((d): d is string => typeof d === 'string')
                 : [],

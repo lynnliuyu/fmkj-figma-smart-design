@@ -63,12 +63,12 @@ export type AiProjectContext = {
 export type AiToolCall = {
   pluginId: string
   pluginName: string
-  action: string
-  summary: string
-  details: string[]
-  href?: string
-  hrefLabel?: string
-  imageUrl?: string
+  action?: string
+  summary?: string | null
+  details?: string[] | null
+  href?: string | null
+  hrefLabel?: string | null
+  imageUrl?: string | null
 }
 export type AiAttachment = {
   id: string
@@ -158,17 +158,18 @@ const SEND_BTN_CLASS =
 const SURFACE_CARD = 'rounded-[14px] border border-border bg-[var(--openui-surface)]'
 
 /** 从历史消息文本中分离出用户可见正文与附带的附件摘要 */
-function parseStoredUserContent(raw: string): {
+function parseStoredUserContent(raw: unknown): {
   text: string
   fileBadges: { name: string; kind: string; url?: string }[]
 } {
-  const briefIdx = raw.indexOf('\n\n【视觉识图结论】')
-  if (briefIdx !== -1) raw = raw.slice(0, briefIdx)
+  let safeRaw = typeof raw === 'string' ? raw : ''
+  const briefIdx = safeRaw.indexOf('\n\n【视觉识图结论】')
+  if (briefIdx !== -1) safeRaw = safeRaw.slice(0, briefIdx)
   const marker = '\n\n【已上传附件】'
-  const idx = raw.indexOf(marker)
-  if (idx === -1) return { text: raw, fileBadges: [] }
+  const idx = safeRaw.indexOf(marker)
+  if (idx === -1) return { text: safeRaw, fileBadges: [] }
   const badges: { name: string; kind: string; url?: string }[] = []
-  for (const line of raw.slice(idx + marker.length).split('\n')) {
+  for (const line of safeRaw.slice(idx + marker.length).split('\n')) {
     const imgMatch = /^- \[图片\] ([^\s(]+).*?URL:\s*(\/api\/media\/file\/[^\s,)]+)/.exec(line)
     if (imgMatch) {
       badges.push({ name: imgMatch[1], kind: 'image', url: imgMatch[2] })
@@ -178,18 +179,21 @@ function parseStoredUserContent(raw: string): {
     if (fileMatch)
       badges.push({ name: fileMatch[2], kind: fileMatch[1] === 'JSON' ? 'json' : 'text' })
   }
-  return { text: raw.slice(0, idx).trim(), fileBadges: badges }
+  return { text: safeRaw.slice(0, idx).trim(), fileBadges: badges }
 }
 
 /** 根据这条回复执行过的工具，给出可一键发送的下一步（只在最后一条回复下显示） */
 export function followUpSuggestions(message: AiChatMessage): Suggestion[] {
-  const calls = message.toolCalls ?? []
+  const calls = Array.isArray(message.toolCalls)
+    ? message.toolCalls.filter((c): c is AiToolCall => Boolean(c && typeof c === 'object'))
+    : []
   if (!calls.length || message.error) return []
   const matched = FOLLOW_UP_RULES.find((rule) => rule.match(calls))
   if (matched) return toSuggestions(matched.items)
   const vision = calls.find((c) => c.pluginId === 'vision')
   if (!vision) return []
-  const detail = vision.details?.[0] ?? ''
+  const detail =
+    Array.isArray(vision.details) && typeof vision.details[0] === 'string' ? vision.details[0] : ''
   if (/报价|单价|清单/.test(detail)) {
     return toSuggestions([
       ['生成对比报价单', '请按看图转写的外店报价明细，在当前项目生成对比报价单并分析差价'],
@@ -240,11 +244,19 @@ function AttachmentGlyph({
 }
 
 function OpenUiToolCallCard({ call }: { call: AiToolCall }) {
-  const shortHighlights = call.details
+  const details = Array.isArray(call.details)
+    ? call.details.filter((line): line is string => typeof line === 'string')
+    : []
+  const shortHighlights = details
     .slice(1)
     .map((line) => line.trim())
     .filter(Boolean)
     .slice(0, 4)
+  const pluginName =
+    typeof call.pluginName === 'string' && call.pluginName.trim() ? call.pluginName : '工具'
+  const summary = typeof call.summary === 'string' ? call.summary : ''
+  const imageUrl = typeof call.imageUrl === 'string' && call.imageUrl ? call.imageUrl : null
+  const href = typeof call.href === 'string' && call.href ? call.href : null
 
   return (
     <div
@@ -256,11 +268,11 @@ function OpenUiToolCallCard({ call }: { call: AiToolCall }) {
           <div className="flex items-center gap-1.5">
             <Blocks aria-hidden className="size-3.5 shrink-0 text-[var(--openui-accent-text)]" />
             <h4 className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
-              {call.pluginName}
+              {pluginName}
             </h4>
           </div>
-          {call.summary ? (
-            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{call.summary}</p>
+          {summary ? (
+            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{summary}</p>
           ) : null}
         </div>
         <span className="inline-flex shrink-0 items-center rounded-full bg-[var(--openui-success-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--openui-success)]">
@@ -278,34 +290,30 @@ function OpenUiToolCallCard({ call }: { call: AiToolCall }) {
         </div>
       ) : null}
 
-      {call.details?.[0] ? (
+      {details[0] ? (
         <details className={cn(SURFACE_CARD, 'px-3 py-2')}>
           <summary className="cursor-pointer text-xs font-medium text-muted-foreground select-none hover:text-foreground">
             {call.pluginId === 'vision' ? '查看视觉识图结论' : '查看执行详情'}
           </summary>
-          <MarkdownText text={call.details[0]} className="mt-2 text-xs text-foreground" />
+          <MarkdownText text={details[0]} className="mt-2 text-xs text-foreground" />
         </details>
       ) : null}
 
-      {call.imageUrl ? (
+      {imageUrl ? (
         <a
-          href={call.imageUrl}
+          href={imageUrl}
           target="_blank"
           rel="noreferrer"
           className={cn(SURFACE_CARD, 'block w-fit overflow-hidden')}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={call.imageUrl}
-            alt="AI 生成图片"
-            className="max-h-64 max-w-full object-contain"
-          />
+          <img src={imageUrl} alt="AI 生成图片" className="max-h-64 max-w-full object-contain" />
         </a>
       ) : null}
 
-      {call.href ? (
+      {href ? (
         <Link
-          href={call.href}
+          href={href}
           className={cn(
             SURFACE_CARD,
             'flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-medium text-foreground transition-all hover:border-border-strong hover:shadow-2xs',
@@ -405,15 +413,18 @@ export function AiMessageBubble({
         </details>
       ) : null}
 
-      {message.toolCalls?.map((c, i) => (
+      {(Array.isArray(message.toolCalls)
+        ? message.toolCalls.filter((c): c is AiToolCall => Boolean(c && typeof c === 'object'))
+        : []
+      ).map((c, i) => (
         <OpenUiToolCallCard key={i} call={c} />
       ))}
 
       {message.error ? (
         <div className="rounded-[16px] border border-destructive/35 bg-destructive/8 px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap text-foreground">
-          {message.content}
+          {typeof message.content === 'string' ? message.content : ''}
         </div>
-      ) : message.content ? (
+      ) : typeof message.content === 'string' && message.content ? (
         <MarkdownText
           text={message.content}
           className="text-[13.5px] leading-[1.6] text-foreground"
@@ -451,7 +462,9 @@ export function AiMessageBubble({
             size="sm"
             label="复制"
             onClick={() => {
-              void navigator.clipboard?.writeText(message.content)
+              void navigator.clipboard?.writeText(
+                typeof message.content === 'string' ? message.content : '',
+              )
               setCopied(true)
               setTimeout(() => setCopied(false), 1200)
             }}

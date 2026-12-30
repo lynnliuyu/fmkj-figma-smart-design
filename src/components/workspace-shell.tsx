@@ -1,7 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { ArrowLeft, ArrowRight, ChevronRight, PanelLeft, Search, Sparkles, X } from 'lucide-react'
 import { useTheme } from 'next-themes'
@@ -11,6 +11,11 @@ import { IconButton } from '@astryxdesign/core/IconButton'
 import { AppearanceMenu } from '@/components/appearance-menu'
 import { AppSidebar, type SidebarPlugin } from '@/components/app-sidebar'
 import type { AiProjectContext } from '@/components/ai/ai-elements'
+import {
+  getConvStorage,
+  readAiPanelOpen,
+  writeAiPanelOpen,
+} from '@/components/ai/ai-conversation-store'
 import { AiPageSuggestions } from '@/components/ai/ai-page-suggestions'
 import type { AiDockProps } from '@/components/ai/ai-sidebar-dock'
 import { CommandPalette } from '@/components/command-palette'
@@ -114,6 +119,7 @@ function WorkspaceShellInner({
   const {
     sidebarCollapsed,
     activeRightPanel,
+    setActiveRightPanel,
     toggleRightPanel,
     closeRightPanel,
     projectChrome,
@@ -124,17 +130,49 @@ function WorkspaceShellInner({
   const [aiOpenedOnce, setAiOpenedOnce] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [blockingModalOpen, setBlockingModalOpen] = useState(false)
+  const aiPanelRestoredRef = useRef(false)
 
   const aiOpen = activeRightPanel === 'ai'
   const isAiRoute = /^\/ai\/?$/.test(pathname)
+  const isTwin3dRoute = /^\/projects\/[^/]+\/twin-3d\/?$/.test(pathname)
   const inProject = isProjectDetailPath(pathname) && projectChrome !== null
   const activePhase = activeProjectPhaseKey(pathname)
   const localOnly = !aiSession
+  const aiUserId = aiSession?.userId ?? ''
+  // /projects/[id]/twin-3d 沉浸全屏态保留极简不遮画面唤起角标，其他全屏态仍隐藏（#565 / #839）。
   const aiToggleVisible =
-    !immersiveFullscreen &&
+    (!immersiveFullscreen || isTwin3dRoute) &&
     !isAiRoute &&
     (!localOnly || /^\/projects\/[^/]+\/point-map\/?$/.test(pathname))
+  const aiMinimalTrigger = immersiveFullscreen && isTwin3dRoute
   const aiBubbleVisible = aiToggleVisible && !cmdOpen && !blockingModalOpen
+
+  // 跨页恢复右下角悬浮 AI 展开态（按 userId 隔离在 sessionStorage；仅执行一次，关闭后不再弹回）。
+  useEffect(() => {
+    if (aiPanelRestoredRef.current || !aiUserId || !aiToggleVisible) return
+    aiPanelRestoredRef.current = true
+    if (readAiPanelOpen(getConvStorage(), aiUserId)) {
+      setAiOpenedOnce(true)
+      setActiveRightPanel('ai')
+    }
+  }, [aiToggleVisible, aiUserId, setActiveRightPanel])
+
+  const persistAiOpen = useCallback(
+    (nextOpen: boolean) => {
+      if (aiUserId) writeAiPanelOpen(getConvStorage(), aiUserId, nextOpen)
+    },
+    [aiUserId],
+  )
+  const handleToggleAiPanel = useCallback(() => {
+    const nextOpen = !aiOpen
+    if (nextOpen) setAiOpenedOnce(true)
+    persistAiOpen(nextOpen)
+    toggleRightPanel('ai')
+  }, [aiOpen, persistAiOpen, toggleRightPanel])
+  const handleCloseAiPanel = useCallback(() => {
+    persistAiOpen(false)
+    closeRightPanel()
+  }, [closeRightPanel, persistAiOpen])
 
   // 监听阻塞型模态弹窗（dialog[open][aria-modal="true"]），存在时自动隐藏右下角 AI 悬浮气泡避让
   useEffect(() => {
@@ -211,14 +249,13 @@ function WorkspaceShellInner({
         (isModifier && event.shiftKey && event.code === 'KeyK')
       if (toggleAiChord) {
         event.preventDefault()
-        setAiOpenedOnce(true)
-        toggleRightPanel('ai')
+        handleToggleAiPanel()
         return
       }
       if (aiOpen && event.key === 'Escape') {
         event.preventDefault()
         const focusWasInside = Boolean(aiPanelRef.current?.contains(document.activeElement))
-        closeRightPanel()
+        handleCloseAiPanel()
         if (focusWasInside) {
           aiBubbleRef.current?.focus()
         }
@@ -226,7 +263,7 @@ function WorkspaceShellInner({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [aiOpen, aiToggleVisible, closeRightPanel, toggleRightPanel])
+  }, [aiOpen, aiToggleVisible, handleCloseAiPanel, handleToggleAiPanel])
 
   function navigateHistory(direction: 'back' | 'forward') {
     if (direction === 'back') {
@@ -530,7 +567,10 @@ function WorkspaceShellInner({
           hidden={!aiOpen || !aiBubbleVisible}
           inert={!aiOpen || !aiBubbleVisible}
           className={cn(
-            'ai-floating-card fixed right-4 bottom-[4.5rem] z-40 flex h-[min(600px,calc(100dvh-132px))] w-[min(400px,calc(100vw-24px))] flex-col overflow-hidden rounded-[22px] outline-none sm:right-6 sm:bottom-[4.75rem]',
+            'ai-floating-card fixed z-40 flex h-[min(600px,calc(100dvh-132px))] w-[min(400px,calc(100vw-24px))] flex-col overflow-hidden rounded-[22px] outline-none',
+            aiMinimalTrigger
+              ? 'bottom-[4.25rem] left-4 sm:left-5'
+              : 'right-4 bottom-[4.5rem] sm:right-6 sm:bottom-[4.75rem]',
             (!aiOpen || !aiBubbleVisible) && 'hidden',
           )}
         >
@@ -539,7 +579,7 @@ function WorkspaceShellInner({
               {...aiSession}
               floating
               pageContext={pageContext}
-              onClose={closeRightPanel}
+              onClose={handleCloseAiPanel}
             />
           ) : (
             <>
@@ -548,7 +588,7 @@ function WorkspaceShellInner({
                 <IconButton
                   label="关闭快捷操作"
                   icon={<X />}
-                  onClick={closeRightPanel}
+                  onClick={handleCloseAiPanel}
                   variant="ghost"
                   size="sm"
                 />
@@ -567,7 +607,7 @@ function WorkspaceShellInner({
                     const pid = projectIdFromPath(pathname)
                     const item = aiPageSuggestions(pathname).find((entry) => entry.label === name)
                     if (pid && item && 'action' in item && dispatchAiPageAction(item.action, pid)) {
-                      closeRightPanel()
+                      handleCloseAiPanel()
                     }
                   }}
                 />
@@ -583,22 +623,27 @@ function WorkspaceShellInner({
           type="button"
           data-slot="ai-floating-bubble"
           data-open={aiOpen ? 'true' : 'false'}
+          data-variant={aiMinimalTrigger ? 'immersive-minimal' : 'default'}
           aria-expanded={aiOpen}
           aria-controls={aiPanelId}
           aria-label={aiOpen ? `收起 ${aiTriggerLabel}` : `打开 ${aiTriggerLabel} (⌘I)`}
           aria-keyshortcuts="Meta+I Control+I Meta+Shift+K Control+Shift+K"
           title={`${aiTriggerLabel} (⌘I)`}
-          onClick={() => {
-            setAiOpenedOnce(true)
-            toggleRightPanel('ai')
-          }}
+          onClick={handleToggleAiPanel}
           className={cn(
-            'ai-floating-bubble fixed right-4 bottom-4 z-40 inline-flex h-11 cursor-pointer items-center justify-center rounded-full text-xs font-medium whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden sm:right-6 sm:bottom-5',
-            aiOpen ? 'w-11 px-0' : 'w-11 gap-2 px-0 sm:w-auto sm:px-4',
+            'fixed z-40 inline-flex cursor-pointer items-center justify-center rounded-full text-xs font-medium whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
+            aiMinimalTrigger
+              ? 'bottom-4 left-4 size-9 border border-white/20 bg-neutral-900/65 text-white/90 shadow-lg backdrop-blur-md transition-colors hover:bg-neutral-900/85 hover:text-white sm:bottom-5 sm:left-5'
+              : cn(
+                  'ai-floating-bubble right-4 bottom-4 h-11 sm:right-6 sm:bottom-5',
+                  aiOpen ? 'w-11 px-0' : 'w-11 gap-2 px-0 sm:w-auto sm:px-4',
+                ),
           )}
         >
           {aiOpen ? (
             <X aria-hidden className="size-4 shrink-0" />
+          ) : aiMinimalTrigger ? (
+            <Sparkles aria-hidden className="size-4 shrink-0" />
           ) : (
             <>
               <Sparkles aria-hidden className="size-4 shrink-0 text-[var(--openui-accent-text)]" />

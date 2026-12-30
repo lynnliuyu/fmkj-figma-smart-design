@@ -2,6 +2,21 @@ import { relId } from '@/lib/access'
 import { getPayloadClient } from '@/lib/payload'
 import type { User } from '@/payload-types'
 
+const PROJECT_HREF_RE = /^\/projects\/(?!new(?:\/|$|\?))([A-Za-z0-9_-]+)/
+
+/** 从历史消息 toolCalls[].href 中提取关联的项目 ID（兜底 #837 之前 project_id 为 NULL 的老会话，#839）。 */
+export function extractProjectIdFromToolCalls(toolCalls: unknown): string | null {
+  if (!Array.isArray(toolCalls)) return null
+  for (const item of toolCalls) {
+    if (!item || typeof item !== 'object') continue
+    const href = (item as { href?: unknown }).href
+    if (typeof href !== 'string') continue
+    const match = PROJECT_HREF_RE.exec(href.trim())
+    if (match?.[1]) return match[1]
+  }
+  return null
+}
+
 /** AI 会话读取与删除（网页和微信小程序共用），只能操作自己的会话。 */
 export async function listConversations(user: User) {
   const payload = await getPayloadClient()
@@ -15,8 +30,41 @@ export async function listConversations(user: User) {
     overrideAccess: false,
     select: { title: true, updatedAt: true, project: true },
   })
+
+  // 兜底匹配 #837 之前 project_id 为 NULL 的历史会话（如 81026911）：从 tool_calls[].href 提取项目 ID
+  const orphanIds = docs.filter((d) => !relId(d.project)).map((d) => String(d.id))
+  const inferredProjectByConv = new Map<string, string>()
+  if (orphanIds.length) {
+    const msgsRes = await payload
+      .find({
+        collection: 'ai-messages',
+        where: {
+          conversation: { in: orphanIds },
+          role: { equals: 'assistant' },
+        },
+        sort: '-createdAt',
+        limit: Math.min(orphanIds.length * 10, 200),
+        pagination: false,
+        depth: 0,
+        user,
+        overrideAccess: false,
+        select: { conversation: true, toolCalls: true },
+      })
+      .catch(() => null)
+    for (const msg of msgsRes?.docs ?? []) {
+      const cid = relId(msg.conversation)
+      if (!cid || inferredProjectByConv.has(cid)) continue
+      const pid = extractProjectIdFromToolCalls(msg.toolCalls)
+      if (pid) inferredProjectByConv.set(cid, pid)
+    }
+  }
+
   const projectIds = [
-    ...new Set(docs.map((d) => relId(d.project)).filter((pid): pid is string => Boolean(pid))),
+    ...new Set(
+      [...docs.map((d) => relId(d.project)), ...inferredProjectByConv.values()].filter(
+        (pid): pid is string => Boolean(pid),
+      ),
+    ),
   ]
   const projectNames = new Map<string, string>()
   if (projectIds.length) {
@@ -37,9 +85,14 @@ export async function listConversations(user: User) {
     }
   }
   return docs.map((d) => {
-    const projectId = relId(d.project)
+    const id = String(d.id)
+    const directProjectId = relId(d.project)
+    const inferredPid = !directProjectId ? (inferredProjectByConv.get(id) ?? null) : null
+    // 仅采纳当前用户确实有权读取的项目兜底关联，避免泄露已删除/无权项目 ID
+    const projectId =
+      directProjectId ?? (inferredPid && projectNames.has(inferredPid) ? inferredPid : null)
     return {
-      id: String(d.id),
+      id,
       title: d.title,
       updatedAt: d.updatedAt,
       projectId,
@@ -71,12 +124,33 @@ export async function getConversationDetail(user: User, id: string) {
       createdAt: true,
     },
   })
+  let projectId = relId(conv.project)
+  if (!projectId) {
+    for (let i = docs.length - 1; i >= 0; i--) {
+      const inferred = extractProjectIdFromToolCalls(docs[i]?.toolCalls)
+      if (!inferred) continue
+      const accessible = await payload
+        .findByID({
+          collection: 'projects',
+          id: inferred,
+          depth: 0,
+          user,
+          overrideAccess: false,
+          select: { name: true },
+        })
+        .catch(() => null)
+      if (accessible) {
+        projectId = inferred
+        break
+      }
+    }
+  }
   return {
-    projectId: relId(conv.project),
+    projectId,
     messages: docs.map((m) => ({
       id: String(m.id),
       role: m.role,
-      content: m.content,
+      content: typeof m.content === 'string' ? m.content : '',
       model: m.model ?? null,
       cost: m.cost ?? null,
       toolCalls: m.toolCalls ?? null,
