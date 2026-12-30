@@ -267,7 +267,16 @@ describe('401 弹窗一键重登组件与防开放重定向 (#472)', () => {
         await Promise.resolve()
       })
 
-      const stdTrigger = host.querySelector<HTMLButtonElement>(
+      const moreTrigger = host.querySelector<HTMLButtonElement>(
+        '[data-slot="point-map-more-menu-trigger"]',
+      )!
+      expect(moreTrigger).not.toBeNull()
+      await act(async () => {
+        moreTrigger.click()
+        await Promise.resolve()
+      })
+
+      const stdTrigger = document.body.querySelector<HTMLButtonElement>(
         '[data-slot="point-map-standardize-button"]',
       )!
       expect(stdTrigger).not.toBeNull()

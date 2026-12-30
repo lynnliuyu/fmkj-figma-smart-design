@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useState, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import {
   AlertTriangle,
   AlignCenter,
@@ -16,15 +16,17 @@ import {
   Layers,
   Loader2,
   MapPinned,
+  MapPinPlus,
   Maximize2,
   Minimize2,
-  MapPinPlus,
   Minus,
+  MoreHorizontal,
   PencilLine,
   Plus,
   Presentation,
   Redo2,
   Ruler,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Undo2,
@@ -36,9 +38,11 @@ import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { Kbd } from '@astryxdesign/core/Kbd'
+import { Popover } from '@astryxdesign/core/Popover'
 import { Tooltip } from '@astryxdesign/core/Tooltip'
 import type { useBoardHistory } from '@/board/core/history'
 import type { BoardTool, SheetObj, SymbolTemplate, ViewSettings } from '@/board/core/types'
+import { smartHomePack as pack } from '@/board/packs/smart-home'
 import {
   formatStandardizeCostLabel,
   formatStandardizeTooltip,
@@ -46,16 +50,13 @@ import {
   type SheetBackdropMode,
 } from '@/lib/floorplan-backdrop'
 import { inPointScope, POINT_SCOPES, type PointScope } from '@/lib/point-scopes'
-import { formatReadableSheetName } from '@/lib/point-scene'
+import { formatReadableSheetName, type PointInfo } from '@/lib/point-scene'
 import { appendReturnTo } from '@/lib/safe-return-to'
 import { cn } from '@/lib/utils'
 import { PointMapAuditBadge } from './audit-badge'
-import { BOARD_TOOLS, BoardViewPopover } from './board-toolbar'
-import type { PointMapAuditController } from './use-point-map-audit'
-import { smartHomePack as pack } from '@/board/packs/smart-home'
-import type { Dispatch, SetStateAction, RefObject } from 'react'
-import type { PointInfo } from '@/lib/point-scene'
+import { BOARD_TOOLS, BoardLayersPanel, LAYER_ROWS } from './board-toolbar'
 import type { BoardSnapshot, PointMapPlugins, ProjectQuoteSummary } from './editor-model'
+import type { PointMapAuditController } from './use-point-map-audit'
 
 /** 工具栏图标按钮：幽灵样式 + 悬停提示 */
 function ToolbarIconButton({
@@ -63,7 +64,8 @@ function ToolbarIconButton({
   pressed,
   className,
   children,
-  ...props
+  onClick,
+  isDisabled,
 }: {
   label: string
   pressed?: boolean
@@ -78,8 +80,8 @@ function ToolbarIconButton({
         variant="ghost"
         aria-pressed={pressed}
         className={cn('text-muted-foreground', pressed && 'bg-muted text-foreground', className)}
-        onClick={props.onClick}
-        isDisabled={props.isDisabled}
+        onClick={onClick}
+        isDisabled={isDisabled}
         label={label}
         icon={children as never}
         size="md"
@@ -183,6 +185,9 @@ function SheetUploadButton({
   )
 }
 
+const MENU_ROW_CLS =
+  'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-45'
+
 type Props = {
   snap: BoardSnapshot
   activeSheet: SheetObj | null
@@ -245,6 +250,12 @@ type Props = {
   save: (automatic?: boolean) => Promise<boolean>
 }
 
+/**
+ * 极简点位图顶栏（#861）：
+ * - 顶栏仅保留 6 组核心操作：楼层切换/上传加图 · 撤销/重做 · 适配/轻缩放 · 保存 · 生成报价 · 3D 空间；
+ * - 其余低频能力统一收进「更多 ⋯」浮层（对齐墙体、规范复刻、底图版本、智能生成点位、
+ *   画区域/标比例、区域框开关、视图设置、导出/导入、全屏），全部真实功能 100% 可达。
+ */
 export const PointMapToolbar = memo(function PointMapToolbar({
   snap,
   activeSheet,
@@ -306,553 +317,246 @@ export const PointMapToolbar = memo(function PointMapToolbar({
   syncQuote,
   save,
 }: Props) {
+  const [showViewSettings, setShowViewSettings] = useState(false)
+  const hiddenLayerCount =
+    LAYER_ROWS.filter((l) => !view.layers[l.id]).length + (view.labels ? 0 : 1)
+  const hasActiveMoreDot =
+    hiddenLayerCount > 0 || scope !== 'all' || tool === 'area' || tool === 'calibrate'
+
   return (
-    <>
-      {/*
-      顶栏压薄（#291）：原来 min-h-12 + py-1 + 两层 gap 在 390 宽时会折成 3 行，
-      画布可用高度被吃掉一截。现在统一 44px 高、gap 收到 1/1.5，
-      窄屏时次要动作（全屏 / 导出导入）收进「更多」菜单，不再挤成第三行。
-    */}
-      <header
-        data-slot="point-map-toolbar"
-        className={cn(
-          'liquid-glass flex min-h-11 shrink-0 flex-nowrap items-center justify-between gap-x-2 border-b border-glass-border px-2.5 py-1',
-          isFullscreen && 'desktop-drag-region desktop-point-map-fullscreen-toolbar',
-        )}
+    <header
+      data-slot="point-map-toolbar"
+      className={cn(
+        'liquid-glass flex min-h-11 shrink-0 flex-nowrap items-center justify-between gap-x-2 border-b border-glass-border px-2.5 py-1',
+        isFullscreen && 'desktop-drag-region desktop-point-map-fullscreen-toolbar',
+      )}
+    >
+      {/* 左侧核心组：楼层切换/上传加图 · 撤销/重做 · 适配/轻缩放 */}
+      <div
+        data-slot="point-map-canvas-tools"
+        className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        {/* 左侧画布工具组：楼层 · 工具 · 历史 · 缩放 · 显示 · 导入导出 · 全屏 */}
-        <div
-          data-slot="point-map-canvas-tools"
-          className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        >
-          {/* 楼层切换：切换 / 总览 / 当前图纸的重命名与删除及底部「+ 添加楼层」都在这一个菜单里，紧邻放置「添加楼层」按钮 */}
-          {snap.sheets.length ? (
-            <>
-              <DropdownMenu
-                placement="below"
-                alignment="start"
-                menuWidth="14.4rem"
-                menuMaxHeight={Math.min(520, Math.max(360, 264 + snap.sheets.length * 40))}
-                renderTrigger={(triggerProps) => (
-                  <Tooltip content="楼层图纸" placement="below" focusTrigger="never">
-                    <Button
-                      {...triggerProps}
-                      data-slot="point-map-floor-trigger"
-                      variant="ghost"
-                      className="h-8 max-w-44 shrink-0 gap-1.5 px-2 text-xs font-medium aria-expanded:bg-muted"
-                      label={
-                        activeSheet
-                          ? formatReadableSheetName(
-                              activeSheet.name,
-                              Math.max(
-                                0,
-                                snap.sheets.findIndex((s) => s.id === activeSheet.sheetId),
-                              ),
-                            )
-                          : '全部楼层'
-                      }
-                      icon={<Layers />}
-                      endContent={<ChevronDown />}
-                    />
-                  </Tooltip>
-                )}
-                items={(() => {
-                  const items: DropdownMenuOption[] = [
-                    {
-                      type: 'section',
-                      id: 'floors',
-                      title: `楼层图纸 · ${snap.sheets.length} 张`,
-                      items: snap.sheets.map((s, idx) => {
-                        const obj = sheetObjs.find((o) => o.sheetId === s.id)
-                        const active = s.id === activeSheetId
-                        return {
-                          id: s.id,
-                          label: (
-                            <span className="flex min-w-0 items-center gap-2">
-                              <span
-                                className={cn(
-                                  'inline-flex h-5 min-w-7 shrink-0 items-center justify-center rounded px-1 text-xs font-semibold tabular-nums',
-                                  active
-                                    ? 'bg-primary text-primary-foreground'
-                                    : 'bg-muted text-muted-foreground',
-                                )}
-                              >
-                                {idx + 1}F
-                              </span>
-                              <span className={cn('min-w-0 truncate', active && 'font-semibold')}>
-                                {formatReadableSheetName(s.name, idx)}
-                              </span>
-                            </span>
-                          ),
-                          endContent: (
-                            <span className="flex items-center gap-1">
-                              {s.missing ? (
-                                <AlertTriangle
-                                  className="size-3.5 text-warning"
-                                  aria-label="图片丢失"
-                                />
-                              ) : null}
-                              {obj?.mmPerUnit ? (
-                                <Ruler
-                                  className="size-3 text-muted-foreground"
-                                  aria-label="已标定比例"
-                                />
-                              ) : null}
-                              <span className="text-xs text-muted-foreground tabular-nums">
-                                {scopedPoints.filter((p) => p.sheetId === s.id).length}
-                              </span>
-                            </span>
-                          ),
-                          onClick: () => fitSheet(s.id),
-                        }
-                      }),
-                    },
-                  ]
-                  if (snap.sheets.length > 1) {
-                    items.push({
-                      id: 'all',
-                      label: (
-                        <span className="flex items-center gap-2">
-                          <Maximize2 className="size-4" />
-                          查看全部楼层总览
-                        </span>
-                      ),
-                      onClick: () => fitSheet(null),
-                    })
-                  }
-                  if (!readOnly && activeSheet) {
-                    items.push({ type: 'divider' })
-                    items.push({
-                      type: 'section',
-                      id: 'current',
-                      title: `当前图纸「${activeSheet.name}」`,
-                      items: [
-                        {
-                          id: 'rename',
-                          label: (
-                            <span className="flex items-center gap-2">
-                              <PencilLine className="size-4" />
-                              重命名
-                            </span>
-                          ),
-                          onClick: () =>
-                            setRenaming({ id: activeSheet.sheetId, name: activeSheet.name }),
-                        },
-                        {
-                          id: 'delete',
-                          variant: 'destructive',
-                          label: (
-                            <span className="flex items-center gap-2">
-                              <Trash2 className="size-4" />
-                              删除图纸
-                            </span>
-                          ),
-                          onClick: () => setConfirmDelete(activeSheet.sheetId),
-                        },
-                      ],
-                    })
-                  }
-                  if (!readOnly) {
-                    items.push({ type: 'divider' })
-                    items.push({
-                      id: 'add-floor',
-                      isDisabled: !!cropFile,
-                      label: (
-                        <span className="flex items-center gap-2">
-                          <Plus className="size-4" />
-                          添加楼层
-                        </span>
-                      ),
-                      onClick: () => fileInput.current?.click(),
-                    })
-                  }
-                  return items
-                })()}
-              />
-              {!readOnly ? (
-                <SheetUploadButton
-                  mode="add-floor"
-                  cropFile={cropFile}
-                  fileInput={fileInput}
-                  uploadMenuEnabled={uploadMenuEnabled}
-                  converting={converting}
-                  dwgEnabled={dwgEnabled}
-                  dwgInput={dwgInput}
-                />
-              ) : null}
-              {!readOnly && activeSheet && !activeSheetIsBlank ? (
-                <div className="flex shrink-0 items-center gap-1">
-                  {activeBackdrop?.standardizedImageUrl ? (
-                    <div
-                      data-slot="point-map-backdrop-toggle"
-                      role="group"
-                      aria-label="底图版本"
-                      className="flex shrink-0 items-center rounded-lg bg-muted p-0.5"
-                    >
-                      {(['standardized', 'original'] as const).map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          data-slot={`point-map-backdrop-${mode}`}
-                          aria-pressed={activeBackdrop.activeBackdrop === mode}
-                          onClick={() => switchSheetBackdrop(mode)}
-                          className={cn(
-                            'h-7 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors',
-                            activeBackdrop.activeBackdrop === mode
-                              ? 'bg-background text-foreground shadow-xs dark:bg-accent'
-                              : 'text-muted-foreground hover:text-foreground',
-                          )}
-                        >
-                          {mode === 'standardized' ? '规范底图' : '原图'}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                  {activeBackdrop?.standardizedImageUrl &&
-                  activeBackdrop.wallAligned !== true &&
-                  onRealignWall ? (
-                    <Tooltip
-                      placement="below"
-                      focusTrigger="never"
-                      content="免费（0 积分）将存量规范底图实墙与原图 1:1 自动配准，点位切图零漂移"
-                    >
-                      <Button
-                        data-slot="point-map-realign-wall-button"
-                        variant="ghost"
-                        size="sm"
-                        isDisabled={realigningWall}
-                        isLoading={realigningWall}
-                        onClick={(e) => {
-                          e.currentTarget.blur()
-                          onRealignWall()
-                        }}
-                        className="h-8 shrink-0 gap-1 px-2 text-xs font-medium whitespace-nowrap text-foreground"
-                        icon={<AlignCenter className="size-3.5 text-muted-foreground" />}
-                        label="对齐墙体"
-                      />
-                    </Tooltip>
-                  ) : null}
-                  <Tooltip
-                    placement="below"
-                    focusTrigger="never"
-                    content={formatStandardizeTooltip(standardizeCost)}
-                  >
-                    <Button
-                      data-slot="point-map-standardize-button"
-                      variant="ghost"
-                      size="sm"
-                      isDisabled={standardizing}
-                      onClick={(e) => {
-                        e.currentTarget.blur()
-                        openStandardizeConfirm(activeSheet.sheetId)
-                      }}
-                      className="h-8 shrink-0 gap-1 px-2 text-xs font-medium whitespace-nowrap text-foreground"
-                      icon={<Wand2 className="size-3.5 text-primary" />}
-                      label={
-                        activeBackdrop?.standardizedImageUrl
-                          ? '重新复刻'
-                          : `规范复刻（${formatStandardizeCostLabel(standardizeCost)}）`
-                      }
-                    />
-                  </Tooltip>
-                </div>
-              ) : null}
-              {!readOnly ? (
-                <Tooltip
-                  placement="below"
-                  focusTrigger="never"
-                  content={
-                    activeSheet && !activeSheetIsBlank && !activeBackdrop?.standardizedImageUrl
-                      ? `请先规范复刻底图（${formatStandardizeCostLabel(standardizeCost)}）再使用 AI 点位生成`
-                      : snap.points.length > 0
-                        ? '根据房间区域一键智能生成点位（覆盖当前点位，支持撤销）'
-                        : '根据房间区域一键智能生成点位（支持撤销）'
-                  }
-                >
+        {snap.sheets.length ? (
+          <>
+            <DropdownMenu
+              placement="below"
+              alignment="start"
+              menuWidth="14.4rem"
+              menuMaxHeight={Math.min(520, Math.max(360, 264 + snap.sheets.length * 40))}
+              renderTrigger={(triggerProps) => (
+                <Tooltip content="楼层图纸" placement="below" focusTrigger="never">
                   <Button
-                    data-slot="point-map-auto-generate-button"
+                    {...triggerProps}
+                    data-slot="point-map-floor-trigger"
                     variant="ghost"
-                    size="sm"
-                    onClick={(e) => {
-                      e.currentTarget.blur()
-                      openAutoGeneratePoints()
-                    }}
-                    className="h-8 shrink-0 gap-1 px-2 text-xs font-medium whitespace-nowrap text-foreground"
-                    icon={<Sparkles className="size-3.5 text-primary" />}
-                    label="智能生成点位"
+                    className="h-8 max-w-44 shrink-0 gap-1.5 px-2 text-xs font-medium aria-expanded:bg-muted"
+                    label={
+                      activeSheet
+                        ? formatReadableSheetName(
+                            activeSheet.name,
+                            Math.max(
+                              0,
+                              snap.sheets.findIndex((s) => s.id === activeSheet.sheetId),
+                            ),
+                          )
+                        : '全部楼层'
+                    }
+                    icon={<Layers />}
+                    endContent={<ChevronDown />}
                   />
                 </Tooltip>
-              ) : null}
-              <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-border" />
-            </>
-          ) : null}
-          <div
-            className="flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5"
-            role="toolbar"
-            aria-label="画布编辑工具"
-          >
-            {BOARD_TOOLS.filter((t) => !t.edit || !readOnly).map((t) => {
-              const active = tool === t.id && !armed
-              return (
-                <Tooltip
-                  key={t.id}
-                  placement="below"
-                  focusTrigger="never"
-                  content={
-                    <span className="inline-flex items-center gap-1.5">
-                      {t.label}
-                      <Kbd keys={t.key} />
-                    </span>
-                  }
-                >
-                  <button
-                    type="button"
-                    aria-pressed={active}
-                    aria-label={t.label}
-                    onClick={() => {
-                      setArmed(null)
-                      if (t.id === 'calibrate') startCalibrate()
-                      else if (t.id === 'area') startAreaTool()
-                      else setTool(t.id)
-                    }}
-                    className={cn(
-                      'inline-flex size-7 items-center justify-center rounded-md transition-[color,background-color,box-shadow] duration-150 ease-out-quart focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none',
-                      active
-                        ? 'bg-background text-foreground shadow-xs dark:bg-accent'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    <t.icon className="size-4" />
-                  </button>
-                </Tooltip>
-              )
-            })}
-          </div>
-          {readOnly ? null : (
-            <div className="flex shrink-0 items-center gap-0.5">
-              <ToolbarIconButton
-                label="撤销（Ctrl/⌘ + Z）"
-                isDisabled={!board.canUndo}
-                onClick={board.undo}
-              >
-                <Undo2 />
-              </ToolbarIconButton>
-              <ToolbarIconButton
-                label="重做（Ctrl/⌘ + Shift + Z）"
-                isDisabled={!board.canRedo}
-                onClick={board.redo}
-              >
-                <Redo2 />
-              </ToolbarIconButton>
-            </div>
-          )}
-          <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-border" />
-          {/* 缩放控制并入左侧画布工具组 */}
-          <div className="hidden shrink-0 items-center rounded-lg bg-muted p-0.5 sm:flex">
-            <IconButton
-              variant="ghost"
-              className="size-7 text-muted-foreground hover:bg-background"
-              aria-label="缩小"
-              onClick={() => zoomBy(1 / 1.2)}
-              label="缩小"
-              icon={<Minus />}
-              size="sm"
-            />
-            <Tooltip content="适配当前图纸（Ctrl/⌘ + 0）" placement="below" focusTrigger="never">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => fitSheet(activeSheetId)}
-                label={`${zoomPct}%`}
-                className="h-7 min-w-11 px-1 text-xs font-medium text-fg-secondary tabular-nums"
-              />
-            </Tooltip>
-            <IconButton
-              variant="ghost"
-              className="size-7 text-muted-foreground hover:bg-background"
-              aria-label="放大"
-              onClick={() => zoomBy(1.2)}
-              label="放大"
-              icon={<Plus />}
-              size="sm"
-            />
-          </div>
-          <span aria-hidden className="mx-0.5 hidden h-5 w-px shrink-0 bg-border sm:inline-block" />
-          {/* 一键切换画布区域框显隐（仅影响视觉显示，完整保留房间归属与报价分组） */}
-          <Tooltip
-            placement="below"
-            focusTrigger="never"
-            content={
-              isOriginalReferenceView
-                ? '原图对照视图下暂不显示区域框，切回规范底图后恢复'
-                : view.layers.area
-                  ? '点击隐藏画布区域框（仅隐藏轮廓，完整保留房间归属与报价分组）'
-                  : '当前已隐藏区域框（房间归属与报价分组仍生效），点击显示'
-            }
-          >
-            <Button
-              data-slot="point-map-area-layer-toggle"
-              variant="ghost"
-              size="sm"
-              aria-pressed={view.layers.area}
-              aria-label={view.layers.area ? '隐藏区域框' : '显示区域框'}
-              isDisabled={isOriginalReferenceView}
-              onClick={(e) => {
-                e.currentTarget.blur()
-                onToggleAreaLayer()
-              }}
-              className={cn(
-                'h-8 shrink-0 gap-1.5 border px-2 text-xs font-medium whitespace-nowrap',
-                view.layers.area
-                  ? 'border-primary/25 bg-primary/8 text-primary hover:bg-primary/12'
-                  : 'border-dashed border-border bg-muted/40 text-muted-foreground hover:text-foreground',
               )}
-              icon={
-                view.layers.area ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />
-              }
-              label={view.layers.area ? '区域框' : '区域框已隐藏'}
+              items={(() => {
+                const items: DropdownMenuOption[] = [
+                  {
+                    type: 'section',
+                    id: 'floors',
+                    title: `楼层图纸 · ${snap.sheets.length} 张`,
+                    items: snap.sheets.map((s, idx) => {
+                      const obj = sheetObjs.find((o) => o.sheetId === s.id)
+                      const active = s.id === activeSheetId
+                      return {
+                        id: s.id,
+                        label: (
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span
+                              className={cn(
+                                'inline-flex h-5 min-w-7 shrink-0 items-center justify-center rounded px-1 text-xs font-semibold tabular-nums',
+                                active
+                                  ? 'bg-primary text-primary-foreground'
+                                  : 'bg-muted text-muted-foreground',
+                              )}
+                            >
+                              {idx + 1}F
+                            </span>
+                            <span className={cn('min-w-0 truncate', active && 'font-semibold')}>
+                              {formatReadableSheetName(s.name, idx)}
+                            </span>
+                          </span>
+                        ),
+                        endContent: (
+                          <span className="flex items-center gap-1">
+                            {s.missing ? (
+                              <AlertTriangle
+                                className="size-3.5 text-warning"
+                                aria-label="图片丢失"
+                              />
+                            ) : null}
+                            {obj?.mmPerUnit ? (
+                              <Ruler
+                                className="size-3 text-muted-foreground"
+                                aria-label="已标定比例"
+                              />
+                            ) : null}
+                            <span className="text-xs text-muted-foreground tabular-nums">
+                              {scopedPoints.filter((p) => p.sheetId === s.id).length}
+                            </span>
+                          </span>
+                        ),
+                        onClick: () => fitSheet(s.id),
+                      }
+                    }),
+                  },
+                ]
+                if (snap.sheets.length > 1) {
+                  items.push({
+                    id: 'all',
+                    label: (
+                      <span className="flex items-center gap-2">
+                        <Maximize2 className="size-4" />
+                        查看全部楼层总览
+                      </span>
+                    ),
+                    onClick: () => fitSheet(null),
+                  })
+                }
+                if (!readOnly && activeSheet) {
+                  items.push({ type: 'divider' })
+                  items.push({
+                    type: 'section',
+                    id: 'current',
+                    title: `当前图纸「${activeSheet.name}」`,
+                    items: [
+                      {
+                        id: 'rename',
+                        label: (
+                          <span className="flex items-center gap-2">
+                            <PencilLine className="size-4" />
+                            重命名
+                          </span>
+                        ),
+                        onClick: () =>
+                          setRenaming({ id: activeSheet.sheetId, name: activeSheet.name }),
+                      },
+                      {
+                        id: 'delete',
+                        variant: 'destructive',
+                        label: (
+                          <span className="flex items-center gap-2">
+                            <Trash2 className="size-4" />
+                            删除图纸
+                          </span>
+                        ),
+                        onClick: () => setConfirmDelete(activeSheet.sheetId),
+                      },
+                    ],
+                  })
+                }
+                if (!readOnly) {
+                  items.push({ type: 'divider' })
+                  items.push({
+                    id: 'add-floor',
+                    isDisabled: !!cropFile,
+                    label: (
+                      <span className="flex items-center gap-2">
+                        <Plus className="size-4" />
+                        添加楼层
+                      </span>
+                    ),
+                    onClick: () => fileInput.current?.click(),
+                  })
+                }
+                return items
+              })()}
+            />
+            {!readOnly ? (
+              <SheetUploadButton
+                mode="add-floor"
+                cropFile={cropFile}
+                fileInput={fileInput}
+                uploadMenuEnabled={uploadMenuEnabled}
+                converting={converting}
+                dwgEnabled={dwgEnabled}
+                dwgInput={dwgInput}
+              />
+            ) : null}
+            <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-border" />
+          </>
+        ) : null}
+
+        {readOnly ? null : (
+          <div className="flex shrink-0 items-center gap-0.5">
+            <ToolbarIconButton
+              label="撤销（Ctrl/⌘ + Z）"
+              isDisabled={!board.canUndo}
+              onClick={board.undo}
+            >
+              <Undo2 />
+            </ToolbarIconButton>
+            <ToolbarIconButton
+              label="重做（Ctrl/⌘ + Shift + Z）"
+              isDisabled={!board.canRedo}
+              onClick={board.redo}
+            >
+              <Redo2 />
+            </ToolbarIconButton>
+          </div>
+        )}
+
+        <div className="hidden shrink-0 items-center rounded-lg bg-muted p-0.5 sm:flex">
+          <IconButton
+            variant="ghost"
+            className="size-7 text-muted-foreground hover:bg-background"
+            aria-label="缩小"
+            isDisabled={zoomPct <= 100 && snap.sheets.length <= 1}
+            onClick={() => zoomBy(1 / 1.2)}
+            label="缩小"
+            icon={<Minus />}
+            size="sm"
+          />
+          <Tooltip content="适配当前图纸（Ctrl/⌘ + 0）" placement="below" focusTrigger="never">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => fitSheet(activeSheetId)}
+              label={`${zoomPct}%`}
+              className="h-7 min-w-11 px-1 text-xs font-medium text-fg-secondary tabular-nums"
             />
           </Tooltip>
-          <PointMapAuditBadge audit={audit} />
-          {/* 显示设置与显示范围（移除不生效的「显示方案」，2x2 清晰网格） */}
-          <BoardViewPopover
-            view={view}
-            onView={setView}
-            pack={pack}
-            highlighted={scope !== 'all'}
-            alignment="start"
-          >
-            <section className="space-y-2 border-b border-border px-3 py-3 text-xs">
-              <div className="flex items-center justify-between px-0.5">
-                <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                  显示范围
-                </span>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  当前 {scopedPoints.length} 个点位
-                </span>
-              </div>
-              <div role="radiogroup" aria-label="显示范围" className="grid grid-cols-2 gap-1.5">
-                {POINT_SCOPES.map(({ value: v, label }) => {
-                  const active = scope === v
-                  const count = snap.points.filter((p) => inPointScope(p.deviceType, v)).length
-                  return (
-                    <button
-                      key={v}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => {
-                        setScope(v as PointScope)
-                        setSelection(new Set())
-                      }}
-                      className={cn(
-                        'flex items-center justify-between gap-1.5 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
-                        active
-                          ? 'border-primary bg-primary/10 font-medium text-foreground'
-                          : 'border-border bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground',
-                      )}
-                    >
-                      <span className="whitespace-nowrap">{label}</span>
-                      <span className="shrink-0 text-[11px] tabular-nums opacity-75">{count}</span>
-                    </button>
-                  )
-                })}
-              </div>
-              <p className="px-0.5 text-[11px] text-muted-foreground">只显示所选专业的点位。</p>
-            </section>
-          </BoardViewPopover>
-          {/* 导出 / 导入并入左侧画布工具组 */}
-          <DropdownMenu
-            placement="below"
-            alignment="start"
-            menuWidth="15rem"
-            renderTrigger={(triggerProps) => (
-              <Tooltip content="导出 / 导入" placement="below" focusTrigger="never">
-                <IconButton
-                  {...triggerProps}
-                  data-slot="point-map-export-menu-trigger"
-                  variant="ghost"
-                  className="shrink-0 text-muted-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
-                  label="导出 / 导入"
-                  icon={<Download />}
-                  size="md"
-                />
-              </Tooltip>
-            )}
-            items={[
-              {
-                id: 'png',
-                label: (
-                  <span className="flex items-center gap-2">
-                    <ImageDown className="size-4" />
-                    导出当前图纸 PNG（{pack.paper}，含图例）
-                  </span>
-                ),
-                onClick: () => void exportPng(),
-              },
-              {
-                id: 'json',
-                label: (
-                  <span className="flex items-center gap-2">
-                    <FileJson className="size-4" />
-                    导出画板 JSON
-                  </span>
-                ),
-                onClick: exportJson,
-              },
-              ...(plugins.proposal
-                ? [
-                    {
-                      id: 'proposal',
-                      label: (
-                        <span className="flex items-center gap-2">
-                          <Presentation className="size-4" />
-                          生成方案演示（业主版）
-                        </span>
-                      ),
-                      onClick: () =>
-                        void openLinkedPage(
-                          appendReturnTo(
-                            `/print/projects/${projectId}/proposal?scope=${scope}`,
-                            `/projects/${projectId}/point-map`,
-                          ),
-                        ),
-                    },
-                  ]
-                : []),
-              ...(readOnly
-                ? []
-                : [
-                    {
-                      id: 'import',
-                      label: (
-                        <span className="flex items-center gap-2">
-                          <FileUp className="size-4" />
-                          导入画板 JSON
-                        </span>
-                      ),
-                      onClick: () => jsonInput.current?.click(),
-                    },
-                  ]),
-            ]}
+          <IconButton
+            variant="ghost"
+            className="size-7 text-muted-foreground hover:bg-background"
+            aria-label="放大"
+            isDisabled={zoomPct >= 300}
+            onClick={() => zoomBy(1.2)}
+            label="放大"
+            icon={<Plus />}
+            size="sm"
           />
-          <ToolbarIconButton
-            label={isFullscreen ? '退出全屏' : '全屏画布'}
-            className="hidden shrink-0 sm:inline-flex"
-            onClick={() => void toggleFullscreen()}
-          >
-            {isFullscreen ? <Minimize2 /> : <Maximize2 />}
-          </ToolbarIconButton>
         </div>
 
-        {/* 右侧流程动作组：空画布首次上传引导 · 首次生成报价 · 保存 · 3D 空间（与移动端放置面板开关） */}
+        <PointMapAuditBadge audit={audit} />
+      </div>
+
+      {/* 右侧核心动作组：生成报价 · 保存 · 3D 空间 · 更多 ⋯ */}
+      <div
+        data-slot="point-map-workflow-actions"
+        className="flex shrink-0 flex-nowrap items-center gap-1.5"
+      >
         {readOnly ? (
-          <div
-            data-slot="point-map-workflow-actions"
-            className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground"
-          >
-            <MapPinned className="size-3.5" />
-            <span className="hidden font-medium text-fg-secondary sm:inline">
+          <>
+            <MapPinned className="size-3.5 text-muted-foreground" />
+            <span className="hidden text-xs font-medium text-fg-secondary sm:inline">
               {activeSheet?.name ?? '点位图'}
             </span>
             {plugins.twin3d ? (
@@ -865,13 +569,10 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                 label="3D 空间"
               />
             ) : null}
-            <Badge variant="neutral" label={'只读'} />
-          </div>
+            <Badge variant="neutral" label="只读" />
+          </>
         ) : (
-          <div
-            data-slot="point-map-workflow-actions"
-            className="flex shrink-0 flex-nowrap items-center gap-1.5"
-          >
+          <>
             <ToolbarIconButton
               label={mobilePlaceOpen ? '收起设备面板' : '放置设备'}
               pressed={mobilePlaceOpen}
@@ -891,7 +592,6 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                 dwgInput={dwgInput}
               />
             ) : null}
-
             {!activeQuote ? (
               <Tooltip
                 placement="below"
@@ -910,7 +610,6 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                 />
               </Tooltip>
             ) : null}
-
             <Button
               variant={dirty ? 'secondary' : 'ghost'}
               size="sm"
@@ -962,9 +661,320 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                 />
               </Tooltip>
             ) : null}
-          </div>
+          </>
         )}
-      </header>
-    </>
+
+        {/* 「更多 ⋯」菜单：收纳全部低频功能，顶栏保持极简 */}
+        <Popover
+          label="更多画布工具"
+          placement="below"
+          alignment="end"
+          width={312}
+          padding={0}
+          hasLightDismiss
+          hasEscapeDismiss
+          content={
+            <div
+              data-slot="point-map-more-menu"
+              className="max-h-[min(46rem,calc(100svh-5rem))] divide-y divide-border overflow-y-auto text-xs"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              {/* 底图与 AI */}
+              {!readOnly && snap.sheets.length > 0 ? (
+                <section className="space-y-2 p-2.5">
+                  <p className="px-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    底图与智能
+                  </p>
+                  {activeSheet && !activeSheetIsBlank && activeBackdrop?.standardizedImageUrl ? (
+                    <div
+                      data-slot="point-map-backdrop-toggle"
+                      role="group"
+                      aria-label="底图版本"
+                      className="flex items-center rounded-lg bg-muted p-0.5"
+                    >
+                      {(['standardized', 'original'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          data-slot={`point-map-backdrop-${mode}`}
+                          aria-pressed={activeBackdrop.activeBackdrop === mode}
+                          onClick={() => switchSheetBackdrop(mode)}
+                          className={cn(
+                            'h-7 flex-1 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors',
+                            activeBackdrop.activeBackdrop === mode
+                              ? 'bg-background text-foreground shadow-xs dark:bg-accent'
+                              : 'text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          {mode === 'standardized' ? '规范底图' : '原图'}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {activeSheet &&
+                  !activeSheetIsBlank &&
+                  activeBackdrop?.standardizedImageUrl &&
+                  activeBackdrop.wallAligned !== true &&
+                  onRealignWall ? (
+                    <button
+                      type="button"
+                      data-slot="point-map-realign-wall-button"
+                      disabled={realigningWall}
+                      onClick={onRealignWall}
+                      className={MENU_ROW_CLS}
+                    >
+                      <AlignCenter className="size-3.5 shrink-0 text-muted-foreground" />
+                      <span className="flex-1">对齐墙体（免费）</span>
+                    </button>
+                  ) : null}
+                  {activeSheet && !activeSheetIsBlank ? (
+                    <button
+                      type="button"
+                      data-slot="point-map-standardize-button"
+                      disabled={standardizing}
+                      title={formatStandardizeTooltip(standardizeCost)}
+                      onClick={() => openStandardizeConfirm(activeSheet.sheetId)}
+                      className={MENU_ROW_CLS}
+                    >
+                      <Wand2 className="size-3.5 shrink-0 text-primary" />
+                      <span className="flex-1">
+                        {activeBackdrop?.standardizedImageUrl
+                          ? '重新复刻底图'
+                          : `规范复刻（${formatStandardizeCostLabel(standardizeCost)}）`}
+                      </span>
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    data-slot="point-map-auto-generate-button"
+                    onClick={openAutoGeneratePoints}
+                    className={MENU_ROW_CLS}
+                  >
+                    <Sparkles className="size-3.5 shrink-0 text-primary" />
+                    <span className="flex-1">智能生成点位</span>
+                  </button>
+                </section>
+              ) : null}
+
+              {/* 工具（选择 / 平移 / 画区域 / 标比例） */}
+              <section className="space-y-1.5 p-2.5">
+                <p className="px-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  画布工具
+                </p>
+                <div className="grid grid-cols-2 gap-1">
+                  {BOARD_TOOLS.filter((t) => !t.edit || !readOnly).map((t) => {
+                    const active = tool === t.id && !armed
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setArmed(null)
+                          if (t.id === 'calibrate') startCalibrate()
+                          else if (t.id === 'area') startAreaTool()
+                          else setTool(t.id)
+                        }}
+                        className={cn(
+                          'flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1.5 text-xs transition-colors',
+                          active
+                            ? 'border-primary bg-primary/10 font-medium text-foreground'
+                            : 'border-border bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                        )}
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <t.icon className="size-3.5 shrink-0" />
+                          <span className="truncate">{t.shortLabel}</span>
+                        </span>
+                        <Kbd keys={t.key} />
+                      </button>
+                    )
+                  })}
+                </div>
+              </section>
+
+              {/* 区域框开关 & 视图设置 */}
+              <section className="space-y-2 p-2.5">
+                <p className="px-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  显示与范围
+                </p>
+                <button
+                  type="button"
+                  data-slot="point-map-area-layer-toggle"
+                  aria-pressed={view.layers.area}
+                  disabled={isOriginalReferenceView}
+                  onClick={onToggleAreaLayer}
+                  className={MENU_ROW_CLS}
+                >
+                  {view.layers.area ? (
+                    <Eye className="size-3.5 shrink-0 text-primary" />
+                  ) : (
+                    <EyeOff className="size-3.5 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="flex-1">
+                    {view.layers.area ? '隐藏画布区域框' : '显示画布区域框'}
+                  </span>
+                </button>
+                <div role="radiogroup" aria-label="显示范围" className="grid grid-cols-2 gap-1">
+                  {POINT_SCOPES.map(({ value: v, label }) => {
+                    const active = scope === v
+                    const count = snap.points.filter((p) => inPointScope(p.deviceType, v)).length
+                    return (
+                      <button
+                        key={v}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setScope(v as PointScope)
+                          setSelection(new Set())
+                        }}
+                        className={cn(
+                          'flex items-center justify-between gap-1 rounded-md border px-2 py-1 text-xs transition-colors',
+                          active
+                            ? 'border-primary bg-primary/10 font-medium text-foreground'
+                            : 'border-border bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                        )}
+                      >
+                        <span className="truncate">{label}</span>
+                        <span className="shrink-0 text-[11px] tabular-nums opacity-75">
+                          {count}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+                <button
+                  type="button"
+                  aria-expanded={showViewSettings}
+                  onClick={() => setShowViewSettings((v) => !v)}
+                  className={MENU_ROW_CLS}
+                >
+                  <SlidersHorizontal className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="flex-1">
+                    视图设置{hiddenLayerCount ? `（${hiddenLayerCount} 项隐藏）` : ''}
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      'size-3.5 transition-transform',
+                      showViewSettings && 'rotate-180',
+                    )}
+                  />
+                </button>
+                {showViewSettings ? (
+                  <div className="rounded-lg border border-border bg-subtle/40">
+                    <BoardLayersPanel view={view} onView={setView} pack={pack} />
+                  </div>
+                ) : null}
+              </section>
+
+              {/* 导出 / 导入 & 全屏 */}
+              <section className="space-y-0.5 p-2.5" data-slot="point-map-export-menu-trigger">
+                <p className="px-1 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  导出与视图
+                </p>
+                <button type="button" onClick={() => void exportPng()} className={MENU_ROW_CLS}>
+                  <ImageDown className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span>导出当前图纸 PNG（含图例）</span>
+                </button>
+                <button type="button" onClick={exportJson} className={MENU_ROW_CLS}>
+                  <FileJson className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span>导出画板 JSON</span>
+                </button>
+                {plugins.proposal ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void openLinkedPage(
+                        appendReturnTo(
+                          `/print/projects/${projectId}/proposal?scope=${scope}`,
+                          `/projects/${projectId}/point-map`,
+                        ),
+                      )
+                    }
+                    className={MENU_ROW_CLS}
+                  >
+                    <Presentation className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span>查看方案演示</span>
+                  </button>
+                ) : null}
+                {!readOnly ? (
+                  <button
+                    type="button"
+                    onClick={() => jsonInput.current?.click()}
+                    className={MENU_ROW_CLS}
+                  >
+                    <FileUp className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span>导入画板 JSON</span>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => void toggleFullscreen()}
+                  className={MENU_ROW_CLS}
+                >
+                  {isFullscreen ? (
+                    <Minimize2 className="size-3.5 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <Maximize2 className="size-3.5 shrink-0 text-muted-foreground" />
+                  )}
+                  <span>{isFullscreen ? '退出全屏' : '全屏画布'}</span>
+                </button>
+                <div className="flex items-center justify-between px-2 pt-1 text-[11px] text-muted-foreground sm:hidden">
+                  <span className="inline-flex items-center gap-1">
+                    <Download className="size-3" />
+                    缩放
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => zoomBy(1 / 1.2)}
+                      className="rounded border border-border px-2 py-0.5"
+                    >
+                      -
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fitSheet(activeSheetId)}
+                      className="rounded border border-border px-2 py-0.5 tabular-nums"
+                    >
+                      {zoomPct}%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => zoomBy(1.2)}
+                      className="rounded border border-border px-2 py-0.5"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </div>
+          }
+        >
+          <Tooltip content="更多工具与视图设置" placement="below" focusTrigger="never">
+            <IconButton
+              data-slot="point-map-more-menu-trigger"
+              variant="ghost"
+              size="sm"
+              className="relative h-8 w-8 shrink-0 text-muted-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
+              label="更多"
+              icon={
+                <span className="relative">
+                  <MoreHorizontal />
+                  {hasActiveMoreDot ? (
+                    <span
+                      aria-hidden
+                      className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-primary"
+                    />
+                  ) : null}
+                </span>
+              }
+            />
+          </Tooltip>
+        </Popover>
+      </div>
+    </header>
   )
 })

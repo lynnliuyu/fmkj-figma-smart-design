@@ -7,7 +7,13 @@ import { DocEmpty } from '@/documents/parts'
 import { isPointScope, loadProjectDocs, POINT_SCOPES, type PointScope } from '@/lib/project-docs'
 import { appendReturnTo, resolveContextualBack } from '@/lib/safe-return-to'
 import { constructionDeckPages } from '@/plugins/proposal/construction-deck'
-import { customizeTheme, DECK_THEMES, DeckRoot, isDeckTheme } from '@/plugins/proposal/deck'
+import {
+  customizeTheme,
+  DECK_THEMES,
+  DEFAULT_DECK_THEME,
+  DeckRoot,
+  isDeckTheme,
+} from '@/plugins/proposal/deck'
 import { ownerDeckPages } from '@/plugins/proposal/owner-deck'
 import { buildTemplateGallery } from '@/plugins/proposal/preview'
 import { loadProposalTemplates } from '@/plugins/proposal/registry'
@@ -88,7 +94,7 @@ export default async function ProposalPage({
       </section>
     )
   }
-  // 模板：网址参数 → 项目在「归档」里选定的交付方案模板 → 设置里的默认方案模板 → 栖序雅致
+  // 模板统一收口为唯一默认极简模板 mono，旧链接/历史项目自动兼容
   const saved = d.company.documentDefaults.proposal?.layout
   const tpl =
     resolveProposalTemplate(sp.template, templates) ??
@@ -98,12 +104,15 @@ export default async function ProposalPage({
     templates[0]!
   const t = tpl.value
   const deck = tpl.framework !== 'construction'
-  const theme = customizeTheme(DECK_THEMES[isDeckTheme(tpl.theme) ? tpl.theme : 'qixu'], {
-    headline: tpl.headline,
-    coverTagline: tpl.tagline,
-    coverPhoto: tpl.coverPhoto,
-    accent: tpl.accent,
-  })
+  const theme = customizeTheme(
+    DECK_THEMES[isDeckTheme(tpl.theme) ? tpl.theme : DEFAULT_DECK_THEME],
+    {
+      headline: tpl.headline,
+      coverTagline: tpl.tagline,
+      coverPhoto: tpl.coverPhoto,
+      accent: tpl.accent,
+    },
+  )
   const markerOptions: { value: ProposalMarkers; label: string }[] = deck
     ? [{ value: 'symbol', label: '设备图标' }]
     : [
@@ -169,16 +178,18 @@ export default async function ProposalPage({
           exportName={`${docs.project.name}-${tpl.label}${scope === 'all' ? '' : '-' + POINT_SCOPES.find((x) => x.value === scope)!.label}`}
           wide={deck}
           picker={
-            <ProposalTemplateSwitcher
-              templates={gallery.items}
-              thumbs={gallery.thumbs}
-              value={t}
-              links={templateLinks}
-              previewLinks={Object.fromEntries(
-                Object.entries(templateLinks).map(([k, v]) => [k, `${v}&embed=1`]),
-              )}
-              pageNote="按本项目计算"
-            />
+            gallery.items.length > 1 ? (
+              <ProposalTemplateSwitcher
+                templates={gallery.items}
+                thumbs={gallery.thumbs}
+                value={t}
+                links={templateLinks}
+                previewLinks={Object.fromEntries(
+                  Object.entries(templateLinks).map(([k, v]) => [k, `${v}&embed=1`]),
+                )}
+                pageNote="按本项目计算"
+              />
+            ) : undefined
           }
           extra={
             <ProposalDisplayProfileSwitcher

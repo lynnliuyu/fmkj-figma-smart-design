@@ -41,7 +41,7 @@ const {
   makeManagedScene: scene,
   makeProjectDocs: docs,
 } = fx
-const ctxOf = (d: ProjectDocsData, themeId: keyof typeof DECK_THEMES = 'qixu'): DeckCtx => ({
+const ctxOf = (d: ProjectDocsData, themeId: keyof typeof DECK_THEMES = 'mono'): DeckCtx => ({
   m: model.buildDeck(d),
   theme: DECK_THEMES[themeId],
   markers: 'symbol',
@@ -50,7 +50,7 @@ const ctxOf = (d: ProjectDocsData, themeId: keyof typeof DECK_THEMES = 'qixu'): 
 const renderPage = <P extends object>(Comp: ComponentType<P>, props: P) =>
   renderToStaticMarkup(createElement(Comp, props))
 const investMarkup = (d: ProjectDocsData) =>
-  deckPages(d, DECK_THEMES.qixu, {
+  deckPages(d, DECK_THEMES.mono, {
     markers: 'symbol',
     insights: true,
     sections: ['investment'],
@@ -340,21 +340,16 @@ describe('封面：客户第一眼看到的预算必须正确', () => {
     return renderPage(CoverPage, { ctx, no: 1, total: 8 })
   }
 
-  it('当前实现：栖序 band 封面版式不印预算（只有品牌 / 标题 / 项目信息）', () => {
-    fx.expectTexts(coverHtml(12345.6, 'qixu'), '', 'INVESTMENT|方案预算|¥')
+  it('素白极简 mono 封面把预算印在客户看得到的位置，且格式正确', () => {
+    fx.expectTexts(coverHtml(12345.6, 'mono'), '¥12,345.6', '>12345.6<')
   })
 
-  it('其余 6 种版式都把预算印在客户看得到的位置，且格式正确', () => {
-    for (const themeId of ['noir', 'grove', 'mono', 'terra', 'linen', 'slate'] as const)
-      fx.expectTexts(coverHtml(12345.6, themeId), '¥12,345.6', '>12345.6<')
-  })
-
-  it('左文右图（split）封面：预算用千分位、整数不带小数', () => {
-    fx.expectTexts(coverHtml(1234.5, 'grove'), '方案预算|¥1,234.5')
+  it('预算用千分位、整数不带小数', () => {
+    fx.expectTexts(coverHtml(1234.5, 'mono'), '¥1,234.5')
   })
 
   it('金额为 0 时封面印 ¥0，不出现 NaN / undefined', () => {
-    fx.expectTexts(coverHtml(0, 'grove'), '¥0', 'NaN|undefined')
+    fx.expectTexts(coverHtml(0, 'mono'), '¥0', 'NaN|undefined')
   })
 })
 

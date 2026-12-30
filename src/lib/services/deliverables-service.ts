@@ -3,6 +3,7 @@ import { APIError } from 'payload'
 import { getPayloadClient } from '@/lib/payload'
 import type { User } from '@/payload-types'
 import { loadProposalTemplates } from '@/plugins/proposal/registry'
+import { resolveProposalTemplate } from '@/plugins/proposal/templates'
 
 export type DeliverablesPatch = { finalQuote?: string | null; proposalTemplate?: string | null }
 export type DeliverablesResult = { ok: true } | { ok: false; error: string }
@@ -25,14 +26,18 @@ export async function saveDeliverables(
   if ('proposalTemplate' in patch) {
     const slug =
       typeof patch.proposalTemplate === 'string' ? patch.proposalTemplate.trim().slice(0, 60) : ''
+    let resolvedSlug: string | null = null
     if (slug) {
+      if (slug === 'construction')
+        return { ok: false, error: '施工交底会单独生成，交付方案请选择业主方案模板' }
       const templates = await loadProposalTemplates(user)
-      const tpl = templates.find((t) => t.value === slug)
+      const tpl = resolveProposalTemplate(slug, templates)
       if (!tpl) return { ok: false, error: '方案模板不存在或已停用' }
       if (tpl.kind !== 'owner')
         return { ok: false, error: '施工交底会单独生成，交付方案请选择业主方案模板' }
+      resolvedSlug = tpl.value
     }
-    data.proposalTemplate = slug || null
+    data.proposalTemplate = resolvedSlug
   }
   if (!Object.keys(data).length) return { ok: false, error: '没有要保存的内容' }
   try {

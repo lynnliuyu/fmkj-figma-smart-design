@@ -6,7 +6,12 @@ import { PageHeader, WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { TemplateCard } from '@/components/proposal-template-card'
 import { allStyles } from '@/documents/registry'
 import { pageTitle } from '@/lib/brand'
-import { customizeTheme, DECK_THEMES, isDeckTheme } from '@/plugins/proposal/deck/themes'
+import {
+  customizeTheme,
+  DECK_THEMES,
+  DEFAULT_DECK_THEME,
+  isDeckTheme,
+} from '@/plugins/proposal/deck/themes'
 import { toPickerTemplate } from '@/plugins/proposal/picker-data'
 import { BUILTIN_PROPOSAL_TEMPLATES, type ProposalTemplateDef } from '@/plugins/proposal/templates'
 
@@ -23,44 +28,11 @@ const TEMPLATE_COVER_OVERRIDES: Partial<
   mono: {
     coverPhoto: '/proposal/photos/cover-mono-minimal.svg',
   },
-  quick: {
-    coverPhoto: '/proposal/photos/thumbs/home.webp',
-    headline: '一眼看清配置与总预算。',
-  },
-}
-
-const KNOWN_PHOTO_THUMBS = new Set([
-  'bathroom',
-  'bedroom',
-  'cover-azure',
-  'cover-dawn',
-  'cover-grove',
-  'cover-jade',
-  'cover-noir',
-  'cover-qixu',
-  'dining',
-  'entrance',
-  'home',
-  'kids',
-  'kitchen',
-  'leisure',
-  'living',
-  'stairs',
-  'storage',
-  'study',
-])
-
-function resolveTemplateThumbPhoto(src: string): string {
-  const match = /^\/proposal\/photos\/([^/]+)\.webp$/.exec(src)
-  if (match && KNOWN_PHOTO_THUMBS.has(match[1]!)) {
-    return `/proposal/photos/thumbs/${match[1]}.webp`
-  }
-  return src
 }
 
 function TemplateCoverThumb({ template }: { template: ProposalTemplateDef }) {
   const baseTheme = customizeTheme(
-    DECK_THEMES[isDeckTheme(template.theme) ? template.theme : 'qixu'],
+    DECK_THEMES[isDeckTheme(template.theme) ? template.theme : DEFAULT_DECK_THEME],
     {
       headline: template.headline,
       coverTagline: template.tagline,
@@ -70,11 +42,7 @@ function TemplateCoverThumb({ template }: { template: ProposalTemplateDef }) {
   )
   const override = TEMPLATE_COVER_OVERRIDES[template.value]
   const headline = override?.headline ?? baseTheme.headline
-  const coverSrc = override?.coverPhoto
-    ? override.coverPhoto
-    : template.kind === 'owner'
-      ? resolveTemplateThumbPhoto(baseTheme.coverPhoto)
-      : null
+  const coverSrc = override?.coverPhoto ?? baseTheme.coverPhoto
   const c = baseTheme.style.colors
 
   return (
@@ -121,7 +89,7 @@ export default function TemplateCenterPage() {
     <section className={WORKBENCH_PAGE_CLASS}>
       <PageHeader
         title="模板中心"
-        description="全部高定方案风格已免费内置在项目「方案」页，支持顶部一键切换；平台统一按 AI 积分按量收费，不再单独售卖模板。"
+        description="全站方案书已统一收口为「素白极简」唯一默认模板，与白底工作台视觉一致；历史项目与旧分享链接自动兼容。"
       />
 
       {/* 方案模板 */}

@@ -152,7 +152,7 @@ export const ProposalTemplates: CollectionConfig = {
           name: 'theme',
           label: '视觉主题',
           type: 'select',
-          defaultValue: 'qixu',
+          defaultValue: 'mono',
           options: THEMES,
           admin: { description: '施工交底不使用' },
         },

@@ -4,7 +4,6 @@ import { inferScopeFromTitle } from '@/lib/point-scopes'
 import { parseShareConfig, presentShareConfig } from '@/lib/project-access'
 import { projectDisplayName } from '@/lib/project-name'
 import { appendReturnTo } from '@/lib/safe-return-to'
-import { DECK_THEMES, isDeckTheme } from '@/plugins/proposal/deck/themes'
 import { loadProposalTemplates } from '@/plugins/proposal/registry'
 import {
   DEFAULT_PROPOSAL_TEMPLATE,
@@ -13,16 +12,13 @@ import {
 } from '@/plugins/proposal/templates'
 
 import { getProject, getProjectDeals } from '../project-data'
-import { ProposalWorkspace, type ProposalDeckStyle } from './proposal-workspace'
+import { ProposalWorkspace } from './proposal-workspace'
 
 export const dynamic = 'force-dynamic'
 
-/** 精选 4 套免费高定风格顺序（1 行小圆点一键秒换，无模板弹窗与付费锁） */
-const SIGNATURE_STYLE_ORDER = ['qixu', 'mono', 'noir', 'grove'] as const
-
 /**
- * 项目主导航「方案」页（`/projects/[id]/proposal`，Issue #783）：
- * 方案能力作为核心标配默认全量开启，首屏 80%+ 面积沉浸式直出本项目实时方案书画册。
+ * 项目主导航「方案」页（`/projects/[id]/proposal`，Issue #783 / #861）：
+ * 收口为唯一默认极简模板（`mono` 素白极简），首屏 80%+ 面积沉浸式直出实时方案书画册。
  */
 export default async function ProjectProposalPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -72,11 +68,9 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
     resolveProposalTemplate(DEFAULT_PROPOSAL_TEMPLATE, deckTemplates) ??
     deckTemplates[0] ??
     null
+  const templateValue = tpl?.value ?? DEFAULT_PROPOSAL_TEMPLATE
 
-  const buildProposalUrl = (
-    templateValue: string,
-    opts?: { embed?: boolean; withFrom?: boolean },
-  ) => {
+  const buildProposalUrl = (opts?: { embed?: boolean; withFrom?: boolean }) => {
     const query = new URLSearchParams({
       template: templateValue,
       ...(opts?.embed ? { embed: '1' } : {}),
@@ -88,47 +82,14 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
     return opts?.withFrom ? appendReturnTo(href, selfPath) : href
   }
 
-  // 精选最多 4 套免费高定风格（若项目历史选用了其他模板，自动前置保留）
-  const byValue = new Map(deckTemplates.map((t) => [t.value, t]))
-  const pickedTemplates: typeof deckTemplates = []
-  const pushUnique = (value: string | null | undefined) => {
-    if (!value) return
-    const item = byValue.get(value)
-    if (item && !pickedTemplates.some((x) => x.value === item.value)) {
-      pickedTemplates.push(item)
-    }
-  }
-  for (const preferred of SIGNATURE_STYLE_ORDER) {
-    if (pickedTemplates.length >= 4) break
-    pushUnique(preferred)
-  }
-  for (const t of deckTemplates) {
-    if (pickedTemplates.length >= 4) break
-    pushUnique(t.value)
-  }
-  if (tpl && !pickedTemplates.some((x) => x.value === tpl.value)) {
-    pickedTemplates[pickedTemplates.length - 1] = tpl
-  }
-
-  const styles: ProposalDeckStyle[] = pickedTemplates.map((t) => {
-    const themeObj = DECK_THEMES[isDeckTheme(t.theme) ? t.theme : 'qixu']
-    return {
-      value: t.value,
-      label: t.label,
-      swatch: t.accent || themeObj.style.colors.accent,
-      embedUrl: buildProposalUrl(t.value, { embed: true }),
-      fullUrl: buildProposalUrl(t.value, { withFrom: true }),
-    }
-  })
-
   return (
     <ProposalWorkspace
       projectId={pid}
       projectName={displayName}
       hasPoints={points > 0}
       editable={!readOnly}
-      activeTemplate={tpl?.value ?? null}
-      styles={styles}
+      embedUrl={buildProposalUrl({ embed: true })}
+      fullUrl={buildProposalUrl({ withFrom: true })}
       shareToken={shareConfig.token}
       shareConfig={presentShareConfig(shareConfig)}
     />

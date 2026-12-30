@@ -535,7 +535,7 @@ describe('Issue #651 核心高频路径基准（300 点位 / 16 房间 / 3 层 /
       createElement(
         'div',
         null,
-        ...deckPages(villaWithQuote, DECK_THEMES.qixu, { markers: 'symbol', insights: true }),
+        ...deckPages(villaWithQuote, DECK_THEMES.mono, { markers: 'symbol', insights: true }),
       ),
     )
     const constructionHtml = renderToStaticMarkup(
@@ -555,7 +555,7 @@ describe('Issue #651 核心高频路径基准（300 点位 / 16 房间 / 3 层 /
           createElement(
             'div',
             null,
-            ...deckPages(villaWithQuote, DECK_THEMES.qixu, { markers: 'symbol', insights: true }),
+            ...deckPages(villaWithQuote, DECK_THEMES.mono, { markers: 'symbol', insights: true }),
           ),
         )
         renderToStaticMarkup(
@@ -734,7 +734,7 @@ describe('Issue #651 核心高频路径基准（300 点位 / 16 房间 / 3 层 /
     expect(deckQuoteSample.items.length).toBe(56)
     expect(deckQuoteDigest).toBe('331f062c3c246462')
     expect(deckNoQuoteDigest).toBe('6e8a188264b2d8a6')
-    expect(sha256(deckHtml)).toBe('f44884448ca431a8')
+    expect(sha256(deckHtml)).toBe('40375d3791b0a775')
     expect(sha256(constructionHtml)).toBe('fe3948a28b30344f')
     expect(sha256(pfSymbolHtml)).toBe('541ef14d2f3fc709')
     expect(sha256(pfProductHtml)).toBe('c0d347d712f063f6')

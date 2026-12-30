@@ -37,7 +37,10 @@ describe('TemplatePicker key 稳定性（#307）', () => {
     function ProjectArchivePage() {
       return null
     }
-    const items = BUILTIN_PROPOSAL_TEMPLATES.slice(0, 4).map((t) => toPickerTemplate(t))
+    const base = BUILTIN_PROPOSAL_TEMPLATES[0]!
+    const items = ['mono', 'mono-b', 'mono-c', 'mono-d'].map((value, idx) =>
+      toPickerTemplate({ ...base, value, label: `${base.label} ${idx + 1}` }),
+    )
     const thumbs: Record<string, React.ReactNode> = {}
 
     for (const item of items) {

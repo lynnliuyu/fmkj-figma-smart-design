@@ -125,7 +125,7 @@ describe('deckPages 装配：页数与顺序', () => {
     } as unknown as ProjectDocsData
     expect(buildDeck(d).sheets).toHaveLength(1)
     expect(
-      deckPages(d, DECK_THEMES.qixu, { markers: 'symbol', insights: true, sections: ['plans'] }),
+      deckPages(d, DECK_THEMES.mono, { markers: 'symbol', insights: true, sections: ['plans'] }),
     ).toHaveLength(0)
   })
   it('场景不限设备 + 空间无点位：装配层拦住场景页（needsPoints 里第二个可观测的章节）', () => {
@@ -177,7 +177,7 @@ describe('deckPages 装配：页数与顺序', () => {
     // 先证明场景匹配本身不是空转：deckScenes 能产出 1 个场景
     expect(deckScenes(buildDeck(d))).toHaveLength(1)
     expect(
-      deckPages(d, DECK_THEMES.qixu, { markers: 'symbol', insights: true, sections: ['scenes'] }),
+      deckPages(d, DECK_THEMES.mono, { markers: 'symbol', insights: true, sections: ['scenes'] }),
     ).toHaveLength(0)
   })
   const emptyDocs = () =>
@@ -217,9 +217,9 @@ describe('deckPages 装配：页数与顺序', () => {
     }) as unknown as ProjectDocsData
 
   it('没有点位时只保留封面、投资与服务交付（不出现空白平面页）', () => {
-    const pages = deckPages(emptyDocs(), DECK_THEMES.qixu, { markers: 'symbol', insights: true })
+    const pages = deckPages(emptyDocs(), DECK_THEMES.mono, { markers: 'symbol', insights: true })
     expect(pages).toHaveLength(3)
-    expect(countDeckPages(emptyDocs(), DECK_THEMES.qixu, { insights: true })).toBe(3)
+    expect(countDeckPages(emptyDocs(), DECK_THEMES.mono, { insights: true })).toBe(3)
   })
 
   it('上传了图纸但一个点位都没有：也不生成空白平面页', () => {
@@ -244,7 +244,7 @@ describe('deckPages 装配：页数与顺序', () => {
     } as unknown as ProjectDocsData
     // buildDeck 在 scope=all 时会保留空图纸
     expect(buildDeck(d).sheets).toHaveLength(1)
-    const pages = deckPages(d, DECK_THEMES.qixu, { markers: 'symbol', insights: true })
+    const pages = deckPages(d, DECK_THEMES.mono, { markers: 'symbol', insights: true })
     expect(pages).toHaveLength(3)
   })
 
@@ -254,7 +254,7 @@ describe('deckPages 装配：页数与顺序', () => {
     expect(sections).toEqual(['cover', 'investment', 'service'])
     // 装配层与编排层使用同一份章节列表，页面数 = 章节各 1 页
     expect(
-      deckPages(d, DECK_THEMES.qixu, { markers: 'symbol', insights: true, sections }),
+      deckPages(d, DECK_THEMES.mono, { markers: 'symbol', insights: true, sections }),
     ).toHaveLength(3)
   })
 

@@ -45,27 +45,22 @@ describe('TemplateCenterPage (/capabilities/templates · #469)', () => {
     expect(html).not.toContain('报价单与合同共用')
   })
 
-  it('P1-6 (#475)：素白极简配备极简建筑封面图，预算速览使用独立封面图与标语与栖序雅致彻底区分', () => {
+  it('单模板收口 (#861)：仅渲染素白极简极简建筑封面，不再渲染 quick / qixu 等历史模板', () => {
     const html = renderToStaticMarkup(TemplateCenterPage())
 
-    // 素白极简（mono）不再纯白空白块，使用专用极简建筑线条 SVG 封面
+    // 素白极简（mono）使用专用极简建筑线条 SVG 封面
     expect(html).toContain('data-template-cover="mono"')
     expect(html).toContain('/proposal/photos/cover-mono-minimal.svg')
     expect(
       fs.existsSync(path.join(process.cwd(), 'public/proposal/photos/cover-mono-minimal.svg')),
     ).toBe(true)
 
-    // 预算速览（quick）使用独立封面图与标语，不再与栖序雅致重复
-    expect(html).toContain('data-template-cover="quick"')
-    expect(html).toContain('/proposal/photos/thumbs/home.webp')
-    expect(html).toContain('一眼看清配置与总预算。')
-    expect(fs.existsSync(path.join(process.cwd(), 'public/proposal/photos/thumbs/home.webp'))).toBe(
-      true,
-    )
-    const quickIdx = html.indexOf('data-template-cover="quick"')
-    const quickEnd = html.indexOf('</div>', html.indexOf('</div>', quickIdx) + 1)
-    const quickBlock = html.slice(quickIdx, quickEnd)
-    expect(quickBlock).not.toContain('cover-qixu.webp')
-    expect(quickBlock).not.toContain('让家，懂你的生活。')
+    // 历史模板 quick / qixu 等已收口，不再渲染
+    expect(html).not.toContain('data-template-cover="quick"')
+    expect(html).not.toContain('data-template-cover="qixu"')
+    expect(html).not.toContain('cover-qixu.webp')
+    expect(html).not.toContain('预算速览')
+    expect(html).not.toContain('一眼看清配置与总预算。')
+    expect(html).not.toContain('让家，懂你的生活。')
   })
 })

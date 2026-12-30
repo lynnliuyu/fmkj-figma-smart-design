@@ -4,7 +4,7 @@ import { getPayloadClient } from '@/lib/payload'
 import { ensureBuiltinLibrarySeeded } from '@/lib/proposal-library'
 import type { User } from '@/payload-types'
 
-import { isDeckTheme } from './deck/themes'
+import { DEFAULT_DECK_THEME, isDeckTheme } from './deck/themes'
 import {
   frameworkOf,
   isDeckSection,
@@ -12,7 +12,11 @@ import {
   kindOfFramework,
   normalizeSections,
 } from './framework'
-import { BUILTIN_PROPOSAL_TEMPLATES, type ProposalTemplateDef } from './templates'
+import {
+  BUILTIN_PROPOSAL_TEMPLATES,
+  DEFAULT_PROPOSAL_TEMPLATE,
+  type ProposalTemplateDef,
+} from './templates'
 
 /**
  * 方案模板清单（服务端）：后台「方案模板」里启用的模板；后台一个模板都没有时用内置模板。
@@ -72,7 +76,7 @@ async function readProposalTemplates(
         occasion: doc.occasion?.trim() || base?.occasion || fw.occasion,
         highlights: highlights.length ? highlights : (base?.highlights ?? []),
         framework,
-        theme: isDeckTheme(d.theme) ? d.theme : (base?.theme ?? 'qixu'),
+        theme: isDeckTheme(d.theme) ? d.theme : (base?.theme ?? DEFAULT_DECK_THEME),
         sections: normalizeSections(sections, framework),
         markers: 'symbol',
         headline: d.headline ?? null,
@@ -81,18 +85,9 @@ async function readProposalTemplates(
         accent: d.accent ?? null,
       }
     })
-  const managedSlugs = new Set(res.docs.map((d) => d.slug))
-  const hasManagedConstruction = res.docs.some((d) => d.framework === 'construction')
-  // 已存在但停用的记录不能被兜底重新启用；后台自定义的交底框架也不重复补。
-  for (const builtin of BUILTIN_PROPOSAL_TEMPLATES) {
-    if (
-      managedSlugs.has(builtin.value) ||
-      (builtin.kind === 'construction' && hasManagedConstruction)
-    )
-      continue
-    list.push(builtin)
-  }
-  return list
+  // #861：全站收口为唯一默认极简模板 mono，保留旧数据库记录不删迁移，运行时只返回单模板。
+  const mono = list.find((t) => t.value === DEFAULT_PROPOSAL_TEMPLATE)
+  return mono ? [mono] : BUILTIN_PROPOSAL_TEMPLATES
 }
 
 export const loadProposalTemplates = cache(
