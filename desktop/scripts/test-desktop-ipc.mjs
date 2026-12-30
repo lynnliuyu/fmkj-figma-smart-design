@@ -25,7 +25,11 @@ const CHANNELS = [
 
 function harness({ trusted = true } = {}) {
   const handlers = new Map()
-  const ipcMain = { handle: (channel, handler) => handlers.set(channel, handler) }
+  const listeners = new Map()
+  const ipcMain = {
+    handle: (channel, handler) => handlers.set(channel, handler),
+    on: (channel, handler) => listeners.set(channel, handler),
+  }
   const calls = []
   const record = (name) => (...args) => {
     calls.push({ name, args })
@@ -48,11 +52,12 @@ function harness({ trusted = true } = {}) {
       copyLink: record('copyLink'),
       copyDeepLink: record('copyDeepLink'),
       navigate: record('navigate'),
+      ackGoBack: record('ackGoBack'),
       printToPdf: record('printToPdf'),
       saveBatchDirectory: record('saveBatchDirectory'),
     },
   })
-  return { handlers, calls, trusted }
+  return { handlers, listeners, calls, trusted }
 }
 
 test('注册全部桌面通道', () => {
@@ -159,4 +164,21 @@ test('缺少依赖时直接报错，不会静默注册一半通道', () => {
     () => registerDesktopIpc({ ipcMain: { handle() {} }, fromTrusted: () => true }),
     /ACTIONS_REQUIRED/,
   )
+})
+
+test('desktop:go-back-ack 仅放行受信任来源与合法 requestId（#849）', () => {
+  const { listeners, calls } = harness()
+  assert.ok(listeners.has('desktop:go-back-ack'))
+  const ack = listeners.get('desktop:go-back-ack')
+
+  // 不受信任来源或非法 requestId 一律忽略
+  ack({ trusted: false, sender: { id: 1 } }, 'gb-1')
+  ack({ trusted: true, sender: { id: 1 } }, '')
+  ack({ trusted: true, sender: { id: 1 } }, 'x'.repeat(100))
+  assert.equal(calls.length, 0)
+
+  // 合法回执正常转发
+  const trustedEvent = { trusted: true, sender: { id: 7 } }
+  ack(trustedEvent, 'gb-1')
+  assert.deepEqual(calls.at(-1), { name: 'ackGoBack', args: ['gb-1', trustedEvent] })
 })

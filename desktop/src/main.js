@@ -45,6 +45,7 @@ const { hardenSession, openExternal } = require('./security')
 const {
   deepLinkToUrl,
   findDeepLinkArg,
+  isExternalRedirectPath,
   isSameOrigin,
   normalizeServerUrl,
   sanitizeCopyableLink,
@@ -52,6 +53,7 @@ const {
   shouldRememberVisitPath,
   urlToDeepLink,
 } = require('./lib/urls')
+const { createGuardedGoBackController, createSessionRestoreController, decideWindowOpenAction, handleWillPreventUnload } = require('./lib/window-guard')
 const { createHaBridge } = require('./ha/bridge')
 const { createTokenStore } = require('./ha/token-store')
 
@@ -77,12 +79,20 @@ const appWindows = new Set()
 /** 使用原生系统标题栏的子窗口（PDF 预览 / 原图），不得写入 titleBarOverlay */
 const nativeTitleBarWindows = new WeakSet()
 let mainWindow = null
+let mainWindowOnLocalFallback = false
 let settingsWindow = null
 let pendingUrl = null
 let ready = false
 /** webContents → 加载失败的地址 / 连续失败次数，用于离线页重试 */
 const failedUrls = new WeakMap()
 const retryCounts = new WeakMap()
+
+const sessionRestore = createSessionRestoreController({
+  readJson, writeJson, sessionFile: SESSION_FILE, getServerUrl: () => config.getServerUrl(), shouldRememberVisitPath, isSameOrigin,
+})
+const goBackGuard = createGuardedGoBackController({
+  getServerUrl: () => config.getServerUrl(), isSameOrigin, shouldUseNativeTitleBarForChildUrl,
+})
 
 const updater = createUpdater({
   getFeedUrl: () => config.getUpdateFeedUrl(),
@@ -118,31 +128,14 @@ function isAllowedNavigation(url) {
   return isSameOrigin(url, config.getServerUrl()) || isLocalPage(url) || url === 'about:blank'
 }
 
-function lastVisitedUrl() {
-  const saved = readJson(SESSION_FILE, {})
-  const server = config.getServerUrl()
-  if (saved.server !== server || typeof saved.lastPath !== 'string' || !saved.lastPath.startsWith('/') || saved.lastPath === '/') return null
-  try {
-    const url = new URL(saved.lastPath, server)
-    if (!shouldRememberVisitPath(url.pathname)) return null
-    return isSameOrigin(url.href, server) ? url.href : null
-  } catch {
-    return null
-  }
-}
-
-let saveSessionTimer = null
 function rememberVisit(win, url) {
   const contents = win.webContents
   if (!isSameOrigin(url, config.getServerUrl())) return
   retryCounts.delete(contents)
   failedUrls.delete(contents)
   if (win !== mainWindow) return
-  const { pathname, search } = new URL(url)
-  // 登录、注册、后台、打印、下载、客户端提示页与业主分享页不作为下次启动的起始页
-  if (!shouldRememberVisitPath(pathname)) return
-  clearTimeout(saveSessionTimer)
-  saveSessionTimer = setTimeout(() => writeJson(SESSION_FILE, { server: config.getServerUrl(), lastPath: pathname + search }), 800)
+  mainWindowOnLocalFallback = false
+  sessionRestore.recordVisit(url)
 }
 
 // ---------------------------------------------------------------------------
@@ -272,6 +265,10 @@ function createAppWindow(url = startUrl(), { restoreState = false } = {}) {
 
 function wireAppWindow(win) {
   const contents = win.webContents
+  const contentsId = contents.id
+
+  contents.on('will-prevent-unload', (event) => handleWillPreventUnload(event, { dialog, win }))
+  contents.on('destroyed', () => goBackGuard.cancelForWebContents(contentsId))
 
   contents.on('did-fail-load', (_event, errorCode, _description, validatedURL, isMainFrame) => {
     // -3 = ERR_ABORTED：页面自己跳转或用户取消，不算失败
@@ -290,6 +287,7 @@ function wireAppWindow(win) {
   })
   contents.on('render-process-gone', (_event, details) => {
     if (details.reason === 'clean-exit' || win.isDestroyed()) return
+    if (win === mainWindow) sessionRestore.markRendererCrashed()
     showOfflinePage(win, failedUrls.get(contents) || contents.getURL(), 'crashed')
   })
   // Windows / Linux 没有应用菜单，快捷键由主进程接管；
@@ -347,6 +345,7 @@ function wireAppWindow(win) {
 
 function showOfflinePage(win, failedUrl, code) {
   if (win.isDestroyed()) return
+  if (win === mainWindow) mainWindowOnLocalFallback = true
   const server = config.getServerUrl()
   const contents = win.webContents
   failedUrls.set(contents, failedUrl && isSameOrigin(failedUrl, server) ? failedUrl : startUrl())
@@ -441,9 +440,14 @@ function openSettingsWindow(callerWindow = null) {
 function hardenWebContents(contents) {
   contents.on('will-attach-webview', (event) => event.preventDefault())
 
-  // 只允许在当前服务器和客户端本地页面之间跳转，其余链接交给系统浏览器
+  // 只允许在当前服务器和客户端本地页面之间跳转，其余链接及 /go/* 外链中转交给系统浏览器
   contents.on('will-navigate', (event, legacyUrl) => {
     const url = (event && event.url) || legacyUrl
+    if (isExternalRedirectPath(url, config.getServerUrl())) {
+      event.preventDefault()
+      openExternal(url)
+      return
+    }
     if (isAllowedNavigation(url)) return
     event.preventDefault()
     openExternal(url)
@@ -456,15 +460,20 @@ function hardenWebContents(contents) {
     openExternal(url)
   })
 
-  // 同一服务器的新窗口（如打印预览）用客户端窗口打开，其它一律用系统浏览器；
-  // 缺少专用应用顶栏的子窗（PDF 预览 / 原图 / blob）降级用原生系统标题栏，防止按钮遮挡工具条。
+  // 同源 /go/*（京东/淘宝外链中转）与跨域链接直接交系统浏览器并 deny，不先弹空白 Eevee 子窗（#849）；
+  // 其余同源新窗口（如打印预览）用客户端窗口打开；无应用顶栏的 PDF/原图/blob 降级原生系统标题栏。
   contents.setWindowOpenHandler(({ url }) => {
-    if (isSameOrigin(url, config.getServerUrl())) {
-      const nativeTitleBar = shouldUseNativeTitleBarForChildUrl(url)
+    const decision = decideWindowOpenAction(url, {
+      serverOrigin: config.getServerUrl(),
+      isSameOrigin,
+      isExternalRedirectPath,
+      shouldUseNativeTitleBarForChildUrl,
+    })
+    if (decision.action === 'allow') {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
-          ...(nativeTitleBar ? { autoHideMenuBar: true } : chromeOptionsFor(process.platform, currentTheme)),
+          ...(decision.nativeTitleBar ? { autoHideMenuBar: true } : chromeOptionsFor(process.platform, currentTheme)),
           width: 1200,
           height: 860,
           minWidth: 800,
@@ -517,6 +526,7 @@ function applyServerUrl(input) {
   } catch {
     return { ok: false, message: '请输入有效的服务器地址，例如 https://fmkj.top' }
   }
+  sessionRestore.resetForServerChange()
   void configureDomesticDirectProxy(session.defaultSession, { serverUrl, resetFirst: true })
   for (const win of appWindows) {
     failedUrls.delete(win.webContents)
@@ -575,6 +585,7 @@ function registerIpc() {
         return { ok: true, url: deepLink }
       },
       navigate: (pathname, event) => menuContext.navigate(pathname, windowFromEvent(event)),
+      ackGoBack: (requestId, event) => goBackGuard.acknowledgeGoBack(requestId, event && event.sender && event.sender.id),
       printToPdf: (options, event) => handlePrintToPdf(options, event),
       saveBatchDirectory: (payload, event) => handleSaveBatchDirectory(payload, event),
     },
@@ -767,8 +778,7 @@ const menuContext = {
   },
   goBack: (win = null) => {
     const target = win || focusedAppWindow()
-    const history = target?.webContents.navigationHistory
-    if (history && history.canGoBack()) history.goBack()
+    return goBackGuard.requestGoBack(target)
   },
   goForward: (win = null) => {
     const target = win || focusedAppWindow()
@@ -813,6 +823,7 @@ const menuContext = {
       cancelId: 1,
     })
     if (response !== 0) return
+    sessionRestore.resetForServerChange()
     await session.defaultSession.clearStorageData()
     await session.defaultSession.clearCache()
     forEachAppWindow((win) => win.loadURL(startUrl()).catch(() => {}))
@@ -937,7 +948,8 @@ async function onReady() {
   refreshMenu()
 
   const argvLink = findDeepLinkArg(process.argv, PROTOCOL)
-  const initialUrl = (argvLink && deepLinkToUrl(argvLink, PROTOCOL, config.getServerUrl())) || pendingUrl || lastVisitedUrl() || startUrl()
+  const restoredUrl = sessionRestore.consumeInitialRestoreUrl()
+  const initialUrl = (argvLink && deepLinkToUrl(argvLink, PROTOCOL, config.getServerUrl())) || pendingUrl || restoredUrl || startUrl()
   pendingUrl = null
   ready = true
   mainWindow = createAppWindow(initialUrl, { restoreState: true })
@@ -961,6 +973,11 @@ if (!app.requestSingleInstanceLock()) {
     openDeepLink(url)
   })
   app.on('web-contents-created', (_event, contents) => hardenWebContents(contents))
+  app.on('will-quit', () => {
+    if (!ready) return
+    const currentUrl = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.getURL() : ''
+    sessionRestore.markCleanExit({ currentUrl, isLocalPage, forceClear: mainWindowOnLocalFallback })
+  })
   app.on('window-all-closed', () => {
     if (!isMac) app.quit()
   })

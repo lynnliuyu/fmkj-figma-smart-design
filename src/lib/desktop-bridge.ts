@@ -59,6 +59,7 @@ export type DesktopBridge = {
   copyDeepLink?: () => Promise<unknown>
   navigate?: (pathname: string) => Promise<unknown>
   onNavigate?: (handler: (pathname: string) => void) => () => void
+  onGoBack?: (handler: () => void) => () => void
   printToPdf?: (options?: DesktopPrintToPdfOptions) => Promise<DesktopPrintToPdfResult>
   saveBatchDirectory?: (payload: {
     title?: string
@@ -118,6 +119,9 @@ export function readDesktopBridge(value: unknown): DesktopBridge | null {
       : {}),
     ...(typeof bridge.onNavigate === 'function'
       ? { onNavigate: bridge.onNavigate as DesktopBridge['onNavigate'] }
+      : {}),
+    ...(typeof bridge.onGoBack === 'function'
+      ? { onGoBack: bridge.onGoBack as DesktopBridge['onGoBack'] }
       : {}),
     ...(typeof bridge.printToPdf === 'function'
       ? { printToPdf: bridge.printToPdf as DesktopBridge['printToPdf'] }

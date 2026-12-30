@@ -45,6 +45,7 @@ describe('readDesktopBridge', () => {
         copyDeepLink: noop,
         navigate: noop,
         onNavigate: () => noop,
+        onGoBack: () => noop,
         printToPdf: noop,
         saveBatchDirectory: noop,
       }),
@@ -55,6 +56,7 @@ describe('readDesktopBridge', () => {
     expect(typeof bridge?.copyDeepLink).toBe('function')
     expect(typeof bridge?.navigate).toBe('function')
     expect(typeof bridge?.onNavigate).toBe('function')
+    expect(typeof bridge?.onGoBack).toBe('function')
     expect(typeof bridge?.printToPdf).toBe('function')
     expect(typeof bridge?.saveBatchDirectory).toBe('function')
   })
