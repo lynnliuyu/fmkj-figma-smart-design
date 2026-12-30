@@ -445,7 +445,7 @@
       "scope": "project",
       "mutates": true,
       "permissions": ["point-map:write"],
-      "description": "仅用于【没有上传户型图】的纯文字需求项目，在空白示意图上创建房间框和设备点位。只布置 WiFi AP、网络面板、窗帘电轨、网关、中控屏、VRF 控制器、人体传感器、音箱、摄像头；开关、插座、灯具没有图纸准确点位时不生成。",
+      "description": "仅用于【没有上传户型图】的纯文字需求项目，在空白示意图上创建房间框和设备点位。允许布置开关、灯具与 WiFi AP、网络面板、窗帘电轨、网关、中控屏、VRF 控制器、人体传感器、音箱、摄像头；插座仍仅照图识别不凭空生成。已有户型图的项目禁止使用本工具，请改用 plan_points_with_vision。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -794,7 +794,7 @@
       "scope": "project",
       "mutates": true,
       "permissions": ["point-map:write"],
-      "description": "对当前项目已上传的户型图，调用视觉大模型看图，并按平台设计规范规划智能设备点位：全屋 WiFi（ap-node / ceiling-ap / network-panel）、窗帘电轨 curtain-track、智能网关 gateway、VRF 控制器 vrf-controller、人体传感器 motion-sensor、智能音箱 speaker、中控屏 touch-panel、摄像头 camera，以及门磁 contact-sensor、水浸 water-sensor、烟感 smoke-sensor。开关、插座、灯具只照图识别，本工具不会生成。用户说「帮我规划/补齐/布置 AP、窗帘、传感器、摄像头」「按户型把智能设备点位布好」时调用；重复调用会先替换上次规划的点位。",
+      "description": "对当前项目已上传的户型图，调用视觉大模型看图并精确落位规划全品类点位：默认包含开关（switch-1/2/3/4）、灯具（downlight / spotlight / ceiling-light / pendant-light / light-strip / track-light / wall-light / panel-light）、全屋 WiFi（ap-node / ceiling-ap / network-panel）、窗帘电轨 curtain-track、智能网关 gateway、VRF 控制器 vrf-controller、人体传感器 motion-sensor、智能音箱 speaker、中控屏 touch-panel、摄像头 camera、门磁 contact-sensor、水浸 water-sensor、烟感 smoke-sensor（插座仍仅照图识别）。严格要求开关贴真实门洞锁侧墙面，禁止落门弧/墙芯/衣柜/半空/推拉门玻璃，中控屏严禁落卫生间。用户说「加上开关」「补灯具」「帮我规划/补齐智能设备」「按户型布点」时必须调用本工具；支持传 deviceTypes 按品类增量补点（仅替换本次指定品类且带 aiPlanned 标记的旧点位，不误删已有其他设备或原图点位）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -803,7 +803,7 @@
             "items": {
               "type": "string"
             },
-            "description": "要规划的设备类型代号（留空 = 按规范规划全部默认智能设备），如 [\"ap-node\",\"curtain-track\",\"motion-sensor\"]"
+            "description": "要规划的设备类型代号（留空 = 按规范规划全部默认开关、灯具与智能设备；增量补开关传 [\"switch-1\",\"switch-2\",\"switch-3\"]，增量补灯具传 [\"downlight\",\"spotlight\",\"ceiling-light\",\"pendant-light\",\"light-strip\"]，不会误删其他品类）"
           },
           "rooms": {
             "type": "array",
@@ -822,7 +822,7 @@
           },
           "replacePlanned": {
             "type": "boolean",
-            "description": "是否先移除本工具之前规划的点位再重新规划（默认 true）"
+            "description": "是否先移除本次请求品类里本工具之前规划的点位再重新规划（默认 true，不影响其他品类与原图/手动点位）"
           },
           "allowOriginalFallback": {
             "type": "boolean",
@@ -887,7 +887,7 @@
       "scope": "project",
       "mutates": true,
       "permissions": ["point-map:write"],
-      "description": "按 list_point_map 或新增结果的 ID 批量编辑点位或房间。坐标为点位中心。可组合新增、移动、删除、修改，最多 50 条，逐条返回结果。",
+      "description": "按 list_point_map 或新增结果的 ID 批量编辑点位或房间。坐标为点位中心。可组合移动、删除、修改（以及无户型图或用户明确给定精确坐标时的新增），最多 50 条，逐条返回结果。【硬约束】当项目已上传户型图时，严禁凭房间框盲猜 (x, y) 坐标新增开关、灯具或任何设备，必须改用 plan_points_with_vision 由视觉模型看图落位；本工具仅用于删除、改名、换型号、修改房间或小幅微调。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -897,7 +897,7 @@
           },
           "add": {
             "type": "array",
-            "description": "新增点位",
+            "description": "新增点位（项目已上传户型图时禁止用本字段盲猜坐标添加开关/灯具/设备，必须改用 plan_points_with_vision）",
             "items": {
               "type": "object",
               "properties": {

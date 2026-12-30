@@ -1,9 +1,21 @@
 {
   "scoringRule": "score = 已满足的(必备 core + 推荐 recommended)项数量 / 总(必备 core + 推荐 recommended)项数量 × 100（四舍五入，可选 optional 不计入分母）",
   "designRules": {
-    "summaryText": "开关、插座、灯具只在图纸上已有准确点位符号时照图生成（source 标为 \"drawing\"）；图上没有就不要生成，不得凭经验推测。其余默认设计：全屋 WiFi（ap-node、network-panel）、窗帘电轨 curtain-track、智能网关 gateway、VRF 控制器 vrf-controller、人体传感器 motion-sensor、智能音箱 speaker、摄像头 camera（source 标为 \"design\"）。数量规范：VRF 控制器每层只放 1 个且放在客厅；智能音箱与中控屏每个区域只放其中一种、只放 1 个，不能共存；智能音箱一般只放客厅和书房；中控屏 touch-panel 要对照开关点位布置，图上没有开关点位时不要加入；摄像头一般只放 2 个——客厅 1 个、入户门口 1 个。",
-    "drawingOnlyCategories": ["switch", "socket", "lighting"],
+    "summaryText": "原图已有开关、插座、灯具点位符号时 100% 忠实保留（source 标为 \"drawing\"）；纯户型图或原图缺失时，默认允许视觉模型补齐开关（switch-1/2/3/4）、灯具（downlight/spotlight/ceiling-light/pendant-light/light-strip/track-light/wall-light/panel-light）以及弱电智能设备（ap-node、network-panel、curtain-track、gateway、vrf-controller、motion-sensor、speaker、camera，source 标为 \"design\"）；插座仍仅照图识别，不凭空生成。位置规范：开关紧贴各房间真实门洞锁侧（把手侧）实墙内侧，严禁落门弧正中、墙芯、衣柜内、半空、沙发缝或阳台推拉门玻璃上；灯具居中或沿墙吊顶排布；中控屏 touch-panel 仅放玄关、客厅或走廊主入口墙面，严禁落卫生间，且需有开关点位配套。数量规范：VRF 控制器每层只放 1 个且放在客厅；智能音箱与中控屏每个区域只放其中一种、只放 1 个，不能共存；智能音箱一般只放客厅和书房；摄像头一般只放 2 个——客厅 1 个、入户门口 1 个。",
+    "drawingOnlyCategories": ["socket"],
     "autoDesignTypes": [
+      "switch-1",
+      "switch-2",
+      "switch-3",
+      "switch-4",
+      "downlight",
+      "spotlight",
+      "ceiling-light",
+      "pendant-light",
+      "light-strip",
+      "track-light",
+      "wall-light",
+      "panel-light",
       "ap-node",
       "network-panel",
       "curtain-track",

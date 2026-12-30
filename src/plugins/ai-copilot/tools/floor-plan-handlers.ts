@@ -4,7 +4,6 @@ import {
   DESIGN_RULE_TEXT,
   isDrawingOnlyType,
   isSpeakerArea,
-  NEEDS_SWITCH_TYPES,
   ONE_PER_AREA_TYPES,
   VRF_PER_FLOOR,
 } from '@/lib/design-rules'
@@ -34,9 +33,17 @@ import {
   IMAGE_KIND_LABEL,
   redetectFloorPlanFromUrl,
 } from '../upload-handler'
-import { callVision, DRAWING_TYPE_RULE, extractJson, loadImageDataUrlForVision } from '../vision'
+import { callVision, extractJson, loadImageDataUrlForVision } from '../vision'
 import type { AiToolHandler } from './context'
 import { resolveMcpFloorPlan, resolveMcpSheet, uploadMcpFloorPlan } from './mcp-floor-plan'
+import {
+  buildVisionPlanPrompt,
+  filterVisionPlacements,
+  VISION_ALLOWED_TYPES,
+  VISION_DEFAULT_TYPES,
+  VISION_PLAN_SYSTEM,
+  VISION_RULES_APPLIED_TEXT,
+} from './vision-plan-prompt'
 import {
   ensureBlankSheet,
   loadEditablePointMap,
@@ -54,29 +61,6 @@ const AUTO_ALL_DRAWING_TYPES = new Set([
   'furniture_plan',
   'switch_plan',
   'mixed_cad',
-])
-
-const VISION_DEFAULT_TYPES = [
-  'smart-lock',
-  'ap-node',
-  'ceiling-ap',
-  'network-panel',
-  'curtain-track',
-  'gateway',
-  'vrf-controller',
-  'motion-sensor',
-  'speaker',
-  'touch-panel',
-  'camera',
-  'contact-sensor',
-  'water-sensor',
-  'smoke-sensor',
-]
-const VISION_ALLOWED_TYPES = new Set([
-  ...VISION_DEFAULT_TYPES,
-  'temp-sensor',
-  'doorbell',
-  'ac-router',
 ])
 
 export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
@@ -711,7 +695,7 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
     )
     if (!allowed.size)
       return toolError(
-        '开关、插座、灯具只能照图识别，不能由 AI 规划；请指定 AP、窗帘、传感器、摄像头等智能设备',
+        '插座仍仅支持照图识别，不能由 AI 凭空规划；请指定开关、灯具、AP、窗帘、传感器、摄像头等设备',
         '设备类型不可规划',
       )
     const roomFilter = Array.isArray(args.rooms)
@@ -724,8 +708,10 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
       const plannedGroups = new Set<string>()
       for (const p of analyzed.points) {
         if (!p.sheetId || !sheetIds.has(p.sheetId)) continue
+        // 按本次请求品类作用域替换：增量补开关/灯具时不误删其他品类的已有点位，且不删除手动/原图点位
+        if (!allowed.has(p.deviceType)) continue
         const el = elements.find((e) => e.id === p.id)
-        if (el?.customData?.aiPlanned === true)
+        if (el?.customData?.aiPlanned === true && el.customData?.origin !== 'original_plan')
           for (const g of el.groupIds ?? []) plannedGroups.add(g)
       }
       if (plannedGroups.size) {
@@ -742,8 +728,6 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
           (s) => `「${s.name}」已跳过规范复刻，直接基于原图执行视觉智能布点（原图完整保留）`,
         )
       : unstandardizedSheets.map((s) => `「${s.name}」尚未完成底图规范复刻，已跳过 AI 视觉布点`)
-    const cameraCap = /摄像|监控/.test(requirements) ? 8 : CAMERA_PER_FLOOR
-    const speakerAnywhere = /音箱|音响|背景音乐/.test(requirements)
 
     for (const sheet of targetSheets) {
       ctx.notify?.(`视觉模型正在看图规划「${sheet.name}」的智能设备点位…`)
@@ -796,26 +780,20 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
       }))
       const res = await callVision({
         images: [dataUrl],
-        system:
-          '你是资深全屋智能方案设计师，熟悉弱电与智能设备的安装位置规范。只依据图纸能确认的空间布局规划，严格输出 JSON。',
-        prompt: [
-          `这是项目「${project.name}」的图纸「${sheet.name}」，坐标为 0~1 归一化（左上角 (0,0)，右下角 (1,1)）。`,
-          DRAWING_TYPE_RULE,
-          '纯户型和家具布置图按房间功能和家具实际位置建议核心设备。开关图和灯光图上的已有符号只用于判断落位，禁止将开关或灯具作为规划结果。',
-          `已有房间：${areaList.length ? JSON.stringify(areaList) : '（图纸上还没有画房间区域，请根据图纸自行判断房间）'}`,
-          `已有点位：${pointList.length ? JSON.stringify(pointList) : '（暂无）'}`,
-          `平台设计规范：${DESIGN_RULE_TEXT}`,
-          `本次只规划这些设备类型：${[...allowed].map((t) => `${t}（${typeName(t)}）`).join('、')}。`,
-          roomFilter.length ? `只规划这些房间：${roomFilter.join('、')}。` : '规划范围：整张图纸。',
-          requirements ? `客户额外要求：${requirements}` : '',
-          '安装位置常识：AP/吸顶 AP 放在客厅、走廊、卧室等区域顶面开阔处，保证全屋覆盖且不重复；网络面板靠电视墙或书桌墙面；窗帘电轨沿窗户内侧；人体传感器在玄关、走廊、卫生间入口或吊顶中部；智能门锁在入户门；门磁在入户门与外窗；水浸在厨房水槽下、卫生间地漏旁；烟感在厨房顶面；摄像头在入户门口与客厅角落；中控屏在入户或客厅开关旁；智能音箱在客厅或书房；VRF 控制器在客厅墙面；网关在客厅电视柜或弱电箱附近。已有同类点位的房间不要重复规划。',
-          '只返回 JSON：{"drawingType":"pure_floor_plan|furniture_plan|switch_plan|lighting_plan|mixed_cad","placements":[{"deviceType":"ap-node","x":0.452,"y":0.318,"room":"客厅","reason":"一句理由"}],"notes":"60 字以内的整体说明"}',
-        ]
-          .filter(Boolean)
-          .join('\n'),
+        system: VISION_PLAN_SYSTEM,
+        prompt: buildVisionPlanPrompt({
+          projectName: project.name,
+          sheetName: sheet.name,
+          areaList,
+          pointList,
+          allowed,
+          roomFilter,
+          requirements,
+          isIncremental: requested.length > 0,
+        }),
         models: ctx.visionModels,
         recordUsage: ctx.recordUsage,
-        maxTokens: 3000,
+        maxTokens: 4000,
         timeoutMs: 75_000,
       })
       if (!res) {
@@ -827,66 +805,36 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
       )
       const parsedNote = trimStr(parsed?.notes, 120)
       if (parsedNote) notes.push(`「${sheet.name}」${parsedNote}`)
-      const hasSwitch = sheetPoints.some((p) => p.deviceType.startsWith('switch-'))
-      const placed = sheetPoints.map((p) => ({
-        type: p.deviceType,
-        x: p.rx!,
-        y: p.ry!,
-        area: p.areaId,
-      }))
-      const areaAt = (x: number, y: number) =>
-        sheetAreas.find((a) => {
-          const ax = (a.x - sheet.x) / sheet.width
-          const ay = (a.y - sheet.y) / sheet.height
-          return (
-            x >= ax &&
-            x <= ax + a.width / sheet.width &&
-            y >= ay &&
-            y <= ay + a.height / sheet.height
-          )
-        }) ?? null
-      for (const raw of (parsed?.placements ?? []).slice(0, 60)) {
-        const t = resolveKnownDeviceType(raw.deviceType)
-        const x = Number(raw.x)
-        const y = Number(raw.y)
-        if (!t || !allowed.has(t) || !Number.isFinite(x) || !Number.isFinite(y)) continue
-        if (x < 0.02 || x > 0.98 || y < 0.02 || y > 0.98) continue
-        const area = areaAt(x, y)
-        const roomName = area?.name || trimStr(raw.room, 20) || '公共区域'
-        if (
-          roomFilter.length &&
-          !roomFilter.some((r) => roomName.includes(r) || r.includes(roomName))
-        )
-          continue
-        if (NEEDS_SWITCH_TYPES.has(t) && !hasSwitch) continue
-        if (t === 'speaker' && !speakerAnywhere && !isSpeakerArea(area?.areaType, roomName))
-          continue
-        if (
-          ONE_PER_AREA_TYPES.has(t) &&
-          area &&
-          placed.some((p) => p.area === area.id && ONE_PER_AREA_TYPES.has(p.type))
-        )
-          continue
-        if (t === 'vrf-controller' && placed.filter((p) => p.type === t).length >= VRF_PER_FLOOR)
-          continue
-        if (t === 'camera' && placed.filter((p) => p.type === t).length >= cameraCap) continue
-        if (t === 'gateway' && placed.some((p) => p.type === t)) continue
-        if (placed.some((p) => p.type === t && Math.hypot(p.x - x, p.y - y) < 0.03)) continue
-        const code = nextPointCode(t, usedCodes)
+      const { accepted } = filterVisionPlacements({
+        rawPlacements: parsed?.placements ?? [],
+        allowed,
+        roomFilter,
+        existingPoints: sheetPoints.map((p) => ({
+          type: p.deviceType,
+          x: p.rx!,
+          y: p.ry!,
+          area: p.areaId,
+        })),
+        sheetAreas,
+        sheetBox: sheet,
+        resolveType: (raw) => resolveKnownDeviceType(raw),
+        requirements,
+      })
+      for (const item of accepted) {
+        const code = nextPointCode(item.deviceType, usedCodes)
         usedCodes.add(code)
         const [marker, label] = buildPointElements({
-          deviceType: t,
-          cx: sheet.x + x * sheet.width,
-          cy: sheet.y + y * sheet.height,
+          deviceType: item.deviceType,
+          cx: sheet.x + item.x * sheet.width,
+          cy: sheet.y + item.y * sheet.height,
           code,
         })
         marker.customData = { ...(marker.customData ?? {}), aiPlanned: true }
         elements.push(marker, label)
-        placed.push({ type: t, x, y, area: area?.id ?? null })
         created.push({
-          deviceType: t,
-          room: roomName,
-          reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 60) : '',
+          deviceType: item.deviceType,
+          room: item.room,
+          reason: item.reason,
           sheet: sheet.name,
         })
       }
@@ -910,8 +858,7 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
         byType: Object.fromEntries(byType),
         placements: created,
         notes,
-        rulesApplied:
-          '开关/插座/灯具不规划；中控屏需有开关点位；音箱与中控屏每区域只放一种；VRF 每层 1 个；摄像头默认每层 2 个',
+        rulesApplied: VISION_RULES_APPLIED_TEXT,
       },
       summary: created.length
         ? `视觉布点完成：新增 ${created.length} 个点位（${typeText}）`

@@ -57,20 +57,31 @@ const neon = {
   cost: 1,
   pricing: prices(100, 200),
 }
-const fetchUpstream = vi.fn(async (_url: string, options?: RequestInit) => {
+const astra = {
+  ...deepseek,
+  id: 'gpt-6-3-astra',
+  apiModel: 'gpt-6.3-astra',
+  name: 'GPT 6.3 Astra',
+  channelId: 'dashscope',
+  cost: 1,
+  pricing: prices(100, 200),
+}
+const defaultFetchUpstream = async (_url: string, options?: RequestInit) => {
   if (!options?.body) return new Response(png)
   const { model } = JSON.parse(String(options.body))
   return Response.json({
     choices: [{ message: { content: '识别完成' } }],
     usage:
-      model === neon.id
+      model === neon.apiModel || model === astra.apiModel
         ? { prompt_tokens: 1000, completion_tokens: 3500 }
         : { prompt_tokens: 1000, completion_tokens: 500 },
   })
-})
+}
+const fetchUpstream = vi.fn(defaultFetchUpstream)
 
 beforeEach(() => {
   vi.clearAllMocks()
+  fetchUpstream.mockImplementation(defaultFetchUpstream)
   mocks.find.mockReset().mockResolvedValue({ docs: [] })
   vi.stubEnv('HA_MCP_ENDPOINT', '')
   vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
@@ -78,7 +89,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchUpstream)
   mocks.create.mockResolvedValue({ id: 'message' })
   mocks.charge.mockResolvedValue(92)
-  mocks.aiModels.mockResolvedValue([{ ...deepseek, cost: 1, pricing: prices(10, 20) }, neon])
+  mocks.aiModels.mockResolvedValue([{ ...deepseek, cost: 1, pricing: prices(10, 20) }, astra, neon])
 })
 
 afterEach(() => {
@@ -181,18 +192,88 @@ it.each([
   )
 })
 
-it('开放式看图由 Neon 分析，DeepSeek 负责答复，两种模型的用量各自折价并合扣', async () => {
+it('带图请求直接路由 Gemini 4 Neon 多模态对话（含 image_url 与 tools，不经 DeepSeek 且单次计费）', async () => {
   const events = await chat(
     '请看图\n\n【已上传附件】\n- [图片] demo.png (mediaId: img1, URL: /api/media/file/issue273-test.png)',
   )
   expect(events.at(-1)).toMatchObject({
     type: 'done',
+    modelId: neon.id,
+    usage: { inputTokens: 1000, outputTokens: 3500 },
+  })
+  const calls = requests()
+  expect(calls.map((body) => body.model)).toEqual([neon.apiModel])
+  expect(calls[0].temperature).toBeUndefined()
+  expect(calls[0].messages.at(-1).content[0].type).toBe('image_url')
+  expect(calls[0].tools.length).toBeGreaterThan(0)
+  expect(mocks.bill).toHaveBeenCalledExactlyOnceWith(
+    mocks,
+    expect.objectContaining({ ledgerModel: neon.id, reason: expect.stringContaining(neon.id) }),
+  )
+})
+
+it('Gemini 4 Neon 失败时带图对话自动切 GPT 6.3 Astra，不退回盲猜 DeepSeek', async () => {
+  fetchUpstream.mockImplementation(async (_url: string, options?: RequestInit) => {
+    if (!options?.body) return new Response(png)
+    const body = JSON.parse(String(options.body))
+    if (body.model === neon.apiModel) return new Response('boom', { status: 502 })
+    return Response.json({
+      choices: [{ message: { content: 'Astra 已看图完成' } }],
+      usage: { prompt_tokens: 800, completion_tokens: 600 },
+    })
+  })
+  const events = await chat(
+    '请帮我加开关\n\n【已上传附件】\n- [图片] demo.png (mediaId: img2, URL: /api/media/file/issue858-astra.png)',
+  )
+  expect(events.at(-1)).toMatchObject({ type: 'done', modelId: astra.id })
+  const calls = requests()
+  expect(calls.map((b) => b.model)).toEqual([neon.apiModel, neon.apiModel, astra.apiModel])
+  expect(calls.at(-1).messages.at(-1).content[0].type).toBe('image_url')
+  expect(calls.at(-1).temperature).toBeUndefined()
+  expect(mocks.bill).toHaveBeenCalledExactlyOnceWith(
+    mocks,
+    expect.objectContaining({ ledgerModel: astra.id }),
+  )
+})
+
+it('多模态直连工具全部不支持时，平滑回退「视觉看图结论 + DeepSeek」且各计费一次不重复扣费', async () => {
+  fetchUpstream.mockImplementation(async (_url: string, options?: RequestInit) => {
+    if (!options?.body) return new Response(png)
+    const body = JSON.parse(String(options.body))
+    const hasImage = Array.isArray(body.messages?.at(-1)?.content)
+    if (hasImage && body.tools?.length) {
+      return Response.json(
+        { error: { message: 'tools not supported with image' } },
+        { status: 400 },
+      )
+    }
+    if (hasImage) {
+      return Response.json({
+        choices: [{ message: { content: '客厅沙发靠右墙，电视墙靠左墙' } }],
+        usage: { prompt_tokens: 1000, completion_tokens: 3500 },
+      })
+    }
+    return Response.json({
+      choices: [{ message: { content: '已根据识图结论整理完成' } }],
+      usage: { prompt_tokens: 1000, completion_tokens: 500 },
+    })
+  })
+  const events = await chat(
+    '请看图分析\n\n【已上传附件】\n- [图片] demo.png (mediaId: img3, URL: /api/media/file/issue858-fallback.png)',
+  )
+  expect(events.at(-1)).toMatchObject({
+    type: 'done',
+    modelId: deepseek.id,
     usage: { inputTokens: 2000, outputTokens: 4000 },
   })
   const calls = requests()
-  expect(calls.map((body) => body.model)).toEqual([neon.id, deepseek.apiModel])
-  expect(calls[0].messages.at(-1).content[0].type).toBe('image_url')
-  expect(calls[1].messages.at(-1).content).toContain('【视觉识图结论】')
+  // stream+complete fail on Neon (400 no strip!), stream+complete fail on Astra (400 no strip!),
+  // then callVision brief on Neon (no tools) + DeepSeek reply (text-only)
+  expect(calls.at(-2).model).toBe(neon.apiModel)
+  expect(calls.at(-2).tools).toBeUndefined()
+  expect(calls.at(-1).model).toBe(deepseek.apiModel)
+  expect(calls.at(-1).messages.at(-1).content).toContain('【视觉识图结论】')
+  expect(calls.at(-1).messages.at(-1).content).toContain('客厅沙发靠右墙')
   expect(mocks.bill).toHaveBeenCalledExactlyOnceWith(
     mocks,
     expect.objectContaining({ cost: 9, reason: expect.stringContaining(neon.id) }),
@@ -213,7 +294,7 @@ async function upload(kind: string | undefined, id: string) {
 }
 
 it.each([undefined, 'floor-plan'])(
-  '上传图纸并发送常规指令只调用一次上游视觉（kind=%s）',
+  '上传图纸并发送常规指令直接由 Neon 承接并复用缓存识别事实（kind=%s）',
   async (kind) => {
     fetchUpstream.mockImplementationOnce(async () => {
       await new Promise((resolve) => setTimeout(resolve, 30))
@@ -240,16 +321,19 @@ it.each([undefined, 'floor-plan'])(
 - [图片] plan.png (mediaId: ${img.mediaId}, URL: ${img.url})`)
     expect(events.at(-1)?.type).toBe('done')
     const calls = requests()
-    expect(calls.map((body) => body.model)).toEqual([neon.id, deepseek.apiModel])
-    expect(calls[1].messages.at(-1).content).toContain('这是客厅的天花灯具图')
-    expect(calls[1].messages.at(-1).content).toContain('Neon 识别到 1 个点位，1 个房间')
+    expect(calls.map((body) => body.model)).toEqual([neon.apiModel, neon.apiModel])
+    const userParts = calls[1].messages.at(-1).content
+    expect(Array.isArray(userParts)).toBe(true)
+    expect(userParts[0].type).toBe('image_url')
+    expect(userParts[1].text).toContain('这是客厅的天花灯具图')
+    expect(userParts[1].text).toContain('Neon 识别到 1 个点位，1 个房间')
   },
 )
 
-it.each(['photo', 'quote-document'])('非图纸（%s）仍按用户问题单独看图', async (kind) => {
+it.each(['photo', 'quote-document'])('非图纸（%s）直接由 Neon 多模态处理', async (kind) => {
   const img = await upload(kind, `brief-${kind}`)
   await chat(`请帮我处理附件
 【已上传附件】
 - [图片] file.png (mediaId: ${img.mediaId}, URL: ${img.url})`)
-  expect(requests().map((body) => body.model)).toEqual([neon.id, deepseek.apiModel])
+  expect(requests().map((body) => body.model)).toEqual([neon.apiModel])
 })

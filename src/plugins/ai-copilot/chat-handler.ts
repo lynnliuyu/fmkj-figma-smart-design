@@ -326,10 +326,20 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
   const images = loadedImages.filter((i): i is ToolImage => Boolean(i))
   const hasImages = images.length > 0
   const visionModels = rankVisionModels(aiModels)
+  const visionCandidates = visionModels.slice(0, 3)
   const textModels = rankModelsForScene(aiModels, 'fast').slice(0, 3)
-  const primary = textModels[0]
-  if (!primary) return fail(503, 'AI 暂时不可用，请在后台配置可用的 DeepSeek 模型')
+  const useDirectMultimodal = imageRefs.length > 0 && hasImages && visionCandidates.length > 0
+  const primary = useDirectMultimodal ? visionCandidates[0] : textModels[0]
+  if (!primary)
+    return fail(
+      503,
+      useDirectMultimodal
+        ? 'AI 视觉模型暂时不可用，请在后台配置可用的 Gemini 4 Neon 或 GPT 6.3 Astra 模型'
+        : 'AI 暂时不可用，请在后台配置可用的 DeepSeek 模型',
+    )
   let activeModel = primary
+  let usingVisionChain = useDirectMultimodal
+  let usedBriefFallback = false
 
   if (!conversationId) {
     const cleanTitle = visibleText || (hasImages ? '图片识别与处理' : '新对话')
@@ -462,13 +472,25 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
         notify: (status) => send({ type: 'status', text: status }),
       }
       const promptText = () =>
-        messages.map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n')
+        messages
+          .map((m) =>
+            typeof m.content === 'string'
+              ? m.content
+              : Array.isArray(m.content)
+                ? m.content
+                    .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+                    .map((p) => p.text)
+                    .join('\n')
+                : '',
+          )
+          .join('\n')
 
       try {
-        // 1) 带图任务：复用已识别图纸，按需分析其他图像或开放式问题。
+        // 1) 带图任务：直接路由给 Gemini 4 Neon（主）/ GPT 6.3 Astra（备）多模态模型处理理解与工具编排；
+        //    纯文字回合继续走默认 DeepSeek；图纸复用上传阶段已完成的缓存识别事实，不重复调一次视觉模型。
+        let imageFactsText = ''
+        let hasRecognition = false
         if (imageRefs.length) {
-          let visionBrief = ''
-          let hasRecognition = false
           const bundles = new Map<ToolImage, CachedDetectedBundle | null>()
           const floorImages = images.filter((image) => image.kind === 'floor-plan')
           if (floorImages.length) {
@@ -482,60 +504,52 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
               }),
             )
           }
-          const briefImages = images.filter(
-            (image) => image.kind !== 'floor-plan' || openVisualQuestion,
-          )
-          if (!images.length) {
-            send({ type: 'status', text: '图片读取失败，请重新上传后再试' })
-          } else if (briefImages.length && !visionModels.length) {
-            send({ type: 'status', text: '后台尚未配置视觉模型，无法进一步看图' })
-          } else if (briefImages.length) {
-            send({ type: 'status', text: `正在由视觉模型看图（${briefImages.length} 张）…` })
-            const brief = await callVision({
-              images: briefImages.map((image) => image.dataUrl),
-              system: VISION_BRIEF_SYSTEM,
-              prompt: buildBriefPrompt(visibleText, briefImages),
-              models: visionModels,
-              maxTokens: 1800,
-              timeoutMs: 75_000,
-              hardCapMs: 120_000,
-              signal: request.signal,
-              recordUsage: ctx.recordUsage,
-            })
-            if (brief) {
-              visionBrief = brief.text.trim()
-              const entry: ToolLogEntry = {
-                pluginId: 'vision',
-                pluginName: '视觉识图',
-                summary: `已由 ${shortName(brief.model)} 看图：${firstSentence(visionBrief)}`,
-                details: [visionBrief.slice(0, 4000)],
-              }
-              toolLog.push(entry)
-              send({ type: 'tool', ...entry })
-            } else {
-              send({ type: 'status', text: '视觉模型暂时无法回答本次看图问题' })
-            }
-          }
-          const facts = images.length
+          imageFactsText = images.length
             ? images.map((img, i) => imageFacts(img, i, bundles.get(img))).join('\n')
             : '- 图片读取失败，无法看图，请提示用户重新上传。'
-          const conclusion =
-            visionBrief ||
-            (hasRecognition
+
+          if (useDirectMultimodal) {
+            const injected = `${BRIEF_MARKER}\n${imageFactsText}`
+            messages[userIndex] = {
+              role: 'user',
+              content: [
+                ...images.map((image) => ({
+                  type: 'image_url' as const,
+                  image_url: { url: image.dataUrl },
+                })),
+                { type: 'text' as const, text: `${text}${injected}` },
+              ],
+            }
+            void payload
+              .update({
+                collection: 'ai-messages',
+                id: userMsgDoc.id,
+                data: { content: `${text}${injected}`.slice(0, 60000) },
+                overrideAccess: true,
+                depth: 0,
+              })
+              .catch(() => null)
+          } else {
+            if (!images.length) {
+              send({ type: 'status', text: '图片读取失败，请重新上传后再试' })
+            } else if (!visionModels.length) {
+              send({ type: 'status', text: '后台尚未配置视觉模型，无法进一步看图' })
+            }
+            const conclusion = hasRecognition
               ? ''
-              : '（本轮没有可用的视觉识图结论，请说明状态，不要推测图纸内容或点位。）')
-          const injected = `${BRIEF_MARKER}\n${facts}${conclusion ? `\n\n${conclusion}` : ''}`
-          messages[userIndex] = { role: 'user', content: `${text}${injected}` }
-          ctx.visionBrief = visionBrief
-          void payload
-            .update({
-              collection: 'ai-messages',
-              id: userMsgDoc.id,
-              data: { content: `${text}${injected}`.slice(0, 60000) },
-              overrideAccess: true,
-              depth: 0,
-            })
-            .catch(() => null)
+              : '（本轮没有可用的视觉模型或图片读取失败，请如实说明状态，严禁推测图纸内容或点位坐标。）'
+            const injected = `${BRIEF_MARKER}\n${imageFactsText}${conclusion ? `\n\n${conclusion}` : ''}`
+            messages[userIndex] = { role: 'user', content: `${text}${injected}` }
+            void payload
+              .update({
+                collection: 'ai-messages',
+                id: userMsgDoc.id,
+                data: { content: `${text}${injected}`.slice(0, 60000) },
+                overrideAccess: true,
+                depth: 0,
+              })
+              .catch(() => null)
+          }
         }
 
         // 2) 主对话：流式输出 + 多步工具调用 + 出错自动切换模型
@@ -554,11 +568,71 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
           send({ type: 'delta', text: t })
         }
         const onReasoning = (t: string) => send({ type: 'reasoning', text: t })
+
+        const fallbackToVisionBriefThenText = async (): Promise<boolean> => {
+          if (
+            !usingVisionChain ||
+            usedBriefFallback ||
+            !textModels.length ||
+            request.signal.aborted
+          )
+            return false
+          usedBriefFallback = true
+          usingVisionChain = false
+          let visionBrief = ''
+          send({
+            type: 'status',
+            text: '多模态直连暂不可用，正在切换为视觉识图结论 + DeepSeek 继续处理…',
+          })
+          const brief = await callVision({
+            images: images.map((image) => image.dataUrl),
+            system: VISION_BRIEF_SYSTEM,
+            prompt: buildBriefPrompt(visibleText, images),
+            models: visionCandidates,
+            maxTokens: 1800,
+            timeoutMs: 75_000,
+            hardCapMs: 120_000,
+            signal: request.signal,
+            recordUsage: ctx.recordUsage,
+          })
+          if (brief) {
+            visionBrief = brief.text.trim()
+            const entry: ToolLogEntry = {
+              pluginId: 'vision',
+              pluginName: '视觉识图',
+              summary: `已由 ${shortName(brief.model)} 看图：${firstSentence(visionBrief)}`,
+              details: [visionBrief.slice(0, 4000)],
+            }
+            toolLog.push(entry)
+            send({ type: 'tool', ...entry })
+          } else if (!hasRecognition) {
+            send({ type: 'status', text: '视觉模型暂时无法回答本次看图问题' })
+            return false
+          }
+          const conclusion = visionBrief || ''
+          const injected = `${BRIEF_MARKER}\n${imageFactsText}${conclusion ? `\n\n${conclusion}` : ''}`
+          messages[userIndex] = { role: 'user', content: `${text}${injected}` }
+          ctx.visionBrief = visionBrief
+          void payload
+            .update({
+              collection: 'ai-messages',
+              id: userMsgDoc.id,
+              data: { content: `${text}${injected}`.slice(0, 60000) },
+              overrideAccess: true,
+              depth: 0,
+            })
+            .catch(() => null)
+          activeModel = textModels[0]
+          emitMeta()
+          return true
+        }
+
         const runTurn = async (withTools: boolean): Promise<StreamTurnResult> => {
           let lastError: unknown = null
+          const pool = usingVisionChain ? visionCandidates : textModels
           for (const candidate of [
             activeModel,
-            ...textModels.filter((model) => model.id !== activeModel.id),
+            ...pool.filter((model) => model.id !== activeModel.id),
           ]) {
             emittedThisTurn = false
             const input = promptText()
@@ -569,12 +643,15 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
                 onDelta: pushDelta,
                 onReasoning,
                 signal: request.signal,
+                preserveImages: usingVisionChain,
               })
             } catch (error) {
               lastError = error
               if (emittedThisTurn) throw error
               try {
-                const msg = await complete(candidate, messages, withTools ? toolDefs : undefined)
+                const msg = await complete(candidate, messages, withTools ? toolDefs : undefined, {
+                  preserveImages: usingVisionChain,
+                })
                 turn = {
                   content: msg.content ?? '',
                   reasoning: '',
@@ -600,6 +677,9 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
               })
             }
             return turn
+          }
+          if (!emittedThisTurn && (await fallbackToVisionBriefThenText())) {
+            return runTurn(withTools)
           }
           throw lastError instanceof AiError
             ? lastError

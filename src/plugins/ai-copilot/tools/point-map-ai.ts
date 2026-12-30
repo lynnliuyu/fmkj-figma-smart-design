@@ -15,7 +15,7 @@ export const pointMapToolSpecs: AiToolSpec[] = [
   toolSpec(
     'edit_point_map',
     '编辑点位图',
-    '按 list_point_map 或新增结果的 ID 批量编辑点位或房间。坐标为点位中心。可组合新增、移动、删除、修改，最多 50 条，逐条返回结果。',
+    '按 list_point_map 或新增结果的 ID 批量编辑点位或房间。坐标为点位中心。可组合移动、删除、修改（以及无户型图或用户明确给定精确坐标时的新增），最多 50 条，逐条返回结果。【硬约束】当项目已上传户型图时，严禁凭房间框盲猜 (x, y) 坐标新增开关、灯具或任何设备，必须改用 plan_points_with_vision 由视觉模型看图落位；本工具仅用于删除、改名、换型号、修改房间或小幅微调。',
     ['point-map:write'],
     obj({
       projectId: str('项目 ID（可选，不传则修改当前关联项目）'),
@@ -32,7 +32,7 @@ export const pointMapToolSpecs: AiToolSpec[] = [
           },
           ['type'],
         ),
-        '新增点位',
+        '新增点位（项目已上传户型图时禁止用本字段盲猜坐标添加开关/灯具/设备，必须改用 plan_points_with_vision）',
       ),
       move: arr(
         obj(
