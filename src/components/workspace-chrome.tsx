@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 
+import type { AiProjectContext } from '@/components/ai/ai-elements'
 import type { ProjectRole } from '@/lib/project-access'
 
 export type RightPanelMode = 'none' | 'ai' | 'detail'
@@ -25,7 +26,31 @@ export function clampAiPaneWidth(width: number): number {
 }
 
 /**
- * 工作区外壳的共享状态（侧栏折叠态 + 可拖拽 AI 分屏宽度 + 右侧互斥面板 + 顶栏项目上下文 + 全屏沉浸态）。
+ * 将 AI 新建/更新的即时项目与服务端下发的侧栏项目列表合并（新项目置顶去重、同步更新总数）。
+ */
+export function mergeSidebarProjects(
+  serverProjects: readonly AiProjectContext[],
+  serverTotalCount: number | undefined,
+  liveProjects: readonly AiProjectContext[],
+): { projects: AiProjectContext[]; totalCount: number } {
+  const baseTotal = serverTotalCount ?? serverProjects.length
+  if (!liveProjects.length) return { projects: [...serverProjects], totalCount: baseTotal }
+  const liveById = new Map(liveProjects.map((p) => [p.id, p]))
+  const serverIds = new Set(serverProjects.map((p) => p.id))
+  const unseenLive = liveProjects.filter((p) => !serverIds.has(p.id))
+  const updatedServer = serverProjects.map((p) => {
+    const live = liveById.get(p.id)
+    if (!live) return p
+    return { ...p, ...live, pointCount: Math.max(p.pointCount, live.pointCount) }
+  })
+  return {
+    projects: [...unseenLive, ...updatedServer],
+    totalCount: baseTotal + unseenLive.length,
+  }
+}
+
+/**
+ * 工作区外壳的共享状态（侧栏折叠态 + 可拖拽 AI 分屏宽度 + 右侧互斥面板 + 顶栏项目上下文 + 全屏沉浸态 + 侧栏即时项目同步）。
  *
  * 右侧详情面板与 AI 副驾严格互斥（同屏最多展开 1 个，默认均为 'none' 关闭），
  * 避免四栏并开或文字塞满屏幕（历史设计稿见 `docs/archive/DESIGN.md`）。
@@ -43,6 +68,8 @@ type WorkspaceChromeValue = {
   setProjectChrome: React.Dispatch<React.SetStateAction<ProjectChromeInfo | null>>
   immersiveFullscreen: boolean
   setImmersiveFullscreen: React.Dispatch<React.SetStateAction<boolean>>
+  liveProjects: AiProjectContext[]
+  upsertSidebarProject: (project: AiProjectContext) => void
 }
 
 const WorkspaceChromeContext = React.createContext<WorkspaceChromeValue>({
@@ -58,6 +85,8 @@ const WorkspaceChromeContext = React.createContext<WorkspaceChromeValue>({
   setProjectChrome: () => {},
   immersiveFullscreen: false,
   setImmersiveFullscreen: () => {},
+  liveProjects: [],
+  upsertSidebarProject: () => {},
 })
 
 export const SIDEBAR_STORAGE_KEY = 'fmkj:sidebar-collapsed'
@@ -69,6 +98,7 @@ export function WorkspaceChromeProvider({ children }: { children: React.ReactNod
   const [activeRightPanel, setActiveRightPanel] = React.useState<RightPanelMode>('none')
   const [projectChrome, setProjectChrome] = React.useState<ProjectChromeInfo | null>(null)
   const [immersiveFullscreen, setImmersiveFullscreen] = React.useState(false)
+  const [liveProjects, setLiveProjects] = React.useState<AiProjectContext[]>([])
 
   // 首帧固定默认态（SSR 一致），挂载后从 localStorage 恢复侧栏折叠态与 AI 分屏宽度。
   React.useEffect(() => {
@@ -113,6 +143,12 @@ export function WorkspaceChromeProvider({ children }: { children: React.ReactNod
     setActiveRightPanel('none')
   }, [])
 
+  const upsertSidebarProject = React.useCallback((project: AiProjectContext) => {
+    setLiveProjects((prev) =>
+      [project, ...prev.filter((item) => item.id !== project.id)].slice(0, 20),
+    )
+  }, [])
+
   const value = React.useMemo(
     () => ({
       sidebarCollapsed,
@@ -127,6 +163,8 @@ export function WorkspaceChromeProvider({ children }: { children: React.ReactNod
       setProjectChrome,
       immersiveFullscreen,
       setImmersiveFullscreen,
+      liveProjects,
+      upsertSidebarProject,
     }),
     [
       sidebarCollapsed,
@@ -138,6 +176,8 @@ export function WorkspaceChromeProvider({ children }: { children: React.ReactNod
       closeRightPanel,
       projectChrome,
       immersiveFullscreen,
+      liveProjects,
+      upsertSidebarProject,
     ],
   )
   return <WorkspaceChromeContext.Provider value={value}>{children}</WorkspaceChromeContext.Provider>

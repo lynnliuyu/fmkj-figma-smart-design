@@ -1,3 +1,4 @@
+import type { ConvMeta } from '@/components/ai/ai-conversation-store'
 import type {
   AiAttachment,
   AiChatMessage,
@@ -7,7 +8,7 @@ import type {
 import { formatReadableSheetName } from '@/lib/point-scene'
 import { AI_MODELS } from '@/plugins/ai-copilot/templates'
 
-export type ConvSummary = { id: string; title: string }
+export type ConvSummary = ConvMeta
 
 export type StoredMessage = {
   id: string

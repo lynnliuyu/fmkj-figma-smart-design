@@ -163,7 +163,13 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       depth: 0,
     })
     ctx.mutated = true
-    await refreshContextProject(ctx, String(doc.id))
+    await refreshContextProject(ctx, String(doc.id), {
+      id: String(doc.id),
+      name: doc.name,
+      customerName: doc.customerName ?? null,
+      platform: doc.platform ?? null,
+      pointCount: 0,
+    })
     return {
       result: {
         projectId: String(doc.id),

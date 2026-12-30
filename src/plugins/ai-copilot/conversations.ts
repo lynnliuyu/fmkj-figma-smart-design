@@ -1,3 +1,4 @@
+import { relId } from '@/lib/access'
 import { getPayloadClient } from '@/lib/payload'
 import type { User } from '@/payload-types'
 
@@ -12,12 +13,42 @@ export async function listConversations(user: User) {
     depth: 0,
     user,
     overrideAccess: false,
-    select: { title: true, updatedAt: true },
+    select: { title: true, updatedAt: true, project: true },
   })
-  return docs.map((d) => ({ id: String(d.id), title: d.title, updatedAt: d.updatedAt }))
+  const projectIds = [
+    ...new Set(docs.map((d) => relId(d.project)).filter((pid): pid is string => Boolean(pid))),
+  ]
+  const projectNames = new Map<string, string>()
+  if (projectIds.length) {
+    const projectsRes = await payload
+      .find({
+        collection: 'projects',
+        where: { id: { in: projectIds } },
+        limit: projectIds.length,
+        pagination: false,
+        depth: 0,
+        user,
+        overrideAccess: false,
+        select: { name: true },
+      })
+      .catch(() => null)
+    for (const p of projectsRes?.docs ?? []) {
+      projectNames.set(String(p.id), p.name)
+    }
+  }
+  return docs.map((d) => {
+    const projectId = relId(d.project)
+    return {
+      id: String(d.id),
+      title: d.title,
+      updatedAt: d.updatedAt,
+      projectId,
+      projectName: projectId ? (projectNames.get(projectId) ?? null) : null,
+    }
+  })
 }
 
-export async function getConversationMessages(user: User, id: string) {
+export async function getConversationDetail(user: User, id: string) {
   const payload = await getPayloadClient()
   const conv = await payload
     .findByID({ collection: 'ai-conversations', id, depth: 0, user, overrideAccess: false })
@@ -40,15 +71,23 @@ export async function getConversationMessages(user: User, id: string) {
       createdAt: true,
     },
   })
-  return docs.map((m) => ({
-    id: String(m.id),
-    role: m.role,
-    content: m.content,
-    model: m.model ?? null,
-    cost: m.cost ?? null,
-    toolCalls: m.toolCalls ?? null,
-    createdAt: m.createdAt,
-  }))
+  return {
+    projectId: relId(conv.project),
+    messages: docs.map((m) => ({
+      id: String(m.id),
+      role: m.role,
+      content: m.content,
+      model: m.model ?? null,
+      cost: m.cost ?? null,
+      toolCalls: m.toolCalls ?? null,
+      createdAt: m.createdAt,
+    })),
+  }
+}
+
+export async function getConversationMessages(user: User, id: string) {
+  const detail = await getConversationDetail(user, id)
+  return detail ? detail.messages : null
 }
 
 /** 删除会话及其消息（积分流水保留）。 */
