@@ -330,18 +330,6 @@ export const QuoteOverviewCard = memo(function QuoteOverviewCard({
         </div>
       </div>
 
-      {contract?.usesThisQuote ? (
-        <p className="-mt-2 text-sm text-muted-foreground">
-          已用于合同 {contract.number}（{contractStatusLabel(contract.status)}）
-          <GuardedLink
-            href={`/projects/${projectId}/contract`}
-            className="ml-2 font-medium text-foreground underline-offset-4 hover:underline"
-          >
-            查看合同
-          </GuardedLink>
-        </p>
-      ) : null}
-
       {pendingPoints ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2.5 text-sm">
           <span className="flex items-center gap-2">

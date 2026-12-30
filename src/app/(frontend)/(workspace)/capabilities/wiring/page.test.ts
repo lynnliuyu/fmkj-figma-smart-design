@@ -12,9 +12,9 @@ vi.mock('next/navigation', () => ({
 
 import WiringPlannerRedirectPage from './page'
 
-describe('/capabilities/wiring 重定向 (#845)', () => {
-  it('访问原水电布线图路由时安全重定向到 /capabilities/tools', () => {
-    expect(() => WiringPlannerRedirectPage()).toThrow('NEXT_REDIRECT:/capabilities/tools')
-    expect(mockRedirect).toHaveBeenCalledWith('/capabilities/tools')
+describe('/capabilities/wiring 重定向 (#845 选项 A)', () => {
+  it('访问原水电布线图路由时安全重定向到 /home', () => {
+    expect(() => WiringPlannerRedirectPage()).toThrow('NEXT_REDIRECT:/home')
+    expect(mockRedirect).toHaveBeenCalledWith('/home')
   })
 })

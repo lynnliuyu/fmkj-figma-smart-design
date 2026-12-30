@@ -13,7 +13,6 @@ import {
 } from '@/plugins/proposal/templates'
 
 import { getProject, getProjectDeals } from '../project-data'
-import type { ProposalZipDoc } from './pack-delivery-zip'
 import { ProposalWorkspace, type ProposalDeckStyle } from './proposal-workspace'
 
 export const dynamic = 'force-dynamic'
@@ -122,26 +121,6 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
     }
   })
 
-  const zipDocs: ProposalZipDoc[] =
-    points > 0
-      ? [
-          ...(tpl
-            ? [{ key: 'proposal', title: '我的智能家方案', url: buildProposalUrl(tpl.value) }]
-            : []),
-          { key: 'plans', title: '点位图', url: `/print/projects/${pid}/plans` },
-          { key: 'checklist', title: '点位交底清单', url: `/print/projects/${pid}/checklist` },
-          ...(finalQuote
-            ? [{ key: 'quote', title: '定稿报价单', url: `/print/quotes/${finalQuote.id}` }]
-            : []),
-          {
-            key: 'cad-dxf',
-            kind: 'dxf',
-            title: '施工CAD图纸',
-            url: `/api/projects/${pid}/cad-dxf`,
-          },
-        ]
-      : []
-
   return (
     <ProposalWorkspace
       projectId={pid}
@@ -152,17 +131,6 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
       styles={styles}
       shareToken={shareConfig.token}
       shareConfig={presentShareConfig(shareConfig)}
-      cadDownloadUrl={points > 0 ? `/api/projects/${pid}/cad-dxf` : null}
-      cadPreviewUrl={
-        points > 0
-          ? appendReturnTo(`/capabilities/cad?project=${encodeURIComponent(pid)}`, selfPath)
-          : null
-      }
-      plansPrintUrl={points > 0 ? appendReturnTo(`/print/projects/${pid}/plans`, selfPath) : null}
-      checklistPrintUrl={
-        points > 0 ? appendReturnTo(`/print/projects/${pid}/checklist`, selfPath) : null
-      }
-      zipDocs={zipDocs}
     />
   )
 }

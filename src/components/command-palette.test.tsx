@@ -209,7 +209,7 @@ describe('CommandPalette (⌘K)', () => {
     }
   })
 
-  it('工作区命令同步展示 HomeAssistant 与实用小工具，并隐藏 B2B 名片入口（#509 / #786）', async () => {
+  it('工作区命令同步展示 HomeAssistant，并隐藏已下线的 B2B 工具与旧设置入口（#509 / #786 / #845）', async () => {
     await act(async () => {
       root.render(
         <WorkspaceChromeProvider>
@@ -221,8 +221,8 @@ describe('CommandPalette (⌘K)', () => {
     const items = Array.from(document.body.querySelectorAll<HTMLElement>('[cmdk-item]'))
     const labels = items.map((el) => el.textContent?.trim() ?? '')
     expect(labels).toContain('HomeAssistant')
-    expect(labels).toContain('实用小工具')
-    expect(labels).toContain('方案与报价设置')
+    expect(labels).not.toContain('实用小工具')
+    expect(labels).not.toContain('方案与报价设置')
     expect(labels).not.toContain('名片')
     expect(labels).not.toContain('公司与报价设置')
     expect(labels).not.toContain('全部工具')

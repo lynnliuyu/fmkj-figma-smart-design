@@ -14,8 +14,6 @@ import {
   QrCode,
   RefreshCw,
   Search,
-  Settings,
-  Wrench,
   X,
 } from 'lucide-react'
 
@@ -81,15 +79,11 @@ export const homeNav: readonly SidebarNavEntry[] = [
   },
 ]
 
-/** 组 2 · 工具与交付辅助（名片等实用工具统一归口至「实用小工具」） */
-const toolNav: readonly SidebarNavEntry[] = [
-  ...homeNav,
-  { icon: Wrench, label: '实用小工具', url: '/capabilities/tools' },
-]
+/** 组 2 · 工具与交付辅助（水电施工、CAD、名片与旧设置已按 #845 选项 A 收口） */
+const toolNav: readonly SidebarNavEntry[] = [...homeNav]
 
 /** 低频入口不占侧栏：统一收进左下角「头像」菜单里 */
 const settingsNav: readonly SidebarNavEntry[] = [
-  { icon: Settings, label: '方案与报价设置', url: '/settings' },
   { icon: Activity, label: '客户使用报告', url: '/settings/reports' },
 ]
 
@@ -234,15 +228,7 @@ export function AppSidebar({
   const [wechatOpen, setWechatOpen] = useState(false)
   const [projectQuery, setProjectQuery] = useState('')
 
-  const activeUrl = useMemo(() => {
-    if (
-      pathname === '/capabilities/business-card' ||
-      pathname.startsWith('/capabilities/business-card/')
-    ) {
-      return '/capabilities/tools'
-    }
-    return activeNavUrl(pathname, ALL_NAV_URLS)
-  }, [pathname])
+  const activeUrl = useMemo(() => activeNavUrl(pathname, ALL_NAV_URLS), [pathname])
   const isActive = (url: string) => activeUrl === url
   const visibleSettingsNav = settingsNav.filter(
     (item) => showOperatorReports || item.url !== '/settings/reports',

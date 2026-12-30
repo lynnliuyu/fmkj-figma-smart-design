@@ -265,26 +265,24 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     const sidebar = dom.slot('openui-sidebar')
     fx.expectTexts(
       sidebar?.textContent,
-      '新建项目|AI 对话台|产品库|HomeAssistant|实用小工具|项目|方案与报价设置|积分与账单',
-      '模板中心|全部工具|智能家居|名片',
+      '新建项目|AI 对话台|产品库|HomeAssistant|项目|积分与账单',
+      '模板中心|全部工具|智能家居|名片|实用小工具|方案与报价设置',
     )
     expect(
       sidebar?.querySelector('nav a[href="/projects"], nav a[href="/capabilities/templates"]'),
     ).toBeNull()
   })
 
-  it('侧栏移除重复主题开关与名片项；访问 /capabilities/business-card 高亮实用小工具；顶栏外观菜单展示 ⌘J 提示（#509）', async () => {
-    currentPathname = '/capabilities/business-card'
+  it('侧栏移除重复主题开关、名片与实用小工具入口；顶栏外观菜单展示 ⌘J 提示（#509 / #845）', async () => {
+    currentPathname = '/smart-home'
     await renderShell()
     dom.expectAbsent(
-      '[data-slot="sidebar-theme-toggle"]|[data-slot="openui-sidebar"] a[href="/capabilities/business-card"]',
+      '[data-slot="sidebar-theme-toggle"]|[data-slot="openui-sidebar"] a[href="/capabilities/business-card"]|[data-slot="openui-sidebar"] a[href="/capabilities/tools"]',
     )
 
-    const toolsLink = dom.q<HTMLAnchorElement>(
-      '[data-slot="openui-sidebar"] a[href="/capabilities/tools"]',
-    )
-    expect(toolsLink?.textContent).toContain('实用小工具')
-    fx.expectAttrs(toolsLink, { 'aria-current': 'page', 'data-selected': 'true' })
+    const haLink = dom.q<HTMLAnchorElement>('[data-slot="openui-sidebar"] a[href="/smart-home"]')
+    expect(haLink?.textContent).toContain('HomeAssistant')
+    fx.expectAttrs(haLink, { 'aria-current': 'page', 'data-selected': 'true' })
 
     const [stage, topbar, card] = ['workspace-stage', 'workspace-topbar', 'workspace-card'].map(
       dom.slot,
@@ -336,8 +334,8 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     }
   })
 
-  it('侧边栏底部仅保留唯一头像入口，网页端头像菜单不含检查更新与废弃桌面项，方案与报价设置走离开守卫与当前标记（#563）', async () => {
-    currentPathname = '/settings'
+  it('侧边栏底部仅保留唯一头像入口，网页端头像菜单不含旧设置/检查更新/废弃桌面项，管理员报告走离开守卫（#563 / #845）', async () => {
+    currentPathname = '/settings/reports'
     await renderShell(false)
 
     const footer = dom.slot('sidebar-footer')!
@@ -352,19 +350,21 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     )
     fx.expectTexts(
       dom.slot('openui-sidebar')?.textContent,
-      '测试工程师|test@fmkj.local|积分与账单|方案与报价设置|当前|退出登录',
-      '客户使用报告|检查更新|服务器设置|新建窗口|清除缓存|复制客户端深链|复制分享链接|关于 Eevee',
+      '测试工程师|test@fmkj.local|积分与账单|退出登录',
+      '方案与报价设置|客户使用报告|检查更新|服务器设置|新建窗口|清除缓存|复制客户端深链|复制分享链接|关于 Eevee',
     )
 
+    await renderShell(true)
+    const opFooter = dom.slot('sidebar-footer')!
     let allowLeave = false
     const unregister = registerLeaveGuard(() => allowLeave)
     try {
-      const settingsItem = dom.byText('[role="menuitem"]', '方案与报价设置', footer)!
-      await dom.clickAsync(settingsItem, 1)
+      const reportItem = dom.byText('[role="menuitem"]', '客户使用报告', opFooter)!
+      await dom.clickAsync(reportItem, 1)
       expect(routerPushMock).not.toHaveBeenCalled()
       allowLeave = true
-      await dom.clickAsync(settingsItem, 1)
-      expect(routerPushMock).toHaveBeenCalledWith('/settings')
+      await dom.clickAsync(reportItem, 1)
+      expect(routerPushMock).toHaveBeenCalledWith('/settings/reports')
     } finally {
       unregister()
     }
@@ -396,9 +396,7 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
       e.textContent?.replace(/\s+/g, ' ').trim(),
     )
     expect(labels).toEqual(
-      '积分与账单100|方案与报价设置|客户使用报告|微信联系 · 客服交流|检查更新v1.5.3|退出登录'.split(
-        '|',
-      ),
+      '积分与账单100|客户使用报告|微信联系 · 客服交流|检查更新v1.5.3|退出登录'.split('|'),
     )
     await dom.clickAsync(dom.byText('[role="menuitem"]', '检查更新', footer)!, 1)
     expect(checkForUpdates).toHaveBeenCalledTimes(1)
