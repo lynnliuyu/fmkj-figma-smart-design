@@ -603,20 +603,18 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     const template = trimStr(args.template, 80) || 'qixu'
     const pid = ctx.projectId
     const qid = ctx.project.quote ? String(ctx.project.quote.id) : null
-    const cid = ctx.project.contract ? String(ctx.project.contract.id) : null
     const links = {
       plans: `/print/projects/${pid}/plans?style=${style}`,
       checklist: `/print/projects/${pid}/checklist?style=${style}`,
       proposalQixu: `/print/projects/${pid}/proposal?${new URLSearchParams({ template })}`,
       quote: qid ? `/print/quotes/${qid}?style=${style}` : null,
-      contract: cid ? `/print/contracts/${cid}?style=${style}` : null,
       archive: `/projects/${pid}/archive`,
     }
     return {
       result: { project: ctx.project.project.name, style, links },
       summary: `已生成「${ctx.project.project.name}」的文档打印链接`,
       href: `/projects/${pid}/archive`,
-      hrefLabel: '打开项目归档与文档页',
+      hrefLabel: '打开方案与文档页',
     }
   },
 

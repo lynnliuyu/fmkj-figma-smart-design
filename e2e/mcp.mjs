@@ -294,7 +294,6 @@ try {
     setup_rooms_and_points: [false, true],
     create_or_update_quote: [false, true],
     create_quote_from_competitor: [false, false],
-    create_or_update_contract: [false, true],
   }
   assert.deepEqual(
     Object.fromEntries(
@@ -353,7 +352,6 @@ try {
       projectId: ownerProjectId,
       items: [{ name: '测试', quantity: 1 }],
     },
-    create_or_update_contract: { projectId: ownerProjectId },
   }
   for (const [name, args] of Object.entries(writeArgs)) {
     assert.match((await call(read.token, name, args, true)).error, /只读/)
@@ -446,34 +444,10 @@ try {
       { productId: apProduct.id, quantity: 2, price: 250 },
     ],
   )
-  const generatedContract = await call(write.token, 'create_or_update_contract', {
-    projectId,
-    quoteId: generated.quoteId,
-    durationDays: 7,
-    warrantyMonths: 24,
-  })
-  assert.equal(generatedContract.durationDays, 7)
-  assert.equal(generatedContract.warrantyMonths, 24)
-  assert.equal(generatedContract.amount, 1900)
-  const {
-    rows: [savedContract],
-  } = await db.query(
-    'SELECT duration_days::int, warranty_months::int FROM contracts WHERE id = $1',
-    [generatedContract.contractId],
-  )
-  assert.deepEqual(savedContract, { duration_days: 7, warranty_months: 24 })
-  const revisedContract = await call(write.token, 'create_or_update_contract', {
-    projectId,
-    warrantyMonths: 0,
-  })
-  assert.equal(revisedContract.contractId, generatedContract.contractId)
-  assert.equal(revisedContract.durationDays, 7)
-  assert.equal(revisedContract.warrantyMonths, 0)
   console.log(
     `PASS #263 project ${projectId}: ${details.roomCount} rooms, ${details.url}, ` +
       `${placed.addedPoints} saved points, ${priced.items[1].name} × ${priced.items[1].quantity}, ` +
-      `no light line, quote ¥${generated.total}, contract ${generatedContract.durationDays} days / ` +
-      `${generatedContract.warrantyMonths} months (updated to ${revisedContract.warrantyMonths})`,
+      `no light line, quote ¥${generated.total}`,
   )
   const updatedQuote = await call(write.token, 'create_or_update_quote', {
     projectId: ownerProjectId,
@@ -483,14 +457,6 @@ try {
   })
   assert.equal(updatedQuote.title, 'Synthetic quote revision')
   assert.equal(updatedQuote.total, 250)
-  const contract = await call(write.token, 'create_or_update_contract', {
-    projectId: ownerProjectId,
-  })
-  assert.equal(
-    (await db.query('SELECT project_id FROM contracts WHERE id = $1', [contract.contractId]))
-      .rows[0].project_id,
-    ownerProjectId,
-  )
   console.log(
     'PASS all write tools rejected by read scope, zero rejected changes, permitted edit collaboration and writes',
   )

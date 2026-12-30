@@ -8,7 +8,11 @@ import {
   sanitizeDemoAssetUrl,
   sanitizeDemoReturnPath,
 } from '@/lib/demo-project-overview'
-import { moduleKeyOfDeviceType, type PlannerCatalogItem } from '@/lib/owner-planner'
+import {
+  getCatalogCandidates,
+  moduleKeyOfDeviceType,
+  type PlannerCatalogItem,
+} from '@/lib/owner-planner'
 
 const SAMPLE_REAL_CATALOG: PlannerCatalogItem[] = [
   {
@@ -253,9 +257,36 @@ describe('demo-project-overview (#801)', () => {
     })
   })
 
-  it('filterDemoCatalogForHouse 仅保留本户型实有 deviceType 的有效正价候选商品，削减 SSR 载荷且不丢换品选项（#848）', () => {
+  it('filterDemoCatalogForHouse 保留别名与子串候选（ceiling-ap / touch-panel / smart-lock-pro），筛选前后候选与总价 100% 一致（#848）', () => {
     const richCatalog: PlannerCatalogItem[] = [
       ...SAMPLE_REAL_CATALOG,
+      {
+        id: 'p-ceiling-ap',
+        name: '米家吸顶 Wi-Fi 7 AP',
+        sku: 'AP-CEILING-7',
+        deviceType: 'ceiling-ap',
+        priceYuan: 399,
+        unit: '台',
+        brand: '小米',
+      },
+      {
+        id: 'p-touch-panel',
+        name: 'Aqara 妙控屏 S1E',
+        sku: 'AQ-S1E',
+        deviceType: 'touch-panel',
+        priceYuan: 499,
+        unit: '台',
+        brand: 'Aqara',
+      },
+      {
+        id: 'p-lock-pro',
+        name: '小米智能门锁 Pro 人脸版',
+        sku: 'MJ-LOCK-PRO',
+        deviceType: 'smart-lock-pro',
+        priceYuan: 1699,
+        unit: '把',
+        brand: '小米',
+      },
       {
         id: 'p-unused-vrf',
         name: '无关 VRF 控制器',
@@ -276,9 +307,24 @@ describe('demo-project-overview (#801)', () => {
       },
     ]
     const filtered110 = filterDemoCatalogForHouse('110', richCatalog)
-    expect(filtered110.map((p) => p.id)).toEqual(['p-dl', 'p-sw2'])
-    expect(computeDemoProjectState('110', filtered110, 'mijia').quote.totalPriceYuan).toBe(
-      computeDemoProjectState('110', richCatalog, 'mijia').quote.totalPriceYuan,
-    )
+    expect(filtered110.map((p) => p.id)).toEqual([
+      'p-dl',
+      'p-sw2',
+      'p-ceiling-ap',
+      'p-touch-panel',
+      'p-lock-pro',
+      'p-zero-dl',
+    ])
+    for (const eco of ['mijia', 'aqara'] as const) {
+      const before = computeDemoProjectState('110', richCatalog, eco)
+      const after = computeDemoProjectState('110', filtered110, eco)
+      expect(after.quote.totalPriceYuan).toBe(before.quote.totalPriceYuan)
+      expect(after.quote.lines).toEqual(before.quote.lines)
+      for (const dt of ['ap-node', 'gateway', 'touch-panel', 'smart-lock', 'downlight']) {
+        expect(getCatalogCandidates(dt, filtered110, eco).map((c) => c.id)).toEqual(
+          getCatalogCandidates(dt, richCatalog, eco).map((c) => c.id),
+        )
+      }
+    }
   })
 })

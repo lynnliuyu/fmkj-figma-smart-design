@@ -894,8 +894,9 @@ export function computeDemoProjectState(
 
 /**
  * 裁剪公开示例页（`/demo/110`、`/demo/180`）下发给客户端的产品目录（Issue #848）：
- * - 仅保留本户型实际用到的 `deviceType` 且具备正价有效选型字段的商品，避免将全库无关 SKU 整包序列化进 SSR Flight HTML；
- * - 保留同 `deviceType` 下的全部在售正价候选商品，换品弹窗（`SwapProductDialog`）交互零损失。
+ * - 按 `getCatalogCandidates(dt, catalog)`（含别名与子串规则，跨生态全收）求并集构建保留集合，
+ *   确保 `ceiling-ap` / `touch-panel` / `smart-lock-*` 等别名与子串候选 100% 留存；
+ * - 筛选前后默认选型、`SwapProductDialog` 候选列表与报价总额（`¥`）严格字节一致。
  */
 export function filterDemoCatalogForHouse(
   slug: DemoHouseSlug,
@@ -906,7 +907,11 @@ export function filterDemoCatalogForHouse(
   for (const floor of spec.floors) {
     for (const pt of floor.points) usedTypes.add(pt.deviceType)
   }
-  return catalog.filter(
-    (item) => usedTypes.has(item.deviceType) && isValidDemoCatalogSelection(item),
-  )
+  const keptIds = new Set<string>()
+  for (const dt of usedTypes) {
+    for (const candidate of getCatalogCandidates(dt, catalog)) {
+      keptIds.add(candidate.id)
+    }
+  }
+  return catalog.filter((item) => keptIds.has(item.id))
 }

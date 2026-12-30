@@ -186,7 +186,7 @@ it.each(['noir', 'grove'])('打印链接保留文档风格 %s 与方案模板', 
   expect(result).toMatchObject({
     style,
     links: kv(
-      `plans=/print/projects/p1/plans?style=${style}|proposalQixu=/print/projects/p1/proposal?template=custom%26scope%3Dall|quote=/print/quotes/q1?style=${style}|contract=/print/contracts/c1?style=${style}`,
+      `plans=/print/projects/p1/plans?style=${style}|proposalQixu=/print/projects/p1/proposal?template=custom%26scope%3Dall|quote=/print/quotes/q1?style=${style}`,
     ),
   })
 })

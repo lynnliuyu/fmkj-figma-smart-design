@@ -75,7 +75,7 @@
   - `room_insights`（房间点位审查）：`+0.5` 积分
   - `create_project` / `update_project` / `set_project_defaults`：`+0.5` 积分
   - `add_floor_sheet`（上传户型图识图）/ `import_points_json`（导入点位 JSON）：`+1.0` 积分
-  - `create_or_update_quote`（生成/修改报价单）/ `create_or_update_contract`（生成/修改合同）：`+1.0` 积分
+  - `create_or_update_quote`（生成/修改报价单）：`+1.0` 积分
   - `smart_select`（一键智能选型配单）：`+2.0` 积分
 
 ---

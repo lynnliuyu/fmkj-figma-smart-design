@@ -102,7 +102,6 @@ function describePage(path: unknown, projectName?: string | null): string | null
     [/^\/projects\/[^/]+\/point-map/, '点位图编辑页'],
     [/^\/projects\/[^/]+\/quotes\/[^/]+/, '报价单编辑页'],
     [/^\/projects\/[^/]+\/quotes/, '项目报价列表'],
-    [/^\/projects\/[^/]+\/contract/, '施工合同页'],
     [/^\/projects\/[^/]+\/proposal/, '方案与交付页'],
     [/^\/projects\/[^/]+\/archive/, '方案与交付页'],
     [/^\/projects\/[^/]+\/after-sales/, '售后维保页'],

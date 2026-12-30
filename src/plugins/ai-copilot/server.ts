@@ -442,7 +442,15 @@ export async function streamTurn(
       { signal: opts.signal },
     )
   } catch (error) {
-    if (opts.signal?.aborted) return { content, reasoning, tool_calls: [], usage }
+    if (opts.signal?.aborted) {
+      filter.flush()
+      if (!preToolDecided && !sawToolCall && preToolBuffer) {
+        content += preToolBuffer
+        opts.onDelta?.(preToolBuffer)
+        preToolBuffer = ''
+      }
+      return { content, reasoning, tool_calls: [], usage }
+    }
     throw new AiError(
       (error as Error)?.name === 'TimeoutError' ? 'AI 响应超时，请稍后重试' : 'AI 输出中断，请重试',
     )

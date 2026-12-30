@@ -1,7 +1,7 @@
 # harness-mcp：对外暴露站点能力的 MCP 接口层（第一期）
 
 把「站点能力」给外部 DeepSeek harness 走 MCP（Streamable HTTP）调用。
-只暴露白名单内的业务工具（改项目 / 布点位 / 改报价 / 改合同），执行落回
+只暴露白名单内的业务工具（改项目 / 布点位 / 改报价），执行落回
 `src/plugins/ai-copilot/registry.ts` 的 `runTool()`，不重写任何业务逻辑，
 写权限仍走现有 `canEditProject` 守卫。
 
@@ -21,7 +21,7 @@ HARNESS_MCP_KEYS=someLongRandomKey1=user_1ab2,anotherLongRandomKey2=user_3cd4
 
 - key 与 userId 都**不要写进代码或提交到仓库**，由部署方在环境配置里提供。
 - 每个 key 映射到一个「受限账号」：只授予白名单权限（改项目 / 布点位 / 改报价 /
-  改合同 + 支撑只读），**绝不给**站点配置 / 兑换码 / 积分系统 / 生图等权限。
+  支撑只读），**绝不给**站点配置 / 兑换码 / 积分系统 / 生图等权限。
   受限账号先在 `users` 集合里建好，把它的 `id` 填进映射。
 - key 用随机高熵长串；服务端用恒定时间比较避免时序侧信道。
 
@@ -63,7 +63,6 @@ HARNESS_MCP_KEYS=someLongRandomKey1=user_1ab2,anotherLongRandomKey2=user_3cd4
 改项目：`list_projects` `create_project` `update_project` `get_project_details`
 布点位：`add_floor_sheet` `import_points_json` `setup_rooms_and_points` `plan_points_with_vision`
 改报价：`create_or_update_quote` `create_quote_from_competitor`
-改合同：`create_or_update_contract`
 支撑只读：`search_products`
 
 判定在 `src/plugins/harness-mcp/config.ts` 的 `isWhitelistedTool`：
