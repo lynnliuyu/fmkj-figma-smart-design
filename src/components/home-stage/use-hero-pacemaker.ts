@@ -11,8 +11,8 @@ export const OPENING_CURTAIN_FADE_MS = 280
 export const OPENING_PLAN_HOLD_MS = 400
 /** 若 iframe 仅发 twin:ready 未发 loading_progress（零外部 GLB / 单测模拟），短宽限后自动启幕 */
 export const OPENING_LOAD_FALLBACK_GRACE_MS = 240
-/** 极端弱网下防止幕布无限滞留的安全封顶时长（ms） */
-export const OPENING_LOAD_SAFETY_MAX_MS = 12000
+/** 极端弱网下防止幕布无限滞留的安全封顶时长（ms）：外壳与光图就绪即揭幕，尾部家具 GLB 走 260ms 渐入 */
+export const OPENING_LOAD_SAFETY_MAX_MS = 3500
 
 /** 点播重播时从完整 3D 丝滑回落到俯视 2D 图纸的时长 */
 export const RETURN_TO_PLAN_MS = 720

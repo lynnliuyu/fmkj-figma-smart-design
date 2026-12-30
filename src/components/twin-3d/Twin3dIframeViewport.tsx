@@ -79,6 +79,8 @@ export type Twin3dIframeViewportProps = {
   mode: 'design' | 'share' | 'hero'
   payload: EeveeProjectTwinPayload | null
   payloadDigest?: string | null
+  /** 服务端已验证的同源 origin（如 https://fmkj.top），避免 SSR 阶段 iframeSrc 为空造成水合瀑布且始终保留严格 origin 校验 */
+  initialHostOrigin?: string
   shareTitle?: string
   plan?: string
   initialViewMode?: '2d' | '3d'
@@ -125,6 +127,7 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
     const {
       mode,
       payload,
+      initialHostOrigin,
       shareTitle,
       plan,
       initialViewMode = '3d',
@@ -141,7 +144,7 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
     } = props
 
     const iframeRef = useRef<HTMLIFrameElement>(null)
-    const [hostOrigin, setHostOrigin] = useState('')
+    const [hostOrigin, setHostOrigin] = useState(initialHostOrigin ?? '')
     const [ready, setReady] = useState(false)
     const readyRef = useRef(false)
     const internalDigest = useMemo(

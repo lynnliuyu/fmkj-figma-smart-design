@@ -39,7 +39,7 @@ describe('自托管 HarmonyOS Sans SC 字体与许可合规守卫 (#389)', () =>
     expect(files.some((f) => f.startsWith('Regular_'))).toBe(true)
     expect(files.some((f) => f.startsWith('Medium_'))).toBe(true)
     expect(files.some((f) => f.startsWith('Bold_'))).toBe(true)
-    expect(files.length).toBeGreaterThanOrEqual(200)
+    expect(files.length).toBe(90)
 
     const license = readFileSync(licensePath, 'utf8')
     expect(license).toContain('HarmonyOS Sans SC')

@@ -34,6 +34,32 @@ export const metadata: Metadata = {
 
 export const dynamic = 'force-dynamic'
 
+function resolveInitialHostOrigin(reqHeaders: Headers, canonicalUrl: string): string {
+  let canonicalOrigin = 'https://fmkj.top'
+  let canonicalHost = 'fmkj.top'
+  try {
+    const parsed = new URL(canonicalUrl)
+    canonicalOrigin = parsed.origin
+    canonicalHost = parsed.host
+  } catch {
+    // 使用默认站点规范 origin
+  }
+  const rawHost = (reqHeaders.get('x-forwarded-host') ?? reqHeaders.get('host') ?? '')
+    .split(',')[0]
+    ?.trim()
+  if (!rawHost || !/^[a-zA-Z0-9.:-]+$/.test(rawHost)) return canonicalOrigin
+  const rawProto = (reqHeaders.get('x-forwarded-proto') ?? '').split(',')[0]?.trim().toLowerCase()
+  const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(rawHost)
+  // 仅信任与规范域名一致或本机回环 Host，防止伪造 X-Forwarded-Host 篡改 iframe origin 校验
+  if (rawHost !== canonicalHost && !isLocal) return canonicalOrigin
+  const proto = rawProto === 'http' || rawProto === 'https' ? rawProto : isLocal ? 'http' : 'https'
+  try {
+    return new URL(`${proto}://${rawHost}`).origin
+  } catch {
+    return canonicalOrigin
+  }
+}
+
 type HomePageProps = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }
@@ -43,6 +69,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   const isElectronDesktop = isDesktopClient(reqHeaders.get('user-agent'))
 
   const canonicalUrl = siteUrl()
+  const initialHostOrigin = resolveInitialHostOrigin(reqHeaders, canonicalUrl)
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -95,7 +122,6 @@ export default async function HomePage({ searchParams }: HomePageProps) {
 
   return (
     <>
-      <link rel="prefetch" href="/twin-3d/index.html" as="document" />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
@@ -103,6 +129,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
       <CasaSerraHome
         initialDemo={resolveHomeDemo(await searchParams)}
         desktopAllowed={isElectronDesktop}
+        initialHostOrigin={initialHostOrigin}
       />
     </>
   )
