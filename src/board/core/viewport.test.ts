@@ -77,4 +77,39 @@ describe('bounded viewport (#861)', () => {
     const availW = SIZE.w - INSETS.left - INSETS.right
     expect((INSETS.left + availW) / farRight.zoom - farRight.scrollX).toBeCloseTo(union.x + union.w)
   })
+
+  it('clampViewport 防护非有限输入（NaN / Infinity / 负无穷），始终返回有限且合规的视口', () => {
+    const bounds = sheetBounds()
+    const badZoom = clampViewport({ zoom: Number.NaN, scrollX: 10, scrollY: -10 }, SIZE, bounds)
+    expect(Number.isFinite(badZoom.zoom)).toBe(true)
+    expect(Number.isFinite(badZoom.scrollX)).toBe(true)
+    expect(Number.isFinite(badZoom.scrollY)).toBe(true)
+    expect(badZoom.zoom).toBeGreaterThanOrEqual(bounds.minZoom)
+    expect(badZoom.zoom).toBeLessThanOrEqual(bounds.maxZoom)
+
+    const infZoom = clampViewport(
+      { zoom: Number.POSITIVE_INFINITY, scrollX: Number.NaN, scrollY: Number.NEGATIVE_INFINITY },
+      SIZE,
+      bounds,
+    )
+    expect(Number.isFinite(infZoom.zoom)).toBe(true)
+    expect(Number.isFinite(infZoom.scrollX)).toBe(true)
+    expect(Number.isFinite(infZoom.scrollY)).toBe(true)
+
+    const unbounded = clampViewport(
+      { zoom: Number.NaN, scrollX: Number.POSITIVE_INFINITY, scrollY: Number.NaN },
+      { w: Number.NaN, h: 800 },
+      null,
+    )
+    expect(unbounded).toEqual({ zoom: 1, scrollX: 0, scrollY: 0 })
+
+    const badBounds = clampViewport({ zoom: 2, scrollX: 0, scrollY: 0 }, SIZE, {
+      ...bounds,
+      minZoom: Number.NaN,
+      maxZoom: Number.POSITIVE_INFINITY,
+    })
+    expect(Number.isFinite(badBounds.zoom)).toBe(true)
+    expect(Number.isFinite(badBounds.scrollX)).toBe(true)
+    expect(Number.isFinite(badBounds.scrollY)).toBe(true)
+  })
 })

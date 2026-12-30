@@ -26,6 +26,7 @@ import {
   lerpViewport,
   toScene,
   zoomAt,
+  type Insets,
   type Size,
   type ViewportBounds,
 } from '@/board/core/viewport'
@@ -45,6 +46,26 @@ const sheetFrame = (s: { x: number; y: number; w: number; h: number }): Box => (
   w: s.w,
   h: s.h + SHEET_TOP_PAD,
 })
+
+function buildViewportBounds(
+  sheets: SheetObj[],
+  union: Box | null,
+  s: Size,
+  insets: Insets,
+): ViewportBounds | null {
+  if (!s.w || !s.h || !union) return null
+  const minZoom = fitBox(union, s, FIT, insets).zoom * FIT_ZOOM_MIN_RATIO
+  const maxSheetFitZoom = sheets.reduce(
+    (max, sheet) => Math.max(max, fitBox(sheetFrame(sheet), s, FIT, insets).zoom),
+    minZoom,
+  )
+  return {
+    box: union,
+    minZoom,
+    maxZoom: maxSheetFitZoom * FIT_ZOOM_MAX_RATIO,
+    insets,
+  }
+}
 
 export type InitialFocus = {
   quoteId: string | null
@@ -109,37 +130,15 @@ export function usePointMapViewport({
       const union = unionBox(
         sheets.length ? sheets.map(sheetFrame) : d.objects.map(boxOf).filter((b): b is Box => !!b),
       )
-      if (!union) return null
-      const minZoom = fitBox(union, s, FIT, insets).zoom * FIT_ZOOM_MIN_RATIO
-      const firstSheet = sheets[0]
-      const activeFitZoom = firstSheet
-        ? fitBox(sheetFrame(firstSheet), s, FIT, insets).zoom
-        : minZoom
-      return {
-        box: union,
-        minZoom,
-        maxZoom: Math.max(activeFitZoom, minZoom) * FIT_ZOOM_MAX_RATIO,
-        insets,
-      }
+      return buildViewportBounds(sheets, union, s, insets)
     },
     [board, insets],
   )
 
   const boundsRef = useRef<ViewportBounds | null>(null)
   const viewportBounds = useMemo(() => {
-    if (!size.w || !size.h) return null
     const union = unionBox(sheetObjs.map(sheetFrame))
-    if (!union) return null
-    const minZoom = fitBox(union, size, FIT, insets).zoom * FIT_ZOOM_MIN_RATIO
-    const activeFitZoom = sheetObjs[0]
-      ? fitBox(sheetFrame(sheetObjs[0]), size, FIT, insets).zoom
-      : minZoom
-    return {
-      box: union,
-      minZoom,
-      maxZoom: Math.max(activeFitZoom, minZoom) * FIT_ZOOM_MAX_RATIO,
-      insets,
-    }
+    return buildViewportBounds(sheetObjs, union, size, insets)
   }, [sheetObjs, size, insets])
   boundsRef.current = viewportBounds
 
@@ -150,7 +149,7 @@ export function usePointMapViewport({
         if (anim.current) cancelAnimationFrame(anim.current)
         anim.current = null
       }
-      const next = clampViewport(v, sizeRef.current, boundsRef.current ?? computeBounds())
+      const next = clampViewport(v, sizeRef.current, computeBounds(sizeRef.current))
       viewportRef.current = next
       setViewportState(next)
     },
@@ -160,11 +159,7 @@ export function usePointMapViewport({
   const animateTo = useCallback(
     (target: Viewport, animate = true) => {
       if (anim.current) cancelAnimationFrame(anim.current)
-      const clampedTarget = clampViewport(
-        target,
-        sizeRef.current,
-        boundsRef.current ?? computeBounds(),
-      )
+      const clampedTarget = clampViewport(target, sizeRef.current, computeBounds(sizeRef.current))
       const from = viewportRef.current
       if (!animate || !sizeRef.current.w) return setViewport(clampedTarget, false)
       const t0 = performance.now()
@@ -217,10 +212,11 @@ export function usePointMapViewport({
   const onSize = useCallback(
     (s: Size) => {
       sizeRef.current = s
+      boundsRef.current = computeBounds(s)
       setSize(s)
       if (fitState.current) fitSheet(fitState.current.sheetId, false)
     },
-    [fitSheet],
+    [computeBounds, fitSheet],
   )
 
   // 当前图纸 = 视野中心所在的图纸（O(S) 零拷贝最近查找，替代热路径 slice().sort()）
@@ -253,7 +249,7 @@ export function usePointMapViewport({
     (factor: number) => {
       const v = viewportRef.current
       const s = sizeRef.current
-      const bounds = boundsRef.current ?? computeBounds(s)
+      const bounds = computeBounds(s)
       setViewport(zoomAt(v, s.w / 2, s.h / 2, v.zoom * factor, bounds, s))
     },
     [computeBounds, setViewport],

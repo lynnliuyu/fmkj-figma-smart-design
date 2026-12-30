@@ -29,12 +29,27 @@ export const toScene = (v: Viewport, sx: number, sy: number): Vec => ({
 
 /** 将视口严格钳制在图纸边界与 [minZoom, maxZoom] 内，防止拖飞到无限空白画布或缩成蚂蚁 */
 export function clampViewport(v: Viewport, size: Size, bounds?: ViewportBounds | null): Viewport {
-  if (!bounds || size.w <= 0 || size.h <= 0) {
-    return { ...v, zoom: clamp(v.zoom, ZOOM_MIN, ZOOM_MAX) }
+  const safeZoomInput = Number.isFinite(v.zoom) ? v.zoom : 1
+  const safeScrollXInput = Number.isFinite(v.scrollX) ? v.scrollX : 0
+  const safeScrollYInput = Number.isFinite(v.scrollY) ? v.scrollY : 0
+  if (
+    !bounds ||
+    !Number.isFinite(size.w) ||
+    !Number.isFinite(size.h) ||
+    size.w <= 0 ||
+    size.h <= 0
+  ) {
+    return {
+      zoom: clamp(safeZoomInput, ZOOM_MIN, ZOOM_MAX),
+      scrollX: safeScrollXInput,
+      scrollY: safeScrollYInput,
+    }
   }
-  const minZ = Math.max(ZOOM_MIN, Math.min(bounds.minZoom, bounds.maxZoom))
-  const maxZ = Math.max(minZ, Math.min(ZOOM_MAX, bounds.maxZoom))
-  const zoom = clamp(v.zoom, minZ, maxZ)
+  const rawMinZ = Number.isFinite(bounds.minZoom) ? bounds.minZoom : ZOOM_MIN
+  const rawMaxZ = Number.isFinite(bounds.maxZoom) ? bounds.maxZoom : ZOOM_MAX
+  const minZ = Math.max(ZOOM_MIN, Math.min(rawMinZ, rawMaxZ))
+  const maxZ = Math.max(minZ, Math.min(ZOOM_MAX, rawMaxZ))
+  const zoom = clamp(Number.isFinite(v.zoom) ? v.zoom : minZ, minZ, maxZ)
   const insets = bounds.insets ?? ZERO_INSETS
   const availW = Math.max(1, size.w - insets.left - insets.right)
   const availH = Math.max(1, size.h - insets.top - insets.bottom)
@@ -46,7 +61,9 @@ export function clampViewport(v: Viewport, size: Size, bounds?: ViewportBounds |
   } else {
     const minScrollX = (insets.left + availW) / zoom - (box.x + box.w)
     const maxScrollX = insets.left / zoom - box.x
-    scrollX = clamp(v.scrollX, minScrollX, maxScrollX)
+    scrollX = Number.isFinite(v.scrollX)
+      ? clamp(v.scrollX, minScrollX, maxScrollX)
+      : (minScrollX + maxScrollX) / 2
   }
 
   let scrollY: number
@@ -55,7 +72,9 @@ export function clampViewport(v: Viewport, size: Size, bounds?: ViewportBounds |
   } else {
     const minScrollY = (insets.top + availH) / zoom - (box.y + box.h)
     const maxScrollY = insets.top / zoom - box.y
-    scrollY = clamp(v.scrollY, minScrollY, maxScrollY)
+    scrollY = Number.isFinite(v.scrollY)
+      ? clamp(v.scrollY, minScrollY, maxScrollY)
+      : (minScrollY + maxScrollY) / 2
   }
 
   return { zoom, scrollX, scrollY }

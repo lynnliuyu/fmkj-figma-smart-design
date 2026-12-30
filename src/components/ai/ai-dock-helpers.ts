@@ -61,7 +61,7 @@ export const IMAGE_KIND_TEXT: Record<string, string> = {
   other: '图片',
 }
 
-export const QUICK_TEMPLATE_IDS = new Set(['tpl-competitor-quote', 'tpl-qixu-handover'])
+export const QUICK_TEMPLATE_IDS = new Set(['tpl-competitor-quote', 'tpl-mono-handover'])
 
 const lookupModelName = (id: string, modelList: AiModelOption[]) =>
   modelList.find((x) => x.id === id)?.name ?? AI_MODELS.find((x) => x.id === id)?.name ?? id

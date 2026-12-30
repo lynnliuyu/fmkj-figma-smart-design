@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { PointDisplayEffects } from '@/components/point-display-effects'
 
-import { polyBox } from '../core/geometry'
+import { clamp, polyBox } from '../core/geometry'
 import {
   buildDefaultWallStripPath,
   isLightStripSymbol,
@@ -39,6 +39,8 @@ import {
   panBy,
   toScene,
   visibleBox,
+  ZOOM_MAX,
+  ZOOM_MIN,
   zoomAt,
   type Size,
   type ViewportBounds,
@@ -549,7 +551,11 @@ export function BoardCanvas(props: BoardCanvasProps) {
       if (pts.length < 2) return
       const [a, b] = pts
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
-      const rawZ = (g.startZoom * Math.hypot(a.x - b.x, a.y - b.y)) / g.startDist
+      const safeStartZ =
+        Number.isFinite(g.startZoom) && g.startZoom > 0 ? Math.max(ZOOM_MIN, g.startZoom) : 1
+      const computedZ =
+        g.startDist > 0 ? (safeStartZ * Math.hypot(a.x - b.x, a.y - b.y)) / g.startDist : safeStartZ
+      const rawZ = clamp(Number.isFinite(computedZ) ? computedZ : safeStartZ, ZOOM_MIN, ZOOM_MAX)
       const next: Viewport = {
         zoom: rawZ,
         scrollX: mid.x / rawZ - g.anchor.x,
@@ -560,9 +566,9 @@ export function BoardCanvas(props: BoardCanvasProps) {
           ? clampViewport(
               zoomAt(
                 {
-                  zoom: g.startZoom,
-                  scrollX: mid.x / g.startZoom - g.anchor.x,
-                  scrollY: mid.y / g.startZoom - g.anchor.y,
+                  zoom: safeStartZ,
+                  scrollX: mid.x / safeStartZ - g.anchor.x,
+                  scrollY: mid.y / safeStartZ - g.anchor.y,
                 },
                 mid.x,
                 mid.y,
