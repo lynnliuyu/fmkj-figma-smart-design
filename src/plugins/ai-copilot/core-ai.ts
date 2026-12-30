@@ -27,8 +27,6 @@ export const coreAiSpec: PluginAiSpec = {
     'defaults:write',
     'quotes:read',
     'quotes:write',
-    'contracts:read',
-    'contracts:write',
     'documents:read',
     'settings:write',
     'images:generate',

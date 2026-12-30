@@ -19,8 +19,6 @@ export const AI_PERMISSIONS = [
   { value: 'defaults:write', label: '设置项目默认选型型号', mutates: true },
   { value: 'quotes:read', label: '读取项目报价单与金额明细', mutates: false },
   { value: 'quotes:write', label: '生成或修改报价单、优惠与附加费', mutates: true },
-  { value: 'contracts:read', label: '读取施工合同与收款计划', mutates: false },
-  { value: 'contracts:write', label: '创建或修改施工合同与分期节点', mutates: true },
   { value: 'documents:read', label: '生成打印与导出文档直达链接', mutates: false },
   { value: 'templates:read', label: '读取方案模板、适用客户与推荐匹配', mutates: false },
   { value: 'settings:write', label: '修改公司抬头、联系方式与报价/合同条款', mutates: true },

@@ -17,9 +17,8 @@ import {
   toNumber,
   type AdminToolSpec,
 } from './admin-ai'
-import { adminToolHandlers, normalizeAfterSalesToolInput } from './admin-handlers'
+import { adminToolHandlers } from './admin-handlers'
 import { adminToolSpecs } from './admin-ai'
-import { EXTRA_PLUGIN_AI_SPECS } from '@/plugins/plugin-ai-specs'
 import type { ToolContext } from './context'
 
 const spec = (name: string) =>
@@ -34,16 +33,13 @@ const memberCtx = {
 const fail = (result: unknown) => result as { result: { error?: string; fieldErrors?: unknown } }
 
 describe('adminToolSpecs', () => {
-  it('导出 7 个日常管理工具，名称唯一且都有 handler', () => {
+  it('导出 4 个日常管理工具（已清退 B2B 售后工具），名称唯一且都有 handler', () => {
     const names = adminToolSpecs.map((s) => s.name)
     expect(names.sort()).toEqual(
       [
         'create_product',
         'update_product',
         'update_project_archive_settings',
-        'list_after_sales',
-        'save_after_sales_record',
-        'delete_after_sales_record',
         'update_company_settings',
       ].sort(),
     )
@@ -51,21 +47,24 @@ describe('adminToolSpecs', () => {
     expect(Object.keys(adminToolHandlers).sort()).toEqual(names.sort())
   })
 
-  it('声明的权限都在各自插件的权限白名单内', () => {
+  it('声明的权限都在核心 AI 插件的权限白名单内', () => {
+    const allowed = new Set(coreAiSpec.permissions)
     for (const tool of adminToolSpecs) {
-      const allowed = new Set(
-        tool.pluginId === 'after-sales'
-          ? EXTRA_PLUGIN_AI_SPECS['after-sales']?.permissions
-          : coreAiSpec.permissions,
-      )
       for (const permission of tool.permissions) {
         expect(allowed.has(permission), `${tool.name} 缺少权限声明 ${permission}`).toBe(true)
       }
     }
   })
 
-  it('危险操作带有正确的守卫元数据', () => {
-    for (const name of ['delete_project', 'delete_quote', 'delete_contract']) {
+  it('已清退的危险/旧 B2B 工具不再注册，留存工具带有正确守卫元数据', () => {
+    for (const name of [
+      'delete_project',
+      'delete_quote',
+      'delete_contract',
+      'list_after_sales',
+      'save_after_sales_record',
+      'delete_after_sales_record',
+    ]) {
       expect(spec(name)).toBeUndefined()
       expect(adminToolHandlers[name]).toBeUndefined()
     }
@@ -74,13 +73,10 @@ describe('adminToolSpecs', () => {
       scope: 'project',
       allowArchived: true,
     })
-    // 售后登记在项目归档后仍需可用
-    expect(spec('save_after_sales_record')?.allowArchived).toBe(true)
   })
 
   it('工具描述包含触发场景，模型能据此直接调用', () => {
     expect(spec('update_product')?.description).toContain('涨到 399')
-    expect(spec('save_after_sales_record')?.description).toContain('售后记录里加一条')
     expect(spec('update_project_archive_settings')?.description).toContain('分享链接')
   })
 })
@@ -252,56 +248,6 @@ describe('参数归一化', () => {
     expect(normalizeArchiveSettings({ projectId: 'p1', sharePassword: '123' }).ok).toBe(false)
     expect(normalizeArchiveSettings({ projectId: 'p1', logo: 'm1' }).ok).toBe(false)
   })
-
-  it('售后记录：默认类型/状态/收费方式/服务日期，缺摘要要报错', () => {
-    const r = normalizeAfterSalesToolInput({ title: ' 更换主卧窗帘电机 ' }, '2026-11-13')
-    expect(r.ok).toBe(true)
-    if (!r.ok) return
-    expect(r.data.input).toMatchObject({
-      type: 'repair',
-      title: '更换主卧窗帘电机',
-      serviceDate: '2026-11-13',
-      status: 'done',
-      billing: 'warranty',
-    })
-    expect(r.data.recordId).toBeNull()
-
-    const missingTitle = normalizeAfterSalesToolInput({}, '2026-11-13')
-    expect(missingTitle.ok).toBe(false)
-    if (!missingTitle.ok) expect(missingTitle.fieldErrors?.title).toBeTruthy()
-
-    const backup = normalizeAfterSalesToolInput({ title: '配置备份', type: 'backup' }, '2026-11-13')
-    expect(backup.ok).toBe(false)
-
-    const badDate = normalizeAfterSalesToolInput(
-      { title: '检修', serviceDate: '2026/11/13' },
-      '2026-11-13',
-    )
-    expect(badDate.ok).toBe(false)
-    if (!badDate.ok) expect(badDate.fieldErrors?.serviceDate).toBeTruthy()
-
-    const paidNoFee = normalizeAfterSalesToolInput(
-      { title: '保外检修', billing: 'paid' },
-      '2026-11-13',
-    )
-    expect(paidNoFee.ok).toBe(false)
-    if (!paidNoFee.ok) expect(paidNoFee.fieldErrors?.fee).toBeTruthy()
-
-    // 非法状态 / 收费方式不能被静默回落成默认值
-    const badStatus = normalizeAfterSalesToolInput(
-      { title: '检修', status: 'closed' },
-      '2026-11-13',
-    )
-    expect(badStatus.ok).toBe(false)
-    if (!badStatus.ok) expect(badStatus.fieldErrors?.status).toBeTruthy()
-
-    const badBilling = normalizeAfterSalesToolInput(
-      { title: '检修', billing: 'cash' },
-      '2026-11-13',
-    )
-    expect(badBilling.ok).toBe(false)
-    if (!badBilling.ok) expect(badBilling.fieldErrors?.billing).toBeTruthy()
-  })
 })
 
 describe('危险操作与权限拦截', () => {
@@ -316,34 +262,10 @@ describe('危险操作与权限拦截', () => {
   })
 
   it('缺少必要参数时返回结构化错误而不是静默吞掉', async () => {
-    const cases = [
-      adminToolHandlers.update_project_archive_settings({}, memberCtx),
-      adminToolHandlers.list_after_sales({}, memberCtx),
-      adminToolHandlers.save_after_sales_record({ title: '检修' }, memberCtx),
-      adminToolHandlers.delete_after_sales_record({ projectId: 'p1' }, memberCtx),
-    ]
-    const results = await Promise.all(cases)
-    for (const result of results) {
-      const output = fail(result).result
-      expect(typeof output.error).toBe('string')
-      expect(output.error).not.toBe('')
-    }
+    const res = await adminToolHandlers.update_project_archive_settings({}, memberCtx)
+    const output = fail(res).result
+    expect(typeof output.error).toBe('string')
+    expect(output.error).not.toBe('')
     expect(mocks.getPayloadClient).not.toHaveBeenCalled()
-  })
-
-  it('修改售后状态时可省略标题，并保留其余记录字段', () => {
-    const previous = {
-      title: '更换窗帘电机',
-      type: 'replacement',
-      serviceDate: '2026-11-13',
-      billing: 'paid',
-      fee: 180,
-    }
-    expect(
-      normalizeAfterSalesToolInput({ recordId: 'r1', status: 'scheduled' }, '2026-12-03', previous),
-    ).toMatchObject({
-      ok: true,
-      data: { recordId: 'r1', input: { ...previous, status: 'scheduled' } },
-    })
   })
 })

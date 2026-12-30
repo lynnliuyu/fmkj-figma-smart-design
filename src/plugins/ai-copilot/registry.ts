@@ -76,11 +76,6 @@ export function availableTools(
   const path = typeof pagePath === 'string' ? pagePath.split(/[?#]/, 1)[0] : ''
   const projectSection = path.match(/^\/projects\/[^/]+\/([^/]+)/)?.[1]
   const products = /^\/products(?:\/|$)/.test(path) || /产品库|新增产品|改价|修改产品/.test(message)
-  const afterSales =
-    projectSection === 'after-sales' ||
-    /售后|维保|质保|检修|巡检|设备更换|更换.{0,12}(?:设备|电机|传感器)|远程调试|回访|配置备份|交付验收/.test(
-      message,
-    )
   const archive =
     projectSection === 'archive' ||
     projectSection === 'delivery' ||
@@ -103,7 +98,6 @@ export function availableTools(
     if (chatExcluded.has(name)) return false
     if (pluginId && (!flags[pluginId] || !pluginIds.includes(pluginId))) return false
     if (pluginId === 'ha-mcp') return ha
-    if (pluginId === 'after-sales') return afterSales
     switch (name) {
       case 'import_points_json':
         return hasJsonAttachment

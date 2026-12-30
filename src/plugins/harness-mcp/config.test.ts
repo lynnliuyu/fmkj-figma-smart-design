@@ -64,8 +64,7 @@ describe('parseHarnessIdentities / lookupIdentityByKey', () => {
 })
 
 describe('白名单权限约束', () => {
-  it('改项目/布点位/改报价/改合同及其只读支撑都在白名单', () => {
-    // 只读支撑（项目/点位/报价/合同 + catalog）在读与业务里都需要。
+  it('改项目/布点位/改报价及其只读支撑都在白名单（已清退 B2B 合同权限）', () => {
     for (const p of [
       'projects:read',
       'projects:write',
@@ -73,8 +72,6 @@ describe('白名单权限约束', () => {
       'point-map:write',
       'quotes:read',
       'quotes:write',
-      'contracts:read',
-      'contracts:write',
       'catalog:read',
     ] as const) {
       expect(WHITELIST_PERMISSIONS.has(p), p).toBe(true)
@@ -92,7 +89,7 @@ describe('白名单权限约束', () => {
 
   it('isWhitelisted：全子集才通过，越权即拒', () => {
     expect(isWhitelisted(['projects:write'])).toBe(true)
-    expect(isWhitelisted(['contracts:read', 'contracts:write'])).toBe(true)
+    expect(isWhitelisted(['quotes:read', 'quotes:write'])).toBe(true)
     expect(isWhitelisted(['settings:write'])).toBe(false)
     expect(isWhitelisted(['quotes:write', 'settings:write'])).toBe(false)
     expect(isWhitelisted(['projects:write', 'images:generate'])).toBe(false)

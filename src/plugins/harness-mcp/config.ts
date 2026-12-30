@@ -68,8 +68,6 @@ export const WHITELIST_PERMISSIONS: ReadonlySet<AiPermission> = new Set([
   'point-map:write',
   'quotes:read',
   'quotes:write',
-  'contracts:read',
-  'contracts:write',
   'catalog:read',
 ])
 

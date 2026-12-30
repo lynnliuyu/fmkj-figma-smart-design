@@ -20,8 +20,6 @@
           "defaults:write",
           "quotes:read",
           "quotes:write",
-          "contracts:read",
-          "contracts:write",
           "documents:read",
           "settings:write",
           "images:generate"
@@ -301,24 +299,10 @@
       "where": "项目 → 归档 →「售后维保」、项目工具箱",
       "provides": ["质保倒计时", "维保记录", "配置备份", "售后维保卡"],
       "ai": {
-        "permissions": ["projects:read", "contracts:read", "projects:write"],
-        "guidance": [
-          "解答售后质保问题时：质保起算日优先取项目「交付验收」维保记录的日期，没有时取合同签订日期；质保月数取合同 warrantyMonths（未填写按 12 个月）。",
-          "用户要求登记检修、设备更换或调整售后状态时，直接使用售后记录工具。配置备份由项目售后页生成；交付时可提供售后维保卡链接（/print/projects/[id]/after-sales）。"
-        ],
-        "knowledge": [
-          {
-            "id": "after-sales-policy",
-            "title": "售后维保与配置备份规范",
-            "summary": "按合同质保期自动倒计时，记录交付验收、巡检、检修、设备更换、远程调试与配置备份",
-            "rules": [
-              "标准合同默认提供 12 个月设备质保与上门联调服务；登记「交付验收」后质保从验收日起算，否则从合同签订日起算，到期前 30 天提示安排巡检。",
-              "维保记录类型：交付验收、定期巡检、上门检修、设备更换、远程调试、配置备份；收费方式分质保内免费、保外收费（记录金额）与赠送服务。",
-              "配置备份会把当时的点位图与定稿报价整理成全屋设备台账（代号、位置、设备类型、型号）留存，后续更换设备时以此为基准核对。"
-            ]
-          }
-        ],
-        "tools": ["list_after_sales", "save_after_sales_record", "delete_after_sales_record"],
+        "permissions": [],
+        "guidance": [],
+        "knowledge": [],
+        "tools": [],
         "skills": []
       }
     },
@@ -373,10 +357,7 @@
       "provides": ["DXF 打开/缩放", "图层查看", "移动/删除几何", "DXF 副本保存", "重开核对"],
       "ai": {
         "permissions": [],
-        "guidance": [
-          "用户要打开、查看或修改 CAD/DXF 图纸时，引导其打开 /capabilities/cad（预览版）。图纸只在浏览器本地处理，不上传、不外发。",
-          "DWG 暂不支持：上游 DWG 解析器要么是 GPL-3.0（libredwg），要么是商业授权；当前只开放 DXF 的打开、编辑与 DXF 副本保存。"
-        ],
+        "guidance": [],
         "knowledge": [],
         "tools": [],
         "skills": []
@@ -399,27 +380,9 @@
         "多版 ZIP 打包"
       ],
       "ai": {
-        "permissions": ["settings:write"],
-        "guidance": [
-          "用户要名片、名片设计、印刷名片或更换名片版式时，引导其打开 /capabilities/business-card：可改姓名/头衔/电话/网站后直接导出 PNG。",
-          "名片的「版面布局」与「色系」是两条独立的轴：先挑版面（决定正反面怎么排），再挑色系（决定印什么颜色），任意组合都成立。",
-          "名片尺寸 90×54mm，导出 3240×1944 PNG（约 914 dpi）；多版可打包 ZIP。",
-          "名片信息来自「设置 → 公司资料」，导出前提醒用户核对电话与微信二维码是否为自己的。"
-        ],
-        "knowledge": [
-          {
-            "id": "business-card-spec",
-            "title": "名片印刷规范",
-            "summary": "90×54mm 标准名片，6 套正反面版面 × 4 套克制色系，导出约 914 dpi PNG",
-            "rules": [
-              "成品尺寸 90×54mm，四边各留 3mm 出血给印厂；内容距裁切线 ≥3mm 安全边。",
-              "版面（正反面各自排版）：经典轴线（居中礼序，细线分节）、瑞士网格（建筑分栏，参考线立骨）、双栏色带（撞色分屏，色带承托）、杂志留白（编辑排版，强字号层级）、眉栏名录（顶部眉栏，上下分层）、极简纯印（无装饰线，靠字重与间距）。",
-              "色系（任何版面都能配）：纸白、暖石、墨黑、深青。",
-              "米家 / Apple Home / KNX 图标只表示「支持接入的平台与协议」，不得表述为官方认证。",
-              "深色大面积实地建议 300g 以上纸并覆哑膜；浅色底建议覆哑膜防指纹。"
-            ]
-          }
-        ],
+        "permissions": [],
+        "guidance": [],
+        "knowledge": [],
         "tools": [],
         "skills": []
       }

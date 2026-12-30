@@ -27,7 +27,6 @@ import { POST as upload } from '@/app/(frontend)/(workspace)/projects/[id]/point
 import { POST as dwg } from '@/app/(frontend)/(workspace)/projects/[id]/point-map/dwg/route'
 import { aiSettingsEndpoints } from '@/globals/ai-settings-endpoints'
 import { hashSharePassword } from '@/lib/project-access'
-import { setContractStatusFor } from '@/lib/services/contract-service'
 import { saveShareSettings } from '@/lib/services/share-settings-service'
 import type { User } from '@/payload-types'
 
@@ -142,14 +141,3 @@ it('后台旧 Git 路由已撤下，模型更新拒绝非整数索引', async ()
   expect((await endpoint.handler(req as unknown as PayloadRequest)).status).toBe(400)
   expect(mocks.updateGlobal).not.toHaveBeenCalled()
 })
-
-it.each(['2026-99-99', '2026-02-30', 'invalid'])(
-  '合同签订拒绝无法解析或自动滚动的日期 %s',
-  async (date) => {
-    await expect(setContractStatusFor(user, 'contract', 'signed', date)).resolves.toEqual({
-      ok: false,
-      error: '签订日期无效',
-    })
-    expect(mocks.update).not.toHaveBeenCalled()
-  },
-)

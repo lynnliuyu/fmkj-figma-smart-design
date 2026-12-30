@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { CatalogProduct } from '@/lib/cached-data'
 import { MANUAL_QUOTE_PRODUCT_TAG } from '@/lib/quotes'
-import { catalogItem, makeCatalogProduct, makeContractInput } from '@/test-utils/commerce-fixtures'
+import { catalogItem, makeCatalogProduct } from '@/test-utils/commerce-fixtures'
 
 const mocks = vi.hoisted(() => ({
   getPayloadClient: vi.fn(),
@@ -25,7 +25,6 @@ vi.mock('@/lib/cached-data', () => ({
 }))
 
 import { countScenePoints } from '@/lib/point-count'
-import { saveContractInput } from './contract-service'
 import { saveQuoteInput, summarizePointMapForQuote, syncQuoteWithPointMap } from './quote-service'
 
 const IMG = { id: 'm-1', url: '/img/sw.jpg', alt: 'switch' }
@@ -100,20 +99,6 @@ function syncSetup(
   })
   return update
 }
-
-const pay = (name: string, percent: number, received = false, id?: string) => ({
-  ...(id ? { id } : {}),
-  name,
-  percent,
-  received,
-})
-const storedContract = (signed = false) => ({
-  status: signed ? 'signed' : 'draft',
-  quote: 'q-1',
-  payments: signed
-    ? [pay('首付款', 50, false, 'pay-1'), pay('尾款', 50, false, 'pay-2')]
-    : [pay('首付款', 100, false, 'pay-1')],
-})
 
 function expectRejected(
   r: { ok: boolean; error?: string },
@@ -586,108 +571,23 @@ describe('syncQuoteWithPointMap：同步后保留人工改过的价格', () => {
   })
 })
 
-describe('saveContractInput：合同金额与付款比例', () => {
-  const save = (over: Record<string, unknown> = {}, doc: unknown = storedContract()) => {
-    const update = setupPayload(doc, {})
-    return { promise: saveContractInput(user, 'c-1', makeContractInput(over)), update }
-  }
-
-  it('金额四舍五入到分后写库（10000.016 → 10000.02）', async () => {
-    const { promise, update } = save({ amount: 10000.016 })
-    expect(await promise).toEqual({ ok: true })
-    expect(firstWriteData(update).amount).toBe(10000.02)
-  })
-
-  it('金额为负数 / 非数字：拒绝，不写库', async () => {
-    const update = setupPayload(storedContract(), {})
-    for (const amount of [-1, NaN]) {
-      expectRejected(
-        await saveContractInput(user, 'c-1', makeContractInput({ amount })),
-        '合同金额需为非负数字',
-      )
-    }
-    expect(update).not.toHaveBeenCalled()
-  })
-
-  it('付款比例合计不是 100：拒绝，不写库', async () => {
-    const { promise, update } = save({ payments: [pay('首付款', 50), pay('尾款', 45)] })
-    expectRejected(await promise, '100', update)
-  })
-
-  it('付款比例越界（>100 / <0）：拒绝', async () => {
-    const update = setupPayload(storedContract(), {})
-    for (const percent of [101, -1]) {
-      expectRejected(
-        await saveContractInput(
-          user,
-          'c-1',
-          makeContractInput({ payments: [pay('首付款', percent)] }),
-        ),
-        '0–100',
-      )
-    }
-    expect(update).not.toHaveBeenCalled()
-  })
-
-  it('已签订合同：只写收款标记，金额 / 条款等字段不进 update', async () => {
-    const { promise, update } = save(
-      {
-        amount: 1,
-        number: '被篡改的编号',
-        payments: [pay('任意改名', 10, true), pay('任意改名2', 10, false)],
-      },
-      storedContract(true),
-    )
-    expect(await promise).toEqual({ ok: true })
-    const data = firstWriteData(update)
-    expect(data).not.toHaveProperty('amount')
-    expect(data).not.toHaveProperty('number')
-    expect(data.payments).toEqual([
-      pay('首付款', 50, true, 'pay-1'),
-      pay('尾款', 50, false, 'pay-2'),
-    ])
-  })
-
-  it('工期 / 质保月数超出范围时写 null（不写非法值）', async () => {
-    const { promise, update } = save({ durationDays: 999, warrantyMonths: -3 })
-    await promise
-    expect(firstWriteData(update)).toMatchObject({ durationDays: null, warrantyMonths: null })
-  })
-
-  it('合同不存在时提前返回，不发起 update', async () => {
-    const { promise, update } = save({}, null)
-    expect(await promise).toEqual({ ok: false, error: '合同不存在或已被删除' })
-    expect(update).not.toHaveBeenCalled()
-  })
-
-  it('付款期数超过 6：拒绝', async () => {
-    const { promise, update } = save({
-      payments: Array.from({ length: 7 }, (_, i) => pay(`第${i + 1}期`, 100 / 7)),
-    })
-    expectRejected(await promise, '最多 6 期', update)
-  })
-})
-
 describe('serviceFailure 的 4xx 透传', () => {
   it('保存时业务错误（4xx）把服务端中文提示原样交给用户', async () => {
     mocks.getPayloadClient.mockResolvedValue({
-      findByID: vi.fn(async () => storedContract()),
+      findByID: vi.fn(async () => ({ items: [] })),
       update: vi.fn(async () => {
-        throw new APIError('这份报价已用于已签订的合同，撤销签订后才能修改', 403)
+        throw new APIError('这份报价已锁定，暂不支持修改', 403)
       }),
     })
-    const r = await saveContractInput(
-      user,
-      'c-1',
-      makeContractInput({
-        amount: 1,
-        customerName: '',
-        durationDays: null,
-        warrantyMonths: null,
-        payments: [pay('首付款', 100)],
-      }),
-    )
-    expectRejected(r, '撤销签订')
+    const r = await saveQuoteInput(user, 'q-1', {
+      title: '客厅报价',
+      status: 'draft',
+      discount: 0,
+      notes: '',
+      items: [],
+      fees: [],
+    })
+    expectRejected(r, '已锁定')
   })
 })
 

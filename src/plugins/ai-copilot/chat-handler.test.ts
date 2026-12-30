@@ -142,11 +142,11 @@ it('按页面和意图发送工具 schema，并同步限制 HA 与售后提示',
     expect.arrayContaining(['create_product', 'update_product']),
   )
   vi.stubEnv('HA_MCP_ENDPOINT', 'https://ha.example.invalid/mcp')
-  await chat('售后记录里加一条')
+  await chat('帮我看一下客厅灯状态')
   expect(lastRequestToolNames().filter((name) => name.startsWith('ha_'))).toHaveLength(6)
-  expect(lastRequestToolNames()).toContain('save_after_sales_record')
-  expect(lastRequestToolNames()).not.toContain('set_after_sales_status')
-  expect(requests().at(-1)?.messages[0].content).toContain('[after-sales]')
+  expect(lastRequestToolNames()).not.toContain('save_after_sales_record')
+  expect(lastRequestToolNames()).not.toContain('list_after_sales')
+  expect(requests().at(-1)?.messages[0].content).not.toContain('[after-sales]')
   expect(
     requests()
       .at(-1)

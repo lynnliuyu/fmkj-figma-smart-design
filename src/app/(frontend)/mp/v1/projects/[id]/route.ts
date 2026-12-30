@@ -263,26 +263,6 @@ export const GET = mpRoute<{ id: string }>(async ({ request, user, params }) => 
               },
             ]
           : []),
-        ...(d.contract
-          ? [
-              {
-                key: 'contract',
-                title: '合同',
-                note: d.contract.number,
-                path: `/print/contracts/${d.contract.id}`,
-              },
-            ]
-          : []),
-        ...(flags['after-sales']
-          ? [
-              {
-                key: 'after-sales',
-                title: '售后维保卡',
-                note: '质保权益、设备台账与维保记录',
-                path: `/print/projects/${id}/after-sales`,
-              },
-            ]
-          : []),
       ],
     },
     { headers: { 'Cache-Control': 'private, no-store' } },
