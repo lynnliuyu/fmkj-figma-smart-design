@@ -124,21 +124,21 @@ export function projectProgress(p: ProgressInput): ProjectProgress {
       index: 3,
       label: '合同',
       detail: '合同已签订',
-      next: { section: 'archive', label: '归档项目' },
+      next: { section: 'proposal', label: '查看方案' },
     }
   if (p.contractStatus === 'draft')
     return {
       index: 3,
       label: '合同',
       detail: '合同待签订',
-      next: { section: 'contract', label: '确认签订' },
+      next: { section: 'proposal', label: '查看方案' },
     }
   if (p.quoteCount > 0)
     return {
       index: 2,
       label: '报价',
       detail: `${p.quoteCount} 份报价`,
-      next: { section: 'contract', label: '生成合同' },
+      next: { section: 'proposal', label: '查看方案' },
     }
   if (points > 0)
     return {

@@ -110,7 +110,7 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
     ])
   })
 
-  it('ProposalWorkspace 首屏展示纯粹「我的智能家方案」、4 套免费风格圆点与 3 个顶栏动作，零水电交底入口', async () => {
+  it('ProposalWorkspace 首屏展示纯粹「我的智能家方案」、4 套免费风格圆点与 2 个顶栏动作，零水电/施工交付包/CAD 入口', async () => {
     const dom = createDomHarness()
     dom.render(
       <ProposalWorkspace
@@ -122,17 +122,6 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
         styles={STYLES}
         shareToken="tok-123"
         shareConfig={SHARE_CONFIG}
-        cadDownloadUrl="/api/projects/p1/dxf"
-        cadPreviewUrl="/capabilities/cad?project=p1&from=%2Fprojects%2Fp1%2Fproposal"
-        plansPrintUrl="/print/projects/p1/plans?from=%2Fprojects%2Fp1%2Fproposal"
-        checklistPrintUrl="/print/projects/p1/checklist?from=%2Fprojects%2Fp1%2Fproposal"
-        zipDocs={[
-          {
-            key: 'proposal',
-            title: '业主方案书',
-            url: '/print/projects/p1/proposal?template=qixu',
-          },
-        ]}
       />,
     )
 
@@ -140,9 +129,10 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
     expect(text).toContain('我的智能家方案')
     expect(text).not.toContain('水电施工交底版')
     expect(text).not.toContain('水电交底单')
+    expect(text).not.toContain('施工交付包')
+    expect(text).not.toContain('CAD')
     expect(text).toContain('导出 PDF')
     expect(text).toContain('分享给家人 / 电工')
-    expect(text).toContain('施工交付包')
     expect(text).toContain('¥20 找专属顾问 1 对 1 审方案改报价')
 
     // 底部 12 行勾选大表单、合同与售后占位、臃肿模板弹窗、B2B 文案均彻底移除
@@ -200,11 +190,6 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
         styles={STYLES}
         shareToken="tok-123"
         shareConfig={SHARE_CONFIG}
-        cadDownloadUrl={null}
-        cadPreviewUrl={null}
-        plansPrintUrl={null}
-        checklistPrintUrl={null}
-        zipDocs={[]}
       />,
     )
 

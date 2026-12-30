@@ -52,12 +52,4 @@ export const PLUGIN_TOOLS: PluginTool[] = [
     description: '查看客户使用与运维诊断报告',
     href: '/settings/reports',
   },
-  {
-    id: 'business-card',
-    pluginId: 'business-card',
-    category: 'tool',
-    name: '名片',
-    description: '6 套版面 × 4 套色系，均含正反面。改好姓名和电话即可导出送印。',
-    href: '/capabilities/business-card',
-  },
 ]

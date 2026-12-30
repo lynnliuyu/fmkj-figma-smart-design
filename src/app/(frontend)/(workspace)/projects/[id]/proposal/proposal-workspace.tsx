@@ -3,27 +3,12 @@
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import {
-  BookOpen,
-  Check,
-  ChevronDown,
-  ClipboardList,
-  Copy,
-  FileArchive,
-  FileCode2,
-  FileDown,
-  Layers,
-  Link2,
-  MapPinned,
-  Share2,
-  X,
-} from 'lucide-react'
+import { BookOpen, Check, Copy, FileDown, Link2, Share2, X } from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
 import { Dialog } from '@astryxdesign/core/Dialog'
-import { DropdownMenu, type DropdownMenuOption } from '@astryxdesign/core/DropdownMenu'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { useToast } from '@astryxdesign/core/Toast'
 import { ExpertReviewEntry } from '@/components/expert-review-dialog'
@@ -34,7 +19,6 @@ import { cn } from '@/lib/utils'
 
 import { setDeliverables, setShareSettings } from '../archive/actions'
 import { ShareSettings } from '../archive/share-settings'
-import { packProposalDeliveryZip, type ProposalZipDoc } from './pack-delivery-zip'
 
 export type ProposalDeckStyle = {
   value: string
@@ -48,8 +32,8 @@ export type ProposalDeckStyle = {
  * 全新极简「方案」页工作台（Issue #783 / #845）：
  * - 首屏 80%+ 面积沉浸直出「我的智能家方案」实时画册；
  * - 顶部 1 行 3–4 套免费高定风格小圆点秒切换（移除臃肿模板弹窗）；
- * - 顶部仅收敛 3 个高频动作：①「导出 PDF」、②「分享给家人 / 电工」（轻弹窗）、③「施工交付包 ▾」（CAD / 点位图 / 清单 / 一键 ZIP）；
- * - 彻底移除页面底部冗长勾选大表单、合同与售后占位，以及水电施工交底视图。
+ * - 顶部仅收敛 2 个高频动作：①「导出 PDF」、②「分享给家人 / 电工」（轻弹窗）；
+ * - 彻底移除页面底部冗长勾选大表单、合同与售后占位、水电施工交底视图、施工交付包与 CAD 预览入口。
  */
 export function ProposalWorkspace({
   projectId,
@@ -60,11 +44,6 @@ export function ProposalWorkspace({
   styles,
   shareToken,
   shareConfig,
-  cadDownloadUrl,
-  cadPreviewUrl,
-  plansPrintUrl,
-  checklistPrintUrl,
-  zipDocs,
 }: {
   projectId: string
   projectName: string
@@ -74,11 +53,6 @@ export function ProposalWorkspace({
   styles: readonly ProposalDeckStyle[]
   shareToken: string
   shareConfig: ReturnType<typeof presentShareConfig>
-  cadDownloadUrl: string | null
-  cadPreviewUrl: string | null
-  plansPrintUrl: string | null
-  checklistPrintUrl: string | null
-  zipDocs: readonly ProposalZipDoc[]
 }) {
   const router = useRouter()
   const showToast = useToast()
@@ -90,11 +64,6 @@ export function ProposalWorkspace({
   const [shareEnabled, setShareEnabled] = useState(shareConfig.enabled)
   const [togglingShare, startToggleShare] = useTransition()
   const [copiedLink, setCopiedLink] = useState(false)
-  const [zipProgress, setZipProgress] = useState<{
-    done: number
-    total: number
-    label: string
-  } | null>(null)
 
   useEffect(() => {
     if (activeTemplate) setSelectedTemplate(activeTemplate)
@@ -160,113 +129,6 @@ export function ProposalWorkspace({
     }
   }
 
-  async function handlePackZip() {
-    if (zipProgress || zipDocs.length === 0) return
-    try {
-      setZipProgress({ done: 0, total: zipDocs.length, label: '准备交付文件…' })
-      const res = await packProposalDeliveryZip({
-        projectName,
-        docs: zipDocs,
-        onProgress: setZipProgress,
-      })
-      if (res.failedTitles.length > 0) {
-        showToast({
-          body: `已打包 ${res.okCount} 份交付文件（跳过 ${res.failedTitles.length} 份：${res.failedTitles.join('、')}）`,
-          type: 'info',
-        })
-      } else {
-        showToast({ body: `已下载完整交付资料包（共 ${res.okCount} 份）` })
-      }
-    } catch (e) {
-      showToast({
-        body: e instanceof Error ? e.message : '打包失败，请稍后重试',
-        type: 'error',
-      })
-    } finally {
-      setZipProgress(null)
-    }
-  }
-
-  const deliveryMenuItems: DropdownMenuOption[] = [
-    ...(cadDownloadUrl
-      ? [
-          {
-            id: 'cad-dxf',
-            label: (
-              <span className="flex items-center gap-2">
-                <FileCode2 className="size-4 text-muted-foreground" />
-                <span>下载施工 CAD（.dxf）</span>
-              </span>
-            ),
-            onClick: () => {
-              window.location.assign(cadDownloadUrl)
-            },
-          },
-        ]
-      : []),
-    ...(cadPreviewUrl
-      ? [
-          {
-            id: 'cad-preview',
-            label: (
-              <span className="flex items-center gap-2">
-                <Layers className="size-4 text-muted-foreground" />
-                <span>在线编辑 / 预览施工 CAD</span>
-              </span>
-            ),
-            onClick: () => router.push(cadPreviewUrl),
-          },
-        ]
-      : []),
-    ...(plansPrintUrl
-      ? [
-          {
-            id: 'plans',
-            label: (
-              <span className="flex items-center gap-2">
-                <MapPinned className="size-4 text-muted-foreground" />
-                <span>点位图打印版</span>
-              </span>
-            ),
-            onClick: () => router.push(plansPrintUrl),
-          },
-        ]
-      : []),
-    ...(checklistPrintUrl
-      ? [
-          {
-            id: 'checklist',
-            label: (
-              <span className="flex items-center gap-2">
-                <ClipboardList className="size-4 text-muted-foreground" />
-                <span>点位交底清单</span>
-              </span>
-            ),
-            onClick: () => router.push(checklistPrintUrl),
-          },
-        ]
-      : []),
-    ...(zipDocs.length > 0
-      ? [
-          { type: 'divider' as const },
-          {
-            id: 'zip-all',
-            label: (
-              <span className="flex items-center gap-2 font-medium text-foreground">
-                <FileArchive className="size-4 text-primary" />
-                <span>
-                  {zipProgress
-                    ? `正在打包（${zipProgress.done}/${zipProgress.total}）…`
-                    : '一键打包全部交付 ZIP'}
-                </span>
-              </span>
-            ),
-            onClick: () => void handlePackZip(),
-          },
-        ]
-      : []),
-  ]
-
   const sharePathPreview = `/share/${shareToken}`
 
   return (
@@ -331,20 +193,11 @@ export function ProposalWorkspace({
             ) : null}
           </div>
 
-          {/* 顶部 3 个高频动作：导出 PDF · 分享给业主 · 施工交付包 ▾ */}
+          {/* 顶部 2 个高频动作：导出 PDF · 分享给家人 / 电工 */}
           <div
             data-slot="proposal-top-actions"
             className="flex shrink-0 flex-wrap items-center gap-2"
           >
-            {zipProgress ? (
-              <span
-                data-slot="proposal-zip-progress"
-                className="inline-flex items-center rounded-full bg-subtle px-2.5 py-1 text-xs text-muted-foreground tabular-nums ring-1 ring-border/70"
-              >
-                打包中 {zipProgress.done}/{zipProgress.total} · {zipProgress.label}
-              </span>
-            ) : null}
-
             {hasPoints && activeFullUrl ? (
               <Button
                 variant="primary"
@@ -365,25 +218,6 @@ export function ProposalWorkspace({
               label="分享给家人 / 电工"
               data-slot="proposal-share-trigger"
             />
-
-            {deliveryMenuItems.length > 0 ? (
-              <DropdownMenu
-                placement="below"
-                alignment="end"
-                menuWidth="14.5rem"
-                items={deliveryMenuItems}
-                renderTrigger={(triggerProps) => (
-                  <Button
-                    {...triggerProps}
-                    variant="secondary"
-                    size="sm"
-                    endContent={<ChevronDown className="size-3.5" />}
-                    label="施工交付包"
-                    data-slot="proposal-delivery-menu"
-                  />
-                )}
-              />
-            ) : null}
           </div>
         </div>
 

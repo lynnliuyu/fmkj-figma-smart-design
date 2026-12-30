@@ -49,22 +49,14 @@ const GATED = [
     minText: 15,
   },
   { name: '报价单', path: PID ? `/projects/${PID}/quotes` : null },
-  { name: '合同', path: PID ? `/projects/${PID}/contract` : null },
   {
     name: '方案页（原归档）',
     path: PID ? `/projects/${PID}/archive` : null,
     minText: 40,
     expect: ['我的智能家方案', '导出 PDF'],
   },
-  { name: '售后', path: PID ? `/projects/${PID}/after-sales` : null },
   { name: '能力中心', path: '/capabilities', expect: ['能力中心'] },
   { name: '模板中心', path: '/capabilities/templates', expect: ['模板中心', '文档风格'] },
-  { name: '实用小工具', path: '/capabilities/tools' },
-  // #301：名片页断言与具体按钮/标题文案解耦，改为结构化的 [data-card-*] 与 role 选择器。
-  {
-    name: '名片',
-    path: '/capabilities/business-card',
-  },
   {
     name: 'AI 能力',
     path: '/ai',
@@ -1152,74 +1144,6 @@ async function main() {
       path: `/projects/${PID}/point-map`,
       problems: vpProblems,
     })
-  }
-
-  // ── 名片：素材必须是纯二维码 + 网址必须是正式域名 ──────
-  if (
-    loggedIn &&
-    (!only.length || only.some((o) => '名片'.includes(o) || 'business-card'.includes(o)))
-  ) {
-    const problems = []
-    await desktopPage
-      .goto(`${BASE}/capabilities/business-card`, { waitUntil: 'load', timeout: 25000 })
-      .catch(() => {})
-    await sleep(6000)
-    const info = await desktopPage
-      .evaluate(() => {
-        // 离屏导出画布是唯一「真正会被打印」的那份，检查它，同时断言工作室结构与导出入口在位
-        const studio = document.querySelector('[data-card-studio]')
-        const tabCount = studio ? studio.querySelectorAll('[role="tab"]').length : 0
-        const exportActions = studio
-          ? [...studio.querySelectorAll('[data-card-export-actions] button[data-card-export]')]
-          : []
-        const hasZipExport = exportActions.some(
-          (b) => b.getAttribute('data-card-export') === 'zip' && !b.hasAttribute('disabled'),
-        )
-        const stage = document.querySelector('[data-card-export-stage]')
-        if (!stage) return { found: false, studio: Boolean(studio), tabCount, hasZipExport }
-        const faces = [...stage.children]
-        const qrs = [...stage.querySelectorAll('[data-card-image=wechatQr]')]
-        const qr = qrs[0]
-        const text = stage.innerText || ''
-        return {
-          found: true,
-          studio: Boolean(studio),
-          tabCount,
-          exportCount: exportActions.length,
-          hasZipExport,
-          faces: faces.length,
-          qrs: qrs.length,
-          qrRatio: qr && qr.naturalWidth ? qr.naturalWidth / qr.naturalHeight : 0,
-          qrNatural: qr ? [qr.naturalWidth, qr.naturalHeight] : null,
-          localHost: /(127\.0\.0\.1|localhost|0\.0\.0\.0)/.test(text),
-        }
-      })
-      .catch(() => ({ found: false }))
-
-    if (!info.found) {
-      problems.push('找不到名片离屏导出画布')
-    } else {
-      if (!info.studio) problems.push('找不到名片工作室主容器 [data-card-studio]')
-      if (info.tabCount < 3) problems.push(`编辑分区 Tab 数量不足：${info.tabCount}`)
-      if (!info.hasZipExport || info.exportCount < 2)
-        problems.push(`导出入口按钮缺失或不可用（count=${info.exportCount}）`)
-      if (info.faces !== 2) problems.push(`当前版式应有两张导出卡面，实际为 ${info.faces}`)
-      if (!info.qrs) problems.push('名片上没有微信二维码')
-      // 二维码必须接近正方形；整张名片图是 0.79，方框里会被压扁
-      if (info.qrs && Math.abs(info.qrRatio - 1) > 0.05) {
-        problems.push(
-          `二维码不是方的（${info.qrNatural?.join('×')}），印出来会变形 —— 应指向裁好的 /brand/wechat-qr.png`,
-        )
-      }
-      if (info.localHost) problems.push('名片上印着本机地址（127.0.0.1 / localhost）')
-    }
-    if (problems.length) {
-      console.log(`  ❌ 名片           ${problems.length} 个问题`)
-      for (const p of problems) fail('名片', '断言', p)
-    } else {
-      console.log(`  ✅ 名片           ${info.faces} 张卡面 · 二维码方正 · 网址是正式域名`)
-    }
-    results.push({ name: '名片', path: '/capabilities/business-card', problems })
   }
 
   // ── 3D 空间真实生成门禁：不自动触发、移除假样板壳、30 积分确认入口 ──

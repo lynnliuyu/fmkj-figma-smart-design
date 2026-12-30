@@ -34,8 +34,9 @@ describe('侧边栏导航配置', () => {
     const toolsSection = sidebarSections.find((s) => s.title === '工具')
     expect(toolsSection?.items.map((i) => ({ label: i.label, url: i.url }))).toEqual([
       { label: 'HomeAssistant', url: '/smart-home' },
-      { label: '实用小工具', url: '/capabilities/tools' },
     ])
+    expect(urls).not.toContain('/capabilities/tools')
+    expect(urls).not.toContain('/settings')
   })
 
   it('侧栏收敛为「工作区 / 工具」两组', () => {

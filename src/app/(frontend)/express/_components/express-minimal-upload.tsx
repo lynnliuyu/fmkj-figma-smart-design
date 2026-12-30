@@ -48,6 +48,17 @@ function formatYuan(n: number): string {
   return `¥${Math.round(n).toLocaleString('zh-CN')}`
 }
 
+function formatExpressUploadError(status: number, serverError?: string): string {
+  const trimmed = serverError?.trim()
+  if (trimmed) return trimmed
+  if (status === 401) return '登录已过期，请重新登录后再上传'
+  if (status === 402) return '积分余额不足，请充值或兑换后再试'
+  if (status === 413) return '图片体积超过限制，请压缩至 10MB 以内后重试'
+  if (status === 408 || status === 504) return '上传或识别超时，请稍后重试'
+  if (status === 502 || status === 503) return `识图服务暂时繁忙（HTTP ${status}），请稍后重试`
+  return `生成失败（HTTP ${status}），请稍后重试`
+}
+
 /**
  * Issue #799 极简两页 · 页 1（`/express`）：
  * - 大留白、Apple 呼吸感，整页唯一焦点：「上传你的户型图」；
@@ -157,7 +168,6 @@ export function ExpressMinimalUpload({
       fd.set('preset', 'full')
       fd.set('subsystems', JSON.stringify(ALL_SUBSYSTEMS))
       fd.set('include3d', 'false')
-      fd.set('platform', '米家')
       fd.set('file', uploadedFile)
 
       const res = await fetch('/api/express/runs', { method: 'POST', body: fd })
@@ -167,13 +177,13 @@ export function ExpressMinimalUpload({
         snapshot?: { projectId?: string }
       } | null
       if (!res.ok || !json?.ok || !json.snapshot?.projectId) {
-        setSubmitError(json?.error || '生成失败，请检查积分余额或稍后重试')
+        setSubmitError(formatExpressUploadError(res.status, json?.error))
         return
       }
       showToast({ body: '已生成全屋智能点位，正在进入项目详情页…' })
       router.push(`/projects/${encodeURIComponent(json.snapshot.projectId)}`)
     } catch {
-      setSubmitError('网络异常，请稍后重试')
+      setSubmitError('网络异常或请求超时，请检查网络后稍后重试')
     } finally {
       setSubmitting(false)
     }

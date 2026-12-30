@@ -11,7 +11,6 @@ import {
   PanelLeft,
   Plus,
   Search,
-  Settings,
   Sparkles,
   Sun,
   Wrench,
@@ -176,16 +175,6 @@ export function CommandPalette({
                 </CommandItem>
               ) : null}
               <CommandItem
-                value="实用小工具 全部工具 /capabilities/tools"
-                onSelect={() => navigateTo('/capabilities/tools')}
-                className={ITEM_CLASS}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Wrench className="size-4 text-muted-foreground" />
-                  <span>实用小工具</span>
-                </span>
-              </CommandItem>
-              <CommandItem
                 value="我的安装需求单 装调 /install-orders"
                 onSelect={() => navigateTo('/install-orders')}
                 className={ITEM_CLASS}
@@ -213,16 +202,6 @@ export function CommandPalette({
                 <span className="flex items-center gap-2.5">
                   <Wrench className="size-4 text-muted-foreground" />
                   <span>服务商入驻</span>
-                </span>
-              </CommandItem>
-              <CommandItem
-                value="方案与报价设置 设置 /settings"
-                onSelect={() => navigateTo('/settings')}
-                className={ITEM_CLASS}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Settings className="size-4 text-muted-foreground" />
-                  <span>方案与报价设置</span>
                 </span>
               </CommandItem>
             </CommandGroup>

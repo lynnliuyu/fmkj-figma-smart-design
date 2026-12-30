@@ -794,8 +794,6 @@ function PointMapEditorInner({
         setSelection={setSelection}
         exportPng={io.exportPng}
         exportJson={io.exportJson}
-        exportDxf={io.exportDxf}
-        openCadPreview={io.openCadPreview}
         plugins={plugins}
         canPromptTwin3d={canPromptTwin3d}
         twin3dHref={twin3dHref}
