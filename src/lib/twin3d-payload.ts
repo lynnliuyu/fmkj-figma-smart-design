@@ -14,6 +14,10 @@ import {
 import { projectDisplayName } from '@/lib/project-name'
 import { calibrateTwin3dShellOnRead } from '@/lib/twin3d-scale-guard'
 import {
+  pruneBayWindowOuterDuplicates,
+  syncBackdropBoundsAfterWallPrune,
+} from '@/lib/twin3d-vision-openings'
+import {
   isFinNum,
   isNonNegNum,
   isPosNum,
@@ -235,7 +239,30 @@ export function buildEeveeProjectTwinPayload(opts: {
   const calibrated = calibrateTwin3dShellOnRead(rawBaseShell, {
     scaleSource: sheetScaleSource,
   })
-  const baseShell = calibrated.shell
+  let baseShell = calibrated.shell
+  if (baseShell.rooms?.length && baseShell.openings.some((o) => o.type === 'bay_window')) {
+    const bayClean = pruneBayWindowOuterDuplicates({
+      walls: baseShell.walls,
+      openings: baseShell.openings,
+      rooms: baseShell.rooms,
+    })
+    if (
+      bayClean.prunedWallIds.length > 0 ||
+      bayClean.downgradedWallIds.length > 0 ||
+      bayClean.prunedOpeningIds.length > 0
+    ) {
+      baseShell = {
+        ...baseShell,
+        walls: bayClean.walls,
+        openings: bayClean.openings,
+        ...(baseShell.backdrop2d
+          ? {
+              backdrop2d: syncBackdropBoundsAfterWallPrune(baseShell.backdrop2d, bayClean.walls),
+            }
+          : {}),
+      }
+    }
+  }
 
   let sheetPayload: EeveeSheetPayload | null = null
   if (targetSheet) {

@@ -906,4 +906,88 @@ describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏�
     expect(normalized?.sheet?.name).toBe('图纸 1')
     expect(normalized?.areas?.[0]?.name).toBe('未命名区域')
   })
+
+  it('Issue #840: 历史已存含飘窗双层套娃外墙与空调板实墙盒的 3D 壳体，读取组装 payload 时自动幂等净化且不漂移 backdrop2d 比例', () => {
+    const pointMap = makeSampleScene()
+    const storedWithMatryoshka = {
+      backdrop2d: {
+        imageUrl: '/demo-plans/gy-1f-light.png',
+        sourceWidth: 2184,
+        sourceHeight: 2400,
+        wallBoundsMm: { minX: 0, maxX: 9732, minY: 0, maxY: 11207 },
+        wallBoundsPx: { west: 443, east: 1804, north: 373, south: 1955 },
+      },
+      walls: [
+        { id: 'W_1', start: [55, 631], end: [55, 9047], type: 'exterior', height: 2800 },
+        { id: 'W_8', start: [9624, 1221], end: [9624, 9047], type: 'exterior', height: 2800 },
+        { id: 'W_10', start: [3680, 9047], end: [6350, 9047], type: 'exterior', height: 2800 },
+        { id: 'W_11', start: [6350, 9047], end: [9624, 9047], type: 'exterior', height: 2800 },
+        { id: 'W_29', start: [0, 9687], end: [0, 11207], type: 'half', height: 1100 },
+        { id: 'W_30', start: [0, 11207], end: [3720, 11207], type: 'half', height: 1100 },
+        { id: 'W_31', start: [3720, 9687], end: [3720, 11207], type: 'half', height: 1100 },
+        // 外凸双层飘窗与空调板实墙盒
+        { id: 'W_32', start: [3680, 9047], end: [3680, 9687], type: 'exterior', height: 2800 },
+        { id: 'W_33', start: [3680, 9687], end: [4426, 9687], type: 'exterior', height: 2800 },
+        { id: 'W_34', start: [4426, 9047], end: [4426, 9687], type: 'exterior', height: 2800 },
+        { id: 'W_35', start: [4426, 9687], end: [6024, 9687], type: 'exterior', height: 2800 },
+        { id: 'W_36', start: [6024, 9047], end: [6024, 9687], type: 'exterior', height: 2800 },
+        { id: 'W_37', start: [6024, 9687], end: [6765, 9687], type: 'exterior', height: 2800 },
+        { id: 'W_38', start: [6765, 9047], end: [6765, 9687], type: 'exterior', height: 2800 },
+        { id: 'W_39', start: [6765, 9687], end: [8962, 9687], type: 'exterior', height: 2800 },
+        { id: 'W_40', start: [8962, 9047], end: [8962, 9687], type: 'exterior', height: 2800 },
+        { id: 'W_41', start: [8962, 9687], end: [9732, 9687], type: 'exterior', height: 2800 },
+      ],
+      openings: [
+        { id: 'OP_6', wallId: 'W_10', type: 'bay_window', offsetAlongWall: 1545, width: 1440 },
+        { id: 'OP_7', wallId: 'W_11', type: 'bay_window', offsetAlongWall: 1514, width: 2030 },
+        { id: 'OP_14', wallId: 'W_35', type: 'standard_window', offsetAlongWall: 799, width: 1430 },
+        {
+          id: 'OP_15',
+          wallId: 'W_39',
+          type: 'standard_window',
+          offsetAlongWall: 1098,
+          width: 2020,
+        },
+      ],
+      rooms: [
+        { id: 'r_bed', name: '卧室', type: 'bedroom', polygon: rectPoly(3790, 5601, 6285, 8946) },
+        {
+          id: 'r_master',
+          name: '主卧室',
+          type: 'master_bedroom',
+          polygon: rectPoly(6415, 5601, 9509, 8946),
+        },
+        {
+          id: 'r_terrace',
+          name: '露台',
+          type: 'terrace',
+          polygon: rectPoly(60, 9148, 3660, 11147),
+        },
+      ],
+    }
+
+    const pass1 = buildEeveeProjectTwinPayload({
+      project: { id: 'p-840', name: '94㎡ 实测回归', pointMap, twin3d: storedWithMatryoshka },
+      products: SAMPLE_PRODUCTS,
+    })
+    expect(pass1).not.toBeNull()
+    const ids = new Set(pass1!.shell.walls.map((w) => w.id))
+    for (let i = 33; i <= 41; i++) expect(ids.has(`W_${i}`)).toBe(false)
+    expect(pass1!.shell.walls.find((w) => w.id === 'W_32')).toMatchObject({
+      type: 'half',
+      height: 1100,
+    })
+    expect(pass1!.shell.openings.map((o) => o.id)).toEqual(['OP_6', 'OP_7'])
+    expect(pass1!.shell.backdrop2d?.wallBoundsMm?.maxX).toBe(9624)
+    expect(pass1!.shell.backdrop2d?.wallBoundsPx?.east).toBe(1789)
+
+    // 二次读取严格幂等
+    const pass2 = buildEeveeProjectTwinPayload({
+      project: { id: 'p-840', name: '94㎡ 实测回归', pointMap, twin3d: pass1!.shell },
+      products: SAMPLE_PRODUCTS,
+    })
+    expect(pass2!.shell.walls).toEqual(pass1!.shell.walls)
+    expect(pass2!.shell.openings).toEqual(pass1!.shell.openings)
+    expect(pass2!.shell.backdrop2d).toEqual(pass1!.shell.backdrop2d)
+  })
 })
