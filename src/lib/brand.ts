@@ -12,7 +12,7 @@ export const ICP_FILING_NUMBER = ICP_FILING
 export const ICP_FILING_URL = 'https://beian.miit.gov.cn/'
 export const APP_TAGLINE = '全屋智能自己规划'
 export const APP_DESCRIPTION =
-  '上传你家户型图，免费画 2D 智能点位图、避坑体检、算清预算与水电参考图，新用户免费体验 1 次 3D 智能实景。'
+  '上传你家户型图，免费画 2D 智能点位图、避坑体检与算清预算，新用户免费体验 1 次 3D 智能实景。'
 
 export const pageTitle = (title: string) => `${title} · ${APP_NAME} ${APP_TAGLINE}`
 

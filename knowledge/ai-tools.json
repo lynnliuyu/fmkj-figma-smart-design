@@ -160,10 +160,19 @@
       "scope": "project",
       "mutates": true,
       "permissions": ["projects:write", "point-map:read"],
-      "description": "从当前项目已标准化的户型底图生成并保存 3D 空间。服务检查余额、预扣积分（默认 30 积分）、阻止重复生成并在失败时全额退还。",
+      "description": "从当前项目已标准化的户型底图生成并保存 3D 空间；当规范复刻不可用或用户明确跳过复刻时，可传 allowOriginalFallback=true 直接基于原图生成。服务检查余额、预扣积分（默认 30 积分）、阻止重复生成并在失败时全额退还。",
       "parameters": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "sheetId": {
+            "type": "string",
+            "description": "指定当前项目的一张图纸，可省略"
+          },
+          "allowOriginalFallback": {
+            "type": "boolean",
+            "description": "当规范复刻失败或用户明确要求跳过复刻时设为 true，直接基于原图生成 3D 空间（默认 false）"
+          }
+        },
         "additionalProperties": false
       }
     },
@@ -365,6 +374,10 @@
           "replaceExisting": {
             "type": "boolean",
             "description": "是否清空该图纸上的旧点位与旧区域后重新生成（当用户要求「重新生成 / 重新识别 / 切换为全部导入」时设为 true，默认对同一张图纸自动原地替换）"
+          },
+          "allowOriginalFallback": {
+            "type": "boolean",
+            "description": "当规范复刻失败或用户明确要求跳过复刻时设为 true，直接基于原图执行识别与布点（默认 false）"
           },
           "redetect": {
             "type": "boolean",
@@ -873,6 +886,10 @@
           "replacePlanned": {
             "type": "boolean",
             "description": "是否先移除本工具之前规划的点位再重新规划（默认 true）"
+          },
+          "allowOriginalFallback": {
+            "type": "boolean",
+            "description": "当规范复刻失败或用户明确要求跳过复刻时设为 true，直接基于原图进行视觉智能布点（默认 false）"
           }
         }
       }
@@ -1638,14 +1655,6 @@
       "description": "调用「房间智能分析」插件，按户型逐间检查必配点位、安防传感器与双控遗漏",
       "requiredPlugins": ["room-insights"],
       "promptTemplate": "请按【当前项目的实际户型】户型标准，调用「房间智能分析」插件审查当前项目的点位配置（重点关注：智能设备与控制开关），列出缺失点位、原因及推荐联动场景。"
-    },
-    {
-      "id": "tpl-wiring-deep",
-      "name": "水电交底与零火线预留清单",
-      "category": "点位审查",
-      "description": "针对现场水电施工交底，按点位汇总零火线、窗帘盒电源、网口与网关位置要求",
-      "requiredPlugins": ["room-insights", "proposal"],
-      "promptTemplate": "当前项目处于【水电开槽布管前】阶段，请结合项目点位生成一份给水电工与项目经理的强弱电预留交底注意事项（含零火线、底盒深度、窗帘电源与网关网口要求）。"
     },
     {
       "id": "tpl-smart-select",

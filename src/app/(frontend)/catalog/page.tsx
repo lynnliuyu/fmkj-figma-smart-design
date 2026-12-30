@@ -16,7 +16,7 @@ import { categoryOfType, DEVICE_GROUPS } from '@/lib/device-types'
 import { PRICE_PENDING_LABEL } from '@/lib/product-display'
 import { hasCatalogPositivePrice, yuan } from '@/lib/quotes'
 import { canRequestAccessWorkspace } from '@/lib/workspace-access-server'
-import { wiringSpecOf } from '@/app/(frontend)/print/projects/[id]/wiring/page'
+import { wiringSpecOf } from '@/app/(frontend)/print/_components/wiring-spec'
 
 /**
  * 运行时渲染，不在构建期预渲染。
@@ -34,7 +34,7 @@ export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
   title: pageTitle('全屋智能点位图例符号与产品选型库'),
   description:
-    '涵盖智能开关、调光灯具、传感器、智能门锁、电动窗帘、中控网关、AC+AP 全屋 WiFi 与 VRF 空调控制等 11 大系统、30+ 种 CAD 标准点位图例符号、水电零火线预留规范及主流品牌产品选型参考。',
+    '涵盖智能开关、调光灯具、传感器、智能门锁、电动窗帘、中控网关、AC+AP 全屋 WiFi 与 VRF 空调控制等 11 大系统、30+ 种 CAD 标准点位图例符号、安装规格参考及主流品牌产品选型参考。',
   alternates: { canonical: '/catalog' },
 }
 
@@ -62,8 +62,8 @@ export default async function PublicCatalogPage() {
               当宣传。部署方还没导入产品时改成只讲图例与规范本身。 */}
           <p className="mt-5 text-lead text-[#57534E]">
             {active.length > 0
-              ? `统一全屋智能点位图符号、代号前缀与水电预留规范，覆盖 ${brandNames.length} 个主流品牌、${active.length} 款在售产品。`
-              : '统一全屋智能点位图符号、代号前缀与水电预留规范，涵盖 11 大系统与 30+ 种 CAD 标准图例。'}
+              ? `统一全屋智能点位图符号、代号前缀与安装规格参考，覆盖 ${brandNames.length} 个主流品牌、${active.length} 款在售产品。`
+              : '统一全屋智能点位图符号、代号前缀与安装规格参考，涵盖 11 大系统与 30+ 种 CAD 标准图例。'}
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button
@@ -83,15 +83,13 @@ export default async function PublicCatalogPage() {
           </div>
         </div>
 
-        {/* 一、全屋智能标准点位图例与水电预留规范 */}
+        {/* 一、全屋智能标准点位图例与安装规格参考 */}
         <section aria-labelledby="legend-title" className="mt-20">
           <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[#1D1D1F]/12 pb-4">
             <h2 id="legend-title" className="text-2xl font-medium tracking-tight text-[#1D1D1F]">
-              标准点位图例与水电施工预留规范
+              标准点位图例与安装规格参考
             </h2>
-            <span className="text-sm text-[#57534E]">
-              11 大系统类别 · 点位图、报价单与水电交底单共用
-            </span>
+            <span className="text-sm text-[#57534E]">11 大系统类别 · 点位图与报价单共用</span>
           </div>
 
           <div className="mt-8 space-y-10">

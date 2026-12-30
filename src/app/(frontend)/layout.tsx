@@ -53,7 +53,6 @@ export const metadata: Metadata = {
     '米家全屋智能方案',
     'Aqara全屋智能报价',
     '全屋WiFi网络拓扑图',
-    '智能家居施工交底清单',
   ],
   robots: makeSiteSettings.robots?.index === false ? { follow: false, index: false } : undefined,
   icons: favicon ? { icon: favicon } : undefined,

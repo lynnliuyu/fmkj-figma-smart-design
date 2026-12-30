@@ -33,7 +33,7 @@ export const PLUGIN_TOOLS: PluginTool[] = [
     pluginId: 'proposal',
     category: 'template',
     name: '方案模板库',
-    description: '浏览业主方案与施工交底模板',
+    description: '浏览业主方案模板',
     href: '/capabilities/templates',
   },
   {
@@ -59,13 +59,5 @@ export const PLUGIN_TOOLS: PluginTool[] = [
     name: '名片',
     description: '6 套版面 × 4 套色系，均含正反面。改好姓名和电话即可导出送印。',
     href: '/capabilities/business-card',
-  },
-  {
-    id: 'wiring-planner',
-    pluginId: 'business-card',
-    category: 'tool',
-    name: '水电布线图',
-    description: '红蓝强弱电大弯活线平行成束布管，支持导入项目或上传户型一键算米数。',
-    href: '/capabilities/wiring',
   },
 ]

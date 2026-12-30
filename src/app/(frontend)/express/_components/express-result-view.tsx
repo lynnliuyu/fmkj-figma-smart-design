@@ -58,7 +58,7 @@ const DESKTOP_CTA_COPY: Record<
   export: {
     title: '导出方案书与施工图',
     subtitle: '支持横版方案书、报价单 PDF、施工点位图与核对清单',
-    detail: '打开当前云端项目即可一键导出正式方案书、报价单 PDF、施工水电点位图与安装调试清单。',
+    detail: '打开当前云端项目即可一键导出正式方案书、报价单 PDF、点位图与安装调试清单。',
   },
 }
 

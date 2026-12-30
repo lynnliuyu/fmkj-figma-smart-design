@@ -1,5 +1,4 @@
 import type { AiPageAction } from './ai-bridge'
-import { appendReturnTo } from './safe-return-to'
 
 export type AiPageSuggestion = {
   label: string
@@ -60,14 +59,6 @@ export function aiPageSuggestions(pathname: string): AiPageSuggestion[] {
         label: 'AI 精装彩平',
         description: '用当前楼层的底图生成家具彩平图',
         action: 'open-ai-style',
-      },
-      {
-        label: '强弱电布线',
-        description: '打开施工交底单据（Beta）',
-        href: appendReturnTo(
-          `/print/projects/${projectId}/wiring`,
-          `/projects/${projectId}/point-map`,
-        ),
       },
       {
         label: '同步点位到报价单',
