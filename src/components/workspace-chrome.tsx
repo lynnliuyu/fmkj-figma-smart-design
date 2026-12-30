@@ -41,7 +41,8 @@ export function mergeSidebarProjects(
   const updatedServer = serverProjects.map((p) => {
     const live = liveById.get(p.id)
     if (!live) return p
-    return { ...p, ...live, pointCount: Math.max(p.pointCount, live.pointCount) }
+    // 以服务端最新名称/元数据为准，点数保留两者最大值避免刷新瞬间回退（#838）
+    return { ...live, ...p, pointCount: Math.max(p.pointCount, live.pointCount) }
   })
   return {
     projects: [...unseenLive, ...updatedServer],

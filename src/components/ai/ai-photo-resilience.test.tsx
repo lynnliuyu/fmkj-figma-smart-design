@@ -341,4 +341,93 @@ describe('AI 照片上传与流式稳定性回归', () => {
     expect(idleCtrl.signal.aborted).toBe(true)
     idle.clear()
   })
+
+  it('Issue #835: 解码超时后晚到的 ImageBitmap 立即 close，且 HTTP 200 text/html 与 onUploaded 均正确处理', async () => {
+    vi.useFakeTimers()
+    let resolveLateBitmap!: (bmp: { width: number; height: number; close: () => void }) => void
+    const lateClose = vi.fn()
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(
+        () =>
+          new Promise<{ width: number; height: number; close: () => void }>((resolve) => {
+            resolveLateBitmap = resolve
+          }),
+      ),
+    )
+    const bigPhoto = new File([new Uint8Array(3 * 1024 * 1024)], 'slow.jpg', {
+      type: 'image/jpeg',
+    })
+    const compressPromise = compressAiImage(bigPhoto)
+    await vi.advanceTimersByTimeAsync(8_050)
+    expect(await compressPromise).toBe(bigPhoto)
+
+    resolveLateBitmap({ width: 4000, height: 3000, close: lateClose })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(lateClose).toHaveBeenCalledTimes(1)
+
+    vi.useRealTimers()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response('<html>登录页</html>', {
+            status: 200,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          }),
+      ),
+    )
+    await expect(
+      uploadStagedAttachments({
+        attachments: [
+          {
+            id: 'a-html',
+            name: 'photo.jpg',
+            kind: 'image',
+            size: 1024,
+            status: 'ready',
+            staged: true,
+            file: new File([new Uint8Array(100)], 'photo.jpg', { type: 'image/jpeg' }),
+          },
+        ],
+        controller: new AbortController(),
+        onStatus: () => {},
+        onTimeout: () => {},
+      }),
+    ).rejects.toThrow('登录态可能已失效')
+
+    const onUploaded = vi.fn()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          ok: true,
+          mediaId: 'm-ok',
+          url: '/api/media/file/ok.jpg',
+          imageKind: 'photo',
+        }),
+      ),
+    )
+    const uploadedList = await uploadStagedAttachments({
+      attachments: [
+        {
+          id: 'a-ok',
+          name: 'ok.jpg',
+          kind: 'image',
+          size: 1024,
+          status: 'ready',
+          staged: true,
+          file: new File([new Uint8Array(100)], 'ok.jpg', { type: 'image/jpeg' }),
+        },
+      ],
+      controller: new AbortController(),
+      onStatus: () => {},
+      onTimeout: () => {},
+      onUploaded,
+    })
+    expect(uploadedList).toHaveLength(1)
+    expect(onUploaded).toHaveBeenCalledTimes(1)
+    expect(onUploaded).toHaveBeenCalledWith(expect.objectContaining({ id: 'a-ok', staged: false }))
+  })
 })

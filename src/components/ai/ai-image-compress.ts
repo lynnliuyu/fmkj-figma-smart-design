@@ -73,7 +73,25 @@ async function decodeBitmap(file: File): Promise<{
   close: () => void
 } | null> {
   if (typeof createImageBitmap === 'function') {
-    const bitmap = await withTimeout(createImageBitmap(file), DECODE_TIMEOUT_MS)
+    let timedOut = false
+    const decodePromise = createImageBitmap(file)
+    // 超时后若底层解码仍晚到完成，立即 close 释放位图内存；晚到拒收吞掉避免未处理 rejection（#835）
+    decodePromise.then(
+      (bmp) => {
+        if (timedOut) {
+          try {
+            bmp.close()
+          } catch {
+            // 忽略关闭异常
+          }
+        }
+      },
+      () => undefined,
+    )
+    const bitmap = await withTimeout(decodePromise, DECODE_TIMEOUT_MS).catch((error) => {
+      timedOut = true
+      throw error
+    })
     return {
       width: bitmap.width,
       height: bitmap.height,

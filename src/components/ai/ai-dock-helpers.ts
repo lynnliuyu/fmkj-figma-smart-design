@@ -20,7 +20,32 @@ export type StoredMessage = {
   createdAt?: string | null
 }
 
-/** 归一化历史落库的工具调用数组，补齐缺省 details/summary 等字段，防止老记录缺字段导致渲染崩溃（#839）。 */
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
+
+/** 仅允许同源相对路径作为 AI 卡片跳转链接，拦截 javascript:/data:/vbscript:/协议相对地址与反斜杠（#842）。 */
+export function sanitizeSafeAiHref(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const trimmed = raw.trim()
+  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//')) return undefined
+  if (trimmed.includes('\\') || CONTROL_CHAR_RE.test(trimmed)) return undefined
+  return trimmed
+}
+
+/** 仅允许站内 /api/media/ 路径或严格 https: URL 作为 AI 卡片图片地址，拦截危险协议与明文 http（#842）。 */
+export function sanitizeSafeAiImageUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.includes('\\') || CONTROL_CHAR_RE.test(trimmed)) return undefined
+  if (trimmed.startsWith('/api/media/') && !trimmed.startsWith('//')) return trimmed
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'https:' ? trimmed : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** 归一化历史落库的工具调用数组，补齐缺省 details/summary 等字段并过滤危险链接协议（#839 / #842）。 */
 export function normalizeStoredToolCalls(raw: unknown): AiToolCall[] | undefined {
   if (!Array.isArray(raw)) return undefined
   const out: AiToolCall[] = []
@@ -36,9 +61,9 @@ export function normalizeStoredToolCalls(raw: unknown): AiToolCall[] | undefined
       details: Array.isArray(rec.details)
         ? rec.details.filter((d): d is string => typeof d === 'string')
         : [],
-      href: typeof rec.href === 'string' && rec.href ? rec.href : undefined,
+      href: sanitizeSafeAiHref(rec.href),
       hrefLabel: typeof rec.hrefLabel === 'string' && rec.hrefLabel ? rec.hrefLabel : undefined,
-      imageUrl: typeof rec.imageUrl === 'string' && rec.imageUrl ? rec.imageUrl : undefined,
+      imageUrl: sanitizeSafeAiImageUrl(rec.imageUrl),
     })
   }
   return out.length ? out : undefined

@@ -12,7 +12,12 @@ vi.mock('next/navigation', () => ({
 }))
 
 import { readAiPanelOpen, writeActiveConvId, writeAiPanelOpen } from './ai-conversation-store'
-import { normalizeStoredToolCalls, toChat } from './ai-dock-helpers'
+import {
+  normalizeStoredToolCalls,
+  sanitizeSafeAiHref,
+  sanitizeSafeAiImageUrl,
+  toChat,
+} from './ai-dock-helpers'
 import { AiMessageBubble, followUpSuggestions } from './ai-elements'
 import { AiSidebarDock } from './ai-sidebar-dock'
 import { WorkspaceChromeProvider } from '@/components/workspace-chrome'
@@ -228,5 +233,69 @@ describe('Issue #839 历史会话 toolCalls 缺省 details 崩溃修复与全链
     expect(readAiPanelOpen(sessionStorage, 'u2')).toBe(false)
     writeAiPanelOpen(sessionStorage, 'u1', false)
     expect(readAiPanelOpen(sessionStorage, 'u1')).toBe(false)
+  })
+
+  it('Issue #842: 拦截危险 href/imageUrl 协议，仅放行站内相对路径与安全图片地址', async () => {
+    expect(sanitizeSafeAiHref('/projects/123?tab=quote')).toBe('/projects/123?tab=quote')
+    expect(sanitizeSafeAiHref('javascript:alert(1)')).toBeUndefined()
+    expect(sanitizeSafeAiHref('data:text/html,<script>alert(1)</script>')).toBeUndefined()
+    expect(sanitizeSafeAiHref('vbscript:msgbox(1)')).toBeUndefined()
+    expect(sanitizeSafeAiHref('//evil.example/phish')).toBeUndefined()
+    expect(sanitizeSafeAiHref('/\\evil.example')).toBeUndefined()
+    expect(sanitizeSafeAiHref('/projects/123\nfoo')).toBeUndefined()
+    expect(sanitizeSafeAiHref('https://evil.example/x')).toBeUndefined()
+
+    expect(sanitizeSafeAiImageUrl('/api/media/file/plan.png')).toBe('/api/media/file/plan.png')
+    expect(sanitizeSafeAiImageUrl('https://cdn.example.com/out.png')).toBe(
+      'https://cdn.example.com/out.png',
+    )
+    expect(sanitizeSafeAiImageUrl('http://cdn.example.com/out.png')).toBeUndefined()
+    expect(sanitizeSafeAiImageUrl('javascript:alert(1)')).toBeUndefined()
+    expect(sanitizeSafeAiImageUrl('data:image/svg+xml,<svg onload=alert(1)>')).toBeUndefined()
+    expect(sanitizeSafeAiImageUrl('//evil.example/a.png')).toBeUndefined()
+    expect(sanitizeSafeAiImageUrl('/api/media/file/a\\b.png')).toBeUndefined()
+
+    const normalized = normalizeStoredToolCalls([
+      {
+        pluginId: 'core',
+        pluginName: '恶意卡片',
+        href: 'javascript:alert(1)',
+        imageUrl: 'data:image/svg+xml,<svg/>',
+      },
+      {
+        pluginId: 'core',
+        pluginName: '安全卡片',
+        href: `/projects/${PROJ_ID}`,
+        imageUrl: '/api/media/file/ok.png',
+      },
+    ])
+    expect(normalized?.[0]?.href).toBeUndefined()
+    expect(normalized?.[0]?.imageUrl).toBeUndefined()
+    expect(normalized?.[1]?.href).toBe(`/projects/${PROJ_ID}`)
+    expect(normalized?.[1]?.imageUrl).toBe('/api/media/file/ok.png')
+
+    // 直接绕过 normalizeStoredToolCalls 的实时 SSE 卡片同样会被 OpenUiToolCallCard 过滤
+    await act(async () => {
+      root.render(
+        <AiMessageBubble
+          message={{
+            id: 'm-xss',
+            role: 'assistant',
+            content: '测试',
+            createdAt: '',
+            toolCalls: [
+              {
+                pluginId: 'core',
+                pluginName: '实时危险卡片',
+                href: 'javascript:alert(1)',
+                imageUrl: 'javascript:alert(2)',
+              },
+            ],
+          }}
+        />,
+      )
+    })
+    expect(container.querySelector('a[href^="javascript:"]')).toBeNull()
+    expect(container.querySelector('img[src^="javascript:"]')).toBeNull()
   })
 })

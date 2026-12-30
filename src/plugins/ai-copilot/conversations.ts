@@ -59,20 +59,26 @@ export async function listConversations(user: User) {
     }
   }
 
-  const projectIds = [
+  // 分离直接关联与兜底推断项目查询，避免异常推断 href（如非 UUID）连带清空有效直接关联的项目名（#842）
+  const directProjectIds = [
+    ...new Set(docs.map((d) => relId(d.project)).filter((pid): pid is string => Boolean(pid))),
+  ]
+  const directProjectIdSet = new Set(directProjectIds)
+  const inferredProjectIds = [
     ...new Set(
-      [...docs.map((d) => relId(d.project)), ...inferredProjectByConv.values()].filter(
-        (pid): pid is string => Boolean(pid),
+      [...inferredProjectByConv.values()].filter(
+        (pid): pid is string => Boolean(pid) && !directProjectIdSet.has(pid),
       ),
     ),
   ]
   const projectNames = new Map<string, string>()
-  if (projectIds.length) {
+  const loadProjectNames = async (ids: string[]) => {
+    if (!ids.length) return
     const projectsRes = await payload
       .find({
         collection: 'projects',
-        where: { id: { in: projectIds } },
-        limit: projectIds.length,
+        where: { id: { in: ids } },
+        limit: ids.length,
         pagination: false,
         depth: 0,
         user,
@@ -84,6 +90,7 @@ export async function listConversations(user: User) {
       projectNames.set(String(p.id), p.name)
     }
   }
+  await Promise.all([loadProjectNames(directProjectIds), loadProjectNames(inferredProjectIds)])
   return docs.map((d) => {
     const id = String(d.id)
     const directProjectId = relId(d.project)
@@ -126,9 +133,12 @@ export async function getConversationDetail(user: User, id: string) {
   })
   let projectId = relId(conv.project)
   if (!projectId) {
+    const checked = new Set<string>()
     for (let i = docs.length - 1; i >= 0; i--) {
+      if (docs[i]?.role !== 'assistant') continue
       const inferred = extractProjectIdFromToolCalls(docs[i]?.toolCalls)
-      if (!inferred) continue
+      if (!inferred || checked.has(inferred)) continue
+      checked.add(inferred)
       const accessible = await payload
         .findByID({
           collection: 'projects',

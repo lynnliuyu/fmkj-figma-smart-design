@@ -20,6 +20,7 @@ import {
   writeActiveConvId,
 } from './ai-conversation-store'
 import { AiSidebarDock } from './ai-sidebar-dock'
+import { useAiConversations } from './use-ai-conversations'
 import {
   mergeSidebarProjects,
   WorkspaceChromeProvider,
@@ -69,9 +70,9 @@ describe('Issue #836 AI 建项目侧栏即时同步、跨页会话续接与欢�
     vi.unstubAllGlobals()
   })
 
-  it('mergeSidebarProjects 将 AI 新建项目置顶去重并同步计数', () => {
+  it('mergeSidebarProjects 将 AI 新建项目置顶去重、同步计数且优先服务端最新改名（#838）', () => {
     const server = [
-      { id: 'p-old', name: '旧项目', customerName: null, platform: '米家', pointCount: 12 },
+      { id: 'p-old', name: '服务端新名称', customerName: null, platform: '米家', pointCount: 12 },
     ]
     const live = [
       { id: 'p-new', name: 'A户型 94㎡', customerName: null, platform: '米家', pointCount: 0 },
@@ -79,7 +80,10 @@ describe('Issue #836 AI 建项目侧栏即时同步、跨页会话续接与欢�
     ]
     const merged = mergeSidebarProjects(server, 1, live)
     expect(merged.totalCount).toBe(2)
-    expect(merged.projects.map((p) => `${p.id}:${p.pointCount}`)).toEqual(['p-new:0', 'p-old:18'])
+    expect(merged.projects.map((p) => `${p.id}:${p.name}:${p.pointCount}`)).toEqual([
+      'p-new:A户型 94㎡:0',
+      'p-old:服务端新名称:18',
+    ])
   })
 
   it('resolveInitialConversationId 与 formatConversationTime 按优先级准确解析', () => {
@@ -297,5 +301,76 @@ describe('Issue #836 AI 建项目侧栏即时同步、跨页会话续接与欢�
       await new Promise((r) => setTimeout(r, 25))
     })
     expect(container.textContent).toContain('已为您创建「A户型 94㎡ 全屋智能方案」')
+  })
+
+  it('Issue #838: openConversation 并发切会话丢弃过期慢响应，且仅在接口确认存在后写 sessionStorage 与 URL', async () => {
+    const resolvers = new Map<string, (res: Response) => void>()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        if (url === '/ai/conversations') {
+          return Promise.resolve(Response.json({ conversations: [] }))
+        }
+        return new Promise<Response>((resolve) => {
+          resolvers.set(url, resolve)
+        })
+      }),
+    )
+
+    let latestHook!: ReturnType<typeof useAiConversations>
+    function Probe() {
+      latestHook = useAiConversations({
+        userId: 'u-seq',
+        pathname: '/ai',
+        floating: false,
+        routeProjectId: null,
+        availableModels: [],
+        streaming: false,
+        onSelectProjectId: () => {},
+        onClearAttachments: () => {},
+        onError: () => {},
+      })
+      return <div data-slot="seq-probe">{latestHook.messages.map((m) => m.content).join('|')}</div>
+    }
+
+    await act(async () => {
+      root.render(<Probe />)
+      await Promise.resolve()
+    })
+
+    // 先点慢会话 A，再快速切到快会话 B：请求未返回前绝不写入 sessionStorage/URL
+    let pA!: Promise<void>
+    let pB!: Promise<void>
+    await act(async () => {
+      pA = latestHook.openConversation('conv-a')
+      pB = latestHook.openConversation('conv-b')
+    })
+    expect(readActiveConvId(sessionStorage, 'u-seq')).toBeNull()
+    expect(window.location.search).toBe('')
+
+    await act(async () => {
+      resolvers.get('/ai/conversations/conv-b')?.(
+        Response.json({
+          messages: [{ id: 'mb', role: 'assistant', content: '来自B的新消息' }],
+        }),
+      )
+      await pB
+    })
+    expect(readActiveConvId(sessionStorage, 'u-seq')).toBe('conv-b')
+    expect(window.location.search).toBe('?c=conv-b')
+    expect(container.querySelector('[data-slot="seq-probe"]')?.textContent).toBe('来自B的新消息')
+
+    // 慢响应 A 晚到：必须被丢弃，不能覆写 B 的消息/持久化键/URL
+    await act(async () => {
+      resolvers.get('/ai/conversations/conv-a')?.(
+        Response.json({
+          messages: [{ id: 'ma', role: 'assistant', content: '过期A消息' }],
+        }),
+      )
+      await pA
+    })
+    expect(readActiveConvId(sessionStorage, 'u-seq')).toBe('conv-b')
+    expect(window.location.search).toBe('?c=conv-b')
+    expect(container.querySelector('[data-slot="seq-probe"]')?.textContent).toBe('来自B的新消息')
   })
 })

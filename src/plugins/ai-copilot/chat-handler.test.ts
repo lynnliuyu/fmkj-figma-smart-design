@@ -337,3 +337,53 @@ it.each(['photo', 'quote-document'])('非图纸（%s）直接由 Neon 多模态�
 - [图片] file.png (mediaId: ${img.mediaId}, URL: ${img.url})`)
   expect(requests().map((body) => body.model)).toEqual([neon.apiModel])
 })
+
+it('Issue #838: 未通过校验的 projectId 不写入会话关联', async () => {
+  mocks.findByID.mockImplementation((async (args?: unknown) => {
+    const col = (args as { collection?: string } | undefined)?.collection
+    if (col === 'projects') return null
+    if (col === 'ai-conversations') return { id: 'conv-1', owner: 'user', project: null }
+    return { aiCredits: 100 }
+  }) as never)
+  try {
+    const request = new Request('http://localhost/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        modelId: neon.id,
+        message: '你好',
+        conversationId: 'conv-1',
+        projectId: 'nonexistent-proj-id',
+        pluginIds: ['ha-mcp'],
+      }),
+    })
+    const response = await handleAiChat(request, { id: 'user' } as User)
+    expect(response.status).toBe(200)
+    await response.text()
+    const convProjectUpdates = (mocks.update.mock.calls as unknown[][]).filter(([arg]) => {
+      const rec = arg as { collection?: string; data?: Record<string, unknown> } | undefined
+      return rec?.collection === 'ai-conversations' && 'project' in (rec.data ?? {})
+    })
+    expect(convProjectUpdates).toHaveLength(0)
+  } finally {
+    mocks.findByID.mockImplementation(async () => ({ aiCredits: 100 }))
+  }
+})
+
+it('Issue #860: 无可用模型时返回 503 且不含硬编码视觉模型名', async () => {
+  vi.stubEnv('DEEPSEEK_API_KEY', '')
+  vi.stubEnv('DASHSCOPE_API_KEY', '')
+  mocks.aiModels.mockResolvedValue([])
+  const failRes = await handleAiChat(
+    new Request('http://localhost/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        message: '你好',
+      }),
+    }),
+    { id: 'user' } as User,
+  )
+  expect(failRes.status).toBe(503)
+  const failBody = (await failRes.json()) as { error?: string }
+  expect(failBody.error).not.toContain('Gemini 4 Neon')
+  expect(failBody.error).not.toContain('GPT 6.3 Astra')
+})

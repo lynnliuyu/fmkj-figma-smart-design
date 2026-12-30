@@ -334,7 +334,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
     return fail(
       503,
       useDirectMultimodal
-        ? 'AI 视觉模型暂时不可用，请在后台配置可用的 Gemini 4 Neon 或 GPT 6.3 Astra 模型'
+        ? 'AI 视觉模型暂时不可用，请在后台配置可用的视觉模型'
         : 'AI 暂时不可用，请在后台配置可用的 DeepSeek 模型',
     )
   let activeModel = primary
@@ -433,6 +433,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
       const toolLog: ToolLogEntry[] = []
       const pendingConvLinks: Promise<void>[] = []
       let lastLinkedProjectId: string | null = convProjectId
+      let verifiedProjectId: string | null = project ? projectId : convProjectId
       const persistConversationProject = (targetProjectId: string) => {
         if (!conversationId || !targetProjectId || targetProjectId === lastLinkedProjectId) return
         lastLinkedProjectId = targetProjectId
@@ -456,13 +457,25 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
           })
         pendingConvLinks.push(write)
       }
-      if (projectId) persistConversationProject(projectId)
+      const saveEnrichedUserMessage = (content: string) => {
+        void payload
+          .update({
+            collection: 'ai-messages',
+            id: userMsgDoc.id,
+            data: { content: content.slice(0, 60000) },
+            overrideAccess: true,
+            depth: 0,
+          })
+          .catch(() => null)
+      }
+      if (project && projectId) persistConversationProject(projectId)
       const ctx: ToolContext = {
         user,
         projectId,
         project,
         mutated: false,
         onProjectChange(proj) {
+          verifiedProjectId = proj.id
           persistConversationProject(proj.id)
           send({ type: 'project', project: proj })
         },
@@ -520,15 +533,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
                 { type: 'text' as const, text: `${text}${injected}` },
               ],
             }
-            void payload
-              .update({
-                collection: 'ai-messages',
-                id: userMsgDoc.id,
-                data: { content: `${text}${injected}`.slice(0, 60000) },
-                overrideAccess: true,
-                depth: 0,
-              })
-              .catch(() => null)
+            saveEnrichedUserMessage(`${text}${injected}`)
           } else {
             if (!images.length) {
               send({ type: 'status', text: '图片读取失败，请重新上传后再试' })
@@ -540,15 +545,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
               : '（本轮没有可用的视觉模型或图片读取失败，请如实说明状态，严禁推测图纸内容或点位坐标。）'
             const injected = `${BRIEF_MARKER}\n${imageFactsText}${conclusion ? `\n\n${conclusion}` : ''}`
             messages[userIndex] = { role: 'user', content: `${text}${injected}` }
-            void payload
-              .update({
-                collection: 'ai-messages',
-                id: userMsgDoc.id,
-                data: { content: `${text}${injected}`.slice(0, 60000) },
-                overrideAccess: true,
-                depth: 0,
-              })
-              .catch(() => null)
+            saveEnrichedUserMessage(`${text}${injected}`)
           }
         }
 
@@ -613,15 +610,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
           const injected = `${BRIEF_MARKER}\n${imageFactsText}${conclusion ? `\n\n${conclusion}` : ''}`
           messages[userIndex] = { role: 'user', content: `${text}${injected}` }
           ctx.visionBrief = visionBrief
-          void payload
-            .update({
-              collection: 'ai-messages',
-              id: userMsgDoc.id,
-              data: { content: `${text}${injected}`.slice(0, 60000) },
-              overrideAccess: true,
-              depth: 0,
-            })
-            .catch(() => null)
+          saveEnrichedUserMessage(`${text}${injected}`)
           activeModel = textModels[0]
           emitMeta()
           return true
@@ -768,7 +757,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
             id: conversationId!,
             data: {
               model: 'auto',
-              ...(ctx.projectId ? { project: ctx.projectId } : {}),
+              ...(verifiedProjectId ? { project: verifiedProjectId } : {}),
             },
             overrideAccess: true,
             depth: 0,
