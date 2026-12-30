@@ -829,6 +829,7 @@ function PointMapEditorInner({
           files={files}
           view={canvasView}
           viewport={vp.viewport}
+          viewportBounds={vp.viewportBounds}
           setViewport={vp.setViewport}
           onSize={vp.onSize}
           tool={isOriginalReferenceView ? 'pan' : tool}

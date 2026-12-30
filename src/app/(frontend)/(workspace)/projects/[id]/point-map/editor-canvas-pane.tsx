@@ -15,7 +15,7 @@ import type {
   BoardDoc,
   ViewSettings,
 } from '@/board/core/types'
-import type { Size } from '@/board/core/viewport'
+import type { Size, ViewportBounds } from '@/board/core/viewport'
 import { decodeScene } from '@/board/packs/smart-home/codec'
 import { areaTypeLabel } from '@/lib/area-types'
 import type { ProjectDefaults } from '@/lib/point-map-items'
@@ -35,6 +35,7 @@ type Props = {
   files: Record<string, BoardFile>
   view: ViewSettings
   viewport: Viewport
+  viewportBounds?: ViewportBounds | null
   setViewport: (v: Viewport, user?: boolean) => void
   onSize: (s: Size) => void
   tool: BoardTool
@@ -103,6 +104,7 @@ export function PointMapCanvasPane({
   files,
   view,
   viewport,
+  viewportBounds,
   setViewport,
   onSize,
   tool,
@@ -190,6 +192,7 @@ export function PointMapCanvasPane({
             pack={pack}
             view={view}
             viewport={viewport}
+            viewportBounds={viewportBounds}
             onViewport={setViewport}
             onSize={onSize}
             tool={tool}

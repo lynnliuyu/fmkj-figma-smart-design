@@ -34,7 +34,15 @@ import type {
   Viewport,
   ViewSettings,
 } from '../core/types'
-import { panBy, toScene, visibleBox, zoomAt, type Size } from '../core/viewport'
+import {
+  clampViewport,
+  panBy,
+  toScene,
+  visibleBox,
+  zoomAt,
+  type Size,
+  type ViewportBounds,
+} from '../core/viewport'
 import { hasVisibleOverlay } from '../core/visible-overlay'
 import {
   AreaDraft,
@@ -73,6 +81,7 @@ export type BoardCanvasProps = {
   pack: SystemPack
   view: ViewSettings
   viewport: Viewport
+  viewportBounds?: ViewportBounds | null
   onViewport: (v: Viewport) => void
   onSize: (size: Size) => void
   tool: BoardTool
@@ -126,6 +135,8 @@ export function BoardCanvas(props: BoardCanvasProps) {
   } = props
   const wrapRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<Size>({ w: 0, h: 0 })
+  const sizeRef = useRef(size)
+  sizeRef.current = size
   const [preview, setPreviewState] = useState<Preview | null>(null)
   const [hover, setHover] = useState<{ cursor: string; pos: Vec | null; areaId: string | null }>({
     cursor: 'default',
@@ -333,13 +344,20 @@ export function BoardCanvas(props: BoardCanvasProps) {
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
       if (e.ctrlKey || e.metaKey)
         c.onViewport(
-          zoomAt(c.viewport, l.x, l.y, c.viewport.zoom * Math.exp(-e.deltaY * unit * 0.0022)),
+          zoomAt(
+            c.viewport,
+            l.x,
+            l.y,
+            c.viewport.zoom * Math.exp(-e.deltaY * unit * 0.0022),
+            c.viewportBounds,
+            sizeRef.current,
+          ),
         )
       else {
         let dx = e.deltaX * unit
         let dy = e.deltaY * unit
         if (e.shiftKey && !dx) [dx, dy] = [dy, 0]
-        c.onViewport(panBy(c.viewport, -dx, -dy))
+        c.onViewport(panBy(c.viewport, -dx, -dy, c.viewportBounds, sizeRef.current))
       }
     }
     el.addEventListener('wheel', onWheel, { passive: false })
@@ -520,7 +538,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
       const dx = l.x - g.last.x
       const dy = l.y - g.last.y
       if (Math.abs(dx) + Math.abs(dy) > 0) {
-        c.onViewport(panBy(c.viewport, dx, dy))
+        c.onViewport(panBy(c.viewport, dx, dy, c.viewportBounds, sizeRef.current))
         g.last = l
         g.moved = true
       }
@@ -531,11 +549,32 @@ export function BoardCanvas(props: BoardCanvasProps) {
       if (pts.length < 2) return
       const [a, b] = pts
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
-      const z = Math.min(
-        16,
-        Math.max(0.05, (g.startZoom * Math.hypot(a.x - b.x, a.y - b.y)) / g.startDist),
+      const rawZ = (g.startZoom * Math.hypot(a.x - b.x, a.y - b.y)) / g.startDist
+      const next: Viewport = {
+        zoom: rawZ,
+        scrollX: mid.x / rawZ - g.anchor.x,
+        scrollY: mid.y / rawZ - g.anchor.y,
+      }
+      c.onViewport(
+        c.viewportBounds
+          ? clampViewport(
+              zoomAt(
+                {
+                  zoom: g.startZoom,
+                  scrollX: mid.x / g.startZoom - g.anchor.x,
+                  scrollY: mid.y / g.startZoom - g.anchor.y,
+                },
+                mid.x,
+                mid.y,
+                rawZ,
+                c.viewportBounds,
+                sizeRef.current,
+              ),
+              sizeRef.current,
+              c.viewportBounds,
+            )
+          : clampViewport(next, sizeRef.current),
       )
-      c.onViewport({ zoom: z, scrollX: mid.x / z - g.anchor.x, scrollY: mid.y / z - g.anchor.y })
       return
     }
     const nextPreview = computeDragPreview(g, {

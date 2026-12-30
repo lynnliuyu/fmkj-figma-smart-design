@@ -97,7 +97,7 @@ export function PlacePanel({
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="space-y-2 px-3.5 pt-3 pb-2">
+      <div className="space-y-2 px-2.5 pt-2.5 pb-2">
         {armed ? (
           <div className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/8 px-3 py-2 text-xs text-foreground">
             <PointMarker type={armed} className="size-5" />
@@ -132,7 +132,7 @@ export function PlacePanel({
         data-slot="scroll-area"
         className="min-h-0 flex-1"
       >
-        <div className="space-y-4 px-3.5 pt-1.5 pb-4">
+        <div className="space-y-3.5 px-2.5 pt-1.5 pb-4">
           {groups.map(({ category, types }) => {
             const placed = types.reduce((s, t) => s + (counts.get(t.value) ?? 0), 0)
             return (
@@ -151,7 +151,7 @@ export function PlacePanel({
                     </span>
                   ) : null}
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5">
                   {types.map((t) => {
                     const n = counts.get(t.value) ?? 0
                     const active = armed === t.value
@@ -269,8 +269,8 @@ export function AreasPanel({
         </div>
       ) : null}
       {readOnly ? null : (
-        <div className="border-b border-border px-3.5 py-3">
-          <div className="flex gap-2">
+        <div className="border-b border-border px-2.5 py-2.5">
+          <div className="flex gap-1.5">
             <Selector
               label="新区域类型"
               isLabelHidden
@@ -280,15 +280,15 @@ export function AreasPanel({
               options={AREA_TYPE_OPTIONS}
               onChange={setType}
               controlClassName="h-8 border-border bg-subtle/70 text-xs"
-              containerClassName="flex-1"
+              containerClassName="min-w-0 flex-1"
             />
             <Button
               size="sm"
-              className="h-8 bg-primary text-xs text-primary-foreground hover:bg-primary/90"
+              className="h-8 shrink-0 bg-primary px-2 text-xs whitespace-nowrap text-primary-foreground hover:bg-primary/90"
               isDisabled={!sheets.length}
               onClick={() => onAdd(type)}
               icon={<Plus />}
-              label="添加区域"
+              label="添加"
             />
           </div>
         </div>
@@ -433,7 +433,7 @@ export function SelectedArea({
           />
         </div>
       </div>
-      <div className="grid grid-cols-[1fr_7rem] gap-2">
+      <div className="grid grid-cols-[1fr_5.5rem] gap-1.5">
         <TextInput
           label={'区域名称'}
           isLabelHidden

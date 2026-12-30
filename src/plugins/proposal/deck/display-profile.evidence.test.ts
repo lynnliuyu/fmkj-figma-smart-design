@@ -244,7 +244,7 @@ function measure(html: string, code: string) {
 function renderAll(profileId: string) {
   const ctx: DeckCtx = {
     m,
-    theme: DECK_THEMES.qixu,
+    theme: DECK_THEMES.mono,
     markers: 'symbol',
     profile: resolveDisplayProfile(profileId),
   }
@@ -289,7 +289,7 @@ function renderDeck(displayProfile: unknown) {
     ...docs,
     project: { ...docs.project, displayProfile },
   } as unknown as ProjectDocsData
-  const pages = deckPages(d, DECK_THEMES.qixu, { markers: 'symbol', insights: true }).map((page) =>
+  const pages = deckPages(d, DECK_THEMES.mono, { markers: 'symbol', insights: true }).map((page) =>
     renderToStaticMarkup(page),
   )
   const pick = (frameIncludes: string) => {

@@ -368,13 +368,13 @@ describe('Issue #619 项目总览页极简三块布局（overview-summary & Proj
     expect(
       proposalCard.querySelector('[data-slot="overview-proposal-full-link"]')?.getAttribute('href'),
     ).toBe(
-      `/print/projects/${PID}/proposal?template=qixu&quoteId=q-1&from=${encodeURIComponent(`/projects/${PID}`)}`,
+      `/print/projects/${PID}/proposal?template=mono&quoteId=q-1&from=${encodeURIComponent(`/projects/${PID}`)}`,
     )
     const proposalHost = proposalCard.querySelector<HTMLElement>(
       '[data-slot="overview-proposal-iframe-host"]',
     )
     expect(proposalHost?.getAttribute('data-iframe-src')).toBe(
-      `/print/projects/${PID}/proposal?template=qixu&quoteId=q-1&embed=1`,
+      `/print/projects/${PID}/proposal?template=mono&quoteId=q-1&embed=1`,
     )
 
     await dom.clickAsync(dom.byText('button', '编辑信息')!)

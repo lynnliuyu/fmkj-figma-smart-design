@@ -2,7 +2,7 @@
  * 方案模板选择器、模板库、插件页共用的展示数据（纯数据，服务端组装后传给客户端组件）。
  * 每个模板回答：长什么样（缩略图 / 色板 / 封面版式）、适合谁、什么时候用、有哪些章节。
  */
-import { DECK_THEMES, isDeckTheme } from './deck/themes'
+import { DECK_THEMES, DEFAULT_DECK_THEME, isDeckTheme } from './deck/themes'
 import {
   DECK_SECTIONS,
   frameworkLabel,
@@ -45,7 +45,7 @@ export function toPickerTemplate(
   t: ProposalTemplateDef,
   opts: { pages?: number | null } = {},
 ): PickerTemplate {
-  const theme = DECK_THEMES[isDeckTheme(t.theme) ? t.theme : 'qixu']
+  const theme = DECK_THEMES[isDeckTheme(t.theme) ? t.theme : DEFAULT_DECK_THEME]
   const construction = t.kind === 'construction'
   const c = theme.style.colors
   const sections = t.sections.map((s) => {

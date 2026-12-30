@@ -1,9 +1,7 @@
 /**
- * 方案模板：同一份点位与报价数据，完整、故事与预算框架的横版提案（前三套来自 Figma 设计稿 FGGahF8jZGnRLwcgZfJloK），
- * 外加不含价格、给安装团队的施工交底版。后台「方案模板」有数据时以后台为准（版式框架 × 视觉风格），这里是兜底的内置模板。
- *
- * 每个模板都要回答三个问题（选择器、模板库、知识库导出都会展示）：
- * - audience：适合什么客户；occasion：什么时候用；highlights：一眼能看出的 2–3 个外观特点。
+ * 方案模板（#861 收口为唯一默认极简模板 `mono` 素白极简，与 `/home` 白底苹果编辑风统一）。
+ * 历史项目/分享链接/URL 中的旧模板编号（qixu / noir / grove / quick / azure / dawn / jade /
+ * terra / linen / slate / modern / premium / construction）静默映射回 `mono`，零报错零 404。
  */
 import type { DeckThemeId } from './deck/themes'
 import {
@@ -46,18 +44,7 @@ export type ProposalTemplateDef = {
 
 /** 格式：value|label|framework|theme|description|audience|occasion|highlights(顿号分隔) */
 const BUILTIN_TEMPLATE_SPEC = `
-  qixu|栖序雅致|full|qixu|暖白纸色、灰紫强调、细体大编号，忠于设计稿的 8 章完整提案|大多数改善型住宅业主（三房到大平层）|方案深化后的正式汇报、签约前定稿|暖白纸面、照片色带封面、8 章完整
-  noir|墨金臻选|full|noir|深色画面、香槟金与衬线标题，屏幕演示质感最强|别墅、大平层等高净值业主|大屏投影或平板现场演示、高端项目提案|深色画面、整幅照片封面、金线表头
-  grove|原木自然|full|grove|燕麦纸色、橄榄绿、左文右图封面与圆角卡片|原木、日式、侘寂等自然风格的家庭|与室内设计师联合提案、软装偏自然的项目|燕麦纸面、分栏封面、圆角卡片
-  quick|预算速览|budget|qixu|封面、系统、投资与交付 4 章，几页讲清预算|预算敏感、第一次咨询的业主|首次沟通后当天出报价、比价阶段|4 章精简、先讲预算、约 5 页
-  azure|智域科技|story|azure|冷白纸面、深海蓝强调与细线卡片，先讲生活场景再落到预算|年轻业主、数码爱好者与偏好科技感的家庭|首次方案沟通，用场景打动业主|场景先行、深海蓝细线、现代简约
-  mono|素白极简|full|mono|纯白纸面与黑色粗体，纯文字大字封面，克制高级|设计师工作室、极简风业主与商务客户|与设计公司合作提案、需要打印装订的正式文本|纯文字封面、黑白克制、打印友好
-  dawn|晨曦暖调|story|dawn|奶油纸色与陶土橙、竖幅照片，以场景故事打动家庭用户|有老人和孩子的家庭、偏爱温馨风格的业主|首次方案沟通、全家一起看方案|场景先行、陶土暖色、竖幅照片
-  jade|东方雅韵|full|jade|宣纸色与青瓷绿、衬线标题，适合新中式与东方风住宅|新中式、东方风别墅与高端住宅业主|顶奢项目正式提案、需要文化调性的汇报|宣纸青瓷、衬线标题、东方意境
-  terra|赤陶中古|full|terra|羊皮纸底、赤陶棕与衬线标题，画廊式横幅照片呈现中古住宅的温厚质感|中古、复古与胡桃木风格住宅的业主|设计深化汇报、软装与全屋智能联合提案|画廊式封面、羊皮纸赤陶棕、8 章完整
-  linen|海盐柔雅|full|linen|海盐蓝灰纸面、拱窗照片与柔和衬线，适合明亮从容的法式居家提案|法式、轻复古与浅色自然风住宅的家庭|家庭方案沟通、与室内设计师联合汇报|拱窗照片封面、海盐蓝灰、8 章完整
-  slate|岩灰建筑|full|slate|冷灰纸面、石墨文字与直角线框，左图右文的建筑目录式封面|现代建筑、清水混凝土与工业风住宅的业主|建筑师联合提案、需要清楚核对点位与预算的正式汇报|建筑目录封面、石墨直角线框、8 章完整
-  construction|施工交底|construction|qixu|点位代号、安装位置、房间配置与逐点核对表，不含任何价格|安装团队、水电工与项目经理|进场施工前交底、现场安装与验收核对|不含价格、点位代号、逐点核对
+  mono|素白极简|full|mono|纯白纸面与黑色粗体，纯文字大字封面，克制高级，与工作台视觉统一|所有全屋智能住宅业主|方案沟通、打印装订与分享给家人或电工|纯文字封面、黑白克制、打印友好
 `
 
 export const BUILTIN_PROPOSAL_TEMPLATES: ProposalTemplateDef[] = BUILTIN_TEMPLATE_SPEC.trim()
@@ -80,19 +67,44 @@ export const BUILTIN_PROPOSAL_TEMPLATES: ProposalTemplateDef[] = BUILTIN_TEMPLAT
     }
   })
 
-export const DEFAULT_PROPOSAL_TEMPLATE = 'qixu'
+export const DEFAULT_PROPOSAL_TEMPLATE = 'mono'
 
-/** 旧版模板编号兼容：旧链接和已保存的默认值继续可用 */
-const LEGACY_PROPOSAL_TEMPLATES: Record<string, string> = { modern: 'qixu', premium: 'noir' }
+/** 历史模板编号兼容集合：所有旧链接和已保存默认值统一静默映射回唯一默认模板 mono */
+export const LEGACY_PROPOSAL_TEMPLATES: ReadonlySet<string> = new Set([
+  'qixu',
+  'noir',
+  'grove',
+  'quick',
+  'azure',
+  'dawn',
+  'jade',
+  'terra',
+  'linen',
+  'slate',
+  'modern',
+  'premium',
+  'construction',
+])
 
-/** 在模板清单里找模板（支持旧编号），找不到返回 null */
+/** 在模板清单里找模板（旧编号静默映射到唯一默认模板），非法值返回 null */
 export function resolveProposalTemplate(
   v: unknown,
   list: ProposalTemplateDef[] = BUILTIN_PROPOSAL_TEMPLATES,
 ): ProposalTemplateDef | null {
-  if (typeof v !== 'string' || !v) return null
-  const key = LEGACY_PROPOSAL_TEMPLATES[v] ?? v
-  return list.find((t) => t.value === key) ?? null
+  if (typeof v !== 'string') return null
+  const trimmed = v.trim()
+  if (!trimmed) return null
+  const exact = list.find((t) => t.value === trimmed)
+  if (exact) return exact
+  if (LEGACY_PROPOSAL_TEMPLATES.has(trimmed)) {
+    return (
+      list.find((t) => t.value === DEFAULT_PROPOSAL_TEMPLATE) ??
+      list[0] ??
+      BUILTIN_PROPOSAL_TEMPLATES[0] ??
+      null
+    )
+  }
+  return null
 }
 
 /** 分享页「方案演示」的开场预设：项目选定的模板对应的视觉主题与结构 */
@@ -103,13 +115,14 @@ export type ShowcasePreset = {
 
 /**
  * 把项目里保存的模板标识（Projects.proposalTemplate）解析成「方案演示」的开场预设。
- * 模板不存在、已停用、是施工交底版（不对业主展示）时返回 null，由调用方回退到默认的 qixu + full。
+ * 模板不存在、已停用、是施工交底版（不对业主展示）时返回 null，由调用方回退到默认的 mono + full。
  * 返回的只有主题与结构，不包含模板标识——分享页是业主可见页面，不能把 slug 渲染出去。
  */
 export function showcasePreset(
   v: unknown,
   list: ProposalTemplateDef[] = BUILTIN_PROPOSAL_TEMPLATES,
 ): ShowcasePreset | null {
+  if (typeof v === 'string' && v.trim() === 'construction') return null
   const tpl = resolveProposalTemplate(v, list)
   if (!tpl || tpl.kind !== 'owner') return null
   if (tpl.framework !== 'full' && tpl.framework !== 'story' && tpl.framework !== 'budget')

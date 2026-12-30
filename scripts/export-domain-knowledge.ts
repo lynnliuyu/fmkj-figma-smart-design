@@ -308,9 +308,9 @@ const DEFAULT_TEST_CASES: DomainTestCases = {
     },
   ],
   templateRecommendation: [
-    { audience: '别墅大平层高净值业主', occasion: '大屏投影现场演示', expectedTopSlug: 'noir' },
-    { audience: '新中式东方风别墅业主', occasion: '顶奢项目正式提案', expectedTopSlug: 'jade' },
-    { audience: '第一次咨询的客户', budgetSensitive: true, expectedTopSlug: 'quick' },
+    { audience: '别墅大平层高净值业主', occasion: '大屏投影现场演示', expectedTopSlug: 'mono' },
+    { audience: '新中式东方风别墅业主', occasion: '顶奢项目正式提案', expectedTopSlug: 'mono' },
+    { audience: '第一次咨询的客户', budgetSensitive: true, expectedTopSlug: 'mono' },
   ],
 }
 

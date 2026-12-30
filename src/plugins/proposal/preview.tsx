@@ -18,6 +18,7 @@ import { constructionDeckPages } from './construction-deck'
 import {
   customizeTheme,
   DECK_THEMES,
+  DEFAULT_DECK_THEME,
   DeckFrame,
   deckCover,
   isDeckTheme,
@@ -57,7 +58,7 @@ export const getTemplatePreviewDocs = memoize<ProjectDocsData | null>(
 
 /** 模板的视觉主题（后台的强调色、封面图、标语覆盖在内置主题上） */
 export const templateTheme = (t: ProposalTemplateDef): DeckTheme =>
-  customizeTheme(DECK_THEMES[isDeckTheme(t.theme) ? t.theme : 'qixu'], {
+  customizeTheme(DECK_THEMES[isDeckTheme(t.theme) ? t.theme : DEFAULT_DECK_THEME], {
     headline: t.headline,
     coverTagline: t.tagline,
     coverPhoto: t.coverPhoto,

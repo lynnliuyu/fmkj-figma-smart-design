@@ -34,7 +34,7 @@ import { OwnerPlanSvg } from './plan-svg'
 
 const { makeDeckPoint: pt, makeProjectDocs: docs } = fx
 
-function renderOwnerDeck(d: Parameters<typeof ownerDeckPages>[0], theme = DECK_THEMES.qixu) {
+function renderOwnerDeck(d: Parameters<typeof ownerDeckPages>[0], theme = DECK_THEMES.mono) {
   return ownerDeckPages(d, theme).map((el) => renderToStaticMarkup(el))
 }
 

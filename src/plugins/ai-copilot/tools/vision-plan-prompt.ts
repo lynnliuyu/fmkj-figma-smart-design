@@ -54,7 +54,7 @@ export const VISION_RULES_APPLIED_TEXT =
   '原图已有开关/插座/灯具符号忠实保留；纯户型或缺失项默认补齐开关与灯具（插座仅照图识别）；开关贴门洞锁侧实墙，禁落门弧/墙芯/衣柜/半空/推拉门玻璃；中控屏仅放玄关/客厅/走廊主墙且严禁落卫生间（需有开关点位配套）；音箱与中控屏每区域只放一种；VRF 每层 1 个；摄像头默认每层 2 个'
 
 export const isBathroomArea = (areaType?: string | null, roomName = '') =>
-  areaType === 'bathroom' || /卫|浴|厕|bath|toilet|wc/i.test(roomName)
+  areaType === 'bathroom' || /卫|浴|厕|洗手间|盥洗|bath|toilet|wc/i.test(roomName)
 
 export const isSwitchType = (deviceType: string) => deviceType.startsWith('switch-')
 

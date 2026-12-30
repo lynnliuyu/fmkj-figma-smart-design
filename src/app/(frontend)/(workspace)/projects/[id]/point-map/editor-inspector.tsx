@@ -220,7 +220,7 @@ export const PointMapInspector = memo(function PointMapInspector({
       {/* 右栏：设备与属性检查器（与停靠式 AI 副驾互斥，AI 打开时自动让位） */}
       <aside
         className={cn(
-          'point-map-aside flex w-full shrink-0 flex-col border-t border-border bg-card lg:max-h-none lg:w-72 lg:border-t-0 lg:border-l',
+          'point-map-aside flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-t border-border bg-card lg:max-h-none lg:w-[232px] lg:border-t-0 lg:border-l',
           !isFullscreen && 'lg:pb-4',
           activeRightPanel === 'ai'
             ? 'hidden'
@@ -260,7 +260,7 @@ export const PointMapInspector = memo(function PointMapInspector({
             {selectedStripPath ? (
               <section
                 aria-label="折线灯带参数"
-                className="space-y-1 border-b border-border bg-subtle/80 px-3.5 py-2.5 text-xs"
+                className="space-y-1 border-b border-border bg-subtle/80 px-2.5 py-2 text-xs"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium text-foreground">
@@ -280,7 +280,7 @@ export const PointMapInspector = memo(function PointMapInspector({
             {selectedCoverage ? (
               <section
                 aria-label="设备范围"
-                className="grid gap-2 border-b border-border bg-subtle/80 px-3.5 py-2.5"
+                className="grid gap-2 border-b border-border bg-subtle/80 px-2.5 py-2"
               >
                 <section className="flex items-center justify-between gap-2">
                   <p className="text-xs text-muted-foreground">
@@ -329,7 +329,7 @@ export const PointMapInspector = memo(function PointMapInspector({
               </section>
             ) : null}
             {readOnly ? null : (
-              <div className="space-y-2.5 border-b border-border bg-subtle/80 px-3.5 pb-3.5">
+              <div className="space-y-2 border-b border-border bg-subtle/80 px-2.5 pb-3">
                 {variant ? (
                   <div className="grid gap-1.5">
                     <div className="text-xs font-medium text-muted-foreground">
@@ -439,12 +439,7 @@ export const PointMapInspector = memo(function PointMapInspector({
 
         {/* 右栏主体：设备、灯光、区域与统计 */}
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="border-b border-border px-3 py-2.5">
-            {/*
-            官方 TabList：`layout="fill"` 让每个 tab 均分容器宽度，等价于原来的
-            `grid w-full grid-cols-4`（readOnly 时只剩 2 个 tab，均分即 grid-cols-2）。
-            `Tab.label` 只收字符串，所以「区域」后的点位数与「统计」的告警点走 `endContent`。
-          */}
+          <div className="border-b border-border px-1.5 py-2">
             <TabList
               value={tab}
               onChange={(v) => setTab(v as PanelTab)}
@@ -452,6 +447,7 @@ export const PointMapInspector = memo(function PointMapInspector({
               layout="fill"
               aria-label="设备与属性"
               role="tablist"
+              className="min-w-0 overflow-hidden [&_[role=tab]]:min-w-0 [&_[role=tab]]:gap-1 [&_[role=tab]]:px-1 [&_[role=tab]]:text-xs [&_[role=tab]]:whitespace-nowrap"
             >
               {readOnly ? null : (
                 <>
@@ -559,7 +555,7 @@ export const PointMapInspector = memo(function PointMapInspector({
               className="flex min-h-0 flex-1 flex-col overflow-hidden"
             >
               <ScrollableArea label="图纸检查与设备统计" axis="block" className="min-h-0 flex-1">
-                <div className="space-y-2 p-3.5">
+                <div className="space-y-2 p-2.5">
                   {readOnly || !plugins.smartSelect ? null : (
                     <SmartSelect
                       platform={platform}

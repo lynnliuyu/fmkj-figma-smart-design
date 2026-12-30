@@ -18,14 +18,33 @@ import type {
   ViewSettings,
   Viewport,
 } from '@/board/core/types'
-import { fitBox, lerpViewport, toScene, zoomAt, type Size } from '@/board/core/viewport'
+import {
+  clampViewport,
+  FIT_ZOOM_MAX_RATIO,
+  FIT_ZOOM_MIN_RATIO,
+  fitBox,
+  lerpViewport,
+  toScene,
+  zoomAt,
+  type Size,
+  type ViewportBounds,
+} from '@/board/core/viewport'
 import { hasVisibleOverlay } from '@/board/core/visible-overlay'
 import { cloneObjects } from '@/board/packs/smart-home/ops'
 import type { PointScope } from '@/lib/point-scopes'
 import type { usePointMapToast } from './point-map-toast'
 
-/** 图纸铺满画布时四周留一点边：这个状态显示为 100% */
-const FIT = 0.96
+/** 图纸尽量铺满画布，四周仅留 1% 呼吸边：这个状态显示为 100% */
+const FIT = 0.99
+/** 仅给 18px 图纸标题留出紧凑上沿（原 50px 浪费过多顶部留白） */
+const SHEET_TOP_PAD = 24
+
+const sheetFrame = (s: { x: number; y: number; w: number; h: number }): Box => ({
+  x: s.x,
+  y: s.y - SHEET_TOP_PAD,
+  w: s.w,
+  h: s.h + SHEET_TOP_PAD,
+})
 
 export type InitialFocus = {
   quoteId: string | null
@@ -71,42 +90,93 @@ export function usePointMapViewport({
   const anim = useRef<number | null>(null)
   const viewBeforeFocus = useRef<Viewport | null>(null)
 
-  const setViewport = useCallback((v: Viewport, user = true) => {
-    if (user) {
-      fitState.current = null
-      if (anim.current) cancelAnimationFrame(anim.current)
-      anim.current = null
+  // 画布极简内边距：压紧留白让户型图打开即最大化铺满视口（有标尺时仅避让 22px 标尺）
+  const insets = useMemo(
+    () => ({
+      top: rulers ? 22 : 2,
+      left: rulers ? 22 : 2,
+      right: 2,
+      bottom: 4,
+    }),
+    [rulers],
+  )
+
+  const computeBounds = useCallback(
+    (s: Size = sizeRef.current): ViewportBounds | null => {
+      if (!s.w || !s.h) return null
+      const d = board.current.current.doc
+      const sheets = sheetsOf(d)
+      const union = unionBox(
+        sheets.length ? sheets.map(sheetFrame) : d.objects.map(boxOf).filter((b): b is Box => !!b),
+      )
+      if (!union) return null
+      const minZoom = fitBox(union, s, FIT, insets).zoom * FIT_ZOOM_MIN_RATIO
+      const firstSheet = sheets[0]
+      const activeFitZoom = firstSheet
+        ? fitBox(sheetFrame(firstSheet), s, FIT, insets).zoom
+        : minZoom
+      return {
+        box: union,
+        minZoom,
+        maxZoom: Math.max(activeFitZoom, minZoom) * FIT_ZOOM_MAX_RATIO,
+        insets,
+      }
+    },
+    [board, insets],
+  )
+
+  const boundsRef = useRef<ViewportBounds | null>(null)
+  const viewportBounds = useMemo(() => {
+    if (!size.w || !size.h) return null
+    const union = unionBox(sheetObjs.map(sheetFrame))
+    if (!union) return null
+    const minZoom = fitBox(union, size, FIT, insets).zoom * FIT_ZOOM_MIN_RATIO
+    const activeFitZoom = sheetObjs[0]
+      ? fitBox(sheetFrame(sheetObjs[0]), size, FIT, insets).zoom
+      : minZoom
+    return {
+      box: union,
+      minZoom,
+      maxZoom: Math.max(activeFitZoom, minZoom) * FIT_ZOOM_MAX_RATIO,
+      insets,
     }
-    viewportRef.current = v
-    setViewportState(v)
-  }, [])
+  }, [sheetObjs, size, insets])
+  boundsRef.current = viewportBounds
+
+  const setViewport = useCallback(
+    (v: Viewport, user = true) => {
+      if (user) {
+        fitState.current = null
+        if (anim.current) cancelAnimationFrame(anim.current)
+        anim.current = null
+      }
+      const next = clampViewport(v, sizeRef.current, boundsRef.current ?? computeBounds())
+      viewportRef.current = next
+      setViewportState(next)
+    },
+    [computeBounds],
+  )
 
   const animateTo = useCallback(
     (target: Viewport, animate = true) => {
       if (anim.current) cancelAnimationFrame(anim.current)
+      const clampedTarget = clampViewport(
+        target,
+        sizeRef.current,
+        boundsRef.current ?? computeBounds(),
+      )
       const from = viewportRef.current
-      if (!animate || !sizeRef.current.w) return setViewport(target, false)
+      if (!animate || !sizeRef.current.w) return setViewport(clampedTarget, false)
       const t0 = performance.now()
       const step = (t: number) => {
         const k = Math.min(1, (t - t0) / 280)
         const e = 1 - Math.pow(1 - k, 3)
-        setViewport(lerpViewport(from, target, e, sizeRef.current), false)
+        setViewport(lerpViewport(from, clampedTarget, e, sizeRef.current), false)
         anim.current = k < 1 ? requestAnimationFrame(step) : null
       }
       anim.current = requestAnimationFrame(step)
     },
-    [setViewport],
-  )
-
-  // 画布内边距：扣除左上标尺与底部轻量显示范围胶囊，保证彩平图和点位完全不被遮挡
-  const insets = useMemo(
-    () => ({
-      top: (rulers ? 22 : 6) + 8,
-      left: (rulers ? 22 : 6) + 10,
-      right: 10,
-      bottom: 12,
-    }),
-    [rulers],
+    [computeBounds, setViewport],
   )
 
   const fitSheet = useCallback(
@@ -115,10 +185,10 @@ export function usePointMapViewport({
       const sheets = sheetsOf(d)
       const s = sheetId ? sheets.find((x) => x.sheetId === sheetId) : null
       const box = s
-        ? { x: s.x, y: s.y - 50, w: s.w, h: s.h + 50 }
+        ? sheetFrame(s)
         : unionBox(
             sheets.length
-              ? sheets.map((x) => ({ x: x.x, y: x.y - 50, w: x.w, h: x.h + 50 }))
+              ? sheets.map(sheetFrame)
               : d.objects.map(boxOf).filter((b): b is Box => !!b),
           )
       if (!box || !sizeRef.current.w) return
@@ -162,7 +232,7 @@ export function usePointMapViewport({
     let nearest: SheetObj | null = null
     let bestDist = Infinity
     for (const s of sheetObjs) {
-      if (cx >= s.x && cx <= s.x + s.w && cy >= s.y - 60 && cy <= s.y + s.h) return s
+      if (cx >= s.x && cx <= s.x + s.w && cy >= s.y - SHEET_TOP_PAD && cy <= s.y + s.h) return s
       const dist = Math.hypot(s.x + s.w / 2 - cx, s.y + s.h / 2 - cy)
       if (dist < bestDist) {
         bestDist = dist
@@ -175,12 +245,7 @@ export function usePointMapViewport({
   const activeSheetId = activeSheet?.sheetId ?? null
   const zoomPct = useMemo(() => {
     if (!activeSheet || !size.w) return Math.round(viewport.zoom * 100)
-    const fit = fitBox(
-      { x: activeSheet.x, y: activeSheet.y - 50, w: activeSheet.w, h: activeSheet.h + 50 },
-      size,
-      FIT,
-      insets,
-    ).zoom
+    const fit = fitBox(sheetFrame(activeSheet), size, FIT, insets).zoom
     return Math.round((viewport.zoom / fit) * 100)
   }, [activeSheet, size, viewport.zoom, insets])
 
@@ -188,9 +253,10 @@ export function usePointMapViewport({
     (factor: number) => {
       const v = viewportRef.current
       const s = sizeRef.current
-      setViewport(zoomAt(v, s.w / 2, s.h / 2, v.zoom * factor))
+      const bounds = boundsRef.current ?? computeBounds(s)
+      setViewport(zoomAt(v, s.w / 2, s.h / 2, v.zoom * factor, bounds, s))
     },
-    [setViewport],
+    [computeBounds, setViewport],
   )
 
   const toggleFullscreen = useCallback(async () => {
@@ -309,6 +375,7 @@ export function usePointMapViewport({
 
   return {
     viewport,
+    viewportBounds,
     viewportRef,
     sizeRef,
     ready,

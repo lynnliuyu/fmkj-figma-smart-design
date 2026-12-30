@@ -48,6 +48,7 @@ import {
   type PlannerRoom,
 } from '@/lib/owner-planner'
 import { appendReturnTo } from '@/lib/safe-return-to'
+import { DEFAULT_PROPOSAL_TEMPLATE, resolveProposalTemplate } from '@/plugins/proposal/templates'
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
 
@@ -385,7 +386,8 @@ export function ProjectOverview({
     ? appendReturnTo(`/print/quotes/${primaryQuote.id}`, selfOverviewPath)
     : quoteEditHref
   const proposalPageHref = `/projects/${data.id}/proposal`
-  const proposalTemplate = data.proposalTemplate?.trim() || 'qixu'
+  const proposalTemplate =
+    resolveProposalTemplate(data.proposalTemplate)?.value ?? DEFAULT_PROPOSAL_TEMPLATE
   const proposalQuery = new URLSearchParams({ template: proposalTemplate })
   if (primaryQuote) proposalQuery.set('quoteId', primaryQuote.id)
   const proposalPrintHref = appendReturnTo(

@@ -30,6 +30,7 @@ export {
   customizeTheme,
   DECK_THEME_LIST,
   DECK_THEMES,
+  DEFAULT_DECK_THEME,
   isDeckTheme,
   type DeckTheme,
   type DeckThemeId,

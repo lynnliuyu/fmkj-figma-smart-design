@@ -81,7 +81,7 @@ const INSTALL_STEPS = [
   {
     title: '业主免下载看方案',
     steps: [
-      '仅设计师与集成商在工作台作业需下载桌面客户端。',
+      '在桌面端完成户型编辑与方案规划体验更流畅；网页版同样可随时使用。',
       '客户打开您发送的 /share/... 专属分享链接，手机或电脑浏览器即可直接浏览。',
       '支持查看点位平面图、3D 智控空间漫游、方案报价与在线确认。',
     ],
@@ -355,7 +355,7 @@ export default function DownloadPage() {
                       aria-hidden
                       className="mt-2 size-1.5 shrink-0 rounded-full bg-[#9E3820]"
                     />
-                    <span>集成商团队私有化部署、品牌定制与渠道合作交流。</span>
+                    <span>全屋智能方案咨询、设备选型建议与个性化定制交流。</span>
                   </li>
                 </ul>
                 <p className="text-xs text-[#57534E]">打开微信扫一扫，即可添加「智能玩家-L宇」</p>

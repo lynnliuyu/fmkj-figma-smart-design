@@ -131,7 +131,7 @@ export const SheetView = memo(function SheetView({
           图纸图片已丢失，请删除后重新添加
         </text>
       )}
-      <text x={s.x} y={s.y - 14} fontSize={28} fontWeight={600} fill={titleColor}>
+      <text x={s.x} y={s.y - 8} fontSize={18} fontWeight={600} fill={titleColor}>
         {displayName}
       </text>
     </g>

@@ -6,23 +6,16 @@ import { PROJECT_NAV_SECTIONS } from '@/lib/projects'
 import { getPluginFlags } from '@/plugins/state'
 import { createDomHarness } from '@/test-utils/ui-fixtures'
 
-const {
-  mockRefresh,
-  mockRedirect,
-  mockSetDeliverables,
-  mockSetShareSettings,
-  mockToast,
-  mockGetCompanyInfo,
-} = vi.hoisted(() => ({
-  mockRefresh: vi.fn(),
-  mockRedirect: vi.fn((url: string) => {
-    throw new Error(`NEXT_REDIRECT:${url}`)
-  }),
-  mockSetDeliverables: vi.fn(async () => ({ ok: true as const })),
-  mockSetShareSettings: vi.fn(async () => ({ ok: true as const })),
-  mockToast: vi.fn(),
-  mockGetCompanyInfo: vi.fn(async () => ({ disabledPlugins: ['proposal', 'after-sales'] })),
-}))
+const { mockRefresh, mockRedirect, mockSetShareSettings, mockToast, mockGetCompanyInfo } =
+  vi.hoisted(() => ({
+    mockRefresh: vi.fn(),
+    mockRedirect: vi.fn((url: string) => {
+      throw new Error(`NEXT_REDIRECT:${url}`)
+    }),
+    mockSetShareSettings: vi.fn(async () => ({ ok: true as const })),
+    mockToast: vi.fn(),
+    mockGetCompanyInfo: vi.fn(async () => ({ disabledPlugins: ['proposal', 'after-sales'] })),
+  }))
 
 vi.mock('@/lib/app-auth', () => ({
   appAuth: { getCurrentUser: vi.fn(async () => null) },
@@ -42,7 +35,6 @@ vi.mock('@astryxdesign/core/Toast', () => ({
 }))
 
 vi.mock('../archive/actions', () => ({
-  setDeliverables: mockSetDeliverables,
   setShareSettings: mockSetShareSettings,
 }))
 
@@ -51,38 +43,7 @@ vi.mock('../archive/share-settings', () => ({
 }))
 
 import ProjectArchiveRedirectPage from '../archive/page'
-import { ProposalWorkspace, type ProposalDeckStyle } from './proposal-workspace'
-
-const STYLES: ProposalDeckStyle[] = [
-  {
-    value: 'qixu',
-    label: '气序建筑',
-    swatch: '#c8732a',
-    embedUrl: '/print/projects/p1/proposal?template=qixu&embed=1',
-    fullUrl: '/print/projects/p1/proposal?template=qixu&from=%2Fprojects%2Fp1%2Fproposal',
-  },
-  {
-    value: 'atelier',
-    label: '暖纸画册',
-    swatch: '#9c7c57',
-    embedUrl: '/print/projects/p1/proposal?template=atelier&embed=1',
-    fullUrl: '/print/projects/p1/proposal?template=atelier&from=%2Fprojects%2Fp1%2Fproposal',
-  },
-  {
-    value: 'minimal',
-    label: '极简留白',
-    swatch: '#18181b',
-    embedUrl: '/print/projects/p1/proposal?template=minimal&embed=1',
-    fullUrl: '/print/projects/p1/proposal?template=minimal&from=%2Fprojects%2Fp1%2Fproposal',
-  },
-  {
-    value: 'luxe',
-    label: '黑金私宅',
-    swatch: '#b8944a',
-    embedUrl: '/print/projects/p1/proposal?template=luxe&embed=1',
-    fullUrl: '/print/projects/p1/proposal?template=luxe&from=%2Fprojects%2Fp1%2Fproposal',
-  },
-]
+import { ProposalWorkspace } from './proposal-workspace'
 
 const SHARE_CONFIG = {
   enabled: true,
@@ -92,7 +53,7 @@ const SHARE_CONFIG = {
   expiresAt: null,
 }
 
-describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向 + 去卖模板默认开启', () => {
+describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历史归档重定向', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -110,7 +71,7 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
     ])
   })
 
-  it('ProposalWorkspace 首屏展示纯粹「我的智能家方案」、4 套免费风格圆点与 2 个顶栏动作，零水电/施工交付包/CAD 入口', async () => {
+  it('ProposalWorkspace 仅保留单一素白极简模板（无风格圆点切换条）与 2 个顶栏动作', async () => {
     const dom = createDomHarness()
     dom.render(
       <ProposalWorkspace
@@ -118,8 +79,8 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
         projectName="观云府全屋智能"
         hasPoints={true}
         editable={true}
-        activeTemplate="qixu"
-        styles={STYLES}
+        embedUrl="/print/projects/p1/proposal?template=mono&embed=1"
+        fullUrl="/print/projects/p1/proposal?template=mono&from=%2Fprojects%2Fp1%2Fproposal"
         shareToken="tok-123"
         shareConfig={SHARE_CONFIG}
       />,
@@ -128,43 +89,28 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
     const text = dom.el.textContent ?? ''
     expect(text).toContain('我的智能家方案')
     expect(text).not.toContain('水电施工交底版')
-    expect(text).not.toContain('水电交底单')
     expect(text).not.toContain('施工交付包')
     expect(text).not.toContain('CAD')
     expect(text).toContain('导出 PDF')
     expect(text).toContain('分享给家人 / 电工')
     expect(text).toContain('¥20 找专属顾问 1 对 1 审方案改报价')
 
-    // 底部 12 行勾选大表单、合同与售后占位、臃肿模板弹窗、B2B 文案均彻底移除
-    expect(text).not.toContain('业主方案书')
-    expect(text).not.toContain('分享给业主')
-    expect(text).not.toContain('给客户的资料')
-    expect(text).not.toContain('给电工的图纸')
-    expect(text).not.toContain('返回归档')
-    expect(text).not.toContain('更换模板')
-    expect(text).not.toContain('售后维保')
+    // #861：无多余风格切换圆点条
+    expect(dom.q('[data-slot="proposal-style-dots"]')).toBeNull()
+    expect(dom.qa('button[data-proposal-style]')).toHaveLength(0)
 
-    // 导出 PDF 链接自带 ?from=/projects/p1/proposal
+    // 导出 PDF 与 iframe 均直指 mono 单模板
     const exportLink = dom
       .qa<HTMLAnchorElement>('a')
       .find((a) => a.textContent?.includes('导出 PDF'))
     expect(exportLink?.getAttribute('href')).toBe(
-      '/print/projects/p1/proposal?template=qixu&from=%2Fprojects%2Fp1%2Fproposal',
+      '/print/projects/p1/proposal?template=mono&from=%2Fprojects%2Fp1%2Fproposal',
     )
-
-    // 4 套免费风格圆点：点击切换为「暖纸画册」并调用 setDeliverables
-    const styleButtons = dom.qa<HTMLButtonElement>('button[data-proposal-style]')
-    expect(styleButtons.length).toBe(4)
-    const atelierBtn = dom.q<HTMLButtonElement>('button[data-proposal-style="atelier"]')
-    await act(async () => {
-      atelierBtn?.click()
-    })
-    expect(mockSetDeliverables).toHaveBeenCalledWith('p1', { proposalTemplate: 'atelier' })
     expect(dom.q('[data-iframe-src]')?.getAttribute('data-iframe-src')).toBe(
-      '/print/projects/p1/proposal?template=atelier&embed=1',
+      '/print/projects/p1/proposal?template=mono&embed=1',
     )
 
-    // 点击「分享给家人 / 电工」打开轻弹窗，且不含「水电交底」文案
+    // 点击「分享给家人 / 电工」打开轻弹窗
     const shareBtn = dom
       .qa<HTMLButtonElement>('button')
       .find((b) => b.textContent?.includes('分享给家人 / 电工'))
@@ -173,7 +119,6 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
     })
     expect(document.body.textContent).toContain('免登录只读分享链接')
     expect(document.body.textContent).toContain('复制链接')
-    expect(document.body.textContent).not.toContain('水电交底')
 
     dom.unmount()
   })
@@ -186,15 +131,14 @@ describe('Issue #783 · 极简方案页 + 4 步主导航 + 历史归档重定向
         projectName="空项目"
         hasPoints={false}
         editable={true}
-        activeTemplate="qixu"
-        styles={STYLES}
+        embedUrl={null}
+        fullUrl={null}
         shareToken="tok-123"
         shareConfig={SHARE_CONFIG}
       />,
     )
 
     expect(dom.el.textContent).toContain('尚未布置设备点位')
-    expect(dom.el.textContent).not.toContain('水电施工交底版')
     const goPointMap = dom
       .qa<HTMLAnchorElement>('a')
       .find((a) => a.textContent?.includes('去布置点位'))

@@ -56,10 +56,6 @@ export default async function DemoPrintProposalPage({
   const data = buildDemoProposalDocsDataFromState(state)
 
   const theme = DECK_THEMES[template.theme]
-  const logo = data.company.logo
-  if (theme.id === 'noir' && logo) {
-    data.company = { ...data.company, logo: { ...logo, url: '/brand/fmkj-logo-white.svg' } }
-  }
   const construction = template.framework === 'construction'
   const makeHref = (nextHouse: typeof house, nextEco: typeof eco, nextTemplate: string) => {
     const base = buildDemoPrintHref('proposal', {
@@ -101,15 +97,6 @@ export default async function DemoPrintProposalPage({
                 value,
                 label,
                 href: makeHref(house, value, template.value),
-              })),
-            },
-            {
-              label: '方案模板',
-              value: template.value,
-              options: BUILTIN_PROPOSAL_TEMPLATES.map(({ value, label }) => ({
-                value,
-                label,
-                href: makeHref(house, eco, value),
               })),
             },
           ]}

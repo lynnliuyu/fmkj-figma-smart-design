@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { BookOpen, Check, Copy, FileDown, Link2, Share2, X } from 'lucide-react'
@@ -17,31 +17,22 @@ import { ScaledDeckIframe } from '@/components/scaled-deck-iframe'
 import type { presentShareConfig } from '@/lib/project-access'
 import { cn } from '@/lib/utils'
 
-import { setDeliverables, setShareSettings } from '../archive/actions'
+import { setShareSettings } from '../archive/actions'
 import { ShareSettings } from '../archive/share-settings'
 
-export type ProposalDeckStyle = {
-  value: string
-  label: string
-  swatch: string
-  embedUrl: string
-  fullUrl: string
-}
-
 /**
- * 全新极简「方案」页工作台（Issue #783 / #845）：
+ * 极简「方案」页工作台（Issue #783 / #845 / #861）：
+ * - 全站收口为唯一默认极简模板（`mono` 素白极简），去掉多余风格切换圆点条；
  * - 首屏 80%+ 面积沉浸直出「我的智能家方案」实时画册；
- * - 顶部 1 行 3–4 套免费高定风格小圆点秒切换（移除臃肿模板弹窗）；
- * - 顶部仅收敛 2 个高频动作：①「导出 PDF」、②「分享给家人 / 电工」（轻弹窗）；
- * - 彻底移除页面底部冗长勾选大表单、合同与售后占位、水电施工交底视图、施工交付包与 CAD 预览入口。
+ * - 顶部仅收敛 2 个高频动作：①「导出 PDF」、②「分享给家人 / 电工」（轻弹窗）。
  */
 export function ProposalWorkspace({
   projectId,
   projectName,
   hasPoints,
   editable,
-  activeTemplate,
-  styles,
+  embedUrl,
+  fullUrl,
   shareToken,
   shareConfig,
 }: {
@@ -49,54 +40,21 @@ export function ProposalWorkspace({
   projectName: string
   hasPoints: boolean
   editable: boolean
-  activeTemplate: string | null
-  styles: readonly ProposalDeckStyle[]
+  embedUrl: string | null
+  fullUrl: string | null
   shareToken: string
   shareConfig: ReturnType<typeof presentShareConfig>
 }) {
   const router = useRouter()
   const showToast = useToast()
-  const [selectedTemplate, setSelectedTemplate] = useState<string>(
-    activeTemplate ?? styles[0]?.value ?? '',
-  )
-  const [savingStyle, startSavingStyle] = useTransition()
   const [shareOpen, setShareOpen] = useState(false)
   const [shareEnabled, setShareEnabled] = useState(shareConfig.enabled)
   const [togglingShare, startToggleShare] = useTransition()
   const [copiedLink, setCopiedLink] = useState(false)
 
   useEffect(() => {
-    if (activeTemplate) setSelectedTemplate(activeTemplate)
-  }, [activeTemplate])
-
-  useEffect(() => {
     setShareEnabled(shareConfig.enabled)
   }, [shareConfig.enabled])
-
-  const activeStyle = useMemo(
-    () => styles.find((s) => s.value === selectedTemplate) ?? styles[0] ?? null,
-    [styles, selectedTemplate],
-  )
-
-  const activeEmbedUrl = activeStyle?.embedUrl ?? null
-  const activeFullUrl = activeStyle?.fullUrl ?? null
-
-  function handleSelectStyle(style: ProposalDeckStyle) {
-    if (style.value === selectedTemplate || savingStyle) return
-    const prev = selectedTemplate
-    setSelectedTemplate(style.value)
-    if (!editable) return
-    startSavingStyle(async () => {
-      const res = await setDeliverables(projectId, { proposalTemplate: style.value })
-      if (!res.ok) {
-        setSelectedTemplate(prev)
-        showToast({ body: res.error, type: 'error' })
-        return
-      }
-      showToast({ body: `方案风格已切换为「${style.label}」` })
-      router.refresh()
-    })
-  }
 
   function handleToggleShareEnabled() {
     if (!editable || togglingShare) return
@@ -142,68 +100,25 @@ export function ProposalWorkspace({
         data-slot="proposal-minimal-stage"
         className="overflow-hidden rounded-2xl border-0 bg-card text-card-foreground shadow-2xs ring-1 ring-border/80"
       >
-        {/* 单行极简顶栏：左侧 1 键模式切换 + 免费高定风格小圆点；右侧 3 个高频动作 */}
+        {/* 单行极简顶栏：左侧标题；右侧 2 个高频动作（已移除多余风格切换圆点条） */}
         <div
           data-slot="proposal-toolbar"
           className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-4 py-3 sm:px-5"
         >
-          <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <span className="text-sm font-medium tracking-[-0.01em] text-foreground">
-              我的智能家方案
-            </span>
+          <span className="text-sm font-medium tracking-[-0.01em] text-foreground">
+            我的智能家方案
+          </span>
 
-            {styles.length > 0 ? (
-              <div
-                role="radiogroup"
-                aria-label="切换方案风格"
-                data-slot="proposal-style-dots"
-                className="flex flex-wrap items-center gap-1 border-l border-border/70 pl-3"
-              >
-                {styles.map((style) => {
-                  const active = style.value === activeStyle?.value
-                  return (
-                    <button
-                      key={style.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      data-proposal-style={style.value}
-                      disabled={savingStyle}
-                      onClick={() => handleSelectStyle(style)}
-                      className={cn(
-                        'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
-                        active
-                          ? 'bg-foreground text-background'
-                          : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
-                      )}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          'size-2 shrink-0 rounded-full ring-1',
-                          active ? 'ring-background/40' : 'ring-foreground/20',
-                        )}
-                        style={{ backgroundColor: style.swatch }}
-                      />
-                      <span>{style.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            ) : null}
-          </div>
-
-          {/* 顶部 2 个高频动作：导出 PDF · 分享给家人 / 电工 */}
           <div
             data-slot="proposal-top-actions"
             className="flex shrink-0 flex-wrap items-center gap-2"
           >
-            {hasPoints && activeFullUrl ? (
+            {hasPoints && fullUrl ? (
               <Button
                 variant="primary"
                 size="sm"
                 as={Link}
-                href={activeFullUrl}
+                href={fullUrl}
                 icon={<FileDown className="size-3.5" />}
                 label="导出 PDF"
                 data-slot="proposal-export-pdf-btn"
@@ -223,11 +138,11 @@ export function ProposalWorkspace({
 
         {/* 首屏 80%+ 沉浸实时方案书画册主视口 */}
         <div className="bg-subtle/40 p-3 sm:p-4 dark:bg-subtle/30">
-          {hasPoints && activeEmbedUrl ? (
+          {hasPoints && embedUrl ? (
             <ScaledDeckIframe
-              src={activeEmbedUrl}
+              src={embedUrl}
               nativeWidth={1480}
-              title={`${projectName} · ${activeStyle?.label ?? '我的智能家方案'}`}
+              title={`${projectName} · 我的智能家方案`}
               dataSlot="proposal-deck-iframe-host"
               className="h-[calc(100svh-11.5rem)] min-h-[540px] max-h-[860px] rounded-xl"
               loadingText="正在加载本项目实时方案书画册…"
@@ -242,7 +157,8 @@ export function ProposalWorkspace({
               </span>
               <p className="mt-4 text-base font-medium text-foreground">尚未布置设备点位</p>
               <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                完成户型底图上传与点位布置后，这里将实时生成高清「我的智能家方案」，支持免费切换全部高定风格并一键导出。
+                完成户型底图上传与点位布置后，这里将实时生成高清「我的智能家方案」，支持一键导出 PDF
+                与免登录分享。
               </p>
               <div className="mt-6">
                 <Button
@@ -260,7 +176,6 @@ export function ProposalWorkspace({
 
       {/* 底部服务横幅组：内容少时沉稳贴底，内容多时自然跟在最下方滚动 */}
       <div data-slot="page-bottom-service-banners" className="mt-auto flex flex-col gap-3 pt-8">
-        {/* 克制融入的「¥20 专家 1 对 1 审方案改报价」私域转化入口 */}
         <ExpertReviewEntry
           projectId={projectId}
           projectName={projectName}
@@ -273,7 +188,7 @@ export function ProposalWorkspace({
         {editable ? <InstallOrderEntry projectId={projectId} variant="banner" /> : null}
       </div>
 
-      {/* 「分享给家人 / 电工」轻弹窗：免登录开关 + 一键复制链接 + 有效期与密码锁（按需挂载，避免隐藏态 focus/layer 开销） */}
+      {/* 「分享给家人 / 电工」轻弹窗 */}
       {shareOpen ? (
         <Dialog
           isOpen={shareOpen}

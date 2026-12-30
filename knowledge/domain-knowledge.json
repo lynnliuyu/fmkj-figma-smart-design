@@ -1582,134 +1582,9 @@
     ],
     "themes": [
       {
-        "id": "qixu",
-        "label": "栖序雅致",
-        "description": "暖白纸色、灰紫强调、细体大编号",
-        "coverLayout": "band",
-        "chapterStyle": "numeral",
-        "tableStyle": "dark",
-        "mood": "light",
-        "headline": "让家，懂你的生活。",
-        "tagline": "RESIDENTIAL INTELLIGENCE",
-        "coverTagline": "A HOME THAT UNDERSTANDS YOU",
-        "coverPhoto": "/proposal/photos/cover-qixu.webp",
-        "colors": {
-          "paper": "#f8f7f4",
-          "ink": "#252523",
-          "muted": "#6b6b65",
-          "accent": "#6764a0",
-          "soft": "#e7dff4",
-          "softTo": "#d9e7f2",
-          "rule": "#dad8d1",
-          "headBg": "#333338",
-          "headFg": "#ffffff",
-          "stripe": "#efeee9"
-        }
-      },
-      {
-        "id": "noir",
-        "label": "墨金臻选",
-        "description": "深色画面、香槟金与衬线标题",
-        "coverLayout": "immersive",
-        "chapterStyle": "eyebrow",
-        "tableStyle": "gold",
-        "mood": "dark",
-        "headline": "静享不凡，智在无声。",
-        "tagline": "PRIVATE RESIDENCE",
-        "coverTagline": "PRIVATE RESIDENCE · SMART LIVING",
-        "coverPhoto": "/proposal/photos/cover-noir.webp",
-        "colors": {
-          "paper": "#141416",
-          "ink": "#f1ebdf",
-          "muted": "#9b9588",
-          "accent": "#c9a86a",
-          "soft": "#2a2621",
-          "softTo": "#1c1b19",
-          "rule": "#34322d",
-          "headBg": "#1c1b19",
-          "headFg": "#c9a86a",
-          "stripe": "#18181a"
-        }
-      },
-      {
-        "id": "grove",
-        "label": "原木自然",
-        "description": "燕麦纸色、橄榄绿、圆角照片",
-        "coverLayout": "split",
-        "chapterStyle": "badge",
-        "tableStyle": "soft",
-        "mood": "light",
-        "headline": "让家，回到自然的节奏。",
-        "tagline": "NATURAL LIVING",
-        "coverTagline": "LIVING WITH NATURE",
-        "coverPhoto": "/proposal/photos/cover-grove.webp",
-        "colors": {
-          "paper": "#f6f2ea",
-          "ink": "#2e2b25",
-          "muted": "#6d675b",
-          "accent": "#5e6e4f",
-          "soft": "#e6eadb",
-          "softTo": "#f0e9da",
-          "rule": "#ddd4c3",
-          "headBg": "#e3e8d7",
-          "headFg": "#3d4a33",
-          "stripe": "#efe9dd"
-        }
-      },
-      {
-        "id": "azure",
-        "label": "晨岚现代",
-        "description": "冷白纸色、深海蓝强调、细线卡片，适合现代简约住宅",
-        "coverLayout": "band",
-        "chapterStyle": "eyebrow",
-        "tableStyle": "dark",
-        "mood": "light",
-        "headline": "清爽有序，一切刚刚好。",
-        "tagline": "MODERN LIVING",
-        "coverTagline": "CLEAR · CALM · CONNECTED",
-        "coverPhoto": "/proposal/photos/cover-azure.webp",
-        "colors": {
-          "paper": "#f8fafc",
-          "ink": "#1b2230",
-          "muted": "#64708a",
-          "accent": "#24508f",
-          "soft": "#e6edf6",
-          "softTo": "#f1f5fa",
-          "rule": "#dbe3ee",
-          "headBg": "#1d2b44",
-          "headFg": "#ffffff",
-          "stripe": "#f1f5fa"
-        }
-      },
-      {
-        "id": "terra",
-        "label": "赤陶中古",
-        "description": "羊皮纸色、赤陶棕、画廊式横幅照片，适合中古与复古住宅",
-        "coverLayout": "gallery",
-        "chapterStyle": "eyebrow",
-        "tableStyle": "soft",
-        "mood": "light",
-        "headline": "把时光的温度，留在家里。",
-        "tagline": "TIMELESS LIVING",
-        "coverTagline": "A HOME WITH CHARACTER",
-        "coverPhoto": "/proposal/photos/dining.webp",
-        "colors": {
-          "paper": "#f5eee4",
-          "ink": "#3e2d25",
-          "muted": "#766257",
-          "accent": "#994b32",
-          "soft": "#ead9c9",
-          "softTo": "#f3e8dc",
-          "rule": "#d6c3b2",
-          "headBg": "#583d30",
-          "headFg": "#fff7eb",
-          "stripe": "#eee3d5"
-        }
-      },
-      {
         "id": "mono",
         "label": "素白极简",
-        "description": "纯白画面、黑色粗体编号与细线，信息清晰克制，适合商务汇报",
+        "description": "纯白画面、黑色粗体编号与细线，信息清晰克制",
         "coverLayout": "type",
         "chapterStyle": "badge",
         "tableStyle": "dark",
@@ -1730,205 +1605,18 @@
           "headFg": "#ffffff",
           "stripe": "#f7f7f7"
         }
-      },
-      {
-        "id": "dawn",
-        "label": "晨曦暖调",
-        "description": "奶油纸色与陶土橙、竖幅照片，以场景故事打动家庭用户",
-        "coverLayout": "split",
-        "chapterStyle": "numeral",
-        "tableStyle": "soft",
-        "mood": "light",
-        "headline": "每一个清晨，都被温柔唤醒。",
-        "tagline": "WARM HOME",
-        "coverTagline": "GOOD MORNING, HOME",
-        "coverPhoto": "/proposal/photos/cover-dawn.webp",
-        "colors": {
-          "paper": "#f5eee4",
-          "ink": "#3e2d25",
-          "muted": "#766257",
-          "accent": "#994b32",
-          "soft": "#ead9c9",
-          "softTo": "#f3e8dc",
-          "rule": "#d6c3b2",
-          "headBg": "#583d30",
-          "headFg": "#fff7eb",
-          "stripe": "#eee3d5"
-        }
-      },
-      {
-        "id": "jade",
-        "label": "东方雅韵",
-        "description": "宣纸色与青瓷绿、衬线标题，适合新中式与东方风住宅",
-        "coverLayout": "split",
-        "chapterStyle": "badge",
-        "tableStyle": "soft",
-        "mood": "light",
-        "headline": "雅致如瓷，静享东方。",
-        "tagline": "ORIENTAL LIVING",
-        "coverTagline": "ORIENTAL SERENITY",
-        "coverPhoto": "/proposal/photos/cover-jade.webp",
-        "colors": {
-          "paper": "#f7f4ec",
-          "ink": "#2e2b25",
-          "muted": "#6d675b",
-          "accent": "#3f7f78",
-          "soft": "#dfece9",
-          "softTo": "#f0e9da",
-          "rule": "#ddd4c3",
-          "headBg": "#dde9e6",
-          "headFg": "#2c5a55",
-          "stripe": "#efe9dd"
-        }
-      },
-      {
-        "id": "linen",
-        "label": "海盐柔雅",
-        "description": "海盐蓝灰、拱窗照片与柔和衬线，适合法式与浅色住宅",
-        "coverLayout": "arch",
-        "chapterStyle": "badge",
-        "tableStyle": "soft",
-        "mood": "light",
-        "headline": "让日常，轻柔而从容。",
-        "tagline": "QUIET EVERYDAY",
-        "coverTagline": "LIGHT, SPACE AND EVERYDAY LIFE",
-        "coverPhoto": "/proposal/photos/living.webp",
-        "colors": {
-          "paper": "#f3f7f6",
-          "ink": "#293f45",
-          "muted": "#5c747a",
-          "accent": "#526f78",
-          "soft": "#e0e9e8",
-          "softTo": "#edf2ef",
-          "rule": "#cbd8d7",
-          "headBg": "#dfe9e9",
-          "headFg": "#29464f",
-          "stripe": "#eaf0ee"
-        }
-      },
-      {
-        "id": "slate",
-        "label": "岩灰建筑",
-        "description": "冷灰纸色、直角线框与建筑目录封面，适合现代建筑住宅",
-        "coverLayout": "architectural",
-        "chapterStyle": "eyebrow",
-        "tableStyle": "dark",
-        "mood": "light",
-        "headline": "空间有序，生活自如。",
-        "tagline": "SPACES IN ORDER",
-        "coverTagline": "RESIDENTIAL DESIGN STUDY",
-        "coverPhoto": "/proposal/photos/stairs.webp",
-        "colors": {
-          "paper": "#eff0ed",
-          "ink": "#252c30",
-          "muted": "#626e73",
-          "accent": "#46545b",
-          "soft": "#dde2df",
-          "softTo": "#e8ebe7",
-          "rule": "#bec7c4",
-          "headBg": "#303b40",
-          "headFg": "#f4f5ef",
-          "stripe": "#e5e9e5"
-        }
       }
     ],
     "templates": [
-      {
-        "slug": "qixu",
-        "name": "栖序雅致",
-        "kind": "owner",
-        "framework": "full",
-        "theme": "qixu",
-        "description": "暖白纸色、灰紫强调、细体大编号，忠于设计稿的 8 章完整提案",
-        "audience": "大多数改善型住宅业主（三房到大平层）",
-        "occasion": "方案深化后的正式汇报、签约前定稿",
-        "highlights": ["暖白纸面", "照片色带封面", "8 章完整"],
-        "sections": [
-          "cover",
-          "plans",
-          "system",
-          "zones",
-          "scenes",
-          "rooms",
-          "investment",
-          "service"
-        ]
-      },
-      {
-        "slug": "noir",
-        "name": "墨金臻选",
-        "kind": "owner",
-        "framework": "full",
-        "theme": "noir",
-        "description": "深色画面、香槟金与衬线标题，屏幕演示质感最强",
-        "audience": "别墅、大平层等高净值业主",
-        "occasion": "大屏投影或平板现场演示、高端项目提案",
-        "highlights": ["深色画面", "整幅照片封面", "金线表头"],
-        "sections": [
-          "cover",
-          "plans",
-          "system",
-          "zones",
-          "scenes",
-          "rooms",
-          "investment",
-          "service"
-        ]
-      },
-      {
-        "slug": "grove",
-        "name": "原木自然",
-        "kind": "owner",
-        "framework": "full",
-        "theme": "grove",
-        "description": "燕麦纸色、橄榄绿、左文右图封面与圆角卡片",
-        "audience": "原木、日式、侘寂等自然风格的家庭",
-        "occasion": "与室内设计师联合提案、软装偏自然的项目",
-        "highlights": ["燕麦纸面", "分栏封面", "圆角卡片"],
-        "sections": [
-          "cover",
-          "plans",
-          "system",
-          "zones",
-          "scenes",
-          "rooms",
-          "investment",
-          "service"
-        ]
-      },
-      {
-        "slug": "quick",
-        "name": "预算速览",
-        "kind": "owner",
-        "framework": "budget",
-        "theme": "qixu",
-        "description": "封面、系统、投资与交付 4 章，几页讲清预算",
-        "audience": "预算敏感、第一次咨询的业主",
-        "occasion": "首次沟通后当天出报价、比价阶段",
-        "highlights": ["4 章精简", "先讲预算", "约 5 页"],
-        "sections": ["cover", "system", "investment", "service"]
-      },
-      {
-        "slug": "azure",
-        "name": "智域科技",
-        "kind": "owner",
-        "framework": "story",
-        "theme": "azure",
-        "description": "冷白纸面、深海蓝强调与细线卡片，先讲生活场景再落到预算",
-        "audience": "年轻业主、数码爱好者与偏好科技感的家庭",
-        "occasion": "首次方案沟通，用场景打动业主",
-        "highlights": ["场景先行", "深海蓝细线", "现代简约"],
-        "sections": ["cover", "scenes", "zones", "plans", "system", "investment", "service"]
-      },
       {
         "slug": "mono",
         "name": "素白极简",
         "kind": "owner",
         "framework": "full",
         "theme": "mono",
-        "description": "纯白纸面与黑色粗体，纯文字大字封面，克制高级",
-        "audience": "设计师工作室、极简风业主与商务客户",
-        "occasion": "与设计公司合作提案、需要打印装订的正式文本",
+        "description": "纯白纸面与黑色粗体，纯文字大字封面，克制高级，与工作台视觉统一",
+        "audience": "所有全屋智能住宅业主",
+        "occasion": "方案沟通、打印装订与分享给家人或电工",
         "highlights": ["纯文字封面", "黑白克制", "打印友好"],
         "sections": [
           "cover",
@@ -1940,114 +1628,6 @@
           "investment",
           "service"
         ]
-      },
-      {
-        "slug": "dawn",
-        "name": "晨曦暖调",
-        "kind": "owner",
-        "framework": "story",
-        "theme": "dawn",
-        "description": "奶油纸色与陶土橙、竖幅照片，以场景故事打动家庭用户",
-        "audience": "有老人和孩子的家庭、偏爱温馨风格的业主",
-        "occasion": "首次方案沟通、全家一起看方案",
-        "highlights": ["场景先行", "陶土暖色", "竖幅照片"],
-        "sections": ["cover", "scenes", "zones", "plans", "system", "investment", "service"]
-      },
-      {
-        "slug": "jade",
-        "name": "东方雅韵",
-        "kind": "owner",
-        "framework": "full",
-        "theme": "jade",
-        "description": "宣纸色与青瓷绿、衬线标题，适合新中式与东方风住宅",
-        "audience": "新中式、东方风别墅与高端住宅业主",
-        "occasion": "顶奢项目正式提案、需要文化调性的汇报",
-        "highlights": ["宣纸青瓷", "衬线标题", "东方意境"],
-        "sections": [
-          "cover",
-          "plans",
-          "system",
-          "zones",
-          "scenes",
-          "rooms",
-          "investment",
-          "service"
-        ]
-      },
-      {
-        "slug": "terra",
-        "name": "赤陶中古",
-        "kind": "owner",
-        "framework": "full",
-        "theme": "terra",
-        "description": "羊皮纸底、赤陶棕与衬线标题，画廊式横幅照片呈现中古住宅的温厚质感",
-        "audience": "中古、复古与胡桃木风格住宅的业主",
-        "occasion": "设计深化汇报、软装与全屋智能联合提案",
-        "highlights": ["画廊式封面", "羊皮纸赤陶棕", "8 章完整"],
-        "sections": [
-          "cover",
-          "plans",
-          "system",
-          "zones",
-          "scenes",
-          "rooms",
-          "investment",
-          "service"
-        ]
-      },
-      {
-        "slug": "linen",
-        "name": "海盐柔雅",
-        "kind": "owner",
-        "framework": "full",
-        "theme": "linen",
-        "description": "海盐蓝灰纸面、拱窗照片与柔和衬线，适合明亮从容的法式居家提案",
-        "audience": "法式、轻复古与浅色自然风住宅的家庭",
-        "occasion": "家庭方案沟通、与室内设计师联合汇报",
-        "highlights": ["拱窗照片封面", "海盐蓝灰", "8 章完整"],
-        "sections": [
-          "cover",
-          "plans",
-          "system",
-          "zones",
-          "scenes",
-          "rooms",
-          "investment",
-          "service"
-        ]
-      },
-      {
-        "slug": "slate",
-        "name": "岩灰建筑",
-        "kind": "owner",
-        "framework": "full",
-        "theme": "slate",
-        "description": "冷灰纸面、石墨文字与直角线框，左图右文的建筑目录式封面",
-        "audience": "现代建筑、清水混凝土与工业风住宅的业主",
-        "occasion": "建筑师联合提案、需要清楚核对点位与预算的正式汇报",
-        "highlights": ["建筑目录封面", "石墨直角线框", "8 章完整"],
-        "sections": [
-          "cover",
-          "plans",
-          "system",
-          "zones",
-          "scenes",
-          "rooms",
-          "investment",
-          "service"
-        ]
-      },
-      {
-        "slug": "construction",
-        "name": "施工交底",
-        "kind": "construction",
-        "framework": "construction",
-        "theme": "qixu",
-        "description": "点位代号、安装位置、房间配置与逐点核对表，不含任何价格",
-        "audience": "安装团队、水电工与项目经理",
-        "occasion": "进场施工前交底、现场安装与验收核对",
-        "highlights": ["不含价格", "点位代号", "逐点核对"],
-        "sections": []
       }
     ],
     "sceneChapters": [
@@ -2436,23 +2016,12 @@
                 "需要点位的章节（住宅平面、系统与设备、空间章节、生活场景、其余空间）在项目没有点位时自动跳过",
                 "生活场景按场景库匹配项目真实的房间与设备；场景库为空时使用内置场景，章节不会空白",
                 "施工交底是独立版式（不含价格），不和业主方案混排，也不参与章节编排",
-                "栖序雅致(qixu, 业主方案)：暖白纸色、灰紫强调、细体大编号，忠于设计稿的 8 章完整提案；适合【大多数改善型住宅业主（三房到大平层）】，使用时机【方案深化后的正式汇报、签约前定稿】。",
-                "墨金臻选(noir, 业主方案)：深色画面、香槟金与衬线标题，屏幕演示质感最强；适合【别墅、大平层等高净值业主】，使用时机【大屏投影或平板现场演示、高端项目提案】。",
-                "原木自然(grove, 业主方案)：燕麦纸色、橄榄绿、左文右图封面与圆角卡片；适合【原木、日式、侘寂等自然风格的家庭】，使用时机【与室内设计师联合提案、软装偏自然的项目】。",
-                "预算速览(quick, 业主方案)：封面、系统、投资与交付 4 章，几页讲清预算；适合【预算敏感、第一次咨询的业主】，使用时机【首次沟通后当天出报价、比价阶段】。",
-                "智域科技(azure, 业主方案)：冷白纸面、深海蓝强调与细线卡片，先讲生活场景再落到预算；适合【年轻业主、数码爱好者与偏好科技感的家庭】，使用时机【首次方案沟通，用场景打动业主】。",
-                "素白极简(mono, 业主方案)：纯白纸面与黑色粗体，纯文字大字封面，克制高级；适合【设计师工作室、极简风业主与商务客户】，使用时机【与设计公司合作提案、需要打印装订的正式文本】。",
-                "晨曦暖调(dawn, 业主方案)：奶油纸色与陶土橙、竖幅照片，以场景故事打动家庭用户；适合【有老人和孩子的家庭、偏爱温馨风格的业主】，使用时机【首次方案沟通、全家一起看方案】。",
-                "东方雅韵(jade, 业主方案)：宣纸色与青瓷绿、衬线标题，适合新中式与东方风住宅；适合【新中式、东方风别墅与高端住宅业主】，使用时机【顶奢项目正式提案、需要文化调性的汇报】。",
-                "赤陶中古(terra, 业主方案)：羊皮纸底、赤陶棕与衬线标题，画廊式横幅照片呈现中古住宅的温厚质感；适合【中古、复古与胡桃木风格住宅的业主】，使用时机【设计深化汇报、软装与全屋智能联合提案】。",
-                "海盐柔雅(linen, 业主方案)：海盐蓝灰纸面、拱窗照片与柔和衬线，适合明亮从容的法式居家提案；适合【法式、轻复古与浅色自然风住宅的家庭】，使用时机【家庭方案沟通、与室内设计师联合汇报】。",
-                "岩灰建筑(slate, 业主方案)：冷灰纸面、石墨文字与直角线框，左图右文的建筑目录式封面；适合【现代建筑、清水混凝土与工业风住宅的业主】，使用时机【建筑师联合提案、需要清楚核对点位与预算的正式汇报】。",
-                "施工交底(construction, 施工交底)：点位代号、安装位置、房间配置与逐点核对表，不含任何价格；适合【安装团队、水电工与项目经理】，使用时机【进场施工前交底、现场安装与验收核对】。"
+                "素白极简(mono, 业主方案)：纯白纸面与黑色粗体，纯文字大字封面，克制高级，与工作台视觉统一；适合【所有全屋智能住宅业主】，使用时机【方案沟通、打印装订与分享给家人或电工】。"
               ]
             }
           ],
           "tools": ["recommend_proposal_template"],
-          "skills": ["tpl-qixu-handover", "tpl-proposal-pick"]
+          "skills": ["tpl-mono-handover", "tpl-proposal-pick"]
         }
       },
       {
@@ -4364,12 +3933,12 @@
         "promptTemplate": "请调用「智能选型」插件，以【当前项目的主平台】为主平台、按【标准档】预算标准，为当前项目的开关、窗帘、门锁、传感器与网关推荐默认型号组合，并说明选型理由。"
       },
       {
-        "id": "tpl-qixu-handover",
-        "name": "栖序提案与付款验收说明",
+        "id": "tpl-mono-handover",
+        "name": "素白极简方案与验收说明",
         "category": "交付话术",
-        "description": "结合「方案演示」与「文档风格包」，生成客户汇报话术、三阶段付款说明与共同验收清单",
+        "description": "结合「方案演示」默认素白极简模板与「文档风格包」，生成业主汇报与验收确认要点",
         "requiredPlugins": ["proposal", "doc-styles"],
-        "promptTemplate": "请调用「方案演示」与「文档风格包」插件，按栖序提案「08 服务交付 · 付款与确认」结构，采用【40% / 50% / 10%】付款节点与【设备质保 12 个月，含 1 年上门联调】条款，生成给客户的方案汇报话术与现场验收确认要点。"
+        "promptTemplate": "请结合「方案演示」（素白极简默认模板），生成面向业主的方案讲解要点、预算构成说明与现场验收确认清单。"
       },
       {
         "id": "tpl-proposal-pick",
