@@ -59,15 +59,45 @@ describe('自托管 HarmonyOS Sans SC 字体与许可合规守卫 (#389)', () =>
     expect(notice).not.toContain('基于官方发布版经')
   })
 
-  it('harmonyos-sans.css 全量指向本地 /fonts/harmonyos-sans-sc/*.woff2 且零外部 CDN', () => {
-    const css = readFileSync(path.join(ROOT, 'src/app/(frontend)/harmonyos-sans.css'), 'utf8')
-    expect(css).toContain("font-family: 'HarmonyOS Sans SC'")
-    expect(css).toContain('font-weight: 400')
-    expect(css).toContain('font-weight: 500')
-    expect(css).toContain('font-weight: 700')
-    expect(css).toContain("url('/fonts/harmonyos-sans-sc/")
-    expect(css).not.toMatch(/https?:\/\//i)
-    expect(css).not.toContain('local(')
+  it('harmonyos-sans.css 与 twin-3d/src/harmonyos-sans.css 同磁盘 90 个分片一一对应且零外部 CDN', () => {
+    const fontDir = path.join(ROOT, 'public/fonts/harmonyos-sans-sc')
+    const diskFiles = readdirSync(fontDir).filter((f) => f.endsWith('.woff2'))
+    const diskSet = new Set(diskFiles)
+    expect(diskFiles.length).toBe(90)
+    expect(diskSet.size).toBe(90)
+
+    const extractFontFiles = (cssContent: string): string[] =>
+      Array.from(
+        cssContent.matchAll(/url\(['"]?\/fonts\/harmonyos-sans-sc\/([^'")]+)['"]?\)/g),
+        (match) => match[1]!,
+      )
+
+    for (const relPath of [
+      'src/app/(frontend)/harmonyos-sans.css',
+      'twin-3d/src/harmonyos-sans.css',
+    ]) {
+      const css = readFileSync(path.join(ROOT, relPath), 'utf8')
+      expect(css, relPath).toContain("font-family: 'HarmonyOS Sans SC'")
+      expect(css, relPath).toContain('font-weight: 400')
+      expect(css, relPath).toContain('font-weight: 500')
+      expect(css, relPath).toContain('font-weight: 700')
+      expect(css, relPath).toContain("url('/fonts/harmonyos-sans-sc/")
+      expect(css, relPath).not.toMatch(/https?:\/\//i)
+      expect(css, relPath).not.toContain('local(')
+
+      const referenced = extractFontFiles(css)
+      expect(referenced.length, `${relPath} url count`).toBe(90)
+      const referencedSet = new Set(referenced)
+      expect(referencedSet.size, `${relPath} unique url count`).toBe(90)
+      expect(
+        [...referencedSet].filter((f) => !diskSet.has(f)),
+        `${relPath} missing on disk`,
+      ).toEqual([])
+      expect(
+        [...diskSet].filter((f) => !referencedSet.has(f)),
+        `${relPath} unreferenced on disk`,
+      ).toEqual([])
+    }
   })
 
   it('styles.css、fanmengTheme 与桌面端 pages.css 修复自引用并将 HarmonyOS Sans SC 置顶', () => {

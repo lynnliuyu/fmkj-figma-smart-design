@@ -149,6 +149,7 @@ export function useHeroPacemaker({
   const visualProgressRef = useRef(0)
   const interruptedRef = useRef(false)
   const activeRunIdRef = useRef(0)
+  const engineReadyAtRef = useRef<number | null>(null)
   const timersRef = useRef<number[]>([])
   const rafRef = useRef<number | undefined>(undefined)
   const onViewModeSyncRef = useRef(onViewModeSync)
@@ -179,6 +180,7 @@ export function useHeroPacemaker({
     activeRunIdRef.current += 1
     clearScheduled()
     interruptedRef.current = false
+    engineReadyAtRef.current = null
     visualProgressRef.current = 0
     setLoadCompleted(false)
     setCurtainState('visible')
@@ -187,18 +189,32 @@ export function useHeroPacemaker({
     return clearScheduled
   }, [demoKey, clearScheduled])
 
-  // 检测载入进度完成（engineReady && loadingProgress.done），兼顾零外部资产/测试模拟宽限与超时兜底
+  // 检测载入进度完成（engineReady && loadingProgress.done），兼顾零外部资产宽限期
   useEffect(() => {
     if (!engineReady || loadCompleted) return
     if (loadingProgress?.done) {
       setLoadCompleted(true)
       return
     }
-    const waitMs =
-      loadingProgress === null ? OPENING_LOAD_FALLBACK_GRACE_MS : OPENING_LOAD_SAFETY_MAX_MS
-    const id = window.setTimeout(() => setLoadCompleted(true), waitMs)
+    if (loadingProgress !== null) return
+    const id = window.setTimeout(() => setLoadCompleted(true), OPENING_LOAD_FALLBACK_GRACE_MS)
     return () => window.clearTimeout(id)
   }, [engineReady, loadingProgress, loadCompleted])
+
+  // 墙钟安全封顶：自 engineReady 起严格计时 OPENING_LOAD_SAFETY_MAX_MS，不被 done:false 进度 tick 重置
+  useEffect(() => {
+    if (!engineReady || loadCompleted) {
+      engineReadyAtRef.current = null
+      return
+    }
+    const now = Date.now()
+    if (engineReadyAtRef.current === null) {
+      engineReadyAtRef.current = now
+    }
+    const remainingMs = Math.max(0, OPENING_LOAD_SAFETY_MAX_MS - (now - engineReadyAtRef.current))
+    const id = window.setTimeout(() => setLoadCompleted(true), remainingMs)
+    return () => window.clearTimeout(id)
+  }, [demoKey, engineReady, loadCompleted])
 
   const interruptIntro = useCallback(() => {
     if (introPhase === 'settled') return

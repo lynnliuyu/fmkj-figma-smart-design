@@ -38,6 +38,7 @@ import {
   type Twin3dTelemetryOverride,
   type Twin3dWeatherType,
 } from '@/lib/twin3d-payload'
+import { TWIN3D_PREHYDRATION_KEY, type Twin3dPrehydrationBuffer } from '@/lib/twin3d-prehydration'
 import { cn } from '@/lib/utils'
 
 export type Twin3dIframeHandle = {
@@ -363,12 +364,37 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
       [expectedOrigin],
     )
 
+    const prevIframeSrcRef = useRef(iframeSrc)
+
     useEffect(() => {
+      if (prevIframeSrcRef.current === iframeSrc) return
+      prevIframeSrcRef.current = iframeSrc
       readyRef.current = false
       setReady(false)
       sentInitKeyRef.current = null
       setReadyProjectKey(null)
     }, [iframeSrc])
+
+    const probeMountedEngine = useCallback(() => {
+      if (readyRef.current || !expectedOrigin) return false
+      try {
+        const win = iframeRef.current?.contentWindow as
+          | (Window & { __EEVEE_3D__?: { engine?: unknown } })
+          | null
+          | undefined
+        if (win && win.location?.origin === expectedOrigin && win.__EEVEE_3D__?.engine) {
+          const cur = latestRef.current.props
+          readyRef.current = true
+          setReady(true)
+          cur.onReady?.()
+          sendInitOnce({ force: true })
+          return true
+        }
+      } catch {
+        // 跨域 iframe 访问 contentWindow 会抛 SecurityError，静默忽略
+      }
+      return false
+    }, [expectedOrigin, sendInitOnce])
 
     useEffect(() => {
       if (!expectedOrigin) return
@@ -385,7 +411,7 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
             const wasReady = readyRef.current
             readyRef.current = true
             setReady(true)
-            cur.onReady?.()
+            if (!wasReady) cur.onReady?.()
             const expectedPlanId = cur.payload ? `eevee_${cur.payload.projectId}` : null
             if (expectedPlanId && msg.planId === expectedPlanId) {
               const key = `${cur.mode}:${latestRef.current.payloadDigest}`
@@ -422,6 +448,12 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
               cur.onHeroWheel?.(msg.deltaY)
             return
           case 'twin:loading_progress':
+            if (!readyRef.current) {
+              readyRef.current = true
+              setReady(true)
+              cur.onReady?.()
+              sendInitOnce({ force: true })
+            }
             cur.onLoadingProgress?.(msg as Twin3dOutboundLoadingProgress)
             return
           case 'twin:first_person_tour_state':
@@ -469,8 +501,24 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
         }
       }
       window.addEventListener('message', handleMessage)
+      // 消费并清理 SSR 预水合消息缓冲队列（严格按 origin + event.source 复验）
+      const hostWin = window as Window & {
+        [TWIN3D_PREHYDRATION_KEY]?: Twin3dPrehydrationBuffer
+      }
+      const prehydration = hostWin[TWIN3D_PREHYDRATION_KEY]
+      if (prehydration) {
+        const queued = Array.isArray(prehydration.queue) ? [...prehydration.queue] : []
+        prehydration.stop?.()
+        for (const entry of queued) {
+          handleMessage(entry as MessageEvent)
+        }
+      }
+      // 若同源 iframe 引擎已提前挂载（如缓存命中），立即升格 ready 而不苦等 15s 超时
+      if (!readyRef.current) {
+        probeMountedEngine()
+      }
       return () => window.removeEventListener('message', handleMessage)
-    }, [expectedOrigin, sendInitOnce])
+    }, [expectedOrigin, sendInitOnce, probeMountedEngine])
 
     useEffect(() => {
       const waiters = snapshotWaitersRef.current
@@ -501,6 +549,7 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
             onLoad={() => {
               if (!readyRef.current) {
                 sendInitOnce({ allowBeforeReady: true })
+                probeMountedEngine()
               }
             }}
             title={shareTitle ? `${shareTitle} · 3D 空间漫游` : 'Eevee 3D 智控空间'}
