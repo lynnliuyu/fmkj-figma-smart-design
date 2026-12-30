@@ -13,11 +13,35 @@ export type ConvSummary = ConvMeta
 export type StoredMessage = {
   id: string
   role: 'user' | 'assistant'
-  content: string
-  model: string | null
-  cost: number | null
-  toolCalls: AiToolCall[] | null
-  createdAt: string
+  content?: string | null
+  model?: string | null
+  cost?: number | null
+  toolCalls?: unknown
+  createdAt?: string | null
+}
+
+/** 归一化历史落库的工具调用数组，补齐缺省 details/summary 等字段，防止老记录缺字段导致渲染崩溃（#839）。 */
+export function normalizeStoredToolCalls(raw: unknown): AiToolCall[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const out: AiToolCall[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    out.push({
+      pluginId: typeof rec.pluginId === 'string' && rec.pluginId ? rec.pluginId : 'core',
+      pluginName:
+        typeof rec.pluginName === 'string' && rec.pluginName.trim() ? rec.pluginName : '工具',
+      action: typeof rec.action === 'string' ? rec.action : '',
+      summary: typeof rec.summary === 'string' ? rec.summary : '',
+      details: Array.isArray(rec.details)
+        ? rec.details.filter((d): d is string => typeof d === 'string')
+        : [],
+      href: typeof rec.href === 'string' && rec.href ? rec.href : undefined,
+      hrefLabel: typeof rec.hrefLabel === 'string' && rec.hrefLabel ? rec.hrefLabel : undefined,
+      imageUrl: typeof rec.imageUrl === 'string' && rec.imageUrl ? rec.imageUrl : undefined,
+    })
+  }
+  return out.length ? out : undefined
 }
 
 export type VisionSummaryInput = {
@@ -79,16 +103,19 @@ export function attachmentSummary(d: VisionSummaryInput): string {
   return counts
 }
 
-export const toChat = (m: StoredMessage, modelList: AiModelOption[]): AiChatMessage => ({
-  id: m.id,
-  role: m.role,
-  content: m.content,
-  ...(m.role === 'user' ? { rawContent: m.content } : {}),
-  createdAt: m.createdAt,
-  modelName: resolveStoredModelName(m.model, modelList),
-  cost: m.cost ?? undefined,
-  toolCalls: m.toolCalls ?? undefined,
-})
+export const toChat = (m: StoredMessage, modelList: AiModelOption[]): AiChatMessage => {
+  const safeContent = typeof m.content === 'string' ? m.content : ''
+  return {
+    id: String(m.id ?? ''),
+    role: m.role === 'user' ? 'user' : 'assistant',
+    content: safeContent,
+    ...(m.role === 'user' ? { rawContent: safeContent } : {}),
+    createdAt: typeof m.createdAt === 'string' ? m.createdAt : '',
+    modelName: resolveStoredModelName(typeof m.model === 'string' ? m.model : null, modelList),
+    cost: typeof m.cost === 'number' && Number.isFinite(m.cost) ? m.cost : undefined,
+    toolCalls: normalizeStoredToolCalls(m.toolCalls),
+  }
+}
 
 export function summarizeTextAttachment(trimmed: string, isJson: boolean, size: number): string {
   if (!isJson) return `${trimmed.split(/\r?\n/).filter(Boolean).length} 行`

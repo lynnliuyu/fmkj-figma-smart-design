@@ -69,7 +69,7 @@ export function useAiConversations({
           projectId?: string | null
           error?: string
         }
-        if (!res.ok || !data.messages) {
+        if (!res.ok || !Array.isArray(data.messages)) {
           if (res.status === 404 && opts?.silentIfMissing) {
             syncActiveId(null)
             writeActiveConvId(getConvStorage(), userId, null)
@@ -78,7 +78,10 @@ export function useAiConversations({
           }
           throw new Error(data.error)
         }
-        setMessages(data.messages.map((m) => toChat(m, availableModels)))
+        const safeMessages = data.messages.filter((m): m is StoredMessage =>
+          Boolean(m && typeof m === 'object'),
+        )
+        setMessages(safeMessages.map((m) => toChat(m, availableModels)))
         if (!routeProjectId && data.projectId) {
           onSelectProjectId(data.projectId)
         }
@@ -105,7 +108,7 @@ export function useAiConversations({
     void (async () => {
       const res = await fetch('/ai/conversations').catch(() => null)
       const data = (await res?.json().catch(() => null)) as { conversations?: ConvSummary[] } | null
-      if (data?.conversations) setConversations(data.conversations)
+      if (Array.isArray(data?.conversations)) setConversations(data.conversations)
       setConversationsLoaded(true)
     })()
   }, [])

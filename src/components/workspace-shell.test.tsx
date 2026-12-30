@@ -107,6 +107,7 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     currentResolvedTheme = 'light'
     currentPathname = '/projects'
     localStorage.clear()
+    sessionStorage.clear()
     delete (window as any).fanmengDesktop
     fx.stubBrowserApis('resizeObserver scrollIntoView')
     dom = fx.createDomHarness()
@@ -225,6 +226,25 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     dom.expectAbsent(
       '[data-slot="openui-sidebar"]|[data-slot="workspace-topbar"]|[data-slot="ai-floating-bubble"]|[data-slot="tick-scrollbar"]',
     )
+  })
+
+  it('Issue #839: twin-3d 全屏沉浸态保留极简 AI 唤起按钮，且跨页持久化悬浮 AI 展开态（按 userId 隔离）', async () => {
+    currentPathname = '/projects/proj-demo-1/twin-3d'
+    sessionStorage.setItem('fmkj:ai-panel-open:u1', '1')
+    await renderShell()
+    await dom.clickAsync('[data-testid="enter-immersive"]')
+
+    expect(attr(dom.slot('workspace-card'), 'data-immersive')).toBe('true')
+    dom.expectAbsent('[data-slot="openui-sidebar"]|[data-slot="workspace-topbar"]')
+    const minimalBubble = dom.slot('ai-floating-bubble')
+    expect(minimalBubble).not.toBeNull()
+    expect(attr(minimalBubble, 'data-variant')).toBe('immersive-minimal')
+    expect(attr(minimalBubble, 'data-open')).toBe('true')
+    expect(dom.slot('ai-dock-panel')?.hasAttribute('hidden')).toBe(false)
+
+    // 点击收起后同步清除 sessionStorage
+    await dom.clickAsync('[data-slot="ai-floating-bubble"]')
+    expect(sessionStorage.getItem('fmkj:ai-panel-open:u1')).toBeNull()
   })
 
   it('项目页桌面融合顶栏展示 4 个核心板块（点位/预算/方案/我家）并隐藏 B2B 协作按钮，左侧主菜单原样保留 (#783 / #786)', async () => {

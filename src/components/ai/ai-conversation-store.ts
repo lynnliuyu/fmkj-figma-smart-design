@@ -19,9 +19,33 @@ export type ConvMeta = {
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 const ACTIVE_CONV_PREFIX = 'fmkj:ai-active-conv'
+const AI_PANEL_OPEN_PREFIX = 'fmkj:ai-panel-open'
 
 export function activeConvStorageKey(userId: string): string {
   return `${ACTIVE_CONV_PREFIX}:${userId}`
+}
+
+export function aiPanelOpenStorageKey(userId: string): string {
+  return `${AI_PANEL_OPEN_PREFIX}:${userId}`
+}
+
+export function readAiPanelOpen(storage: StorageLike | null, userId: string): boolean {
+  if (!storage || !userId) return false
+  try {
+    return storage.getItem(aiPanelOpenStorageKey(userId)) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function writeAiPanelOpen(storage: StorageLike | null, userId: string, open: boolean): void {
+  if (!storage || !userId) return
+  try {
+    if (open) storage.setItem(aiPanelOpenStorageKey(userId), '1')
+    else storage.removeItem(aiPanelOpenStorageKey(userId))
+  } catch {
+    // 隐私模式或空间满不影响当前会话
+  }
 }
 
 export function getConvStorage(
