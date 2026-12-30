@@ -86,10 +86,28 @@ const latestCanvas = () =>
   boardCanvasSpy.mock.calls.at(-1)?.[0] as {
     doc: { objects: Array<{ kind: string }> }
     view: { layers: { area: boolean; shape: boolean; symbol: boolean; sheet: boolean } }
+    tool: string
     readOnly: boolean
     dropType?: string
     onDrop?: unknown
   }
+const openMoreMenu = async () => {
+  let menu = dom.bodySlot<HTMLElement>('more-menu')
+  if (!menu) {
+    const trigger = dom.slot('more-menu-trigger')
+    expect(trigger).not.toBeNull()
+    await dom.click(trigger!)
+    menu = dom.bodySlot<HTMLElement>('more-menu')
+  }
+  expect(menu).not.toBeNull()
+  return menu!
+}
+const findMenuToolButton = (menu: Element, shortLabel: string) =>
+  Array.from(menu.querySelectorAll<HTMLButtonElement>('button')).find(
+    (b) =>
+      b.getAttribute('data-slot') !== 'point-map-area-layer-toggle' &&
+      b.querySelector('span > span.truncate')?.textContent?.trim() === shortLabel,
+  ) ?? null
 
 beforeEach(() => {
   pushMock.mockReset()
@@ -193,26 +211,36 @@ describe('ProposalDisplayProfileSwitcher', () => {
 })
 
 describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳转', () => {
-  it('缩放/显示设置/导出导入并入左侧工具栏，显示弹窗无显示方案且 4 个范围全部可见', async () => {
+  it('缩放保留在左侧工具栏，导出/导入/视图设置/显示范围收进「更多」菜单且 4 个范围全部可见', async () => {
     await mountEditor()
 
     const leftGroup = dom.slot<HTMLElement>('canvas-tools')
     const rightGroup = dom.slot<HTMLElement>('workflow-actions')
     expect(leftGroup).not.toBeNull()
     expect(rightGroup).not.toBeNull()
-    for (const name of ['缩小', '放大', '导出 / 导入', '全屏画布']) {
+    for (const name of ['缩小', '放大']) {
       expect(dom.findButton(leftGroup, name)).not.toBeNull()
     }
-    const viewBtn = dom.findButton(leftGroup, '显示设置')
-    expect(viewBtn).not.toBeNull()
     expect(rightGroup?.textContent).toContain('生成报价')
 
-    await dom.click(viewBtn!)
-    const viewPopover = dom.bodySlot<HTMLElement>('view-popover')
-    expect(viewPopover).not.toBeNull()
-    expect(viewPopover?.textContent).not.toContain('显示方案（方案模板中）')
+    const moreMenu = await openMoreMenu()
+    for (const name of [
+      '导出当前图纸 PNG（含图例）',
+      '导出画板 JSON',
+      '导入画板 JSON',
+      '全屏画布',
+    ]) {
+      expect(dom.findButton(moreMenu, name)).not.toBeNull()
+    }
+    const viewBtn = dom.findButton(moreMenu, '视图设置')
+    expect(viewBtn).not.toBeNull()
+    expect(viewBtn?.getAttribute('aria-expanded')).toBe('false')
 
-    const scopeGroup = viewPopover?.querySelector('[role="radiogroup"][aria-label="显示范围"]')
+    await dom.click(viewBtn!)
+    expect(viewBtn?.getAttribute('aria-expanded')).toBe('true')
+    expect(moreMenu.textContent).not.toContain('显示方案（方案模板中）')
+
+    const scopeGroup = moreMenu.querySelector('[role="radiogroup"][aria-label="显示范围"]')
     expect(scopeGroup).not.toBeNull()
     const radios = Array.from(scopeGroup?.querySelectorAll('[role="radio"]') ?? [])
     expect(radios.map((r) => r.textContent?.replace(/\d+$/, '').trim())).toEqual([
@@ -238,8 +266,9 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
     let visibleDialog: HTMLDialogElement | null = null
     try {
       await mountEditor()
-      const selectBtn = dom.q('button[aria-label="选择与移动"]')
-      const panBtn = dom.q('button[aria-label="平移画布"]')
+      const moreMenu = await openMoreMenu()
+      const selectBtn = findMenuToolButton(moreMenu, '选择')
+      const panBtn = findMenuToolButton(moreMenu, '平移')
       expect([pressed(selectBtn), pressed(panBtn)]).toEqual(['true', 'false'])
 
       await dom.keydown('h')
@@ -249,9 +278,9 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
       expect(pressed(selectBtn)).toBe('true')
 
       await dom.keydown('g')
-      const viewBtn = dom.findButton(dom.slot('canvas-tools'), '显示设置')!
+      const viewBtn = dom.findButton(moreMenu, '视图设置')!
       await dom.click(viewBtn)
-      expect(pressed(dom.findButton(dom.bodySlot('view-popover'), '网格'))).toBe('false')
+      expect(pressed(dom.findButton(moreMenu, '网格'))).toBe('false')
       await dom.click(viewBtn)
 
       visibleDialog = document.createElement('dialog')
@@ -397,7 +426,8 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
     )
     await mountEditor()
 
-    const autoGenBtn = dom.slot('auto-generate-button')
+    const moreMenu = await openMoreMenu()
+    const autoGenBtn = dom.bodySlot('auto-generate-button')
     expect(autoGenBtn).not.toBeNull()
 
     await dom.click(autoGenBtn!)
@@ -425,7 +455,8 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
     expect(toastMock).toHaveBeenCalledWith(toastWith('请先规范复刻底图'))
     const confirmStdBtn = dom.openSlot('confirm-standardize')
     expect(confirmStdBtn).not.toBeNull()
-    expect(pressed(dom.q('button[aria-label="选择与移动"]'))).toBe('true')
+    expect(pressed(findMenuToolButton(moreMenu, '选择'))).toBe('true')
+    expect(latestCanvas().tool).toBe('select')
 
     await dom.click(confirmStdBtn!)
     expect(callsEnding(fetchMock, '/point-map/standardize')).toHaveLength(1)

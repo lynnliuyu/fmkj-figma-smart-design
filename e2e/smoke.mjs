@@ -940,9 +940,9 @@ async function main() {
     }
   }
 
-  // ── 方案页（原归档重定向）与分享轻弹窗：风格圆点 + 几何与本地化（#783） ──
-  // Issue #783 已移除旧「交付方案模板」大弹窗，改为顶部 1 行免费风格圆点 + 「分享给业主」轻弹窗；
-  // 此处同时验证 /projects/[id]/archive -> /projects/[id]/proposal 平滑重定向、风格圆点渲染、
+  // ── 方案页（原归档重定向）与分享轻弹窗：单模板 mono + 几何与本地化（#783 / #861） ──
+  // Issue #783 已移除旧「交付方案模板」大弹窗，Issue #861 进一步收口为单一默认 mono 极简模板；
+  // 此处同时验证 /projects/[id]/archive -> /projects/[id]/proposal 平滑重定向、无风格圆点且顶栏/导出单模板完整、
   // 分享弹窗标题在框内且日期/时间占位符完整中文化。
   if (
     PID &&
@@ -965,8 +965,30 @@ async function main() {
       })
     await sleep(1200)
 
-    const styleDots = await desktopPage.locator('[data-slot="proposal-style-dots"] button').count()
-    if (styleDots < 3) problems.push(`方案页顶部免费风格圆点不足（实际 ${styleDots} 个）`)
+    const styleDots = await desktopPage.locator('[data-slot="proposal-style-dots"]').count()
+    const styleButtons = await desktopPage.locator('button[data-proposal-style]').count()
+    if (styleDots !== 0 || styleButtons !== 0) {
+      problems.push(
+        `单模板方案页不应再显示风格圆点切换条（实际容器 ${styleDots} / 按钮 ${styleButtons}）`,
+      )
+    }
+    const proposalToolbar = desktopPage.locator('[data-slot="proposal-toolbar"]')
+    if (!(await proposalToolbar.count())) {
+      problems.push('找不到方案页顶部标题栏 [data-slot="proposal-toolbar"]')
+    } else {
+      const toolbarText = (await proposalToolbar.textContent()) || ''
+      if (!toolbarText.includes('我的智能家方案')) {
+        problems.push(`方案页顶部缺少标题「我的智能家方案」（实际：${toolbarText.trim()}）`)
+      }
+    }
+    const exportHref = await desktopPage
+      .locator('[data-slot="proposal-export-pdf-btn"]')
+      .first()
+      .getAttribute('href')
+      .catch(() => null)
+    if (exportHref && !exportHref.includes('template=mono')) {
+      problems.push(`方案页「导出 PDF」未使用默认 mono 模板（当前 ${exportHref}）`)
+    }
 
     const shareTrigger = desktopPage.getByRole('button', { name: '分享给家人 / 电工' }).first()
     if (!(await shareTrigger.count())) {
@@ -1011,7 +1033,7 @@ async function main() {
       console.log(`  ❌ 方案页弹窗     ${problems.length} 个问题`)
       for (const p of problems) fail('方案页弹窗', '断言', p)
     } else {
-      console.log(`  ✅ 方案页弹窗     /archive→/proposal · 风格圆点 · 分享弹窗几何与中文化`)
+      console.log(`  ✅ 方案页弹窗     /archive→/proposal · 单模板 mono · 分享弹窗几何与中文化`)
     }
     results.push(dlg)
   }

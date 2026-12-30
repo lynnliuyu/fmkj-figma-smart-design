@@ -76,20 +76,39 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
+const openMoreMenu = async () => {
+  let menu = dom.bodySlot<HTMLElement>('more-menu')
+  if (!menu) {
+    const trigger = dom.slot('more-menu-trigger')
+    expect(trigger).not.toBeNull()
+    await dom.click(trigger!)
+    menu = dom.bodySlot<HTMLElement>('more-menu')
+  }
+  expect(menu).not.toBeNull()
+  return menu!
+}
+const findMenuToolButton = (menu: Element, shortLabel: string) =>
+  Array.from(menu.querySelectorAll<HTMLButtonElement>('button')).find(
+    (b) =>
+      b.getAttribute('data-slot') !== 'point-map-area-layer-toggle' &&
+      b.querySelector('span > span.truncate')?.textContent?.trim() === shortLabel,
+  ) ?? null
+
 describe('PointMapEditor 一键区域框显隐与绘制自动展开 (#616)', () => {
-  it('顶栏一键隐藏区域框：持久化 view.layers.area=false、100% 保留底层区域数据，并与显示设置同步', async () => {
+  it('「更多」菜单一键隐藏区域框：持久化 view.layers.area=false、100% 保留底层区域数据，并与显示设置同步', async () => {
     await dom.mount(renderEditor())
 
-    const toggleBtn = dom.slot('area-layer-toggle')
+    await openMoreMenu()
+    const toggleBtn = dom.bodySlot('area-layer-toggle')
     expect(toggleBtn).not.toBeNull()
     expect(toggleBtn?.getAttribute('aria-pressed')).toBe('true')
-    expect(toggleBtn?.textContent).toContain('区域框')
+    expect(toggleBtn?.textContent).toContain('隐藏画布区域框')
     expect(latestCanvas().view.layers.area).toBe(true)
     expect(latestCanvas().doc.objects.filter((o) => o.kind === 'area')).toHaveLength(1)
 
     await dom.click(toggleBtn!)
     expect(toggleBtn?.getAttribute('aria-pressed')).toBe('false')
-    expect(toggleBtn?.textContent).toContain('区域框已隐藏')
+    expect(toggleBtn?.textContent).toContain('显示画布区域框')
     expect(latestCanvas().view.layers.area).toBe(false)
     expect(latestCanvas().doc.objects.filter((o) => o.kind === 'area')).toHaveLength(1)
     expect(dom.container.textContent).toContain('区域1')
@@ -109,10 +128,12 @@ describe('PointMapEditor 一键区域框显隐与绘制自动展开 (#616)', () 
 
     await dom.remount(renderEditor())
     expect(latestCanvas().view.layers.area).toBe(false)
-    expect(dom.slot('area-layer-toggle')?.getAttribute('aria-pressed')).toBe('false')
+    await openMoreMenu()
+    expect(dom.bodySlot('area-layer-toggle')?.getAttribute('aria-pressed')).toBe('false')
+    expect(dom.bodySlot('area-layer-toggle')?.textContent).toContain('显示画布区域框')
   })
 
-  it('区域框隐藏状态下点击「区域」绘制工具或按 A 快捷键，自动展开显示并轻提示', async () => {
+  it('区域框隐藏状态下点击「更多」菜单中的「区域」绘制工具或按 A 快捷键，自动展开显示并轻提示', async () => {
     localStorage.setItem(
       VIEW_SETTINGS_STORAGE_KEY,
       JSON.stringify({ layers: { sheet: true, area: false, shape: true, symbol: true } }),
@@ -120,14 +141,16 @@ describe('PointMapEditor 一键区域框显隐与绘制自动展开 (#616)', () 
     await dom.mount(renderEditor())
     expect(latestCanvas().view.layers.area).toBe(false)
 
-    const areaToolBtn = dom.q<HTMLButtonElement>('button[aria-label="绘制房间区域轮廓"]')
+    const moreMenu = await openMoreMenu()
+    const areaToolBtn = findMenuToolButton(moreMenu, '区域')
     expect(areaToolBtn).not.toBeNull()
     await dom.click(areaToolBtn!)
     expect(latestCanvas().tool).toBe('area')
     expect(latestCanvas().view.layers.area).toBe(true)
     expect(toastMock).toHaveBeenCalledWith(toastWith('已自动显示区域框'))
 
-    await dom.click(dom.slot('area-layer-toggle')!)
+    await openMoreMenu()
+    await dom.click(dom.bodySlot('area-layer-toggle')!)
     expect(latestCanvas().view.layers.area).toBe(false)
     expect(latestCanvas().tool).toBe('select')
 
