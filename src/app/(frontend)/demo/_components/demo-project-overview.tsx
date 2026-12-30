@@ -110,27 +110,72 @@ export function DemoProjectOverview({
   )
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
+  const inFlightRef = useRef<Promise<PlannerCatalogItem[] | null> | null>(null)
+  const abortControllerRef = useRef<AbortController | null>(null)
+  const requestSeqRef = useRef(0)
   const activeCatalog = fullCatalog ?? catalog
 
-  const fetchHouseCatalog = async (targetEco?: PlannerEcosystem) => {
-    if (fullCatalog) return fullCatalog
+  useEffect(() => {
+    return () => {
+      requestSeqRef.current += 1
+      abortControllerRef.current?.abort()
+      abortControllerRef.current = null
+      inFlightRef.current = null
+    }
+  }, [])
+
+  const fetchHouseCatalog = (force = false): Promise<PlannerCatalogItem[] | null> => {
+    if (fullCatalog) {
+      setCatalogError(null)
+      return Promise.resolve(fullCatalog)
+    }
+    if (!force && inFlightRef.current) {
+      return inFlightRef.current
+    }
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
+    }
+    const seq = ++requestSeqRef.current
+    const controller = new AbortController()
+    abortControllerRef.current = controller
     setCatalogLoading(true)
     setCatalogError(null)
-    try {
-      const qs = new URLSearchParams({ house: slug })
-      if (targetEco) qs.set('eco', targetEco)
-      const res = await fetch(`/api/demo/catalog?${qs.toString()}`)
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const data = (await res.json()) as { items?: PlannerCatalogItem[] }
-      const items = Array.isArray(data.items) ? data.items : []
-      setFullCatalog(items)
-      return items
-    } catch {
-      setCatalogError('产品候选加载失败，请点击重试')
-      return null
-    } finally {
-      setCatalogLoading(false)
-    }
+
+    const promise = (async (): Promise<PlannerCatalogItem[] | null> => {
+      try {
+        const qs = new URLSearchParams({ house: slug })
+        const res = await fetch(`/api/demo/catalog?${qs.toString()}`, {
+          signal: controller.signal,
+        })
+        if (controller.signal.aborted || seq !== requestSeqRef.current) return null
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data = (await res.json()) as { items?: unknown } | null
+        if (controller.signal.aborted || seq !== requestSeqRef.current) return null
+        if (!data || !Array.isArray(data.items)) {
+          throw new Error('Invalid catalog payload')
+        }
+        const items = data.items as PlannerCatalogItem[]
+        if (items.length === 0 && catalog.length > 0) {
+          throw new Error('Empty catalog response')
+        }
+        setFullCatalog(items)
+        setCatalogError(null)
+        return items
+      } catch {
+        if (controller.signal.aborted || seq !== requestSeqRef.current) return null
+        setCatalogError('产品候选加载失败，请点击重试')
+        return null
+      } finally {
+        if (seq === requestSeqRef.current) {
+          inFlightRef.current = null
+          abortControllerRef.current = null
+          setCatalogLoading(false)
+        }
+      }
+    })()
+
+    inFlightRef.current = promise
+    return promise
   }
 
   const state = useMemo(
@@ -273,7 +318,7 @@ export function DemoProjectOverview({
                 const nextEco = next === 'aqara' ? 'aqara' : 'mijia'
                 setEcosystem(nextEco)
                 setSelectedOverrides({})
-                if (!fullCatalog) void fetchHouseCatalog(nextEco)
+                if (!fullCatalog) void fetchHouseCatalog()
               }}
             >
               <SegmentedControlItem value="mijia" label="米家实战版" />
@@ -476,7 +521,7 @@ export function DemoProjectOverview({
                   <span>{catalogError}</span>
                   <button
                     type="button"
-                    onClick={() => void fetchHouseCatalog(ecosystem)}
+                    onClick={() => void fetchHouseCatalog(true)}
                     className="cursor-pointer font-medium underline underline-offset-2"
                   >
                     重试
@@ -506,7 +551,7 @@ export function DemoProjectOverview({
                               data-slot={`demo-swap-product-${line.deviceType}`}
                               onClick={() => {
                                 setSwapLine(line)
-                                if (!fullCatalog) void fetchHouseCatalog(ecosystem)
+                                if (!fullCatalog) void fetchHouseCatalog()
                               }}
                               className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground ring-1 ring-border/70 transition-colors hover:bg-muted"
                             >
@@ -668,6 +713,15 @@ export function DemoProjectOverview({
         <SwapProductDialog
           swapLine={swapLine}
           candidates={getCatalogCandidates(swapLine.deviceType, activeCatalog, ecosystem)}
+          loading={!fullCatalog && catalogLoading}
+          error={!fullCatalog ? catalogError : null}
+          onRetry={
+            !fullCatalog
+              ? () => {
+                  void fetchHouseCatalog(true)
+                }
+              : undefined
+          }
           onClose={() => setSwapLine(null)}
           onSelect={(cand) => {
             setSelectedOverrides((prev) => ({ ...prev, [swapLine.deviceType]: cand.id }))

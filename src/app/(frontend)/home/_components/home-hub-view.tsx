@@ -234,18 +234,16 @@ export function HomeHubView({
                   data-slot={`home-eco-card-${eco.slug}`}
                   className="group relative flex h-[340px] flex-col justify-between overflow-hidden rounded-3xl bg-[#14151A] p-6 text-white shadow-[0_1px_3px_rgb(0_0_0/0.06)] sm:p-8 lg:h-[400px]"
                 >
-                  <picture className="contents">
-                    <source srcSet={eco.heroPhoto.replace(/\.jpg$/i, '.webp')} type="image/webp" />
-                    <img
-                      src={eco.heroPhoto}
-                      alt={`${eco.name} 实景空间`}
-                      width={1440}
-                      height={960}
-                      loading="lazy"
-                      decoding="async"
-                      className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                    />
-                  </picture>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={eco.heroPhoto}
+                    alt={`${eco.name} 实景空间`}
+                    width={1440}
+                    height={960}
+                    loading="lazy"
+                    decoding="async"
+                    className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                  />
                   <div
                     aria-hidden
                     className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/84 via-black/30 to-black/14"
@@ -290,18 +288,16 @@ export function HomeHubView({
                   data-slot={`home-eco-card-${eco.slug}`}
                   className="group relative flex h-[300px] flex-col justify-between overflow-hidden rounded-3xl bg-[#14151A] p-6 text-white shadow-[0_1px_3px_rgb(0_0_0/0.06)] lg:h-[340px]"
                 >
-                  <picture className="contents">
-                    <source srcSet={eco.heroPhoto.replace(/\.jpg$/i, '.webp')} type="image/webp" />
-                    <img
-                      src={eco.heroPhoto}
-                      alt={`${eco.name} 实景空间`}
-                      width={1440}
-                      height={960}
-                      loading="lazy"
-                      decoding="async"
-                      className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                    />
-                  </picture>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={eco.heroPhoto}
+                    alt={`${eco.name} 实景空间`}
+                    width={1440}
+                    height={960}
+                    loading="lazy"
+                    decoding="async"
+                    className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                  />
                   <div
                     aria-hidden
                     className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/86 via-black/34 to-black/14"
@@ -403,18 +399,16 @@ export function HomeHubView({
               key={scene.src}
               className={`group relative flex h-[300px] flex-col justify-end overflow-hidden rounded-3xl bg-[#14151A] p-6 text-white sm:p-8 lg:h-[360px] ${scene.span}`}
             >
-              <picture className="contents">
-                <source srcSet={scene.src.replace(/\.jpg$/i, '.webp')} type="image/webp" />
-                <img
-                  src={scene.src}
-                  alt={scene.title}
-                  width={1440}
-                  height={960}
-                  loading="lazy"
-                  decoding="async"
-                  className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                />
-              </picture>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={scene.src}
+                alt={scene.title}
+                width={1440}
+                height={960}
+                loading="lazy"
+                decoding="async"
+                className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+              />
               <div
                 aria-hidden
                 className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/82 via-black/26 to-transparent"
