@@ -372,5 +372,48 @@ describe('Issue #836 AI 建项目侧栏即时同步、跨页会话续接与欢�
     expect(readActiveConvId(sessionStorage, 'u-seq')).toBe('conv-b')
     expect(window.location.search).toBe('?c=conv-b')
     expect(container.querySelector('[data-slot="seq-probe"]')?.textContent).toBe('来自B的新消息')
+
+    // r2 回归：慢会话加载期间点「新对话」或收到新会话 meta，必须立即清除 loadingHistory 且旧 fetch 结束不翻回 true
+    let pSlow1!: Promise<void>
+    await act(async () => {
+      pSlow1 = latestHook.openConversation('conv-slow-1')
+    })
+    expect(latestHook.loadingHistory).toBe(true)
+    await act(async () => {
+      latestHook.startNew()
+    })
+    expect(latestHook.loadingHistory).toBe(false)
+    await act(async () => {
+      resolvers.get('/ai/conversations/conv-slow-1')?.(
+        Response.json({
+          messages: [{ id: 'ms1', role: 'assistant', content: '过期慢消息1' }],
+        }),
+      )
+      await pSlow1
+    })
+    expect(latestHook.loadingHistory).toBe(false)
+    expect(latestHook.messages).toEqual([])
+
+    let pSlow2!: Promise<void>
+    await act(async () => {
+      pSlow2 = latestHook.openConversation('conv-slow-2')
+    })
+    expect(latestHook.loadingHistory).toBe(true)
+    await act(async () => {
+      latestHook.recordMetaConversation('conv-meta', '新会话', null, null)
+    })
+    expect(latestHook.loadingHistory).toBe(false)
+    await act(async () => {
+      resolvers.get('/ai/conversations/conv-slow-2')?.(
+        Response.json({
+          messages: [{ id: 'ms2', role: 'assistant', content: '过期慢消息2' }],
+        }),
+      )
+      await pSlow2
+    })
+    expect(latestHook.loadingHistory).toBe(false)
+    expect(latestHook.messages).toEqual([])
+    expect(readActiveConvId(sessionStorage, 'u-seq')).toBe('conv-meta')
+    expect(window.location.search).toBe('?c=conv-meta')
   })
 })

@@ -249,6 +249,7 @@ describe('Issue #839 历史会话 toolCalls 缺省 details 崩溃修复与全链
     expect(sanitizeSafeAiImageUrl('https://cdn.example.com/out.png')).toBe(
       'https://cdn.example.com/out.png',
     )
+    expect(sanitizeSafeAiImageUrl('https:example.com/a.png')).toBe('https://example.com/a.png')
     expect(sanitizeSafeAiImageUrl('http://cdn.example.com/out.png')).toBeUndefined()
     expect(sanitizeSafeAiImageUrl('javascript:alert(1)')).toBeUndefined()
     expect(sanitizeSafeAiImageUrl('data:image/svg+xml,<svg onload=alert(1)>')).toBeUndefined()

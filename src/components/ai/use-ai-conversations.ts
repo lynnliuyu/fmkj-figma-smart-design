@@ -150,6 +150,7 @@ export function useAiConversations({
   const startNew = useCallback(() => {
     if (streaming) return
     openSeqRef.current += 1
+    setLoadingHistory(false)
     explicitNewRef.current = true
     syncActiveId(null)
     writeActiveConvId(getConvStorage(), userId, null)
@@ -174,6 +175,7 @@ export function useAiConversations({
   const recordMetaConversation = useCallback(
     (cid: string, title: string, projectId: string | null, projectName: string | null) => {
       openSeqRef.current += 1
+      setLoadingHistory(false)
       explicitNewRef.current = false
       const wasActive = Boolean(activeIdRef.current)
       activeIdRef.current = cid

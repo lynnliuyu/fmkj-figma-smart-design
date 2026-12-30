@@ -39,7 +39,7 @@ export function sanitizeSafeAiImageUrl(raw: unknown): string | undefined {
   if (trimmed.startsWith('/api/media/') && !trimmed.startsWith('//')) return trimmed
   try {
     const parsed = new URL(trimmed)
-    return parsed.protocol === 'https:' ? trimmed : undefined
+    return parsed.protocol === 'https:' ? parsed.href : undefined
   } catch {
     return undefined
   }
