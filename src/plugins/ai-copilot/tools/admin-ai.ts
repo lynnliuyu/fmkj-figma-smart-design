@@ -431,7 +431,7 @@ export function normalizeArchiveSettings(
 /* ------------------------------ 工具规格 ------------------------------ */
 
 export type AdminToolSpec = AiToolSpec & {
-  pluginId: 'after-sales' | null
+  pluginId: null
 }
 
 const projectIdParam = str('项目 ID（可选，不传则使用当前对话关联的项目）')
@@ -507,52 +507,6 @@ export const adminToolSpecs: AdminToolSpec[] = [
       ),
       sharePassword: str('访问密码（至少 4 位；传空字符串表示清除密码）'),
     }),
-    { creditCost: 0.5, mutates: true, projectArg: 'projectId', allowArchived: true },
-  ),
-  adminTool(
-    'after-sales',
-    'list_after_sales',
-    '查看售后维保记录',
-    '读取项目的售后维保台账：全部维保记录、合同质保期、下次回访日期与统计。当用户问「这个项目质保到什么时候」「售后记录有哪些」「上次检修是什么时候」「下次回访是哪天」时调用。',
-    ['projects:read', 'contracts:read'],
-    obj({ projectId: projectIdParam }),
-    { creditCost: 0.3, projectArg: 'projectId' },
-  ),
-  adminTool(
-    'after-sales',
-    'save_after_sales_record',
-    '登记售后维保记录',
-    '当用户说「售后记录里加一条」「把检修标记完成」时调用。新增必须提供 title；传 recordId 时只改提供的字段，包括用 status 标记处理状态。记录 ID 可用 list_after_sales 查询。配置备份由系统生成。',
-    ['projects:write'],
-    obj({
-      projectId: projectIdParam,
-      recordId: str('要修改的已有记录 ID（不传则新增）'),
-      type: enm(
-        ['acceptance', 'inspection', 'repair', 'replacement', 'remote'],
-        '记录类型（默认 repair 上门检修）',
-      ),
-      title: str('摘要（新增必填，修改可省略）'),
-      serviceDate: str('服务日期 YYYY-MM-DD（默认今天）'),
-      status: enm(['open', 'scheduled', 'done'], '状态：待处理 / 已预约 / 已完成（默认 done）'),
-      detail: str('处理过程与结果（可选）'),
-      devices: str('涉及设备 / 更换明细（可选）'),
-      billing: enm(
-        ['warranty', 'paid', 'free'],
-        '收费方式：质保内免费（默认）/ 保外收费 / 赠送服务',
-      ),
-      fee: num('收费金额（元，billing=paid 时必填）'),
-      technician: str('服务人员（可选）'),
-      nextVisitAt: str('下次回访日期 YYYY-MM-DD（可选）'),
-    }),
-    { creditCost: 0.5, mutates: true, projectArg: 'projectId', allowArchived: true },
-  ),
-  adminTool(
-    'after-sales',
-    'delete_after_sales_record',
-    '删除售后维保记录',
-    '永久删除一条售后维保记录。当用户明确说「删掉那条售后记录」「这条巡检记录不要了」时调用。需要 recordId；可先用 list_after_sales 找到记录 ID。操作不可撤销。',
-    ['projects:write'],
-    obj({ projectId: projectIdParam, recordId: str('要删除的售后记录 ID') }, ['recordId']),
     { creditCost: 0.5, mutates: true, projectArg: 'projectId', allowArchived: true },
   ),
   adminTool(

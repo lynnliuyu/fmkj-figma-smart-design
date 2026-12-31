@@ -77,9 +77,9 @@ it('默认提供 18 个主链路工具（已下线施工合同工具），并按
     expect.arrayContaining(['update_project_archive_settings', 'recommend_proposal_template']),
   )
   expect(names('/settings')).toContain('update_company_settings')
-  expect(names('/projects/p1/after-sales')).toContain('save_after_sales_record')
-  flags['after-sales'] = false
+  // B2B 售后工具已随旧模块清退，不再向 AI 注册
   expect(names('/projects/p1/after-sales')).not.toContain('save_after_sales_record')
+  expect(names('/projects/p1/after-sales')).not.toContain('list_after_sales')
 })
 
 /** 用真实 spec，但把执行体换成 spy，只测守卫。 */
