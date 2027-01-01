@@ -12,7 +12,7 @@ import {
   DeckRoot,
   isDeckTheme,
 } from '@/plugins/proposal/deck'
-import { ownerDeckPages } from '@/plugins/proposal/owner-deck'
+import { ownerDeckChapters, ownerDeckPages } from '@/plugins/proposal/owner-deck'
 import { loadProposalTemplates } from '@/plugins/proposal/registry'
 import {
   DEFAULT_PROPOSAL_TEMPLATE,
@@ -94,6 +94,7 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
 
   const hasPoints = Boolean(docs && docs.points.length > 0)
   const deckPages = hasPoints && docs ? ownerDeckPages(docs, theme) : []
+  const chapters = hasPoints && docs ? ownerDeckChapters(docs) : []
   const scopeLabel =
     scope === 'all' ? null : (POINT_SCOPES.find((x) => x.value === scope)?.label ?? null)
   const exportName = `${displayName}-${tpl?.label ?? '素白极简'}${scopeLabel ? `-${scopeLabel}` : ''}`
@@ -104,6 +105,7 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
       projectName={displayName}
       hasPoints={hasPoints}
       pageCount={deckPages.length}
+      chapters={chapters}
       exportName={exportName}
       editable={!readOnly}
       shareToken={shareConfig.token}

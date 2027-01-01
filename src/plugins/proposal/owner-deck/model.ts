@@ -10,6 +10,12 @@ import type { AreaInfo, SheetInfo } from '@/lib/point-scene'
 import type { ProjectDocsData } from '@/lib/project-docs'
 
 import { buildDeck, codeRange, type DeckItem, type DeckModel, type DeckPoint } from '../deck/model'
+import {
+  buildDynamicLivingScenes,
+  buildDynamicSubsystemTips,
+  type OwnerLivingScene,
+} from './dynamic-content'
+import { OWNER_ANCHORS } from './label-utils'
 
 const DEVICE_TYPE_ORDER_INDEX = new Map<string, number>(DEVICE_TYPE_ORDER.map((t, i) => [t, i]))
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|webp|gif|avif);base64,[a-z0-9+/=\s]+$/i
@@ -89,6 +95,7 @@ export type OwnerSubsystemDef = {
   shortTitle: string
   tag: string
   subtitle: string
+  /** 静态默认说明（保留导出兼容；实际专图页面渲染 100% 使用按本页实有设备动态派生的 `sheet.tips`） */
   tips: readonly string[]
 }
 
@@ -210,6 +217,8 @@ export type OwnerSubsystemSheet = {
   deviceRows: OwnerDeviceSummaryRow[]
   roomGroups: OwnerSubsystemRoomGroup[]
   deviceImageByType: Readonly<Record<string, string>>
+  /** 100% 按本页实有 deviceType 动态派生的核心注意点（没配摄像头绝不提摄像头） */
+  tips: string[]
 }
 
 export type OwnerSubsystemSection = OwnerSubsystemDef & {
@@ -225,6 +234,8 @@ export type OwnerOverviewSheet = {
   floorName: string
   areas: AreaInfo[]
   points: OwnerDeckPoint[]
+  /** 完整单列清单（P02 新版 70%+ 大图 + 右侧全品类列表，绝不丢弃超 16 类） */
+  rows: OwnerDeviceSummaryRow[]
   leftRows: OwnerDeviceSummaryRow[]
   rightRows: OwnerDeviceSummaryRow[]
   deviceImageByType: Readonly<Record<string, string>>
@@ -248,10 +259,23 @@ export type OwnerWiringReminder = {
   critical: boolean
 }
 
+export type OwnerBudgetItemMeta = {
+  imageUrl: string | null
+  shortName: string | null
+}
+
+export type OwnerChapterJump = {
+  id: string
+  label: string
+}
+
 export type OwnerDeckModel = {
   deck: DeckModel
   projectName: string
   layoutSummary: string
+  /** 真实生态标签（如 `米家生态`）；项目未指定平台时为 `null`，避免生硬露出 `通用智能方案` */
+  platformText: string | null
+  /** 兼容旧调用方的展示文案 */
   platformLabel: string
   floorCount: number
   pointCount: number
@@ -260,8 +284,12 @@ export type OwnerDeckModel = {
   categoryPills: OwnerCategoryPill[]
   overviewSheets: OwnerOverviewSheet[]
   subsystems: OwnerSubsystemSection[]
+  livingScenes: OwnerLivingScene[]
   wiringReminders: OwnerWiringReminder[]
-  tocEntries: { label: string; detail: string; pageNo: number }[]
+  /** 预算行按 item.ref 对应的同源产品实图与可选 shortName */
+  budgetMetaByRef: Readonly<Record<string, OwnerBudgetItemMeta>>
+  chapters: OwnerChapterJump[]
+  tocEntries: { label: string; detail: string; pageNo: number; anchorId: string }[]
 }
 
 function buildDeviceRows(points: OwnerDeckPoint[], deck: DeckModel): OwnerDeviceSummaryRow[] {
@@ -543,13 +571,30 @@ function buildDynamicWiringReminders(points: readonly DeckPoint[]): OwnerWiringR
   const safetySensorCount = countOf((p) =>
     ['water-sensor', 'smoke-sensor', 'contact-sensor', 'temp-sensor'].includes(p.deviceType),
   )
-  if (safetySensorCount > 0) {
+  const safetyTypes = [
+    countOf((p) => p.deviceType === 'water-sensor') > 0 ? 'water' : null,
+    countOf((p) => p.deviceType === 'smoke-sensor') > 0 ? 'smoke' : null,
+    countOf((p) => p.deviceType === 'contact-sensor') > 0 ? 'contact' : null,
+    countOf((p) => p.deviceType === 'temp-sensor') > 0 ? 'temp' : null,
+  ].filter(Boolean) as string[]
+  if (safetyTypes.length > 0) {
+    const labelMap: Record<string, string> = {
+      water: '水浸',
+      smoke: '烟感',
+      contact: '门磁',
+      temp: '温湿度',
+    }
+    const detailMap: Record<string, string> = {
+      water: '水浸探头贴地置于厨卫净水器与洗衣机旁',
+      smoke: '烟感吸顶距梁边及风口 ≥50cm',
+      contact: '门磁预留 ≤1cm 平行贴合间隙',
+      temp: '温湿度避开阳光直射与空调出风口',
+    }
     list.push({
       id: 'safety-sensors',
       phase: '安装复核',
-      title: '水浸 / 烟感 / 门磁定位验收',
-      detail:
-        '水浸探头贴地置于厨卫净水器与洗衣机旁；烟感吸顶距梁边及风口 ≥50cm；门磁预留 ≤1cm 平行贴合间隙。',
+      title: `${safetyTypes.map((k) => labelMap[k]).join(' / ')}定位验收`,
+      detail: `${safetyTypes.map((k) => detailMap[k]).join('；')}。`,
       matchedLabel: `检测到 ${safetySensorCount} 个环境安防传感`,
       critical: false,
     })
@@ -619,7 +664,7 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
   }
   const categoryPills = [...catBuckets.values()].sort((a, b) => b.count - a.count)
 
-  // 核心板块 A：按楼层汇总全屋 2D 总图 + 左右分栏清单
+  // 核心板块 A：按楼层汇总全屋 2D 总图 + 完整单栏全品类清单（同时保留 leftRows/rightRows 兼容旧类型）
   const overviewSheets: OwnerOverviewSheet[] = enrichedSheets.map((s) => {
     const rows = buildDeviceRows(s.points, deck)
     const mid = Math.ceil(rows.length / 2)
@@ -628,6 +673,7 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
       floorName: s.floorName,
       areas: s.areas,
       points: s.points,
+      rows,
       leftRows: rows.slice(0, mid),
       rightRows: rows.slice(mid),
       deviceImageByType: buildDeviceImageByType(rows, s.points),
@@ -656,12 +702,39 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
         deviceRows,
         roomGroups: buildSubsystemRoomGroups(sp),
         deviceImageByType: buildDeviceImageByType(deviceRows, sp),
+        tips: buildDynamicSubsystemTips(def.key, sp),
       })
     }
 
     const subUnmapped = unmappedAll.filter((p) => classifyOwnerSubsystem(p.deviceType) === def.key)
+    let resolvedDef: OwnerSubsystemDef = def
+    if (def.key === 'wifi-security') {
+      const hasNet = matchingAll.some((p) =>
+        ['ac-router', 'ap-node', 'ceiling-ap', 'network-panel'].includes(p.deviceType),
+      )
+      const hasVideo = matchingAll.some(
+        (p) => p.deviceType === 'camera' || p.deviceType === 'doorbell',
+      )
+      if (hasNet && !hasVideo) {
+        resolvedDef = {
+          ...def,
+          title: '全屋 Wi-Fi 网络覆盖 2D 专图',
+          shortTitle: '全屋 Wi-Fi',
+          tag: 'WI-FI COVERAGE',
+          subtitle: '仅高亮展示本屋已启用的 AP/路由与网络面板点位及覆盖示意',
+        }
+      } else if (!hasNet && hasVideo) {
+        resolvedDef = {
+          ...def,
+          title: '安防监控 2D 专图',
+          shortTitle: '安防监控',
+          tag: 'SECURITY CAMERA',
+          subtitle: '仅高亮展示本屋已启用的摄像头与门铃点位及视野示意',
+        }
+      }
+    }
     subsystems.push({
-      ...def,
+      ...resolvedDef,
       totalPoints: matchingAll.length,
       points: matchingAll,
       sheets: subSheets,
@@ -669,6 +742,35 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
       unmappedRows: buildDeviceRows(subUnmapped, deck),
     })
   }
+
+  // 预算行真实产品缩略图与 shortName 映射（严守同源安全 + deviceType 一致校验）
+  const fallbackImageByType = buildDeviceImageByType([], everyPoint)
+  const budgetMetaByRef: Record<string, OwnerBudgetItemMeta> = {}
+  for (const item of deck.items) {
+    const prod = item.productId ? d.productById.get(item.productId) : undefined
+    const matchedProd =
+      prod && (!prod.deviceType || prod.deviceType === item.deviceType) ? prod : undefined
+    const imageUrl =
+      safeOwnerProductImageUrl(matchedProd?.image?.url) ??
+      fallbackImageByType[item.deviceType] ??
+      null
+    budgetMetaByRef[item.ref] = {
+      imageUrl,
+      shortName: matchedProd?.shortName?.trim() || null,
+    }
+  }
+
+  // 真实智能生活场景（>=2 个真实场景时成页，零虚构设备）
+  const livingScenes = buildDynamicLivingScenes(everyPoint)
+  const wiringReminders = buildDynamicWiringReminders(everyPoint)
+  const platformText = deck.platform ? `${deck.platform}生态` : null
+
+  const chapters: OwnerChapterJump[] = [{ id: OWNER_ANCHORS.cover, label: '封面' }]
+  if (overviewSheets.length > 0) chapters.push({ id: OWNER_ANCHORS.overview, label: '全屋总图' })
+  if (subsystems.length > 0) chapters.push({ id: OWNER_ANCHORS.subsystems, label: '分品类专图' })
+  if (livingScenes.length >= 2) chapters.push({ id: OWNER_ANCHORS.scenes, label: '智能场景' })
+  chapters.push({ id: OWNER_ANCHORS.budget, label: '预算清单' })
+  chapters.push({ id: OWNER_ANCHORS.wiring, label: '水电提醒' })
 
   const pendingLineCount = deck.items.filter((i) => i.pending).length
   const allPendingZero =
@@ -681,7 +783,8 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
     deck,
     projectName: deck.place,
     layoutSummary: deck.layoutText,
-    platformLabel: deck.platform ? `${deck.platform}生态` : '通用智能方案',
+    platformText,
+    platformLabel: platformText ?? '',
     floorCount: Math.max(1, deck.sheets.length || d.floors.length),
     pointCount: everyPoint.length,
     pendingLineCount,
@@ -689,7 +792,10 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
     categoryPills,
     overviewSheets,
     subsystems,
-    wiringReminders: buildDynamicWiringReminders(everyPoint),
+    livingScenes,
+    wiringReminders,
+    budgetMetaByRef,
+    chapters,
     tocEntries: [],
   }
 }

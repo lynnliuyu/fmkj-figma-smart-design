@@ -37,6 +37,7 @@ export function ProposalWorkspace({
   projectName,
   hasPoints,
   pageCount = 0,
+  chapters = [],
   exportName,
   editable,
   shareToken,
@@ -47,6 +48,7 @@ export function ProposalWorkspace({
   projectName: string
   hasPoints: boolean
   pageCount?: number
+  chapters?: readonly { id: string; label: string }[]
   exportName?: string
   editable: boolean
   shareToken: string
@@ -183,16 +185,23 @@ export function ProposalWorkspace({
 
   const sharePathPreview = `/share/${shareToken}`
 
+  function handleJumpToChapter(id: string) {
+    const target = document.getElementById(id)
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }
+
   return (
     <section
       data-slot="proposal-page-root"
       aria-label="项目方案画册"
       className="flex w-full flex-1 flex-col print:block print:p-0"
     >
-      {/* 吸顶极简操作条：左标题 + 页数标；右「打印 / 导出 PDF / 分享」 */}
+      {/* 吸顶极简操作条：左标题 + 页数标；中章节一键直跳胶囊；右「打印 / 导出 PDF / 分享」 */}
       <div
         data-slot="proposal-toolbar"
-        className="sticky top-19.5 z-20 -mx-6 -mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-6 py-3 backdrop-blur-xs md:top-0 md:-mx-8 md:-mt-7 md:px-8 print:hidden"
+        className="sticky top-19.5 z-20 -mx-6 -mt-6 flex flex-wrap items-center justify-between gap-2.5 border-b border-border/70 bg-background/95 px-6 py-2.5 backdrop-blur-xs md:top-0 md:-mx-8 md:-mt-7 md:px-8 print:hidden"
       >
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm font-medium tracking-[-0.01em] text-foreground">
@@ -203,9 +212,29 @@ export function ProposalWorkspace({
           ) : null}
         </div>
 
+        {hasPoints && chapters.length > 0 ? (
+          <nav
+            aria-label="方案章节快捷跳转"
+            data-slot="proposal-chapter-nav"
+            className="order-3 flex w-full items-center gap-1 overflow-x-auto [scrollbar-width:none] xl:order-2 xl:w-auto"
+          >
+            {chapters.map((ch) => (
+              <button
+                key={ch.id}
+                type="button"
+                data-chapter-jump={ch.id}
+                onClick={() => handleJumpToChapter(ch.id)}
+                className="shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-subtle hover:text-foreground"
+              >
+                {ch.label}
+              </button>
+            ))}
+          </nav>
+        ) : null}
+
         <div
           data-slot="proposal-top-actions"
-          className="flex shrink-0 flex-wrap items-center gap-2"
+          className="order-2 flex shrink-0 flex-wrap items-center gap-2 xl:order-3"
         >
           {hasPoints ? (
             <>

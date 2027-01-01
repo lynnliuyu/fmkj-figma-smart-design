@@ -83,6 +83,12 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
         projectName="观云府全屋智能"
         hasPoints={true}
         pageCount={5}
+        chapters={[
+          { id: 'owner-page-cover', label: '封面' },
+          { id: 'owner-page-overview', label: '全屋总图' },
+          { id: 'owner-page-budget', label: '预算清单' },
+          { id: 'owner-page-wiring', label: '水电提醒' },
+        ]}
         exportName="观云府全屋智能-素白极简"
         editable={true}
         shareToken="tok-123"
@@ -97,6 +103,9 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
     const text = dom.el.textContent ?? ''
     expect(text).toContain('我的智能家方案')
     expect(text).toContain('共 5 页')
+    expect(dom.q('[data-slot="proposal-chapter-nav"]')?.textContent).toContain('全屋总图')
+    expect(dom.q('[data-chapter-jump="owner-page-budget"]')?.textContent).toBe('预算清单')
+    expect(dom.q('[data-slot="proposal-toolbar"]')?.className).toContain('print:hidden')
     expect(text).not.toContain('水电施工交底版')
     expect(text).not.toContain('施工交付包')
     expect(text).not.toContain('CAD')

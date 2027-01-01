@@ -332,6 +332,8 @@ export function buildDemoProposalDocsDataFromState(
     fileId: null,
     url: f.url,
     missing: false,
+    // 110㎡ 底图已印有清晰中英文房名，避免重复叠加 SVG 房名压墙；180㎡ 仅标数字编号 1..15，保留安全锚点房名
+    hasStandardizedBackdrop: state.spec.slug === '110',
   }))
 
   const areas: AreaInfo[] = []
