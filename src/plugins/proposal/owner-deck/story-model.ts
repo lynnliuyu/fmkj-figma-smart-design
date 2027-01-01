@@ -263,10 +263,9 @@ function buildOneLiner(roomCount: number, counts: Map<string, number>): string {
   ) {
     highlights.push('一键场景灯光')
   }
-  const spacePart = roomCount > 0 ? `覆盖 ${roomCount} 个日常空间，` : ''
-  const highlightPart =
-    highlights.length > 0 ? `把${highlights.slice(0, 3).join('、')}` : '把常用灯光控制'
-  return `${spacePart}${highlightPart}一次融进居住动线，好住、省心、不折腾。`
+  const spacePart = roomCount > 0 ? `${roomCount} 间 · ` : ''
+  const highlightPart = highlights.length > 0 ? highlights.slice(0, 3).join(' · ') : '全屋场景照明'
+  return `${spacePart}${highlightPart}`
 }
 
 /** P01：4 张「生活获得感」卡（严守本屋实有设备，零虚构） */
@@ -301,11 +300,8 @@ export function buildValuePillars(
   pillars.push({
     key: 'convenience',
     title: '便捷省心',
-    headline: hasLock || hasCurtain ? '动动脚就能完成的事，不再用手' : '全屋灯光，一键收放自如',
-    detail:
-      convParts.length > 0
-        ? `围绕${convParts.join('、')}设计日常动线，少跑腿、少忘关。`
-        : '按常用动线整理控制逻辑，回家与睡前操作更顺手。',
+    headline: hasLock || hasCurtain ? '动脚不伸手，少按开关' : '全屋灯光一键收放',
+    detail: convParts.length > 0 ? convParts.join(' · ') : '贴合日常动线',
     footprint: `${Math.max(1, roomCount)} 个空间`,
   })
 
@@ -313,59 +309,56 @@ export function buildValuePillars(
   const lightCount = sumTypes(counts, [...MAIN_LIGHT_TYPES, 'light-strip'])
   if (hasLight || hasMotion) {
     const lightParts: string[] = []
-    if (hasAny(counts, ['downlight', 'spotlight'])) lightParts.push('重点洗墙与柔和基础光')
-    if (hasAny(counts, ['light-strip'])) lightParts.push('低位氛围灯带')
-    if (hasMotion) lightParts.push('起夜柔和微光不晃眼')
+    if (hasAny(counts, ['downlight', 'spotlight'])) lightParts.push('基础洗墙光')
+    if (hasAny(counts, ['light-strip'])) lightParts.push('氛围灯带')
+    if (hasMotion) lightParts.push('起夜微光')
     pillars.push({
       key: 'lighting',
       title: '健康好光',
-      headline: hasMotion ? '白天明亮通透，深夜柔和护眼' : '见光不见灯，层次更舒服',
-      detail: `结合${lightParts.join('、') || '分区照明设计'}，会客、用餐、休息各有舒服的光。`,
+      headline: hasMotion ? '白天通透，深夜护眼' : '见光不见灯',
+      detail: lightParts.join(' · ') || '分区照明',
       footprint: lightCount > 0 ? `${lightCount} 处照明` : '动线感应',
     })
   }
 
-  // 3) 主动安全（仅在确有安全相关设备时提安全告警；否则诚实切换为「可靠好维护」）
+  // 3) 主动安全（仅在确有安全相关设备时提安全告警；否则诚实切换为「长久可靠」）
   const safetyCount = sumTypes(counts, SAFETY_TYPES)
   if (safetyCount > 0) {
     const items: string[] = []
     if (hasWater) items.push('漏水告警')
     if (hasSmoke) items.push('烟雾预警')
-    if (hasContact) items.push('门窗异动提醒')
+    if (hasContact) items.push('门窗提醒')
     if (hasRealCamera) items.push('视频看护')
-    if (hasDoorbell) items.push('门前动态提醒')
-    if (hasLock) items.push('门锁异常提醒')
+    if (hasDoorbell) items.push('门前动态')
+    if (hasLock) items.push('门锁提醒')
     pillars.push({
       key: 'safety',
       title: '主动安全',
-      headline: '看不见的角落，替你 24 小时盯紧',
-      detail: `通过${items.join('、')}，出门或熟睡时异常早发现、早推送手机。`,
+      headline: '异常 24 小时直推手机',
+      detail: items.join(' · '),
       footprint: `${safetyCount} 处守护`,
     })
   } else {
     pillars.push({
       key: 'safety',
       title: '长久可靠',
-      headline: '老人小孩照常按开关就管用',
-      detail: '保留传统直觉式墙壁按键手感，不逼全家人学复杂手机操作。',
+      headline: '老人小孩照常按开关',
+      detail: '保留传统直觉手感',
       footprint: `${sumTypes(counts, SWITCH_TYPES) || points.length} 处交互`,
     })
   }
 
   // 4) 稳态基座
   const baseParts: string[] = []
-  if (hasNet) baseParts.push('独立 AP 覆盖')
-  if (hasGateway) baseParts.push('有线中枢本地运行')
-  if (hasSwitch) baseParts.push('零火线稳定供电')
-  if (hasVrf) baseParts.push('空调总线直连')
+  if (hasNet) baseParts.push('独立 AP')
+  if (hasGateway) baseParts.push('本地中枢')
+  if (hasSwitch) baseParts.push('零火供电')
+  if (hasVrf) baseParts.push('空调直连')
   pillars.push({
     key: 'foundation',
     title: '稳态基座',
-    headline: hasGateway ? '断网也不瘫痪，住十年都稳' : '先打好水电底子，不留返工坑',
-    detail:
-      baseParts.length > 0
-        ? `底层采用${baseParts.join('、')}，比拼凑式单品更稳更安静。`
-        : '提前规划电源与安装位置，留出将来平滑扩展的空间。',
+    headline: hasGateway ? '断网照常稳跑' : '水电底子一次到位',
+    detail: baseParts.length > 0 ? baseParts.join(' · ') : '预留扩展位',
     footprint: hasNet
       ? `${sumTypes(counts, NET_TYPES)} 处网络`
       : hasGateway
@@ -655,106 +648,90 @@ function buildRoomCopy(
   let theme = ''
 
   if (areaType === 'entrance' || areaType === 'porch') {
-    theme = hasLock
-      ? '推门就亮灯，出门一键安心收尾'
-      : hasPanel
-        ? '全屋总控门户，进出顺手切换'
-        : '入户第一束光，拎满东西不摸黑'
-    if (hasLock) highlights.push('门锁联动迎宾亮灯，告别拎重物摸黑找开关。')
-    if (hasDoorbell) highlights.push('门前异常停留与访客画面直推手机，独居更踏实。')
-    if (hasSwitch || hasPanel) highlights.push('玄关集控位出门轻按一次，告别逐屋查灯。')
-    if (hasContact) highlights.push('入户门未关好或异常开启时即时提醒家人。')
+    theme = hasLock ? '推门亮灯，出门一键全关' : hasPanel ? '全屋总控门户' : '入户即亮，拎物不摸黑'
+    if (hasLock) highlights.push('门锁联动迎宾亮灯。')
+    if (hasDoorbell) highlights.push('访客动态直推手机。')
+    if (hasSwitch || hasPanel) highlights.push('玄关一键全屋收尾。')
+    if (hasContact) highlights.push('门未关严即时提醒。')
   } else if (areaType === 'kitchen') {
     theme =
       hasWater && hasSmoke
-        ? '备菜明亮不背光，水火安全全天有人盯'
+        ? '台面明亮，水火双预警'
         : hasWater
-          ? '明亮好做饭，台盆下漏水早预警'
+          ? '明亮备菜，防渗早预警'
           : hasSmoke
-            ? '清晰料理光线，烟雾异常第一时间提醒'
-            : '清爽明亮的操作光，下厨不刺眼不背光'
-    if (hasMainLight || hasStrip) highlights.push('重点照亮切菜区与台面，夜晚下厨光线均匀通透。')
-    if (hasWater) highlights.push('水浸探头贴地守在净水器/水槽下，渗漏秒推送。')
-    if (hasSmoke) highlights.push('烟雾报警器持续值守，异常浓烟及时发出告警。')
+            ? '台面清晰，烟雾早提醒'
+            : '切菜台面明亮不背光'
+    if (hasMainLight || hasStrip) highlights.push('重点照亮水槽与切菜台面。')
+    if (hasWater) highlights.push('水槽下贴地防漏水。')
+    if (hasSmoke) highlights.push('顶面烟雾持续值守。')
     if (hasSwitch) {
-      highlights.push(
-        hasSpeaker
-          ? '墙壁开关支持手按与语音联动，油手时更顺心。'
-          : '墙壁开关面板利落好擦洗，手按直达主副灯回路。',
-      )
+      highlights.push(hasSpeaker ? '开关支持手按与语音联动。' : '面板利落，手按直达回路。')
     }
   } else if (areaType === 'bathroom') {
     theme = hasMotion
       ? hasWater
-        ? '湿手免按开关、起夜不晃眼、漏水早预警'
-        : '人来灯亮、人走缓灭，深夜如厕不刺眼'
+        ? '湿手免按，防渗早预警'
+        : '人来即亮，深夜不刺眼'
       : hasWater
-        ? '明亮防潮照明，干湿区渗漏早知道'
-        : '清爽防眩照明，早晚洗漱更舒适'
-    if (hasMotion) highlights.push('人体存在感应控制灯光，湿手免摸开关、久坐不误关。')
-    if (hasWater) highlights.push('洗衣机/洗手台旁贴地防漏水，泡地板前及时知晓。')
-    if (hasMainLight || hasSwitch) highlights.push('按日夜时段匹配亮度，清晨清醒、深夜柔和。')
+        ? '防潮照明，渗漏早知道'
+        : '防眩洗漱照明'
+    if (hasMotion) highlights.push('有人就亮，久留不误关。')
+    if (hasWater) highlights.push('台下贴地防漏水。')
+    if (hasMainLight || hasSwitch) highlights.push('日夜分档柔和调光。')
   } else if (areaType === 'bedroom' || areaType === 'kids') {
-    theme = hasCurtain
-      ? '冬天不用下床关灯，晨光按时叫醒你'
-      : hasMotion
-        ? '躺下就近全关，半夜起身微光不晃眼'
-        : '睡前顺手关灯，休息光线更温柔'
-    if (hasCurtain) highlights.push('电动窗帘按作息自动早开晚合，周末也能安心睡懒觉。')
-    if (hasSwitch) highlights.push('床头与门口同步控制，冬天再也不用钻出被窝关灯。')
-    if (hasMotion) highlights.push('夜间下床自动亮起柔和微光，不打扰枕边人。')
-    if (hasTemp) highlights.push('实时掌握室内温湿度，换季照顾老人孩子更贴心。')
+    theme = hasCurtain ? '晨光唤醒，躺床全关' : hasMotion ? '就近关灯，起夜微光' : '睡前顺手关灯'
+    if (hasCurtain) highlights.push('窗帘按作息自动开合。')
+    if (hasSwitch) highlights.push('床头门口双控免下床。')
+    if (hasMotion) highlights.push('起夜微光不扰枕边人。')
+    if (hasTemp) highlights.push('温湿度实时监测。')
   } else if (areaType === 'living' || areaType === 'dining' || areaType === 'theater') {
     theme = hasCurtain
-      ? '会客明亮、观影一键入戏的家庭主场'
+      ? '会客明亮，观影一键入戏'
       : hasMainLight && hasStrip
-        ? '见光不见灯，会客与放松随心切氛围'
-        : '全家高频活动区，灯光与控制更顺手'
-    if (hasMainLight || hasStrip) highlights.push('基础照明搭配氛围层次，吃饭显色好、看剧不反光。')
-    if (hasCurtain) highlights.push('电动窗帘一键开合，白天防晒护家具、晚上秒遮光。')
-    if (hasPanel) highlights.push('大屏中控集中呈现常用场景，老人小孩一眼会点。')
-    if (hasVrf) highlights.push('空调接入统一场景，回家前或聚会时温度更舒适。')
-    if (hasSpeaker) highlights.push('开放台面轻声唤一句，不用找手机也能切灯光。')
+        ? '主灯与氛围随心切换'
+        : '高频主场，控光顺手'
+    if (hasMainLight || hasStrip) highlights.push('基础光与氛围灯带分层。')
+    if (hasCurtain) highlights.push('窗帘一键遮光防晒。')
+    if (hasPanel) highlights.push('大屏中控直切常用模式。')
+    if (hasVrf) highlights.push('空调纳入统一场景。')
+    if (hasSpeaker) highlights.push('语音直控灯具与场景。')
   } else if (areaType === 'study') {
-    theme = '专注办公光线均匀，久坐不累眼'
-    if (hasMainLight || hasStrip) highlights.push('分层照明减少屏幕反光，晚间阅读办公更舒适。')
-    if (hasCurtain) highlights.push('西晒时段自动半合遮光，保持屏幕清晰柔和。')
+    theme = '专注光均匀，久坐不累眼'
+    if (hasMainLight || hasStrip) highlights.push('分层照明减少屏幕反光。')
+    if (hasCurtain) highlights.push('西晒自动半合遮光。')
   } else if (areaType === 'balcony' || areaType === 'terrace' || areaType === 'laundry') {
-    theme = hasWater ? '晾晒洗衣顺手，管路漏水早发现' : '日常家务区照明清晰，进出更方便'
-    if (hasWater) highlights.push('洗衣机排水口附近布防，渗漏异常第一时间提醒。')
-    if (hasMainLight || hasSwitch) highlights.push('夜晚晾衣收衣光线充足，联动开关随手即关。')
-  } else if (areaType === 'garage' || areaType === 'utility') {
-    theme = '暗区自动补光，出入与收纳更安心'
-    if (hasMotion || hasMainLight) highlights.push('进出空间即时照亮，双手搬东西也不摸黑。')
-    if (hasWater) highlights.push('设备管路旁贴地检测渗水，减少隐蔽角落隐患。')
+    theme = hasWater ? '晾晒顺手，防漏早发现' : '家务区照明清晰'
+    if (hasWater) highlights.push('排水口旁贴地防渗漏。')
+    if (hasMainLight || hasSwitch) highlights.push('夜间收衣光线充足。')
+  } else if (areaType === 'garage') {
+    theme = '入库自动亮灯，离车更从容'
+    if (hasMotion || hasMainLight) highlights.push('车辆进出即时照亮暗区。')
+    if (hasWater) highlights.push('管路旁贴地监测渗水。')
+  } else if (areaType === 'utility') {
+    theme = hasWater ? '管路渗漏早预警，进出即时补光' : '进出即时补光'
+    if (hasWater) highlights.push('设备管路旁贴地防漏水。')
+    if (hasMotion || hasMainLight) highlights.push('进出检修即时补光。')
   } else {
-    theme = hasCurtain
-      ? '兼顾采光遮光与灵活照明的百变空间'
-      : hasMotion
-        ? '经过即亮、离开缓灭的无感照明动线'
-        : '贴合日常动线的灯光与基础控制'
-    if (hasMotion) highlights.push('有人走过即刻柔光指引，离开后自动熄灭，不摸黑不费电。')
-    if (hasCurtain) highlights.push('电动窗帘随作息自动开合，切换阅读、办公与休息更自在。')
-    if (hasMainLight && hasStrip) highlights.push('基础光与氛围灯带分层配合，白天清爽、夜晚温和。')
-    else if (hasSwitch || hasMainLight) highlights.push('按动线就近布控，减少多余折返操作。')
+    theme = hasCurtain ? '采光遮光随心切换' : hasMotion ? '人过柔光，离开缓灭' : '动线就近布控'
+    if (hasMotion) highlights.push('经过即亮，不摸黑不费电。')
+    if (hasCurtain) highlights.push('窗帘随作息自动开合。')
+    if (hasMainLight && hasStrip) highlights.push('基础光与氛围灯带分层。')
+    else if (hasSwitch || hasMainLight) highlights.push('减少多余折返开关。')
   }
 
-  // 补充真实存在的通用亮点（最多 3 条）
+  // 补充真实存在的通用亮点（最多 2 条足够利落）
   if (hasNet && highlights.length < 3) {
-    highlights.push(
-      hasSpeaker
-        ? '独立网络节点就近覆盖，刷视频与语音指令响应稳。'
-        : '独立网络节点就近覆盖，刷视频与办公连线更稳。',
-    )
+    highlights.push(hasSpeaker ? '独立 AP 覆盖，语音响应稳。' : '独立 AP 就近覆盖不断连。')
   }
   if (hasGateway && highlights.length < 3) {
-    highlights.push('中枢网关常驻本地执行核心联动，断网仍稳跑。')
+    highlights.push('本地网关断网稳跑。')
   }
   if (hasCamera && highlights.length < 3) {
-    highlights.push('按需查看空间安全画面，离家外出更安心。')
+    highlights.push('按需查看空间安全画面。')
   }
   if (highlights.length === 0) {
-    highlights.push('围绕本空间实际布置设备设定常用控制，简单直观。')
+    highlights.push('按实有点位直观控制。')
   }
 
   return { theme, highlights: highlights.slice(0, 3) }
@@ -878,23 +855,18 @@ export function buildDesignPrinciples(points: readonly OwnerDeckPoint[]): OwnerD
       key: 'stability',
       indexLabel: '01',
       title: '稳态不掉线',
-      pitfall: '用单火开关拼凑或塞进金属弱电箱，隔三差五闪断、离线、开灯慢半拍。',
-      solution:
-        stabilityParts.length > 0
-          ? `本方案前置采用${stabilityParts.join(' + ')}。`
-          : '本方案在规划阶段先厘清强弱电与网络基础位置，留足稳定余量。',
-      benefit: hasGateway
-        ? '就算宽带临时中断，本地基础开关与核心联动照样毫秒响应。'
-        : '底层供电与网络通畅，入住后更稳更少操心。',
+      pitfall: '单火闪断、弱电箱屏蔽。',
+      solution: stabilityParts.length > 0 ? stabilityParts.join(' · ') : '前置规划强弱电与网络位置',
+      benefit: hasGateway ? '断网仍本地响应。' : '底层供电通畅更稳。',
       basisLabel: hasNet ? '网络 + 供电' : hasGateway ? '本地中枢' : '供电规范',
     },
     {
       key: 'usability',
       indexLabel: '02',
       title: '老人小孩零门槛',
-      pitfall: '全靠手机 App 控制，家里长辈记不住、小孩按不懂，换个保姆还要写说明书。',
-      solution: `本方案坚持${usabilityParts.join(' + ')}，多重入口并行互不抢活。`,
-      benefit: `${usabilityBenefits.join('，')}，全家人上手零压力。`,
+      pitfall: '只靠 App 操作繁琐。',
+      solution: usabilityParts.join(' · '),
+      benefit: usabilityBenefits.join('，') + '。',
       basisLabel: '全龄友好',
     },
     {
@@ -905,35 +877,24 @@ export function buildDesignPrinciples(points: readonly OwnerDeckPoint[]): OwnerD
           ? hasCamera
             ? '主动安全与隐私守护'
             : '主动安全预警'
-          : '清爽透明无隐藏套路',
-      pitfall:
-        safetyParts.length > 0
-          ? hasCamera
-            ? '出了漏水泡地板或出门忘锁门才追悔莫及，乱装设备又担心隐私外泄。'
-            : '出了漏水泡地板或出门忘锁门才追悔莫及，普通装修很难第一时间得知。'
-          : '很多报价单混写模糊套餐，后期加项不断、实际用不到的设备塞满墙。',
-      solution:
-        safetyParts.length > 0
-          ? `围绕本屋实际配置了${safetyParts.join('、')}。`
-          : '本方案只围绕本屋真实房间布置必要设备，每一处都能在报价单里核对清楚。',
+          : '清单透明无套路',
+      pitfall: safetyParts.length > 0 ? '异常发现太晚。' : '模糊套餐暗藏加项。',
+      solution: safetyParts.length > 0 ? safetyParts.join(' · ') : '每处点位清晰可核对',
       benefit:
         safetyParts.length > 0
           ? hasCamera
-            ? '风险提前通知到人，同时尊重日常居家隐私边界。'
-            : '风险提前通知到人，出门或熟睡时更安心。'
-          : '每一分钱花在看得到、用得上的日常体验里。',
+            ? '风险早推送，居家顾隐私。'
+            : '风险早推送，出门更安心。'
+          : '只配用得上的真实设备。',
       basisLabel: safetyParts.length > 0 ? `${sumTypes(counts, SAFETY_TYPES)} 处守护` : '透明实配',
     },
     {
       key: 'maintenance',
       indexLabel: '04',
       title: '省钱好维护',
-      pitfall: '传统水电双控穿线费工费料，后期想改个控制逻辑还要砸墙或满屋贴胶布。',
-      solution:
-        maintParts.length > 0
-          ? `${maintParts.join('；')}。`
-          : '把控制逻辑放到软件与标准接口里，未来升级只需轻调设定。',
-      benefit: '前期少花冤枉工钱，住五年想调整作息场景，不用动一颗钉子。',
+      pitfall: '双控复杂返工难改。',
+      solution: maintParts.length > 0 ? maintParts.join(' · ') : '软件调场景，不砸墙改线',
+      benefit: '省工费，后期升级零返工。',
       basisLabel: '长期省心',
     },
   ]

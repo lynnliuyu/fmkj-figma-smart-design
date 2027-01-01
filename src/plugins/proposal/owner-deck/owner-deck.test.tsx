@@ -142,7 +142,8 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
     expect(fullHtml).toContain(PROPOSAL_SCENES.entry)
     expect(fullHtml).toContain(PROPOSAL_SCENES.corridor)
     expect(fullHtml).toContain('本方案未配摄像机')
-    expect(fullHtml).toContain('data-slot="owner-cover-floorplan-inset"')
+    expect(fullHtml).toContain('data-slot="owner-cover-bleed-photo"')
+    expect(fullHtml).toContain('bg-[#fdfcfa]')
     expect(fullHtml).toContain('data-slot="owner-overview-all-categories"')
     expect(fullHtml).toContain('data-slot="owner-subsystem-switch-lighting"')
     expect(fullHtml).toContain('data-slot="owner-subsystem-wifi-security"')
@@ -314,7 +315,7 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
     expect(model.pendingLineCount).toBe(1)
   })
 
-  it('多房间按每页最多 6 间自动分页且锚点唯一（10 间=2 页空间 / 15 间=3 页空间）', () => {
+  it('多房间按每页最多 4 间（2×2 杂志画报）自动分页且锚点唯一（10 间=3 页空间 / 15 间=4 页空间）', () => {
     const buildWithRooms = (count: number) => {
       const names = [
         '玄关',
@@ -352,22 +353,23 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
       return docs({ areas, points })
     }
 
-    expect(OWNER_ROOMS_PER_PAGE).toBe(6)
+    expect(OWNER_ROOMS_PER_PAGE).toBe(4)
     const pages10 = renderOwnerDeck(buildWithRooms(10))
-    // 封面 + 全屋总图 + 灯光开关专图 + 空间(6) + 空间(4) + 末页预算 = 6 页
-    expect(pages10).toHaveLength(6)
+    // 封面 + 全屋总图 + 灯光开关专图 + 空间(4+4+2=3页) + 末页预算 = 7 页
+    expect(pages10).toHaveLength(7)
     const html10 = pages10.join('\n')
     expect(html10).toContain('id="owner-page-rooms"')
     expect(html10).toContain('id="owner-page-rooms-2"')
+    expect(html10).toContain('id="owner-page-rooms-3"')
 
     const pages15 = renderOwnerDeck(buildWithRooms(15))
-    // 封面 + 全屋总图 + 灯光开关专图 + 空间(6) + 空间(6) + 空间(3) + 末页预算 = 7 页
-    expect(pages15).toHaveLength(7)
+    // 封面 + 全屋总图 + 灯光开关专图 + 空间(4+4+4+3=4页) + 末页预算 = 8 页
+    expect(pages15).toHaveLength(8)
     const html15 = pages15.join('\n')
-    expect(html15).toContain('id="owner-page-rooms-3"')
+    expect(html15).toContain('id="owner-page-rooms-4"')
     for (const p of pages15) {
       const m = /data-room-cards="(\d+)"/.exec(p)
-      if (m) expect(Number(m[1])).toBeLessThanOrEqual(6)
+      if (m) expect(Number(m[1])).toBeLessThanOrEqual(4)
     }
   })
 
@@ -788,10 +790,46 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
       ).length,
     ).toBeGreaterThan(0)
 
-    // 5) 封面 16:9 横幅布局 + 独立 2D 户型卡存在
+    // 5) 封面 16:9 原生零裁切出血大图（零框、零贴片、零叠字）+ 零解释性废话
     const coverHtml = renderOwnerDeck(gwOnlyDoc)[0]!
-    expect(coverHtml).toContain('aspect-[16/9]')
-    expect(coverHtml).toContain('data-slot="owner-cover-floorplan-inset"')
+    expect(coverHtml).toContain('data-slot="owner-cover-bleed-photo"')
+    expect(coverHtml).toContain('w-[924px]')
+    expect(coverHtml).toContain('h-[520px]')
+    expect(coverHtml).not.toContain('bg-gradient-to-t')
+
+    const fullGwHtml = renderOwnerDeck(gwOnlyDoc).join('\n')
+    for (const bloat of [
+      '仅高亮展示本屋已启用',
+      '尺寸与点位以现场复核为准',
+      '本画册基于真实户型与配置编排',
+      '逐件型号、单价与购买渠道收拢于报价单',
+      '按本屋实有设备自动筛选',
+    ]) {
+      expect(fullGwHtml).not.toContain(bloat)
+    }
+
+    // 7) 车库 vs 设备间专属实景图 + utility 无水浸传感器时不承诺「管路渗漏早预警」
+    const gStory = buildRoomStories(
+      [asOwnerPt('l1 downlight L1 10 10 a1', '双车位车库', '筒灯', 1)],
+      {},
+      1,
+    )[0]!
+    const uStory = buildRoomStories(
+      [asOwnerPt('w1 water-sensor W1 10 10 a1', '设备锅炉间', '水浸', 1)],
+      {},
+      1,
+    )[0]!
+    const uDryStory = buildRoomStories(
+      [asOwnerPt('l2 downlight L2 10 10 a1', '设备锅炉间', '筒灯', 1)],
+      {},
+      1,
+    )[0]!
+    expect(gStory.theme).not.toBe(uStory.theme)
+    expect(uStory.theme).toContain('管路渗漏早预警')
+    expect(uDryStory.theme).not.toContain('管路渗漏')
+    const uUsed = new Set<string>()
+    expect(pickRoomScenePhoto('双车位车库', 'garage', uUsed)).toBe(PROPOSAL_SCENES.garage)
+    expect(pickRoomScenePhoto('设备锅炉间', 'utility', uUsed)).toBe(PROPOSAL_SCENES.utility)
 
     // 6) 纯摄像机不写「与门铃」
     const camOnlyModel = buildOwnerDeckModel(docs({ points: [pt('c1 camera V1 10 10 a1')] }))

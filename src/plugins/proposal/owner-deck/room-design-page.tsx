@@ -1,13 +1,15 @@
 /* eslint-disable @next/next/no-img-element -- 方案书导出 PDF 与打印须使用同源 <img> 确保完整内嵌 */
 /**
- * 逐空间实景图文解读页（Issue #892）：
- * - 彻底告别纯白文字卡片，每张空间卡顶部配该空间专属仓内高定实景图（玄关 01 / 客厅 02 / 餐厅 03 / 厨房 04 / 主卧 05 / 儿童房 06 / 卫浴 07 / 阳台 08 / 书房 09 / 过道 10 / 夜景 11·12·13）；
- * - 图上轻叠空间名、楼层徽章与一句大白话主题，下方 2 条紧扣本屋实有设备的亮点 + 精致灰底实图圆标配置。
+ * 空间实景画报页（Issue #894 r3）：
+ * - 全页 1 / 2 / 3 / 4 间布局一律采用精确 `aspect-[16/9]`（0.0% 裁损！），吊顶传感器/AP、茶几、床尾与晾衣架 100% 完整入画；
+ * - 4 间（2×2）：每格满宽左 `16:9` 实景大图 + 右极简排版，呼吸留白充足、零溢出行；
+ * - 零方框、零圆角贴片、照片零压字零渐变；`OWNER_ROOMS_PER_PAGE` 从 `label-utils` 引入解循环依赖。
  */
-import { RoomIconBadge } from '@/components/room-icon-badge'
 import { cn } from '@/lib/utils'
 
-import { OwnerChapterHeader, OwnerProductBadge, OwnerSlide } from './chrome'
+import { pad } from '../deck/model'
+import { OwnerChapterHeader, OwnerSlide } from './chrome'
+import { OWNER_ROOMS_PER_PAGE } from './label-utils'
 import type { OwnerDeckModel } from './model'
 import { pickRoomScenePhoto } from './scene-assets'
 import type { OwnerRoomStory } from './story-model'
@@ -30,9 +32,13 @@ export function OwnerRoomDesignPage({
   total: number
 }) {
   const partSuffix = pageCount > 1 ? `（${pageIndex + 1}/${pageCount}）` : ''
-  const useTwoCols = rooms.length === 2 || rooms.length === 4
   const usedSrcOnPage = new Set<string>()
-  const photoHeightClass = rooms.length <= 3 ? 'h-[268px]' : useTwoCols ? 'h-[184px]' : 'h-[172px]'
+  const baseNumber = pageIndex * OWNER_ROOMS_PER_PAGE
+
+  const isSingle = rooms.length === 1
+  const isPair = rooms.length === 2
+  const isTrio = rooms.length === 3
+  const isQuad = !isSingle && !isPair && !isTrio
 
   return (
     <OwnerSlide
@@ -41,133 +47,184 @@ export function OwnerRoomDesignPage({
       chapterLabel={`空间实景${partSuffix}`}
       no={no}
       total={total}
-      name={`空间实景解读${partSuffix}`}
+      name={`空间实景画报${partSuffix}`}
     >
       <OwnerChapterHeader
         no={no}
-        title={`推开每扇门：实景与体验${partSuffix}`}
-        subtitle="每个重点空间搭配高定实景参考，讲清本屋已配设备如何让日常更方便、更安全"
-        meta={`共 ${model.roomStories.length} 个空间 · 本页 ${rooms.length} 间`}
+        title={`空间实景画报${partSuffix}`}
+        meta={`${model.roomStories.length} 间 · 本页 ${rooms.length} 间`}
       />
 
       <div
         data-slot="owner-room-design-page"
         data-room-cards={rooms.length}
         className={cn(
-          'grid min-h-0 flex-1 overflow-hidden',
-          rooms.length <= 3 ? 'content-center gap-[20px]' : 'content-stretch gap-[14px]',
-          rooms.length === 1
-            ? 'mx-auto w-full max-w-[640px] grid-cols-1'
-            : useTwoCols
-              ? 'grid-cols-2'
-              : 'grid-cols-3',
+          'grid min-h-0 flex-1 overflow-hidden border-t border-[#e4e2dc] pt-[20px]',
+          isSingle
+            ? 'mx-auto w-full max-w-[820px] grid-cols-1 content-center'
+            : isPair
+              ? 'grid-cols-2 content-center gap-x-[44px]'
+              : isTrio
+                ? 'grid-cols-3 content-center gap-x-[32px]'
+                : 'grid-cols-2 grid-rows-2 content-stretch gap-x-[44px] gap-y-[28px]',
         )}
       >
-        {rooms.map((room) => {
+        {rooms.map((room, idx) => {
           const photoSrc = pickRoomScenePhoto(room.roomName, room.areaType, usedSrcOnPage)
-          const visibleBullets = room.highlights.slice(0, rooms.length <= 4 ? 3 : 2)
-          const visibleDevices = room.devices.slice(0, rooms.length <= 4 ? 8 : 6)
+          const visibleBullets = room.highlights.slice(0, isSingle || isPair ? 3 : 2)
+          const deviceLine = room.devices
+            .map((d) => (d.count > 1 ? `${d.label} ×${d.count}` : d.label))
+            .join(' · ')
+
+          if (isQuad) {
+            return (
+              <article
+                key={room.key}
+                data-room-story={room.roomName}
+                data-room-photo={photoSrc}
+                className="grid min-h-0 min-w-0 grid-cols-[400px_minmax(0,1fr)] items-center gap-[20px] border-b border-[#eceae4] pb-[20px]"
+              >
+                {/* 左侧精确 16:9（400×225，0.0% 裁损！）锐角实景图：零贴片、零叠字、零渐变 */}
+                <div className="aspect-[16/9] w-[400px] shrink-0 overflow-hidden rounded-[2px] bg-[#ebe7df]">
+                  <img
+                    src={photoSrc}
+                    alt={room.roomName}
+                    loading="eager"
+                    decoding="sync"
+                    className="size-full object-cover object-center"
+                  />
+                </div>
+
+                {/* 右侧极简出版文字栏 */}
+                <div className="flex h-[225px] min-w-0 flex-col justify-between py-[4px]">
+                  <div className="space-y-[10px]">
+                    <div className="flex items-baseline justify-between gap-[8px]">
+                      <div className="flex min-w-0 items-baseline gap-[7px]">
+                        <span className="doc-numeral text-[11px] font-medium text-[#8f744b] tabular-nums">
+                          {pad(baseNumber + idx + 1)}
+                        </span>
+                        <h3 className="truncate text-[18px] leading-tight font-medium tracking-[-0.01em] text-[#18181b]">
+                          {room.roomName}
+                        </h3>
+                        {room.floorName ? (
+                          <span className="shrink-0 text-[10px] tracking-[0.06em] text-[#9a9892]">
+                            {room.floorName}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="doc-latin shrink-0 text-[10px] tracking-[0.06em] text-[#9a9892] tabular-nums">
+                        {room.totalPoints} 处
+                      </span>
+                    </div>
+
+                    <p className="text-[13px] leading-[1.45] font-medium text-[#18181b]">
+                      {room.theme}
+                    </p>
+
+                    <ul className="space-y-[6px] pt-[2px]">
+                      {visibleBullets.map((line) => (
+                        <li
+                          key={line}
+                          className="flex items-start gap-[7px] text-[11.5px] leading-[1.52] text-[#6b6b68]"
+                        >
+                          <span
+                            aria-hidden
+                            className="mt-[8px] h-px w-[7px] shrink-0 bg-[#8f744b]/70"
+                          />
+                          <span className="line-clamp-2">{line}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <p className="line-clamp-2 border-t border-[#e4e2dc] pt-[8px] text-[10px] leading-[1.45] tracking-[0.02em] text-[#9a9892]">
+                    {deviceLine || '—'}
+                  </p>
+                </div>
+              </article>
+            )
+          }
+
           return (
             <article
               key={room.key}
               data-room-story={room.roomName}
               data-room-photo={photoSrc}
-              className={cn(
-                'flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[15px] border border-[#e5e7eb] bg-[#fafafa]',
-                rooms.length <= 3 && 'min-h-[452px]',
-              )}
+              className="flex min-h-0 min-w-0 flex-col justify-between"
             >
-              {/* 顶部：专属高清空间实景图 + 轻叠空间名与大白话主题 */}
-              <div
-                className={cn(
-                  'relative w-full shrink-0 overflow-hidden bg-[#0f172a]',
-                  photoHeightClass,
-                )}
-              >
-                <img
-                  src={photoSrc}
-                  alt={`${room.roomName} 智能家居实景氛围参考`}
-                  loading="eager"
-                  decoding="sync"
-                  className="size-full object-cover object-center"
-                />
-                <div
-                  aria-hidden
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-[106px] bg-gradient-to-t from-black/82 via-black/40 to-transparent"
-                />
-                <div className="absolute top-[10px] right-[10px] flex items-center gap-[5px]">
-                  {room.floorName ? (
-                    <span className="rounded-full bg-black/45 px-[7px] py-[2px] text-[9.5px] font-medium text-white backdrop-blur-xs">
-                      {room.floorName}
-                    </span>
-                  ) : null}
-                  <span className="doc-latin rounded-full bg-white/92 px-[8px] py-[2px] text-[9.5px] font-semibold text-[#111318] tabular-nums">
-                    {room.totalPoints} 处
-                  </span>
+              <div className="min-h-0">
+                {/* 纯净精确 16:9（0.0% 裁损！）锐角实景图：零贴片、零叠字、零渐变 */}
+                <div className="aspect-[16/9] w-full shrink-0 overflow-hidden rounded-[2px] bg-[#ebe7df]">
+                  <img
+                    src={photoSrc}
+                    alt={room.roomName}
+                    loading="eager"
+                    decoding="sync"
+                    className="size-full object-cover object-center"
+                  />
                 </div>
-                <div className="absolute inset-x-[13px] bottom-[10px] flex flex-col gap-[3px] text-white">
-                  <div className="flex items-center gap-[7px]">
-                    <RoomIconBadge
-                      name={room.roomName}
-                      size="xs"
-                      className="size-[20px] rounded-[6px] bg-white/92 ring-0"
-                    />
-                    <h3
-                      className={cn(
-                        'truncate font-semibold leading-tight tracking-[-0.01em] text-white',
-                        useTwoCols ? 'text-[17px]' : 'text-[15.5px]',
-                      )}
-                    >
-                      {room.roomName}
-                    </h3>
-                  </div>
-                  <p className="line-clamp-1 text-[11px] font-medium text-white/92">{room.theme}</p>
-                </div>
-              </div>
 
-              {/* 下部：紧凑实用亮点 + 产品圆标配置 */}
-              <div className="flex min-h-0 flex-1 flex-col justify-between gap-[8px] px-[14px] py-[11px]">
-                <ul className="space-y-[5px]">
-                  {visibleBullets.map((line) => (
-                    <li
-                      key={line}
-                      className={cn(
-                        'flex items-start gap-[7px] text-[#334155]',
-                        useTwoCols
-                          ? 'text-[11.5px] leading-[1.48]'
-                          : 'text-[10.8px] leading-[1.42]',
-                      )}
-                    >
-                      <span
-                        aria-hidden
-                        className="mt-[6px] size-[4px] shrink-0 rounded-full bg-[#0f172a]/55"
-                      />
-                      <span className="line-clamp-2">{line}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                <div className="flex flex-wrap items-center gap-[4.5px] border-t border-[#e8ebf0] pt-[8px]">
-                  {visibleDevices.map((d) => (
-                    <span
-                      key={d.deviceType}
-                      className="inline-flex items-center gap-[4px] rounded-full bg-white px-[6.5px] py-[2.5px] text-[9.5px] text-[#334155] ring-1 ring-[#e2e8f0]"
-                    >
-                      <OwnerProductBadge
-                        imageUrl={d.imageUrl}
-                        deviceType={d.deviceType}
-                        alt={d.label}
-                        sizeClass="size-[14px]"
-                        markerClass="size-[10px]"
-                      />
-                      <span>{d.label}</span>
-                      {d.count > 1 ? (
-                        <span className="doc-latin text-[#64748b] tabular-nums">×{d.count}</span>
+                {/* 图下精简排版 */}
+                <div className="pt-[12px]">
+                  <div className="flex items-baseline justify-between gap-[10px]">
+                    <div className="flex min-w-0 items-baseline gap-[8px]">
+                      <span className="doc-numeral text-[12px] font-medium text-[#8f744b] tabular-nums">
+                        {pad(baseNumber + idx + 1)}
+                      </span>
+                      <h3
+                        className={cn(
+                          'truncate font-medium leading-tight tracking-[-0.01em] text-[#18181b]',
+                          isSingle ? 'text-[23px]' : isPair ? 'text-[19px]' : 'text-[17px]',
+                        )}
+                      >
+                        {room.roomName}
+                      </h3>
+                      {room.floorName ? (
+                        <span className="shrink-0 text-[10.5px] tracking-[0.06em] text-[#9a9892]">
+                          {room.floorName}
+                        </span>
                       ) : null}
+                    </div>
+                    <span className="doc-latin shrink-0 text-[10.5px] tracking-[0.06em] text-[#9a9892] tabular-nums">
+                      {room.totalPoints} 处
                     </span>
-                  ))}
+                  </div>
+
+                  <p
+                    className={cn(
+                      'mt-[5px] truncate font-medium text-[#18181b]',
+                      isSingle ? 'text-[15px]' : isPair ? 'text-[14px]' : 'text-[12.5px]',
+                    )}
+                  >
+                    {room.theme}
+                  </p>
+
+                  <ul className="mt-[7px] space-y-[4px]">
+                    {visibleBullets.map((line) => (
+                      <li
+                        key={line}
+                        className={cn(
+                          'flex items-start gap-[7px] text-[#6b6b68]',
+                          isSingle || isPair
+                            ? 'text-[12px] leading-[1.55]'
+                            : 'text-[11px] leading-[1.48]',
+                        )}
+                      >
+                        <span
+                          aria-hidden
+                          className="mt-[8px] h-px w-[7px] shrink-0 bg-[#8f744b]/70"
+                        />
+                        <span className="line-clamp-2">{line}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               </div>
+
+              {/* 底部极细线 + 静谧实配文字（自然换行至多 2 行） */}
+              <p className="mt-[10px] line-clamp-2 border-t border-[#e4e2dc] pt-[7px] text-[10px] leading-[1.42] tracking-[0.02em] text-[#9a9892]">
+                {deviceLine || '—'}
+              </p>
             </article>
           )
         })}

@@ -1,11 +1,9 @@
 /* eslint-disable @next/next/no-img-element -- 方案书导出 PDF 与打印须使用同源 <img> 确保完整内嵌 */
 /**
- * 动态 2D 系统专图 + 实景素材演示 + 大白话解读页（Issue #892）：
- * - 严格按本屋实有设备动态出页，无某系统绝不出空页；
- * - 左 ~60% 高精 2D 专业图（8 方向编号避让 + 开关键数角标 + Wi-Fi/传感覆盖波纹）；
- * - 右 ~40% 上方高清实景演示（灯光开关页支持 `02` vs `11` 日夜绝配对比！），下方大白话解读 + 房间覆盖胶囊 + 一句水电提醒。
+ * 动态 2D 系统专图 + 无框实景画报右栏（Issue #894）：
+ * - 左 62% 无框 2D 专业布局图直接印在 `#fdfcfa` 画册棉纸上（8 方向编号避让 + 覆盖/感应波纹）；
+ * - 右 38% 细竖线分隔右栏：无缝锐角实景图（照片零压字，图下 1 行小字注）→ 细横线 → 无框大号统计数字 → 舒展印刷体解读 → 1 行清爽空间文字 + 1 行静谧施工注脚。
  */
-import { RoomIconBadge } from '@/components/room-icon-badge'
 import { cn } from '@/lib/utils'
 
 import type { DeckPoint } from '../deck/model'
@@ -25,7 +23,7 @@ import {
   pickSubsystemPhotos,
 } from './scene-assets'
 
-const MAX_ROOM_PILLS = 12
+const MAX_ROOM_NAMES_INLINE = 14
 
 export function OwnerSubsystemStoryPage({
   model,
@@ -53,19 +51,13 @@ export function OwnerSubsystemStoryPage({
   const photos = pickSubsystemPhotos(section.key, s.points, allProjectPoints)
   const storyBullets = buildSubsystemStoryBullets(section.key, s.points, allProjectPoints)
   const compactTip = buildSubsystemCompactTip(section.key, s.points)
-  const hasWaves = s.points.some((p) =>
-    [
-      'ac-router',
-      'ap-node',
-      'ceiling-ap',
-      'motion-sensor',
-      'smoke-sensor',
-      'water-sensor',
-    ].includes(p.deviceType),
-  )
 
-  const visibleRooms = s.roomGroups.slice(0, MAX_ROOM_PILLS)
+  const visibleRooms = s.roomGroups.slice(0, MAX_ROOM_NAMES_INLINE)
   const hiddenRoomCount = Math.max(0, s.roomGroups.length - visibleRooms.length)
+  const roomLineText = [
+    ...visibleRooms.map((r) => `${r.roomName} ${r.count}`),
+    ...(hiddenRoomCount > 0 ? [`等 ${s.roomGroups.length} 间`] : []),
+  ].join(' · ')
   const dualPhotos = photos.length >= 2
 
   return (
@@ -80,167 +72,130 @@ export function OwnerSubsystemStoryPage({
       <OwnerChapterHeader
         no={no}
         title={title}
-        subtitle={`${section.subtitle}${hasWaves ? ' · 已叠加覆盖与感应波纹示意' : ''}`}
-        meta={`本页 ${s.points.length} 处点位`}
+        subtitle={section.subtitle}
+        meta={`共 ${s.points.length} 处`}
       />
 
       <div
         data-slot={`owner-subsystem-${section.key}`}
-        className="flex min-h-0 flex-1 items-stretch gap-[18px] overflow-hidden"
+        className="flex min-h-0 flex-1 items-stretch gap-[28px] overflow-hidden border-t border-[#e4e2dc] pt-[18px]"
       >
-        {/* 左 ~60%：高精 2D 专业系统图 */}
-        <div className="flex w-[788px] shrink-0 flex-col gap-[10px]">
-          <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[16px] border border-[#e5e7eb] bg-white p-[12px]">
+        {/* 左 62%：无框高精 2D 专业布局图 */}
+        <div className="flex w-[794px] shrink-0 flex-col justify-between gap-[12px]">
+          <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden">
             <OwnerPlanSvg
               sheet={s.sheet}
               points={s.points}
               areas={s.areas}
               allPointsForCrop={allFloorPoints}
-              width={762}
-              height={624}
+              width={788}
+              height={642}
               markerSizePx={s.points.length > 36 ? 24 : 28}
               idPrefix={`owner-sub-${section.key}-${s.sheet.id}`}
               showCodes
               showEffects
             />
           </div>
-          <div className="flex shrink-0 items-center justify-between gap-[14px] px-[2px]">
+          <div className="flex shrink-0 items-end justify-between gap-[14px] border-t border-[#e4e2dc] pt-[10px]">
             <OwnerPlanLegend
               points={s.points}
               imageByType={s.deviceImageByType}
-              className="max-h-[36px] overflow-hidden"
+              className="max-h-[38px] overflow-hidden"
             />
-            <span className="doc-latin shrink-0 text-[10px] text-[#94a3b8] tabular-nums">
-              {s.roomGroups.length} 个空间覆盖
+            <span className="doc-latin shrink-0 text-[9.5px] tracking-[0.04em] text-[#9a9892] tabular-nums">
+              覆盖 {s.roomGroups.length} 个空间
             </span>
           </div>
         </div>
 
-        {/* 右 ~40%：实景素材演示 + 大白话解读 + 房间覆盖胶囊 + 一句水电提醒 */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[12px] overflow-hidden">
-          {/* 上：1 张主实景 OR 2 张日夜/双场景对比 */}
-          <div
-            data-slot="owner-subsystem-photos"
-            className={cn(
-              'shrink-0 overflow-hidden',
-              dualPhotos ? 'grid grid-cols-2 gap-[10px]' : 'block',
-            )}
-          >
-            {photos.map((photo) => (
-              <figure
-                key={`${photo.src}-${photo.badge}`}
-                className={cn(
-                  'relative overflow-hidden rounded-[14px] border border-[#e5e7eb] bg-[#0f172a]',
-                  dualPhotos ? 'h-[196px]' : 'h-[282px]',
-                )}
-              >
-                <img
-                  src={photo.src}
-                  alt={photo.alt}
-                  loading="eager"
-                  decoding="sync"
-                  className="size-full object-cover object-center"
-                />
-                <div
-                  aria-hidden
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-[78px] bg-gradient-to-t from-black/76 via-black/32 to-transparent"
-                />
-                <figcaption className="absolute inset-x-[12px] bottom-[10px] flex flex-col gap-[3px] text-white">
-                  <span className="w-fit rounded-full bg-white/20 px-[7px] py-[1.5px] text-[9px] font-semibold tracking-[0.04em] backdrop-blur-xs">
-                    {photo.badge}
-                  </span>
-                  <span className="line-clamp-2 text-[10.5px] leading-[1.35] font-medium text-white/95">
-                    {photo.caption}
-                  </span>
-                </figcaption>
-              </figure>
-            ))}
-          </div>
+        {/* 1px 建筑发丝竖线分隔 */}
+        <div className="w-px shrink-0 bg-[#e4e2dc]" aria-hidden />
 
-          {/* 中：关键数量紧凑栏 */}
-          <div
-            className={cn(
-              'grid shrink-0 divide-x divide-[#e5e7eb] rounded-[12px] border border-[#e5e7eb] bg-white py-[9px]',
-              s.stats.length >= 3
-                ? 'grid-cols-3'
-                : s.stats.length === 2
-                  ? 'grid-cols-2'
-                  : 'grid-cols-1',
-            )}
-          >
-            {s.stats.map((st) => (
-              <div key={st.label} className="px-[14px]">
-                <p className="truncate text-[10.5px] text-[#64748b]">{st.label}</p>
-                <p className="doc-latin mt-[3px] text-[22px] leading-none font-light text-[#111318] tabular-nums">
-                  {st.count}
-                </p>
-              </div>
-            ))}
-          </div>
-
-          {/* 下：大白话体验解读 + 房间覆盖胶囊 */}
-          <div className="flex min-h-0 flex-1 flex-col justify-between gap-[10px] overflow-hidden rounded-[14px] border border-[#e5e7eb] bg-[#fafafa] p-[16px]">
-            <div className="space-y-[10px]">
-              <div className="flex items-center justify-between gap-[8px]">
-                <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-[#111318]">
-                  为什么这么配 · 住起来多省心
-                </h3>
-                <span className="text-[10px] text-[#94a3b8]">按本屋实配生成</span>
-              </div>
-              <ul className="space-y-[10px]">
-                {storyBullets.map((line) => (
-                  <li
-                    key={line}
+        {/* 右 38%：锐角实景图（图下轻注）→ 大号统计 → 印刷体解读 → 1 行空间文字 + 1 行施工注脚 */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col justify-between gap-[14px] overflow-hidden">
+          <div className="flex min-h-0 flex-col gap-[16px]">
+            {/* 实景演示图：零压字、零贴片、零渐变 */}
+            <div
+              data-slot="owner-subsystem-photos"
+              className={cn('shrink-0', dualPhotos ? 'grid grid-cols-2 gap-[10px]' : 'block')}
+            >
+              {photos.map((photo) => (
+                <figure key={`${photo.src}-${photo.badge}`} className="min-w-0 space-y-[6px]">
+                  <div
                     className={cn(
-                      'flex items-start gap-[8px] text-[#334155]',
-                      dualPhotos ? 'text-[12px] leading-[1.55]' : 'text-[12.5px] leading-[1.64]',
+                      'w-full overflow-hidden rounded-[2px] bg-[#ebe7df]',
+                      dualPhotos ? 'aspect-[16/10]' : 'aspect-[16/9]',
                     )}
                   >
-                    <span
-                      aria-hidden
-                      className="mt-[7px] size-[5px] shrink-0 rounded-full bg-[#0f172a]"
+                    <img
+                      src={photo.src}
+                      alt={photo.alt}
+                      loading="eager"
+                      decoding="sync"
+                      className="size-full object-cover object-center"
                     />
-                    <span>{line}</span>
-                  </li>
-                ))}
-              </ul>
+                  </div>
+                  <figcaption className="text-[10px] leading-[1.42] text-[#6b6b68]">
+                    <span className="mr-[6px] font-medium text-[#18181b]">{photo.badge}</span>
+                    <span>{photo.caption}</span>
+                  </figcaption>
+                </figure>
+              ))}
             </div>
 
-            <div className="space-y-[6px] border-t border-[#e8ebf0] pt-[10px]">
-              <p className="text-[10.5px] font-medium text-[#64748b]">覆盖空间</p>
-              <div className="flex flex-wrap gap-[5px]">
-                {visibleRooms.map((r) => (
-                  <span
-                    key={r.roomName}
-                    className="inline-flex items-center gap-[4px] rounded-full bg-white px-[7px] py-[2.5px] text-[10px] text-[#334155] ring-1 ring-[#e2e8f0]"
-                  >
-                    <RoomIconBadge
-                      name={r.roomName}
-                      size="xs"
-                      className="size-[14px] rounded-[4px]"
-                    />
-                    <span className="max-w-[84px] truncate">{r.roomName}</span>
-                    <span className="doc-latin font-semibold text-[#0f172a] tabular-nums">
-                      {r.count}
-                    </span>
-                  </span>
-                ))}
-                {hiddenRoomCount > 0 ? (
-                  <span className="inline-flex items-center rounded-full bg-[#f1f5f9] px-[8px] py-[2.5px] text-[10px] text-[#64748b]">
-                    其余 {hiddenRoomCount} 间
-                  </span>
-                ) : null}
-              </div>
+            {/* 无框大号统计数字 */}
+            <div
+              className={cn(
+                'grid shrink-0 gap-[18px] border-y border-[#e4e2dc] py-[13px]',
+                s.stats.length >= 3
+                  ? 'grid-cols-3'
+                  : s.stats.length === 2
+                    ? 'grid-cols-2'
+                    : 'grid-cols-1',
+              )}
+            >
+              {s.stats.map((st) => (
+                <div key={st.label} className="min-w-0">
+                  <p className="truncate text-[10px] tracking-[0.08em] text-[#9a9892]">
+                    {st.label}
+                  </p>
+                  <p className="doc-latin mt-[4px] text-[30px] leading-none font-light tracking-[-0.03em] text-[#18181b] tabular-nums">
+                    {st.count}
+                  </p>
+                </div>
+              ))}
             </div>
+
+            {/* 无框极简生活要点 */}
+            <ul className="space-y-[10px]">
+              {storyBullets.map((line) => (
+                <li
+                  key={line}
+                  className={cn(
+                    'flex items-start gap-[10px] text-[#18181b]/88',
+                    dualPhotos ? 'text-[12px] leading-[1.58]' : 'text-[12.5px] leading-[1.65]',
+                  )}
+                >
+                  <span aria-hidden className="mt-[9px] h-px w-[10px] shrink-0 bg-[#8f744b]" />
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ul>
           </div>
 
-          {/* 底部一句水电/安装关键提醒 */}
-          <div
-            data-slot="owner-subsystem-tips"
-            className="shrink-0 rounded-[11px] border border-[#e5e7eb] bg-white px-[14px] py-[9px]"
-          >
-            <p className="text-[10.5px] leading-[1.48] text-[#475569]">
-              <span className="mr-[6px] font-semibold text-[#111318]">施工提醒</span>
+          {/* 底部细线分隔：1 行清爽空间文字 + 1 行静谧施工注脚 */}
+          <div className="shrink-0 space-y-[10px] border-t border-[#e4e2dc] pt-[12px]">
+            <p className="text-[11px] leading-[1.6] text-[#18181b]">
+              <span className="mr-[8px] text-[10px] tracking-[0.12em] text-[#9a9892]">
+                覆盖空间
+              </span>
+              {roomLineText}
+            </p>
+            <p
+              data-slot="owner-subsystem-tips"
+              className="text-[10.5px] leading-[1.52] text-[#6b6b68]"
+            >
+              <span className="mr-[6px] font-medium text-[#18181b]">施工注脚</span>
               {compactTip}
             </p>
           </div>
@@ -280,7 +235,7 @@ export function OwnerSubsystemUnmappedPage({
         title={`${section.title} · 待定位设备汇总`}
         subtitle={`共 ${section.unmappedPoints.length} 个实有设备点位尚未绑定楼层底图坐标，已完整保留清单`}
       />
-      <div className="rounded-[14px] border border-[#e5e7eb] bg-white p-[20px]">
+      <div className="border-t border-[#e4e2dc] pt-[16px]">
         <DeckTable
           ctx={ctx}
           columns={[
@@ -291,10 +246,10 @@ export function OwnerSubsystemUnmappedPage({
             { label: '所在空间', className: 'w-[220px]' },
           ]}
           rows={section.unmappedRows.map((r) => [
-            <span key="t" className="font-semibold text-[#111318]">
+            <span key="t" className="font-semibold text-[#18181b]">
               {r.typeName}
             </span>,
-            <span key="m" className="text-[#475569]">
+            <span key="m" className="text-[#6b6b68]">
               {
                 cleanOwnerProductName({
                   name: r.modelLabel,
@@ -303,14 +258,14 @@ export function OwnerSubsystemUnmappedPage({
                 }).displayName
               }
             </span>,
-            <span key="c" className="doc-latin text-[#334155] tabular-nums">
+            <span key="c" className="doc-latin text-[#18181b] tabular-nums">
               {r.codesLabel}
             </span>,
             <span key="q" className="doc-latin tabular-nums">
               ×{r.count}
               {r.unit}
             </span>,
-            <span key="r" className="text-[#64748b]">
+            <span key="r" className="text-[#6b6b68]">
               {r.roomsLabel}
             </span>,
           ])}

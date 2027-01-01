@@ -22,6 +22,8 @@ export const PROPOSAL_SCENES = {
   movieNight: '/proposal/scenes/11-movie-night.jpg',
   bedroomNight: '/proposal/scenes/12-bedroom-night.jpg',
   corridorNight: '/proposal/scenes/13-corridor-night.jpg',
+  garage: '/proposal/scenes/14-garage.jpg',
+  utility: '/proposal/scenes/15-utility.jpg',
 } as const
 
 export type ScenePhotoCard = {
@@ -76,17 +78,17 @@ export function pickOverviewEntryPhoto(sheetPoints: readonly OwnerDeckPoint[]): 
   const hasStrip = hasType(sheetPoints, 'light-strip')
   const hasMotion = hasType(sheetPoints, 'motion-sensor')
   const parts: string[] = []
-  if (hasLock) parts.push('智能门锁开启迎宾')
-  if (hasStrip) parts.push('玄关与鞋柜柔和灯带')
-  if (hasMotion) parts.push('有人即亮感应动线')
-  const altParts = ['玄关归家动线实景参考']
+  if (hasLock) parts.push('门锁迎宾')
+  if (hasStrip) parts.push('鞋柜灯带')
+  if (hasMotion) parts.push('感应动线')
+  const altParts = ['玄关实景']
   if (hasLock) altParts.push('智能门锁')
   if (hasStrip) altParts.push('灯带氛围')
   return {
     src: PROPOSAL_SCENES.entry,
     alt: altParts.join('：'),
-    badge: '归家印象示意',
-    caption: parts.length > 0 ? parts.join(' · ') : '玄关照明与日常归家动线质感参考',
+    badge: '归家动线',
+    caption: parts.length > 0 ? parts.join(' · ') : '玄关照明与动线',
   }
 }
 
@@ -262,29 +264,18 @@ export function buildSubsystemStoryBullets(
   const hasVrf = hasType(sheetPoints, 'vrf-controller')
 
   if (key === 'switch-lighting') {
-    if (hasMain && hasStrip) {
-      bullets.push('主灯负责明亮通透，灯带负责柔和氛围——白天干活不费眼，晚上看片或睡前不刺眼。')
-    } else if (hasMain) {
-      bullets.push('按生活区合理分区布光，把亮度留在真正需要的位置，告别一开灯全屋晃眼。')
-    }
-    if (hasSwitch) {
-      bullets.push(
-        hasMultiSwitch
-          ? '门厅与床头改用多键智能开关，保留熟悉的实体按键手感，还能一键全关或切场景，免跑腿关灯。'
-          : '墙壁开关保留长辈最熟悉的物理按压体验，习惯按墙就按墙，不用强制掏手机。',
-      )
-    }
+    if (hasMain && hasStrip) bullets.push('主灯通透，灯带柔光不刺眼。')
+    else if (hasMain) bullets.push('按功能区分区布光。')
+    if (hasSwitch)
+      bullets.push(hasMultiSwitch ? '多键开关一键全关切场景。' : '保留直觉式物理按键。')
     if (hasCurtainAll || hasMotionAll) {
-      const extras = [
-        hasCurtainAll ? '联动窗帘观影自动合拢' : '',
-        hasMotionAll ? '深夜起夜感应柔和微光' : '',
-      ]
+      const extras = [hasCurtainAll ? '联动窗帘' : '', hasMotionAll ? '起夜微光' : '']
         .filter(Boolean)
-        .join('、')
-      bullets.push(`与本屋已配设备打通：${extras}，日常少按几十次开关。`)
+        .join(' · ')
+      bullets.push(`协同${extras}，少按开关。`)
     }
     if (bullets.length === 0) {
-      bullets.push('已按实有灯具与灯带点位完成布局，白天自然通透、夜晚柔光不刺眼。')
+      bullets.push('灯带与灯具分层布局，柔光护眼。')
     }
     return bullets.slice(0, 3)
   }
@@ -293,14 +284,12 @@ export function buildSubsystemStoryBullets(
     if (hasAp || hasRouter || hasNetPanel) {
       const apCount = countType(sheetPoints, 'ceiling-ap', 'ap-node')
       bullets.push(
-        apCount >= 2
-          ? `${apCount} 台 AP 按承重墙体分点覆盖，端着手机从客厅走到卧室视频会议无缝漫游不卡顿。`
-          : '网线与 AP 预留在居室中心动线，比把路由器塞弱电箱信号更稳、穿墙衰减更小。',
+        apCount >= 2 ? `${apCount} 台 AP 分点覆盖，全屋漫游不断连。` : 'AP 居中预留，穿墙更稳。',
       )
-      bullets.push('全屋灯光、传感与中枢同走局域网，刷剧、打游戏与智能响应互不抢宽带。')
+      bullets.push('网络与智能响应独立通道互不抢。')
     }
     if (hasRealCamera) {
-      bullets.push('摄像机只盯关键动线与出入口，支持异常提醒与居家隐私遮挡，出门放心、在家安心。')
+      bullets.push('摄像机守关键动线，支持居家隐私遮挡。')
     }
     return bullets.slice(0, 3)
   }
@@ -308,52 +297,34 @@ export function buildSubsystemStoryBullets(
   if (key === 'sensor-lock-curtain') {
     if (hasLock || hasDoorbell || hasContact) {
       const parts = [
-        hasLock ? '门锁反锁/开启自动识别回家与离家' : '',
-        hasDoorbell ? '门前访客动态及时推送' : '',
-        hasContact ? '门窗未关严及时提醒' : '',
+        hasLock ? '门锁识别归离' : '',
+        hasDoorbell ? '访客直推' : '',
+        hasContact ? '门窗未关提醒' : '',
       ]
         .filter(Boolean)
-        .join('，')
-      bullets.push(`守护从入户开始：${parts}。`)
+        .join(' · ')
+      bullets.push(parts + '。')
     }
-    if (hasMotion) {
-      bullets.push('人体存在传感器感应微动，卫生间、玄关与起夜通道有人就亮、久留不误关。')
-    }
+    if (hasMotion) bullets.push('存在感应微动，久留不误关。')
     if (hasWater || hasSmoke) {
-      const items = [hasWater ? '厨卫渗漏' : '', hasSmoke ? '厨房异常浓烟' : '']
-        .filter(Boolean)
-        .join('与')
-      bullets.push(`贴地与顶面全天值守${items}，上班出差不在家也能第一时间收到手机告警。`)
+      const items = [hasWater ? '水浸' : '', hasSmoke ? '烟雾' : ''].filter(Boolean).join('与')
+      bullets.push(`${items}异常直推手机。`)
     }
     if (hasCurtain) {
-      bullets.push(
-        hasSpeakerAll
-          ? '电动窗帘按日出日落或语音静音开合，观影自动合拢、晨起用自然光叫醒。'
-          : '电动窗帘按日出日落自动开合，不用每天走到窗边手动扯纱拉布。',
-      )
+      bullets.push(hasSpeakerAll ? '窗帘定时或语音静音开合。' : '窗帘按日出日落自动开合。')
     }
     if (bullets.length === 0) {
-      bullets.push('已按本屋实有传感与守护设备完成点位分布，实时掌握居家状态更安心。')
+      bullets.push('实时掌握居家传感状态。')
     }
     return bullets.slice(0, 3)
   }
 
   // gateway-climate-other
-  if (hasGateway) {
-    bullets.push('本地中枢网线直插主路由，即便偶尔宽带断网，屋内的开关与感应联动依然稳健执行。')
-  }
-  if (hasPanel) {
-    bullets.push('墙面中控屏装在日常动线黄金视线高度，一屏看清房间状态，老人小孩一点就能切模式。')
-  }
-  if (hasSpeaker) {
-    bullets.push('做饭端菜或抱着孩子腾不出手时，随口一句语音就能开关灯具与常用场景。')
-  }
-  if (hasVrf) {
-    bullets.push('中央空调接入统一控制，支持到家前提前预冷预热、出门一键调入节能模式。')
-  }
-  if (bullets.length === 0) {
-    bullets.push('已按实有拓展设备预留独立位置与供电条件，后期按家庭需求灵活扩展。')
-  }
+  if (hasGateway) bullets.push('有线中枢直插路由，断网稳跑。')
+  if (hasPanel) bullets.push('中控屏 1.3–1.4m，一点切模式。')
+  if (hasSpeaker) bullets.push('随口语音开关灯具与场景。')
+  if (hasVrf) bullets.push('空调预控温，出门一键节能。')
+  if (bullets.length === 0) bullets.push('预留独立供电位，方便后期拓展。')
   return bullets.slice(0, 3)
 }
 
@@ -449,11 +420,11 @@ export function pickRoomScenePhoto(
   if (effective === 'bathroom') {
     return tryPick(PROPOSAL_SCENES.bathroom)
   }
-  if (effective === 'balcony' || effective === 'laundry' || effective === 'utility') {
+  if (effective === 'balcony' || effective === 'laundry') {
     return tryPick(PROPOSAL_SCENES.balcony, PROPOSAL_SCENES.corridor)
   }
   if (effective === 'corridor' || effective === 'stairs') {
-    return tryPick(PROPOSAL_SCENES.corridor, PROPOSAL_SCENES.corridorNight)
+    return tryPick(PROPOSAL_SCENES.corridorNight, PROPOSAL_SCENES.corridor)
   }
   if (effective === 'closet' || roomName.includes('衣帽') || roomName.includes('鞋帽')) {
     return tryPick(PROPOSAL_SCENES.entry, PROPOSAL_SCENES.corridorNight)
@@ -461,13 +432,11 @@ export function pickRoomScenePhoto(
   if (effective === 'terrace' || roomName.includes('露台') || roomName.includes('庭院')) {
     return tryPick(PROPOSAL_SCENES.balcony, PROPOSAL_SCENES.livingDay)
   }
-  if (
-    effective === 'garage' ||
-    roomName.includes('车库') ||
-    roomName.includes('设备') ||
-    roomName.includes('锅炉')
-  ) {
-    return tryPick(PROPOSAL_SCENES.corridorNight, PROPOSAL_SCENES.corridor)
+  if (effective === 'garage' || roomName.includes('车库')) {
+    return tryPick(PROPOSAL_SCENES.garage, PROPOSAL_SCENES.corridorNight)
+  }
+  if (effective === 'utility' || roomName.includes('设备') || roomName.includes('锅炉')) {
+    return tryPick(PROPOSAL_SCENES.utility, PROPOSAL_SCENES.balcony)
   }
   return tryPick(PROPOSAL_SCENES.corridorNight, PROPOSAL_SCENES.study)
 }

@@ -114,19 +114,15 @@ export const OWNER_SUBSYSTEM_DEFS: readonly OwnerSubsystemDef[] = [
     title: '开关与灯光 2D 专图',
     shortTitle: '开关与灯光',
     tag: 'SWITCHES & LIGHTING',
-    subtitle: '仅高亮展示本屋已启用的墙壁开关、智能灯具与灯带点位，便于核对灯控回路',
-    tips: [
-      '零火版开关稳定性远高于单火版，底盒统一预留零线并选净深 ≥50mm 86 深盒。',
-      '取消传统水电物理双控穿线，改用单控 + 无线贴装开关或场景联动。',
-      '无主灯/灯带需提前核对开孔尺寸、变压器隐藏位置与检修口。',
-    ],
+    subtitle: '灯具与灯控回路',
+    tips: [],
   },
   {
     key: 'wifi-security',
     title: '全屋 Wi-Fi 与安防监控 2D 专图',
     shortTitle: 'Wi-Fi 与监控',
     tag: 'WI-FI & SECURITY',
-    subtitle: '仅高亮展示本屋已启用的 AP/路由、网络面板与摄像头点位及覆盖示意图',
+    subtitle: 'AP 覆盖与看护视野',
     tips: [],
   },
   {
@@ -134,7 +130,7 @@ export const OWNER_SUBSYSTEM_DEFS: readonly OwnerSubsystemDef[] = [
     title: '传感与居家守护 2D 专图',
     shortTitle: '传感守护',
     tag: 'SENSING, LOCK & CURTAIN',
-    subtitle: '仅高亮展示本屋已启用的传感器、门锁/门铃与电动窗帘点位及感应示意范围',
+    subtitle: '传感器 · 门锁 · 窗帘',
     tips: [],
   },
   {
@@ -142,7 +138,7 @@ export const OWNER_SUBSYSTEM_DEFS: readonly OwnerSubsystemDef[] = [
     title: '中枢与拓展设备 2D 专图',
     shortTitle: '中枢与拓展',
     tag: 'HUB, CLIMATE & OTHERS',
-    subtitle: '仅高亮展示本屋已启用的中枢与拓展设备点位',
+    subtitle: '中枢与拓展点位',
     tips: [],
   },
 ] as const
@@ -478,10 +474,9 @@ function buildDynamicWiringReminders(points: readonly DeckPoint[]): OwnerWiringR
     list.push({
       id: 'switch-neutral',
       phase: '水电阶段',
-      title: '全屋开关底盒预留零线 + 86 深盒',
-      detail:
-        '所有开关盒必须引零火线（L + N + 控制线），选用净深 ≥50mm 的 86 深底盒；取消传统水电物理双控穿线，改用无线贴装或场景联动。',
-      matchedLabel: `检测到 ${switchCount} 个开关点位`,
+      title: '开关预留零线 + 86 深盒',
+      detail: '引零火线，净深 ≥50mm，取消物理双控。',
+      matchedLabel: `${switchCount} 个开关`,
       critical: true,
     })
   }
@@ -491,10 +486,9 @@ function buildDynamicWiringReminders(points: readonly DeckPoint[]): OwnerWiringR
     list.push({
       id: 'touch-panel',
       phase: '水电阶段',
-      title: '智能中控屏点位与 55–60mm 深底盒',
-      detail:
-        '中控屏建议中心距地 1.3–1.4m，预留零火线与 55–60mm 深 86 底盒；若选多联框架请提前核对联体底盒间距。',
-      matchedLabel: `检测到 ${panelCount} 个中控屏`,
+      title: '中控屏 55–60mm 深底盒',
+      detail: '距地 1.3–1.4m，预留零火线与深底盒。',
+      matchedLabel: `${panelCount} 个中控屏`,
       critical: true,
     })
   }
@@ -504,10 +498,9 @@ function buildDynamicWiringReminders(points: readonly DeckPoint[]): OwnerWiringR
     list.push({
       id: 'curtain-box',
       phase: '木工阶段',
-      title: '电动窗帘盒净宽尺寸与电源插座',
-      detail:
-        '木工封吊顶前预留窗帘盒：单轨净宽 ≥15cm、双轨净宽 ≥20cm、净深 ≥18cm，靠电机一端内侧顶部预留 220V 五孔插座。',
-      matchedLabel: `检测到 ${curtainCount} 套电动窗帘`,
+      title: '电动窗帘盒净宽与电源',
+      detail: '单轨 ≥15cm / 双轨 ≥20cm，深 ≥18cm，一端留五孔。',
+      matchedLabel: `${curtainCount} 套窗帘`,
       critical: true,
     })
   }
@@ -517,10 +510,9 @@ function buildDynamicWiringReminders(points: readonly DeckPoint[]): OwnerWiringR
     list.push({
       id: 'mmwave-power',
       phase: '水电阶段',
-      title: '毫米波人在传感器预留常供电',
-      detail:
-        '吸顶或高墙安装点位预留 220V 零火电源（建议走灯线常火或独立供电），避开空调出风口直吹与窗帘飘动区域以防误判。',
-      matchedLabel: `检测到 ${presenceCount} 个人体/存在传感`,
+      title: '人感传感器预留常供电',
+      detail: '顶装/高墙留 220V 零火，避开空调直吹。',
+      matchedLabel: `${presenceCount} 个人感`,
       critical: true,
     })
   }
@@ -528,14 +520,14 @@ function buildDynamicWiringReminders(points: readonly DeckPoint[]): OwnerWiringR
   const wifiCount = countOf((p) =>
     ['ac-router', 'ap-node', 'ceiling-ap', 'network-panel'].includes(p.deviceType),
   )
+  const hasApPoint = countOf((p) => ['ap-node', 'ceiling-ap'].includes(p.deviceType)) > 0
   if (wifiCount > 0) {
     list.push({
       id: 'wifi-cat6a',
       phase: '水电阶段',
-      title: '全屋 Wi-Fi 直放超六类网线回弱电箱',
-      detail:
-        '弱电箱建议 ≥400×300mm 并预留散热孔与五孔电源；每个 AP 与网络面板单独拉 1 根 CAT6A 超六类网线回弱电箱，严禁串联分接。',
-      matchedLabel: `检测到 ${wifiCount} 个网络点位`,
+      title: hasApPoint ? 'AP 直放超六类网线' : '弱电网络直放超六类网线',
+      detail: 'CAT6A 单根直回弱电箱，箱体 ≥400×300 留供电。',
+      matchedLabel: `${wifiCount} 个网络点`,
       critical: true,
     })
   }
@@ -547,20 +539,18 @@ function buildDynamicWiringReminders(points: readonly DeckPoint[]): OwnerWiringR
       list.push({
         id: 'camera-power',
         phase: '水电阶段',
-        title: doorbellCount > 0 ? '安防监控 / 门铃供电与视野核对' : '安防监控供电与视野核对',
-        detail:
-          '摄像头点位预留 PoE 网线或 220V 电源，安装前确认高度与防雨遮挡；交付前实测手机端画面角度。',
-        matchedLabel: `检测到 ${realCameraCount + doorbellCount} 个视频安防点`,
+        title: doorbellCount > 0 ? '监控 / 门铃供电与视野' : '安防监控供电与视野',
+        detail: '预留 PoE 或 220V 电源，确认无遮挡角度。',
+        matchedLabel: `${realCameraCount + doorbellCount} 个视频点`,
         critical: false,
       })
     } else {
       list.push({
         id: 'camera-power',
         phase: '安装复核',
-        title: '可视门铃安装位置与供电核对',
-        detail:
-          '入户门外确认门铃安装高度、避开直晒与遮挡，提前决定采用电池供电或预留低压常电线路。',
-        matchedLabel: `检测到 ${doorbellCount} 个可视门铃`,
+        title: '可视门铃点位与供电',
+        detail: '门外避直晒与遮挡，确认电池或低压常电。',
+        matchedLabel: `${doorbellCount} 个门铃`,
         critical: false,
       })
     }
@@ -571,10 +561,9 @@ function buildDynamicWiringReminders(points: readonly DeckPoint[]): OwnerWiringR
     list.push({
       id: 'lighting-cutout',
       phase: '木工阶段',
-      title: '灯具开孔尺寸与驱动检修口确认',
-      detail:
-        '木工开孔前以本方案真实选型灯具的开孔尺寸为准；灯带/射灯变压器建议藏于检修口或空调回风口附近，方便后期维护。',
-      matchedLabel: `检测到 ${lightCount} 个照明点位`,
+      title: '灯具开孔与驱动检修口',
+      detail: '按真实灯具开孔；变压器藏于检修口。',
+      matchedLabel: `${lightCount} 个灯具`,
       critical: false,
     })
   }
@@ -584,10 +573,9 @@ function buildDynamicWiringReminders(points: readonly DeckPoint[]): OwnerWiringR
     list.push({
       id: 'gateway-lan',
       phase: '安装复核',
-      title: '有线中枢网关优先直插局域网口',
-      detail:
-        '将中枢网关摆放在户型几何中心并直连主路由/交换机 LAN 口，避免塞入全金属封闭弱电箱内衰减无线信号。',
-      matchedLabel: `检测到 ${gatewayCount} 台智能网关`,
+      title: '中枢网关直插局域网',
+      detail: '居室中心直插路由 LAN，避免关在金属箱内。',
+      matchedLabel: `${gatewayCount} 台网关`,
       critical: false,
     })
   }
@@ -743,7 +731,7 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
           title: '全屋 Wi-Fi 网络覆盖 2D 专图',
           shortTitle: '全屋 Wi-Fi',
           tag: 'WI-FI COVERAGE',
-          subtitle: '仅高亮展示本屋已启用的 AP/路由与网络面板点位及覆盖示意',
+          subtitle: 'AP 与网络点位覆盖',
         }
       } else if (!hasNet && hasCamera) {
         resolvedDef = {
@@ -751,7 +739,7 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
           title: '安防监控 2D 专图',
           shortTitle: '安防监控',
           tag: 'SECURITY CAMERA',
-          subtitle: '仅高亮展示本屋已启用的摄像机点位及视野示意',
+          subtitle: '摄像机点位与视野',
         }
       }
     } else if (def.key === 'sensor-lock-curtain') {
@@ -775,7 +763,7 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
         ...def,
         title: `${label} 2D 专图`,
         shortTitle: shortParts.length > 0 ? shortParts.join(' · ') : '传感守护',
-        subtitle: `仅高亮展示本屋已启用的${label}点位${hasSensor ? '及感应示意范围' : ''}`,
+        subtitle: label,
       }
     } else if (def.key === 'gateway-climate-other') {
       const hasGateway = matchingAll.some((p) => p.deviceType === 'gateway')
@@ -802,7 +790,7 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
         ...def,
         title: `${label} 2D 专图`,
         shortTitle: shortParts.length > 0 ? shortParts.join(' · ') : '中枢设备',
-        subtitle: `仅高亮展示本屋已启用的${label}点位`,
+        subtitle: label,
       }
     }
     subsystems.push({

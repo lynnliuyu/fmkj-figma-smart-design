@@ -78,6 +78,8 @@ export function cleanOwnerProductName({
   return { displayName: displayName || rawTitle, rawTitle }
 }
 
+export const OWNER_ROOMS_PER_PAGE = 4
+
 /** 业主图文并茂方案书精装章节锚点 id（封面目录与吸顶胶囊 1:1 唯一绑定）。 */
 export const OWNER_ANCHORS = {
   cover: 'owner-page-cover',
