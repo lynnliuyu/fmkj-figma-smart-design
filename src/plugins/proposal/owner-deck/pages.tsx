@@ -1,8 +1,8 @@
 /**
- * 《未来智能家蓝图》精装设计画册页面统一导出（Issue #890）。
+ * 《未来智能家蓝图》图文并茂旗舰版页面统一导出（Issue #892）。
  */
 export { OwnerCoverPage } from './cover-page'
-export { OwnerDayStoryPage } from './day-story-page'
-export { OwnerDesignPrinciplesPage } from './principles-page'
+export { OwnerOverviewPlanPage } from './overview-page'
 export { OwnerRoomDesignPage } from './room-design-page'
+export { OwnerSubsystemStoryPage, OwnerSubsystemUnmappedPage } from './subsystem-story-page'
 export { OwnerSummaryBudgetPage } from './summary-budget-page'

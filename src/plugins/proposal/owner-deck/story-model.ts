@@ -741,7 +741,11 @@ function buildRoomCopy(
 
   // 补充真实存在的通用亮点（最多 3 条）
   if (hasNet && highlights.length < 3) {
-    highlights.push('独立网络节点就近覆盖，刷视频与语音指令响应稳。')
+    highlights.push(
+      hasSpeaker
+        ? '独立网络节点就近覆盖，刷视频与语音指令响应稳。'
+        : '独立网络节点就近覆盖，刷视频与办公连线更稳。',
+    )
   }
   if (hasGateway && highlights.length < 3) {
     highlights.push('中枢网关常驻本地执行核心联动，断网仍稳跑。')

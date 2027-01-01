@@ -10,7 +10,7 @@ import type { AreaInfo, SheetInfo } from '@/lib/point-scene'
 import type { ProjectDocsData } from '@/lib/project-docs'
 
 import { buildDeck, codeRange, type DeckItem, type DeckModel, type DeckPoint } from '../deck/model'
-import { OWNER_ANCHORS } from './label-utils'
+import { OWNER_ANCHORS, ownerSubsystemAnchor } from './label-utils'
 import {
   buildBudgetBuckets,
   buildDayMoments,
@@ -450,9 +450,13 @@ function buildSubsystemStats(
     ].filter((s) => s.count > 0)
   }
   if (key === 'sensor-lock-curtain') {
+    const hasDoorbell = points.some((p) => p.deviceType === 'doorbell')
     return [
       { label: '传感器', count: countBy((p) => categoryOfType(p.deviceType)?.slug === 'sensor') },
-      { label: '门锁猫眼', count: countBy((p) => categoryOfType(p.deviceType)?.slug === 'lock') },
+      {
+        label: hasDoorbell ? '门锁与门铃' : '智能门锁',
+        count: countBy((p) => categoryOfType(p.deviceType)?.slug === 'lock'),
+      },
       {
         label: '电动窗帘',
         count: countBy((p) => categoryOfType(p.deviceType)?.slug === 'curtain'),
@@ -802,17 +806,39 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
   const quoteDocumentHref = resolveQuoteDocumentHref(d)
   const platformText = deck.platform ? `${deck.platform}生态` : null
 
+  const dynamicSubsystemShortLabel = (sub: OwnerSubsystemSection): string => {
+    if (sub.key === 'switch-lighting') return '灯光开关'
+    if (sub.key === 'wifi-security') {
+      const hasNet = sub.points.some((p) =>
+        ['ac-router', 'ap-node', 'ceiling-ap', 'network-panel'].includes(p.deviceType),
+      )
+      const hasVideo = sub.points.some((p) => p.deviceType === 'camera')
+      if (hasNet && !hasVideo) return 'Wi-Fi覆盖'
+      if (!hasNet && hasVideo) return '安防监控'
+      return 'Wi-Fi监控'
+    }
+    if (sub.key === 'sensor-lock-curtain') {
+      const hasCurtain = sub.points.some((p) => p.deviceType === 'curtain-track')
+      const hasLock = sub.points.some((p) => p.deviceType === 'smart-lock')
+      if (hasCurtain) return '传感窗帘'
+      if (hasLock) return '门锁传感'
+      return '传感守护'
+    }
+    return sub.points.some((p) => p.deviceType === 'vrf-controller') ? '中枢空调' : '中枢拓展'
+  }
+
   const chapters: OwnerChapterJump[] = [
     { id: OWNER_ANCHORS.cover, label: '封面' },
-    { id: OWNER_ANCHORS.day, label: '你家的一天' },
-    { id: OWNER_ANCHORS.rooms, label: '空间巧思' },
-    { id: OWNER_ANCHORS.principles, label: '安全与避坑' },
+    ...(overviewSheets.length > 0 ? [{ id: OWNER_ANCHORS.overview, label: '全屋总图' }] : []),
+    ...subsystems
+      .filter((sub) => sub.sheets.length > 0)
+      .map((sub) => ({
+        id: ownerSubsystemAnchor(sub.key, 0),
+        label: dynamicSubsystemShortLabel(sub),
+      })),
+    ...(roomStories.length > 0 ? [{ id: OWNER_ANCHORS.rooms, label: '空间实景' }] : []),
     { id: OWNER_ANCHORS.summary, label: '预算与开工' },
-  ].filter((ch) => {
-    if (ch.id === OWNER_ANCHORS.day) return dayMoments.length > 0
-    if (ch.id === OWNER_ANCHORS.rooms) return roomStories.length > 0
-    return true
-  })
+  ]
 
   const pendingLineCount = deck.items.filter((i) => i.pending).length
   const allPendingZero =

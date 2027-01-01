@@ -78,11 +78,16 @@ export function cleanOwnerProductName({
   return { displayName: displayName || rawTitle, rawTitle }
 }
 
-/** 业主《未来智能家蓝图》精装章节锚点 id（封面目录与吸顶胶囊 1:1 唯一绑定）。 */
+/** 业主图文并茂方案书精装章节锚点 id（封面目录与吸顶胶囊 1:1 唯一绑定）。 */
 export const OWNER_ANCHORS = {
   cover: 'owner-page-cover',
-  day: 'owner-page-day',
+  overview: 'owner-page-overview',
+  subPrefix: 'owner-page-sub',
   rooms: 'owner-page-rooms',
-  principles: 'owner-page-principles',
   summary: 'owner-page-summary',
 } as const
+
+export const ownerSubsystemAnchor = (key: string, sheetIdx = 0): string =>
+  sheetIdx === 0
+    ? `${OWNER_ANCHORS.subPrefix}-${key}`
+    : `${OWNER_ANCHORS.subPrefix}-${key}-${sheetIdx + 1}`
