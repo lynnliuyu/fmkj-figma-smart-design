@@ -542,6 +542,19 @@ describe('Issue #564：点位图铺满画布默认产品图、自动同步可选
     expect(svg.parentElement?.className).not.toContain('max-h-80')
     expect(svg.querySelectorAll('[data-plan-product-node="true"]').length).toBe(3)
     expect(svg.querySelectorAll('[data-share-light-strip="true"]').length).toBe(1)
+
+    // #878：房间卡片带空间图标、不重复「客厅 客厅」、不暴露内部 SKU、定位房间为图标按钮
+    const roomCard = dom.slot('quote-room-card')!
+    expect(
+      roomCard.querySelector('[data-slot="quote-room-icon"]')?.getAttribute('data-room-type'),
+    ).toBe('living')
+    expect(roomCard.querySelector('[data-slot="quote-room-locate-btn"]')).not.toBeNull()
+    expect(roomCard.textContent).not.toContain('客厅客厅')
+    expect(roomCard.textContent).not.toContain('客厅 客厅')
+    expect(roomCard.textContent).toContain('处')
+    expect(roomCard.textContent).not.toContain('SW-2')
+    expect(roomCard.textContent).not.toContain('DL-1')
+    expect(roomCard.textContent).not.toContain('LS-1')
   })
 
   it('进入报价页检测到点位数量变化时自动静默同步一次（非只读），换过同类型号且无变化或只读时不触发写库', async () => {
