@@ -777,11 +777,24 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
   }
 
   // 《未来智能家蓝图》全人话真数据叙事与严格守恒预算桶（#890）
+  const sheetFloorById = new Map<string, string>()
+  for (const f of d.floors) {
+    if (!sheetFloorById.has(f.sheetId)) sheetFloorById.set(f.sheetId, f.floorName)
+  }
+  for (const s of deck.sheets) {
+    if (!sheetFloorById.has(s.sheet.id)) sheetFloorById.set(s.sheet.id, s.floorName)
+  }
   const floorCount = Math.max(1, deck.sheets.length || d.floors.length)
-  const roomCountSet = new Set(everyPoint.map((p) => p.room?.trim() || '公共区域'))
+  const roomCountSet = new Set(
+    everyPoint.map((p) => {
+      const r = p.room?.trim() || '公共区域'
+      const fn = floorCount > 1 && p.sheetId ? (sheetFloorById.get(p.sheetId) ?? '') : ''
+      return fn ? `${fn}\0${r}` : r
+    }),
+  )
   const { oneLiner, pillars: valuePillars } = buildValuePillars(everyPoint, roomCountSet.size)
   const dayMoments = buildDayMoments(everyPoint, fallbackImageByType)
-  const roomStories = buildRoomStories(everyPoint, fallbackImageByType, floorCount)
+  const roomStories = buildRoomStories(everyPoint, fallbackImageByType, floorCount, sheetFloorById)
   const designPrinciples = buildDesignPrinciples(everyPoint)
   const budgetBuckets = buildBudgetBuckets(deck)
   const wiringReminders = buildDynamicWiringReminders(everyPoint)

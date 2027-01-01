@@ -30,7 +30,7 @@ export function OwnerSummaryBudgetPage({
 }) {
   const { deck, budgetBuckets, topFourChecklist } = model
   const overviewSheet = model.overviewSheets[0] ?? null
-  const totalPriced = Math.round((deck.deviceTotal + deck.serviceTotal) * 100) / 100
+  const totalPriced = budgetBuckets.reduce((s, b) => s + Math.round(b.amount * 100 + 1e-9), 0) / 100
 
   return (
     <OwnerSlide
@@ -44,7 +44,11 @@ export function OwnerSummaryBudgetPage({
       <OwnerChapterHeader
         no={no}
         title="全屋总览 · 预算花在刀刃上"
-        subtitle="一眼看清全屋怎么布局、钱花在哪些地方，以及装修开工前最该发给工长盯紧的 4 件事"
+        subtitle={
+          topFourChecklist.length > 0
+            ? `一眼看清全屋怎么布局、钱花在哪些地方，以及装修开工前最该发给工长盯紧的 ${topFourChecklist.length} 件事`
+            : '一眼看清全屋怎么布局，以及钱花在哪些地方'
+        }
         meta={`${model.roomStories.length} 间 · ${model.floorCount} 层`}
       />
 
@@ -191,41 +195,45 @@ export function OwnerSummaryBudgetPage({
           </div>
         </div>
 
-        {/* 下部：精炼 4 条「装修开工前最该发给工长盯紧的事」 */}
-        <section
-          aria-label="开工最该盯紧的 4 件事"
-          data-slot="owner-top-four-checklist"
-          className="shrink-0 space-y-[10px]"
-        >
-          <div className="flex items-baseline justify-between">
-            <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-[#111318]">
-              开工最该发给工长盯紧的 {topFourChecklist.length || 4} 件事
-            </h3>
-            <span className="text-[11px] text-[#64748b]">按本屋实有设备动态筛选</span>
-          </div>
-          <div className="grid grid-cols-4 gap-[14px]">
-            {topFourChecklist.map((r, i) => (
-              <div
-                key={r.id}
-                data-checklist-item={r.id}
-                className="flex min-w-0 flex-col gap-[6px] rounded-[12px] border border-[#e5e7eb] bg-[#fafafa] px-[16px] py-[13px]"
-              >
-                <div className="flex items-center justify-between gap-[6px]">
-                  <span className="doc-numeral text-[14px] font-semibold text-[#111318] tabular-nums">
-                    {pad(i + 1)}
-                  </span>
-                  <span className="rounded-full bg-white px-[7px] py-[1.5px] text-[10px] font-medium text-[#475569] ring-1 ring-[#e2e8f0]">
-                    {r.phase}
-                  </span>
+        {/* 下部：精炼开工必盯清单（0 条时隐藏整段，避免空标题写 4 件事） */}
+        {topFourChecklist.length > 0 ? (
+          <section
+            aria-label={`开工最该盯紧的 ${topFourChecklist.length} 件事`}
+            data-slot="owner-top-four-checklist"
+            className="shrink-0 space-y-[10px]"
+          >
+            <div className="flex items-baseline justify-between">
+              <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-[#111318]">
+                开工最该发给工长盯紧的 {topFourChecklist.length} 件事
+              </h3>
+              <span className="text-[11px] text-[#64748b]">按本屋实有设备动态筛选</span>
+            </div>
+            <div className="grid grid-cols-4 gap-[14px]">
+              {topFourChecklist.map((r, i) => (
+                <div
+                  key={r.id}
+                  data-checklist-item={r.id}
+                  className="flex min-w-0 flex-col gap-[6px] rounded-[12px] border border-[#e5e7eb] bg-[#fafafa] px-[16px] py-[13px]"
+                >
+                  <div className="flex items-center justify-between gap-[6px]">
+                    <span className="doc-numeral text-[14px] font-semibold text-[#111318] tabular-nums">
+                      {pad(i + 1)}
+                    </span>
+                    <span className="rounded-full bg-white px-[7px] py-[1.5px] text-[10px] font-medium text-[#475569] ring-1 ring-[#e2e8f0]">
+                      {r.phase}
+                    </span>
+                  </div>
+                  <p className="text-[12.5px] leading-[1.35] font-semibold text-[#111318]">
+                    {r.title}
+                  </p>
+                  <p className="line-clamp-3 text-[11px] leading-[1.52] text-[#64748b]">
+                    {r.detail}
+                  </p>
                 </div>
-                <p className="text-[12.5px] leading-[1.35] font-semibold text-[#111318]">
-                  {r.title}
-                </p>
-                <p className="line-clamp-3 text-[11px] leading-[1.52] text-[#64748b]">{r.detail}</p>
-              </div>
-            ))}
-          </div>
-        </section>
+              ))}
+            </div>
+          </section>
+        ) : null}
       </div>
     </OwnerSlide>
   )

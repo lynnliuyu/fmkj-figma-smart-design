@@ -87,9 +87,20 @@ const MAIN_LIGHT_TYPES = new Set([
   'track-light',
   'wall-light',
   'panel-light',
+  'other-light',
 ])
+const ALL_LIGHT_CHIP_ORDER = [
+  'light-strip',
+  'downlight',
+  'spotlight',
+  'ceiling-light',
+  'pendant-light',
+  'wall-light',
+  'track-light',
+  'panel-light',
+  'other-light',
+]
 const NET_TYPES = new Set(['ac-router', 'ap-node', 'ceiling-ap', 'network-panel'])
-const VIDEO_TYPES = new Set(['camera', 'doorbell'])
 const SAFETY_TYPES = new Set([
   'water-sensor',
   'smoke-sensor',
@@ -98,6 +109,13 @@ const SAFETY_TYPES = new Set([
   'camera',
   'doorbell',
 ])
+
+const safeNonNegative = (v: unknown): number => {
+  const n = typeof v === 'number' ? v : Number(v)
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+/** 统一按分四舍五入（+1e-9 规避 IEEE754 如 1.005 * 100 === 100.49999999999999 舍错 1 分）。 */
+export const toCents = (amount: number): number => Math.round(amount * 100 + 1e-9)
 
 /** 房间按日常居家动线排序：玄关 → 客厅 → 餐厅 → 厨房 → 主卧 → 次卧/儿童 → 书房/影音 → 卫浴 → 阳台/其余 */
 const ROOM_ROUTE_ORDER: Record<AreaType, number> = {
@@ -199,19 +217,37 @@ function pickChips(
   return out
 }
 
-function roomsWithTypes(points: readonly DeckPoint[], types: readonly string[]): string {
+function roomsWithTypes(
+  points: readonly DeckPoint[],
+  types: readonly string[],
+  preferAreaTypes?: readonly AreaType[],
+): string {
   const set = new Set(types)
-  const rooms = [
-    ...new Set(
-      points
-        .filter((p) => set.has(p.deviceType))
-        .map((p) => p.room?.trim())
-        .filter((r): r is string => Boolean(r && r !== '公共区域')),
-    ),
-  ]
-  if (rooms.length === 0) return '全屋联动'
-  if (rooms.length <= 3) return rooms.join('、')
-  return `${rooms.slice(0, 3).join('、')}等 ${rooms.length} 个空间`
+  const roomCounts = new Map<string, number>()
+  for (const p of points) {
+    if (!set.has(p.deviceType)) continue
+    const r = p.room?.trim()
+    if (!r || r === '公共区域') continue
+    roomCounts.set(r, (roomCounts.get(r) ?? 0) + 1)
+  }
+  const sortRooms = (names: string[]) =>
+    names.sort(
+      (a, b) =>
+        ROOM_ROUTE_ORDER[resolveRoomType(a)] - ROOM_ROUTE_ORDER[resolveRoomType(b)] ||
+        (a.includes('主卧') ? 0 : 1) - (b.includes('主卧') ? 0 : 1) ||
+        (roomCounts.get(b) ?? 0) - (roomCounts.get(a) ?? 0) ||
+        a.localeCompare(b, 'zh-CN'),
+    )
+
+  let ordered = sortRooms([...roomCounts.keys()])
+  if (preferAreaTypes?.length) {
+    const preferSet = new Set<AreaType>(preferAreaTypes)
+    const preferred = ordered.filter((r) => preferSet.has(resolveRoomType(r)))
+    if (preferred.length > 0) ordered = preferred
+  }
+  if (ordered.length === 0) return '全屋联动'
+  if (ordered.length <= 3) return ordered.join('、')
+  return `${ordered.slice(0, 3).join('、')}等 ${ordered.length} 个空间`
 }
 
 function buildOneLiner(roomCount: number, counts: Map<string, number>): string {
@@ -243,11 +279,12 @@ export function buildValuePillars(
   const hasLight = hasAny(counts, [...MAIN_LIGHT_TYPES, 'light-strip'])
   const hasCurtain = hasAny(counts, ['curtain-track'])
   const hasLock = hasAny(counts, ['smart-lock'])
+  const hasDoorbell = hasAny(counts, ['doorbell'])
   const hasMotion = hasAny(counts, ['motion-sensor'])
   const hasWater = hasAny(counts, ['water-sensor'])
   const hasSmoke = hasAny(counts, ['smoke-sensor'])
   const hasContact = hasAny(counts, ['contact-sensor'])
-  const hasCamera = hasAny(counts, VIDEO_TYPES)
+  const hasRealCamera = hasAny(counts, ['camera'])
   const hasNet = hasAny(counts, NET_TYPES)
   const hasGateway = hasAny(counts, ['gateway'])
   const hasPanel = hasAny(counts, ['touch-panel'])
@@ -295,7 +332,8 @@ export function buildValuePillars(
     if (hasWater) items.push('漏水告警')
     if (hasSmoke) items.push('烟雾预警')
     if (hasContact) items.push('门窗异动提醒')
-    if (hasCamera) items.push('视频看护')
+    if (hasRealCamera) items.push('视频看护')
+    if (hasDoorbell) items.push('门前动态提醒')
     if (hasLock) items.push('门锁异常提醒')
     pillars.push({
       key: 'safety',
@@ -355,28 +393,26 @@ export function buildDayMoments(
   const hasMotion = hasAny(counts, ['motion-sensor'])
   const hasWater = hasAny(counts, ['water-sensor'])
   const hasSmoke = hasAny(counts, ['smoke-sensor'])
-  const hasCamera = hasAny(counts, VIDEO_TYPES)
+  const hasRealCamera = hasAny(counts, ['camera'])
   const hasPanel = hasAny(counts, ['touch-panel'])
   const hasSpeaker = hasAny(counts, ['speaker'])
   const hasVrf = hasAny(counts, ['vrf-controller'])
+  const hasBedroomCurtain = points.some(
+    (p) =>
+      p.deviceType === 'curtain-track' &&
+      ['bedroom', 'kids'].includes(resolveRoomType(p.room ?? '')),
+  )
 
   const moments: OwnerDayMoment[] = []
 
   // 07:30 晨起唤醒
   if (hasCurtain || (hasSpeaker && hasAnyLight)) {
     const expParts: string[] = []
-    if (hasCurtain) expParts.push('卧室电动窗帘按设定时间缓缓拉开，用自然光线柔和唤醒')
+    if (hasBedroomCurtain) expParts.push('卧室电动窗帘按设定时间缓缓拉开，用自然光线柔和唤醒')
+    else if (hasCurtain) expParts.push('电动窗帘按设定时间缓缓拉开，自然光照进室内')
     if (hasSpeaker) expParts.push('音箱同步轻声播报天气与出门提醒')
     else if (hasMainLight || hasStrip) expParts.push('如遇阴天，柔光按早间模式温和补亮')
-    const used = [
-      'curtain-track',
-      'speaker',
-      'light-strip',
-      'downlight',
-      'ceiling-light',
-      'switch-1',
-      'switch-2',
-    ]
+    const used = ['curtain-track', 'speaker', ...ALL_LIGHT_CHIP_ORDER, 'switch-1', 'switch-2']
     moments.push({
       id: 'day-morning',
       key: 'morning',
@@ -385,10 +421,14 @@ export function buildDayMoments(
       painPoint: '告别刺耳闹钟和摸黑找开关',
       experience: `${expParts.join('，')}，起床更有精神。`,
       devices: pickChips(counts, imageByType, used, 3),
-      roomsLabel: roomsWithTypes(points, hasCurtain ? ['curtain-track'] : ['speaker', 'downlight']),
+      roomsLabel: roomsWithTypes(
+        points,
+        hasCurtain ? ['curtain-track'] : ['speaker', ...ALL_LIGHT_CHIP_ORDER],
+        hasBedroomCurtain ? ['bedroom', 'kids'] : undefined,
+      ),
     })
   } else if (hasAnyLight) {
-    const used = ['switch-1', 'switch-2', 'switch-3', 'switch-4', 'downlight', 'light-strip']
+    const used = [...ALL_LIGHT_CHIP_ORDER, 'switch-1', 'switch-2', 'switch-3', 'switch-4']
     moments.push({
       id: 'day-morning',
       key: 'morning',
@@ -397,12 +437,12 @@ export function buildDayMoments(
       painPoint: '告别起床时全屋大灯骤亮刺眼',
       experience: '按预设早晨模式柔和点亮动线灯具，洗漱穿衣光线更舒适。',
       devices: pickChips(counts, imageByType, used, 3),
-      roomsLabel: roomsWithTypes(points, used),
+      roomsLabel: roomsWithTypes(points, used, ['bedroom', 'kids', 'bathroom']),
     })
   }
 
   // 08:30 安心离家
-  if (hasAnyLight && (hasLock || hasContact || hasCurtain || hasPanel || hasCamera)) {
+  if (hasAnyLight && (hasLock || hasContact || hasCurtain || hasPanel || hasRealCamera)) {
     const triggerText = hasLock
       ? '出门反锁入户门锁'
       : hasPanel
@@ -411,7 +451,7 @@ export function buildDayMoments(
     const actions: string[] = ['关闭全屋照明']
     if (hasCurtain) actions.push('合拢电动窗帘')
     if (hasVrf) actions.push('切换空调离家节能')
-    if (hasCamera || hasContact) actions.push('开启门窗与安防提醒')
+    if (hasRealCamera || hasContact) actions.push('开启门窗与安防提醒')
     const used = [
       'smart-lock',
       'touch-panel',
@@ -436,33 +476,48 @@ export function buildDayMoments(
     })
   }
 
-  // 12:30 离家守护（仅在确有水浸/烟感/门磁/摄像头时出现！）
-  if (hasWater || hasSmoke || hasCamera || hasDoorbell || hasContact) {
+  // 12:30 离家守护（严格区分 camera 与 doorbell，零硬编码假痛点）
+  if (hasWater || hasSmoke || hasRealCamera || hasDoorbell || hasContact) {
     const checks: string[] = []
+    const pains: string[] = []
     const used: string[] = []
     if (hasWater) {
       checks.push('厨卫渗漏')
+      pains.push('漏水')
       used.push('water-sensor')
     }
     if (hasSmoke) {
       checks.push('厨房烟雾')
+      pains.push('忘关火起烟')
       used.push('smoke-sensor')
     }
     if (hasContact) {
       checks.push('门窗异常开启')
+      pains.push('门窗没关严')
       used.push('contact-sensor')
     }
-    if (hasCamera) {
-      checks.push('入户与室内异动')
-      used.push('camera', 'doorbell')
+    if (hasRealCamera) {
+      checks.push('室内外画面异动')
+      pains.push('陌生异动')
+      used.push('camera')
     }
+    if (hasDoorbell) {
+      checks.push('门前异常停留')
+      if (!hasRealCamera) pains.push('门前访客动态')
+      used.push('doorbell')
+    }
+    const followUp = hasRealCamera
+      ? '并留存关键事件画面'
+      : hasDoorbell
+        ? '并提醒查看门前动态'
+        : '并标明具体空间位置'
     moments.push({
       id: 'day-guard',
       key: 'guard',
       time: '12:30',
       title: '白天静默守护',
-      painPoint: '上班出差最怕家里漏水、忘关火或门窗没关严',
-      experience: `全天盯紧${checks.join('、')}，一旦发现异常立即推送手机${hasCamera ? '并留存关键事件画面' : '并标明具体空间位置'}。`,
+      painPoint: `上班出差最怕家里${pains.join('、')}`,
+      experience: `全天盯紧${checks.join('、')}，一旦发现异常立即推送手机${followUp}。`,
       devices: pickChips(counts, imageByType, used, 3),
       roomsLabel: roomsWithTypes(points, used),
     })
@@ -482,8 +537,7 @@ export function buildDayMoments(
       'smart-lock',
       'doorbell',
       'contact-sensor',
-      'downlight',
-      'light-strip',
+      ...ALL_LIGHT_CHIP_ORDER,
       'switch-1',
       'switch-2',
       'switch-3',
@@ -499,7 +553,11 @@ export function buildDayMoments(
       painPoint: '拎满菜和快递时摸黑找玄关开关',
       experience: `${howOpen}，${res.join('、')}，把疲惫留在门外。`,
       devices: pickChips(counts, imageByType, used, 3),
-      roomsLabel: roomsWithTypes(points, ['smart-lock', 'doorbell', 'contact-sensor', 'downlight']),
+      roomsLabel: roomsWithTypes(
+        points,
+        ['smart-lock', 'doorbell', 'contact-sensor', ...ALL_LIGHT_CHIP_ORDER],
+        ['entrance', 'porch', 'living'],
+      ),
     })
   }
 
@@ -512,10 +570,8 @@ export function buildDayMoments(
     if (hasCurtain) actions.push('电动窗帘静音合拢')
     const used = [
       'touch-panel',
-      'spotlight',
-      'downlight',
-      'light-strip',
       'curtain-track',
+      ...ALL_LIGHT_CHIP_ORDER,
       'switch-2',
       'switch-3',
       'switch-4',
@@ -525,15 +581,14 @@ export function buildDayMoments(
       key: 'evening',
       time: '20:00',
       title: '餐客聚会与观影',
-      painPoint: '看电影前要挨个关灯、拉窗帘太扫兴',
+      painPoint: hasCurtain ? '看电影前要挨个关灯、拉窗帘太扫兴' : '看电影或聚餐前要逐个调灯太麻烦',
       experience: `${hasPanel ? '轻点中控屏' : '一键切换'}「观影」氛围，${actions.join('、')}，秒变沉浸影厅。`,
       devices: pickChips(counts, imageByType, used, 3),
-      roomsLabel: roomsWithTypes(points, [
-        'curtain-track',
-        'light-strip',
-        'spotlight',
-        'downlight',
-      ]),
+      roomsLabel: roomsWithTypes(
+        points,
+        ['curtain-track', ...ALL_LIGHT_CHIP_ORDER],
+        ['living', 'dining', 'theater'],
+      ),
     })
   }
 
@@ -541,9 +596,7 @@ export function buildDayMoments(
   if (hasMotion && hasAnyLight) {
     const used = [
       'motion-sensor',
-      'light-strip',
-      'downlight',
-      'wall-light',
+      ...ALL_LIGHT_CHIP_ORDER,
       'switch-1',
       'switch-2',
       'switch-3',
@@ -560,7 +613,7 @@ export function buildDayMoments(
       roomsLabel: roomsWithTypes(points, ['motion-sensor']),
     })
   } else if (hasAnyLight) {
-    const used = ['switch-1', 'switch-2', 'switch-3', 'switch-4', 'downlight', 'ceiling-light']
+    const used = [...ALL_LIGHT_CHIP_ORDER, 'switch-1', 'switch-2', 'switch-3', 'switch-4']
     moments.push({
       id: 'day-night',
       key: 'night',
@@ -569,7 +622,7 @@ export function buildDayMoments(
       painPoint: '冬天睡前还要下床跑遍客厅关灯',
       experience: '躺在床上就近轻按床头开关即可关闭对应区域灯光，安心入睡。',
       devices: pickChips(counts, imageByType, used, 3),
-      roomsLabel: roomsWithTypes(points, used),
+      roomsLabel: roomsWithTypes(points, used, ['bedroom', 'kids']),
     })
   }
 
@@ -623,7 +676,13 @@ function buildRoomCopy(
     if (hasMainLight || hasStrip) highlights.push('重点照亮切菜区与台面，夜晚下厨光线均匀通透。')
     if (hasWater) highlights.push('水浸探头贴地守在净水器/水槽下，渗漏秒推送。')
     if (hasSmoke) highlights.push('烟雾报警器持续值守，异常浓烟及时发出告警。')
-    if (hasSwitch) highlights.push('墙壁开关支持手按与语音联动，油手时更顺心。')
+    if (hasSwitch) {
+      highlights.push(
+        hasSpeaker
+          ? '墙壁开关支持手按与语音联动，油手时更顺心。'
+          : '墙壁开关面板利落好擦洗，手按直达主副灯回路。',
+      )
+    }
   } else if (areaType === 'bathroom') {
     theme = hasMotion
       ? hasWater
@@ -710,19 +769,21 @@ const ROOM_CHIP_PRIORITY = new Set([
   'vrf-controller',
 ])
 
-/** P03（>6 间自动分页）逐个房间设计解读卡 */
+/** P03（>6 间自动分页）逐个房间设计解读卡（2F+ 多楼层按楼层+房间独立分组，保留楼层徽章） */
 export function buildRoomStories(
   allPoints: readonly OwnerDeckPoint[],
   imageByType: Readonly<Record<string, string>>,
-  _floorCount: number,
+  floorCount: number,
+  sheetFloorById?: ReadonlyMap<string, string>,
 ): OwnerRoomStory[] {
   const byRoom = new Map<string, { floorName: string; roomName: string; pts: OwnerDeckPoint[] }>()
   for (const p of allPoints) {
     const roomName = p.room?.trim() || '公共区域'
-    const key = roomName
+    const floorName = floorCount > 1 && p.sheetId ? (sheetFloorById?.get(p.sheetId) ?? '') : ''
+    const key = floorName ? `${floorName}\0${roomName}` : roomName
     const existing = byRoom.get(key)
     if (existing) existing.pts.push(p)
-    else byRoom.set(key, { floorName: '', roomName, pts: [p] })
+    else byRoom.set(key, { floorName, roomName, pts: [p] })
   }
 
   const stories: OwnerRoomStory[] = []
@@ -752,8 +813,10 @@ export function buildRoomStories(
 
   stories.sort(
     (a, b) =>
+      a.floorName.localeCompare(b.floorName, 'zh-CN', { numeric: true }) ||
       (a.roomName === '公共区域' ? 1 : 0) - (b.roomName === '公共区域' ? 1 : 0) ||
       ROOM_ROUTE_ORDER[a.areaType] - ROOM_ROUTE_ORDER[b.areaType] ||
+      (a.roomName.includes('主卧') ? 0 : 1) - (b.roomName.includes('主卧') ? 0 : 1) ||
       b.totalPoints - a.totalPoints ||
       a.roomName.localeCompare(b.roomName, 'zh-CN'),
   )
@@ -771,6 +834,8 @@ export function buildDesignPrinciples(points: readonly OwnerDeckPoint[]): OwnerD
   const hasMotion = hasAny(counts, ['motion-sensor'])
   const hasWater = hasAny(counts, ['water-sensor'])
   const hasSmoke = hasAny(counts, ['smoke-sensor'])
+  const hasContact = hasAny(counts, ['contact-sensor'])
+  const hasDoorbell = hasAny(counts, ['doorbell'])
   const hasLock = hasAny(counts, ['smart-lock'])
   const hasCamera = hasAny(counts, ['camera'])
   const hasLight = hasAny(counts, [...MAIN_LIGHT_TYPES, 'light-strip'])
@@ -786,10 +851,17 @@ export function buildDesignPrinciples(points: readonly OwnerDeckPoint[]): OwnerD
   if (hasSpeaker) usabilityParts.push('自然语音辅助')
   if (hasMotion) usabilityParts.push('常用动线自动感应')
 
+  const usabilityBenefits: string[] = ['习惯按墙面就按墙面']
+  if (hasMotion) usabilityBenefits.push('腾不出手就靠感应')
+  if (hasSpeaker) usabilityBenefits.push('一句语音就能切换')
+  if (hasPanel) usabilityBenefits.push('点大屏秒切场景')
+
   const safetyParts: string[] = []
   if (hasWater) safetyParts.push('厨卫水浸预警')
   if (hasSmoke) safetyParts.push('烟雾异常告警')
+  if (hasContact) safetyParts.push('门窗异常开启提醒')
   if (hasLock) safetyParts.push('入户门锁状态提醒')
+  if (hasDoorbell) safetyParts.push('门前访客动态通知')
   if (hasCamera) safetyParts.push('摄像头支持居家隐私遮挡/按需查看')
 
   const maintParts: string[] = []
@@ -818,16 +890,23 @@ export function buildDesignPrinciples(points: readonly OwnerDeckPoint[]): OwnerD
       title: '老人小孩零门槛',
       pitfall: '全靠手机 App 控制，家里长辈记不住、小孩按不懂，换个保姆还要写说明书。',
       solution: `本方案坚持${usabilityParts.join(' + ')}，多重入口并行互不抢活。`,
-      benefit: '习惯按墙面就按墙面，腾不出手就靠感应或一句话，全家人上手零压力。',
+      benefit: `${usabilityBenefits.join('，')}，全家人上手零压力。`,
       basisLabel: '全龄友好',
     },
     {
       key: 'safety-privacy',
       indexLabel: '03',
-      title: safetyParts.length > 0 ? '主动安全与隐私守护' : '清爽透明无隐藏套路',
+      title:
+        safetyParts.length > 0
+          ? hasCamera
+            ? '主动安全与隐私守护'
+            : '主动安全预警'
+          : '清爽透明无隐藏套路',
       pitfall:
         safetyParts.length > 0
-          ? '出了漏水泡地板或出门忘锁门才追悔莫及，乱装设备又担心隐私外泄。'
+          ? hasCamera
+            ? '出了漏水泡地板或出门忘锁门才追悔莫及，乱装设备又担心隐私外泄。'
+            : '出了漏水泡地板或出门忘锁门才追悔莫及，普通装修很难第一时间得知。'
           : '很多报价单混写模糊套餐，后期加项不断、实际用不到的设备塞满墙。',
       solution:
         safetyParts.length > 0
@@ -835,7 +914,9 @@ export function buildDesignPrinciples(points: readonly OwnerDeckPoint[]): OwnerD
           : '本方案只围绕本屋真实房间布置必要设备，每一处都能在报价单里核对清楚。',
       benefit:
         safetyParts.length > 0
-          ? '风险提前通知到人，同时尊重日常居家隐私边界。'
+          ? hasCamera
+            ? '风险提前通知到人，同时尊重日常居家隐私边界。'
+            : '风险提前通知到人，出门或熟睡时更安心。'
           : '每一分钱花在看得到、用得上的日常体验里。',
       basisLabel: safetyParts.length > 0 ? `${sumTypes(counts, SAFETY_TYPES)} 处守护` : '透明实配',
     },
@@ -854,16 +935,14 @@ export function buildDesignPrinciples(points: readonly OwnerDeckPoint[]): OwnerD
   ]
 }
 
-const BUCKET_META: Readonly<
-  Record<OwnerBudgetBucketKey, { label: string; hint: string; color: string }>
-> = {
-  lighting: { label: '健康光环境', hint: '筒灯 / 射灯 / 灯带等', color: '#0f172a' },
-  control: { label: '开关与交互', hint: '墙壁开关 / 中控屏', color: '#334155' },
-  security: { label: '安防与门锁', hint: '门锁 / 传感 / 监控', color: '#475569' },
-  curtain: { label: '电动窗帘', hint: '窗帘电机与轨道', color: '#64748b' },
-  'network-hub': { label: '网络与中枢', hint: 'AP / 路由 / 网关', color: '#94a3b8' },
-  comfort: { label: '舒适与拓展', hint: '存在感应 / 空调 / 音箱', color: '#cbd5e1' },
-  service: { label: '附加服务', hint: '报价单已列服务项', color: '#e2e8f0' },
+const BUCKET_META: Readonly<Record<OwnerBudgetBucketKey, { label: string; color: string }>> = {
+  lighting: { label: '健康光环境', color: '#0f172a' },
+  control: { label: '开关与交互', color: '#334155' },
+  security: { label: '安防与门锁', color: '#475569' },
+  curtain: { label: '电动窗帘', color: '#64748b' },
+  'network-hub': { label: '网络与中枢', color: '#94a3b8' },
+  comfort: { label: '舒适与拓展', color: '#cbd5e1' },
+  service: { label: '附加服务', color: '#e2e8f0' },
 }
 
 function classifyBudgetBucket(deviceType: string): OwnerBudgetBucketKey {
@@ -887,46 +966,58 @@ function classifyBudgetBucket(deviceType: string): OwnerBudgetBucketKey {
 
 /**
  * 「预算花在刀刃上」结构占比桶：
- * 用整数「分」严格累加，确保 `sum(buckets.amount) === deck.deviceTotal + deck.serviceTotal` 100% 零误差守恒！
+ * - 按该桶内实际计价的 `deviceType` 动态生成 `hint`（绝不泄露未配的监控/空调/音箱/中控屏）；
+ * - 统一采用 `safeNonNegative` + `toCents`（+1e-9 防 IEEE754 舍差），按整数「分」严格守恒。
  */
 export function buildBudgetBuckets(deck: DeckModel): OwnerBudgetBucket[] {
-  const map = new Map<OwnerBudgetBucketKey, { cents: number; itemCount: number }>()
-  const add = (key: OwnerBudgetBucketKey, amount: number) => {
-    const cents = Math.round(amount * 100)
+  const map = new Map<
+    OwnerBudgetBucketKey,
+    { cents: number; itemCount: number; labels: Set<string> }
+  >()
+  const add = (key: OwnerBudgetBucketKey, amountCents: number, label: string) => {
+    if (amountCents <= 0) return
     const prev = map.get(key)
     if (prev) {
-      prev.cents += cents
+      prev.cents += amountCents
       prev.itemCount += 1
+      if (label) prev.labels.add(label)
     } else {
-      map.set(key, { cents, itemCount: 1 })
+      map.set(key, {
+        cents: amountCents,
+        itemCount: 1,
+        labels: new Set(label ? [label] : []),
+      })
     }
   }
 
-  for (const item of deck.items as readonly DeckItem[]) {
-    if (item.pending) continue
-    add(classifyBudgetBucket(item.deviceType), item.subtotal)
+  for (const item of deck.items as readonly (DeckItem & { pricePending?: boolean })[]) {
+    if (item.pending || item.pricePending === true) continue
+    const lineCents = toCents(safeNonNegative(item.price) * safeNonNegative(item.count))
+    add(classifyBudgetBucket(item.deviceType), lineCents, shortDeviceLabel(item.deviceType))
   }
   for (const fee of deck.fees) {
-    add('service', fee.amount)
+    add('service', toCents(safeNonNegative(fee.amount)), fee.name?.trim() || '服务费')
   }
 
   const totalCents = [...map.values()].reduce((s, v) => s + v.cents, 0)
   const buckets: OwnerBudgetBucket[] = [...map.entries()]
-    .filter(([, v]) => v.cents > 0 || v.itemCount > 0)
+    .filter(([, v]) => v.cents > 0)
     .map(([key, v]) => {
       const meta = BUCKET_META[key]
       const rawPct = totalCents > 0 ? (v.cents / totalCents) * 100 : 0
+      const labelList = [...v.labels]
+      const hint =
+        labelList.length <= 3 ? labelList.join(' / ') : `${labelList.slice(0, 3).join(' / ')}等`
       return {
         key,
         label: meta.label,
-        hint: meta.hint,
+        hint,
         color: meta.color,
         amount: v.cents / 100,
         percent: Math.round(rawPct * 10) / 10,
         itemCount: v.itemCount,
       }
     })
-    .filter((b) => b.amount > 0)
 
   buckets.sort((a, b) => b.amount - a.amount)
   return buckets
