@@ -837,7 +837,50 @@ describe('Issue #877 · 终结 3D 比例尺 1.7× 暴涨、识图加速、GLB �
     })
     expect(grewDrift.needsSync).toBe(true)
     expect(grewDrift.pointMapSignature).not.toBe(syncedDrift.pointMapSignature)
+    expect(syncedDrift.pointMapSignature).toContain('@14m')
+    expect(grewDrift.pointMapSignature).toContain('@18m')
     expect(formatCategoryDriftSummary(grewDrift.categoryDiffs)).toContain('4 米')
+
+    // r3 回归：报价行 unit 为空字符串 ''（quotes/[quoteId]/page.tsx 将 DB null 映射为 ''）时绝不短路回退逻辑，仍回退商品单位「米」= 14m
+    const emptyUnitDrift = analyzeQuotePointDrift({
+      scene: scene14m as never,
+      defaults: { 'light-strip': stripMeter.id, 'switch-2': sw2.id },
+      platform: '米家',
+      products: driftCatalog,
+      items: [
+        {
+          product: stripMeter.id,
+          deviceType: 'light-strip',
+          name: stripMeter.name,
+          unit: '',
+          quantity: 14,
+        },
+        { product: sw2.id, deviceType: 'switch-2', name: sw2.name, unit: '', quantity: 1 },
+      ],
+      scope: 'all',
+    })
+    expect(emptyUnitDrift.needsSync).toBe(false)
+    expect(emptyUnitDrift.hasDrift).toBe(false)
+
+    const emptyUnitSync = buildMergedSyncQuoteItems({
+      storedItems: [
+        {
+          id: 'row-strip',
+          product: stripMeter.id,
+          deviceType: 'light-strip',
+          name: stripMeter.name,
+          unit: '',
+          price: 23.3,
+          quantity: 10,
+        },
+      ],
+      entries: sumDefaultMeter.entries,
+      summaryProducts: sumDefaultMeter.summary.products,
+      byId: sumDefaultMeter.byId,
+      scope: 'all',
+    })
+    expect(emptyUnitSync.items.find((i) => i.deviceType === 'light-strip')?.quantity).toBe(14)
+    expect(emptyUnitSync.items.find((i) => i.deviceType === 'light-strip')?.unit).toBe('米')
 
     // Polish: parseStripPath 顶点数上限 64 & Express 剔除脏标签和重复 ID
     const hugePath = Array.from({ length: 120 }, (_, i) => ({ x: i * 10, y: i * 5 }))
@@ -873,6 +916,38 @@ describe('Issue #877 · 终结 3D 比例尺 1.7× 暴涨、识图加速、GLB �
     })
     expect(luxuryPenthouseCorrection.triggered).toBe(false)
     expect(luxuryPenthouseCorrection.multiplier).toBe(1)
+
+    // r3 回归：双车库独栋别墅（I2 入户门 1400mm + I4 家具比率，但室内门正常 850mm）同样 0 误缩
+    const garageVillaI2I4 = computePhysicalScaleCorrection({
+      rooms: [
+        {
+          name: '双车库',
+          areaType: 'garage',
+          widthMm: 6000,
+          heightMm: 6000,
+          areaMm2: 36e6,
+          carCount: 2,
+        },
+        { name: '客厅', areaType: 'living', widthMm: 6000, heightMm: 5500, areaMm2: 33e6 },
+        { name: '餐厅', areaType: 'dining', widthMm: 4200, heightMm: 4000, areaMm2: 16.8e6 },
+        { name: '厨房', areaType: 'kitchen', widthMm: 3600, heightMm: 3400, areaMm2: 12.24e6 },
+        {
+          name: '主卧',
+          areaType: 'master_bedroom',
+          widthMm: 4800,
+          heightMm: 5200,
+          areaMm2: 24.96e6,
+        },
+        { name: '次卧一', areaType: 'bedroom', widthMm: 3800, heightMm: 4200, areaMm2: 15.96e6 },
+        { name: '次卧二', areaType: 'bedroom', widthMm: 3600, heightMm: 4000, areaMm2: 14.4e6 },
+      ],
+      interiorDoorWidthsMm: [850, 860, 850, 820],
+      entryDoorWidthsMm: [1400],
+      doubleGarageDoorWidthsMm: [5400],
+      oversizedFurnitureRatios: [0.83, 0.84],
+    })
+    expect(garageVillaI2I4.triggered).toBe(false)
+    expect(garageVillaI2I4.multiplier).toBe(1)
 
     // R5: 像素文件名与单位前缀（MP / MB / 无 mm 的 4 位数宽高）严禁误解析成建筑尺寸
     expect(parsePlanDimensionsHint('villa_5120x3840.jpg')).toBeNull()

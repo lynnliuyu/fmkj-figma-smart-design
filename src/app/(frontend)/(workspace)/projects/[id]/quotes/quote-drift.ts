@@ -229,7 +229,7 @@ export function analyzeQuotePointDrift({
   const pointMapSignature = entries
     .map(
       ({ p, row }) =>
-        `${p.id}:${p.deviceType ?? row.deviceType}:${resolveSyncedEntryQuantity(row, p.unit)}`,
+        `${p.id}:${p.deviceType ?? row.deviceType}:${row.count}${'meters' in row && row.meters !== undefined ? `@${row.meters}m` : ''}`,
     )
     .join('|')
 
@@ -273,8 +273,8 @@ export function analyzeQuotePointDrift({
         : null)
     const keepProd = keep?.row.product ? byId.get(keep.row.product) : undefined
     const effectiveUnit = keep
-      ? (keep.row.unit ?? keepProd?.unit ?? p.unit ?? null)
-      : (p.unit ?? null)
+      ? keep.row.unit?.trim() || keepProd?.unit?.trim() || p.unit?.trim() || null
+      : p.unit?.trim() || null
     const expectedQty = resolveSyncedEntryQuantity(row, effectiveUnit)
     expectedTotalQuoteQty += expectedQty
     expectedQtyByPointType.set(

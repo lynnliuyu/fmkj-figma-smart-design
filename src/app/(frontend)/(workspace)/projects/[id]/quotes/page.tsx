@@ -114,7 +114,13 @@ export default async function ProjectQuotesPage({
                 overrideAccess: false,
                 select: {
                   title: true,
-                  items: { product: true, deviceType: true, name: true, quantity: true },
+                  items: {
+                    product: true,
+                    deviceType: true,
+                    name: true,
+                    unit: true,
+                    quantity: true,
+                  },
                 },
               })
               .catch(() => null),

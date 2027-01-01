@@ -137,7 +137,7 @@ function buildRestoredPreservedItem(
       ? true
       : preserved.pricePending
 
-  const effectiveUnit = preserved.unit ?? targetProduct.unit ?? null
+  const effectiveUnit = preserved.unit?.trim() || targetProduct.unit?.trim() || null
   return {
     product: targetProduct.id,
     deviceType: targetProduct.deviceType ?? expectedType,
@@ -254,7 +254,7 @@ export function buildMergedSyncQuoteItems({
       const pricePending = isPositiveQuotePrice(fallbackPrice)
         ? false
         : keepWasPending || fallbackPrice === null
-      const effectiveUnit = keep.unit ?? fallbackProduct?.unit ?? null
+      const effectiveUnit = keep.unit?.trim() || fallbackProduct?.unit?.trim() || null
       return {
         ...(keep.id ? { id: keep.id } : {}),
         product: keepProductId ?? null,
