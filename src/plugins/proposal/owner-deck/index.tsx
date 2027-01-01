@@ -1,36 +1,36 @@
 /**
- * 高定画册级纯业主真数据方案书装配入口（Issue #807 / #885）：
- * - 覆盖 `/print/projects/[id]/proposal`、`/projects/[id]/proposal` 与 `/demo/print/proposal`；
- * - 固定逻辑顺序：01 极简封面 → 02 全屋 2D 点位总图（按楼层）→ 实有品类 2D 专图 →
- *   本屋真实智能生活场景（>=2 个场景时动态生成）→ 透明设备预算清单 → 水电预留与安装提醒。
+ * 《未来智能家蓝图》5–6 页精装设计画册装配入口（Issue #890）：
+ * - 彻底去除与「点位」页重复的 4 张分品类工程专图与与「预算」页重复的 2 页 SKU 长表；
+ * - 固定精装顺序：
+ *   01 封面与四大生活获得感 →
+ *   02 你家的一天（24 小时真实智能生活故事轴）→
+ *   03.. 推开每扇门的巧思（逐间设计解读，每页最多 6 间自动分页）→
+ *   04/05 看不见但最值钱的 4 项设计（安全与避坑）→
+ *   末页 全屋总览 · 预算花在刀刃上 & 开工最该盯紧的 4 件事（直达 A4 纸面报价单）。
  */
 import { Fragment } from 'react'
 
 import { resolveDisplayProfile } from '@/lib/display-profile'
 import type { ProjectDocsData } from '@/lib/project-docs'
 
-import { paginateRows } from '../deck/pages/investment'
+import { chunk } from '../deck/model'
 import type { DeckCtx } from '../deck/parts'
 import type { DeckTheme } from '../deck/themes'
 import { OWNER_ANCHORS } from './label-utils'
 import { buildOwnerDeckModel, type OwnerChapterJump } from './model'
 import {
-  OwnerBudgetPage,
   OwnerCoverPage,
-  OwnerOverviewPlanPage,
-  OwnerScenesPage,
-  OwnerSubsystemPlanPage,
-  OwnerSubsystemUnmappedPage,
-  OwnerWiringPage,
-  type OwnerBudgetRow,
+  OwnerDayStoryPage,
+  OwnerDesignPrinciplesPage,
+  OwnerRoomDesignPage,
+  OwnerSummaryBudgetPage,
 } from './pages'
 
-export const OWNER_BUDGET_FULL_ROWS = 12
-export const OWNER_BUDGET_LAST_ROWS = 9
+export const OWNER_ROOMS_PER_PAGE = 6
 
 export type { OwnerChapterJump }
 
-/** 返回与渲染页面锚点完全一致的章节一键直跳胶囊清单（供吸顶操作条使用）。 */
+/** 返回与渲染页面锚点完全一致的吸顶章节点跳胶囊清单。 */
 export function ownerDeckChapters(d: ProjectDocsData): OwnerChapterJump[] {
   return buildOwnerDeckModel(d).chapters
 }
@@ -50,146 +50,64 @@ export function ownerDeckPages(d: ProjectDocsData, theme: DeckTheme) {
   const renders: PageRender[] = []
   const tocEntries: { label: string; detail: string; pageNo: number; anchorId: string }[] = []
 
-  // 01 极简封面（动态回填目录）
+  // P01 · 封面 & 四大生活获得感
   renders.push((no, total) => <OwnerCoverPage ctx={ctx} model={model} no={no} total={total} />)
 
-  // A. 全屋 2D 点位总图（按楼层）
-  for (let i = 0; i < model.overviewSheets.length; i++) {
-    const s = model.overviewSheets[i]!
-    const overviewAnchorId = i === 0 ? OWNER_ANCHORS.overview : `${OWNER_ANCHORS.overview}-${i + 1}`
-    const pageNo = renders.length + 1
+  // P02 · 你家的一天（24 小时真实智能生活故事轴）
+  if (model.dayMoments.length > 0) {
     tocEntries.push({
-      label: model.overviewSheets.length > 1 ? `全屋总图 · ${s.floorName}` : '全屋 2D 点位总图',
-      detail: `${s.points.length}点`,
-      pageNo,
-      anchorId: overviewAnchorId,
-    })
-    renders.push((no, total) => (
-      <OwnerOverviewPlanPage
-        ctx={ctx}
-        model={model}
-        s={s}
-        floorCount={model.overviewSheets.length}
-        anchorId={overviewAnchorId}
-        no={no}
-        total={total}
-      />
-    ))
-  }
-
-  // B. 按实有品类动态生成 2D 分品类专图（没有某品类绝不出页！）
-  const allPointsBySheetId = new Map(model.overviewSheets.map((os) => [os.sheet.id, os.points]))
-  let subsystemAnchorAssigned = false
-  for (const section of model.subsystems) {
-    let firstForSection = true
-    const sectionAnchorId = !subsystemAnchorAssigned
-      ? OWNER_ANCHORS.subsystems
-      : `owner-page-sub-${section.key}`
-    for (let si = 0; si < section.sheets.length; si++) {
-      const s = section.sheets[si]!
-      const pageAnchorId = firstForSection
-        ? sectionAnchorId
-        : `owner-page-sub-${section.key}-${s.sheet.id}`
-      if (firstForSection) {
-        subsystemAnchorAssigned = true
-        tocEntries.push({
-          label: `${section.shortTitle}专图`,
-          detail: `${section.totalPoints}点`,
-          pageNo: renders.length + 1,
-          anchorId: pageAnchorId,
-        })
-        firstForSection = false
-      }
-      const allFloorPoints = allPointsBySheetId.get(s.sheet.id) ?? s.points
-      renders.push((no, total) => (
-        <OwnerSubsystemPlanPage
-          ctx={ctx}
-          model={model}
-          section={section}
-          s={s}
-          allFloorPoints={allFloorPoints}
-          anchorId={pageAnchorId}
-          no={no}
-          total={total}
-        />
-      ))
-    }
-    if (section.unmappedPoints.length > 0) {
-      const unmappedAnchorId = firstForSection
-        ? sectionAnchorId
-        : `owner-page-sub-${section.key}-unmapped`
-      if (firstForSection) {
-        subsystemAnchorAssigned = true
-        tocEntries.push({
-          label: `${section.shortTitle}明细`,
-          detail: `${section.totalPoints}点`,
-          pageNo: renders.length + 1,
-          anchorId: unmappedAnchorId,
-        })
-      }
-      renders.push((no, total) => (
-        <OwnerSubsystemUnmappedPage
-          ctx={ctx}
-          model={model}
-          section={section}
-          anchorId={unmappedAnchorId}
-          no={no}
-          total={total}
-        />
-      ))
-    }
-  }
-
-  // C. 本屋真实智能生活场景（仅 >=2 个真实场景时动态生成，绝不虚构未配置设备）
-  if (model.livingScenes.length >= 2) {
-    tocEntries.push({
-      label: '智能生活场景',
-      detail: `${model.livingScenes.length}个`,
+      label: '你家的一天 · 24h 生活动线',
+      detail: `${model.dayMoments.length} 个瞬间`,
       pageNo: renders.length + 1,
-      anchorId: OWNER_ANCHORS.scenes,
+      anchorId: OWNER_ANCHORS.day,
     })
-    renders.push((no, total) => <OwnerScenesPage ctx={ctx} model={model} no={no} total={total} />)
+    renders.push((no, total) => <OwnerDayStoryPage model={model} no={no} total={total} />)
   }
 
-  // D. 透明设备预算清单
-  const budgetRows: OwnerBudgetRow[] = [
-    ...model.deck.items.map((item) => ({ kind: 'item' as const, item })),
-    ...model.deck.fees.map((fee) => ({ kind: 'fee' as const, fee })),
-  ]
-  const budgetPages = paginateRows(budgetRows, OWNER_BUDGET_FULL_ROWS, OWNER_BUDGET_LAST_ROWS)
-  tocEntries.push({
-    label: '透明设备预算清单',
-    detail: `${budgetRows.length}项`,
-    pageNo: renders.length + 1,
-    anchorId: OWNER_ANCHORS.budget,
-  })
-  budgetPages.forEach((rows, idx) => {
-    const part = budgetPages.length > 1 ? `（${idx + 1}/${budgetPages.length}）` : ''
-    const isLast = idx === budgetPages.length - 1
+  // P03（>6 间自动分页）· 推开每扇门的巧思
+  const roomPages = chunk(model.roomStories, OWNER_ROOMS_PER_PAGE)
+  roomPages.forEach((rooms, idx) => {
+    const anchorId = idx === 0 ? OWNER_ANCHORS.rooms : `${OWNER_ANCHORS.rooms}-${idx + 1}`
+    const partSuffix = roomPages.length > 1 ? `（${idx + 1}/${roomPages.length}）` : ''
+    tocEntries.push({
+      label: `推开每扇门的巧思${partSuffix}`,
+      detail: `${rooms.length} 间`,
+      pageNo: renders.length + 1,
+      anchorId,
+    })
     renders.push((no, total) => (
-      <OwnerBudgetPage
-        ctx={ctx}
+      <OwnerRoomDesignPage
         model={model}
-        rows={rows}
-        part={part}
-        isFirstBudget={idx === 0}
-        isLast={isLast}
+        rooms={rooms}
+        pageIndex={idx}
+        pageCount={roomPages.length}
+        anchorId={anchorId}
         no={no}
         total={total}
       />
     ))
   })
 
-  // E. 本屋水电预留与安装提醒
+  // P04/P05 · 看不见但最值钱的 4 项设计（安全与避坑）
   tocEntries.push({
-    label: '水电预留与安装提醒',
-    detail: `${model.wiringReminders.length}条`,
+    label: '看不见但最值钱的 4 项设计',
+    detail: '避坑保障',
     pageNo: renders.length + 1,
-    anchorId: OWNER_ANCHORS.wiring,
+    anchorId: OWNER_ANCHORS.principles,
   })
-  renders.push((no, total) => <OwnerWiringPage ctx={ctx} model={model} no={no} total={total} />)
+  renders.push((no, total) => <OwnerDesignPrinciplesPage model={model} no={no} total={total} />)
 
-  // 回填封面目录
+  // 末页 · 全屋总览 · 预算花在刀刃上 & 开工最该盯紧的 4 件事
+  tocEntries.push({
+    label: '全屋总览 · 预算占比与开工清单',
+    detail: `${model.topFourChecklist.length} 项提醒`,
+    pageNo: renders.length + 1,
+    anchorId: OWNER_ANCHORS.summary,
+  })
+  renders.push((no, total) => (
+    <OwnerSummaryBudgetPage ctx={ctx} model={model} no={no} total={total} />
+  ))
+
   model.tocEntries = tocEntries
 
   return renders.map((render, i, all) => <Fragment key={i}>{render(i + 1, all.length)}</Fragment>)

@@ -1,12 +1,8 @@
 /**
- * 业主高定画册方案书页面组件统一导出（Issue #885 按职责拆分，避免单文件超千行）。
+ * 《未来智能家蓝图》精装设计画册页面统一导出（Issue #890）。
  */
-export { OwnerBudgetPage, type OwnerBudgetRow } from './budget-page'
 export { OwnerCoverPage } from './cover-page'
-export {
-  OwnerOverviewPlanPage,
-  OwnerSubsystemPlanPage,
-  OwnerSubsystemUnmappedPage,
-} from './floorplan-pages'
-export { OwnerScenesPage } from './scenes-page'
-export { OwnerWiringPage } from './wiring-page'
+export { OwnerDayStoryPage } from './day-story-page'
+export { OwnerDesignPrinciplesPage } from './principles-page'
+export { OwnerRoomDesignPage } from './room-design-page'
+export { OwnerSummaryBudgetPage } from './summary-budget-page'

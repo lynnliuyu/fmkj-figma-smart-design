@@ -10,12 +10,21 @@ import type { AreaInfo, SheetInfo } from '@/lib/point-scene'
 import type { ProjectDocsData } from '@/lib/project-docs'
 
 import { buildDeck, codeRange, type DeckItem, type DeckModel, type DeckPoint } from '../deck/model'
-import {
-  buildDynamicLivingScenes,
-  buildDynamicSubsystemTips,
-  type OwnerLivingScene,
-} from './dynamic-content'
 import { OWNER_ANCHORS } from './label-utils'
+import {
+  buildBudgetBuckets,
+  buildDayMoments,
+  buildDesignPrinciples,
+  buildRoomStories,
+  buildValuePillars,
+  pickTopFourChecklist,
+  resolveQuoteDocumentHref,
+  type OwnerBudgetBucket,
+  type OwnerDayMoment,
+  type OwnerDesignPrinciple,
+  type OwnerRoomStory,
+  type OwnerValuePillar,
+} from './story-model'
 
 const DEVICE_TYPE_ORDER_INDEX = new Map<string, number>(DEVICE_TYPE_ORDER.map((t, i) => [t, i]))
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|webp|gif|avif);base64,[a-z0-9+/=\s]+$/i
@@ -284,8 +293,15 @@ export type OwnerDeckModel = {
   categoryPills: OwnerCategoryPill[]
   overviewSheets: OwnerOverviewSheet[]
   subsystems: OwnerSubsystemSection[]
-  livingScenes: OwnerLivingScene[]
+  oneLiner: string
+  valuePillars: OwnerValuePillar[]
+  dayMoments: OwnerDayMoment[]
+  roomStories: OwnerRoomStory[]
+  designPrinciples: OwnerDesignPrinciple[]
+  budgetBuckets: OwnerBudgetBucket[]
   wiringReminders: OwnerWiringReminder[]
+  topFourChecklist: OwnerWiringReminder[]
+  quoteDocumentHref: string
   /** 预算行按 item.ref 对应的同源产品实图与可选 shortName */
   budgetMetaByRef: Readonly<Record<string, OwnerBudgetItemMeta>>
   chapters: OwnerChapterJump[]
@@ -702,7 +718,7 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
         deviceRows,
         roomGroups: buildSubsystemRoomGroups(sp),
         deviceImageByType: buildDeviceImageByType(deviceRows, sp),
-        tips: buildDynamicSubsystemTips(def.key, sp),
+        tips: [],
       })
     }
 
@@ -760,17 +776,43 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
     }
   }
 
-  // 真实智能生活场景（>=2 个真实场景时成页，零虚构设备）
-  const livingScenes = buildDynamicLivingScenes(everyPoint)
+  // 《未来智能家蓝图》全人话真数据叙事与严格守恒预算桶（#890）
+  const sheetFloorById = new Map<string, string>()
+  for (const f of d.floors) {
+    if (!sheetFloorById.has(f.sheetId)) sheetFloorById.set(f.sheetId, f.floorName)
+  }
+  for (const s of deck.sheets) {
+    if (!sheetFloorById.has(s.sheet.id)) sheetFloorById.set(s.sheet.id, s.floorName)
+  }
+  const floorCount = Math.max(1, deck.sheets.length || d.floors.length)
+  const roomCountSet = new Set(
+    everyPoint.map((p) => {
+      const r = p.room?.trim() || '公共区域'
+      const fn = floorCount > 1 && p.sheetId ? (sheetFloorById.get(p.sheetId) ?? '') : ''
+      return fn ? `${fn}\0${r}` : r
+    }),
+  )
+  const { oneLiner, pillars: valuePillars } = buildValuePillars(everyPoint, roomCountSet.size)
+  const dayMoments = buildDayMoments(everyPoint, fallbackImageByType)
+  const roomStories = buildRoomStories(everyPoint, fallbackImageByType, floorCount, sheetFloorById)
+  const designPrinciples = buildDesignPrinciples(everyPoint)
+  const budgetBuckets = buildBudgetBuckets(deck)
   const wiringReminders = buildDynamicWiringReminders(everyPoint)
+  const topFourChecklist = pickTopFourChecklist(wiringReminders)
+  const quoteDocumentHref = resolveQuoteDocumentHref(d)
   const platformText = deck.platform ? `${deck.platform}生态` : null
 
-  const chapters: OwnerChapterJump[] = [{ id: OWNER_ANCHORS.cover, label: '封面' }]
-  if (overviewSheets.length > 0) chapters.push({ id: OWNER_ANCHORS.overview, label: '全屋总图' })
-  if (subsystems.length > 0) chapters.push({ id: OWNER_ANCHORS.subsystems, label: '分品类专图' })
-  if (livingScenes.length >= 2) chapters.push({ id: OWNER_ANCHORS.scenes, label: '智能场景' })
-  chapters.push({ id: OWNER_ANCHORS.budget, label: '预算清单' })
-  chapters.push({ id: OWNER_ANCHORS.wiring, label: '水电提醒' })
+  const chapters: OwnerChapterJump[] = [
+    { id: OWNER_ANCHORS.cover, label: '封面' },
+    { id: OWNER_ANCHORS.day, label: '你家的一天' },
+    { id: OWNER_ANCHORS.rooms, label: '空间巧思' },
+    { id: OWNER_ANCHORS.principles, label: '安全与避坑' },
+    { id: OWNER_ANCHORS.summary, label: '预算与开工' },
+  ].filter((ch) => {
+    if (ch.id === OWNER_ANCHORS.day) return dayMoments.length > 0
+    if (ch.id === OWNER_ANCHORS.rooms) return roomStories.length > 0
+    return true
+  })
 
   const pendingLineCount = deck.items.filter((i) => i.pending).length
   const allPendingZero =
@@ -785,15 +827,22 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
     layoutSummary: deck.layoutText,
     platformText,
     platformLabel: platformText ?? '',
-    floorCount: Math.max(1, deck.sheets.length || d.floors.length),
+    floorCount,
     pointCount: everyPoint.length,
     pendingLineCount,
     allPendingZero,
     categoryPills,
     overviewSheets,
     subsystems,
-    livingScenes,
+    oneLiner,
+    valuePillars,
+    dayMoments,
+    roomStories,
+    designPrinciples,
+    budgetBuckets,
     wiringReminders,
+    topFourChecklist,
+    quoteDocumentHref,
     budgetMetaByRef,
     chapters,
     tocEntries: [],

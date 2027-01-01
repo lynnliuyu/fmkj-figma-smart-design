@@ -85,9 +85,10 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
         pageCount={5}
         chapters={[
           { id: 'owner-page-cover', label: '封面' },
-          { id: 'owner-page-overview', label: '全屋总图' },
-          { id: 'owner-page-budget', label: '预算清单' },
-          { id: 'owner-page-wiring', label: '水电提醒' },
+          { id: 'owner-page-day', label: '你家的一天' },
+          { id: 'owner-page-rooms', label: '空间巧思' },
+          { id: 'owner-page-principles', label: '安全与避坑' },
+          { id: 'owner-page-summary', label: '预算与开工' },
         ]}
         exportName="观云府全屋智能-素白极简"
         editable={true}
@@ -103,8 +104,8 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
     const text = dom.el.textContent ?? ''
     expect(text).toContain('我的智能家方案')
     expect(text).toContain('共 5 页')
-    expect(dom.q('[data-slot="proposal-chapter-nav"]')?.textContent).toContain('全屋总图')
-    expect(dom.q('[data-chapter-jump="owner-page-budget"]')?.textContent).toBe('预算清单')
+    expect(dom.q('[data-slot="proposal-chapter-nav"]')?.textContent).toContain('你家的一天')
+    expect(dom.q('[data-chapter-jump="owner-page-summary"]')?.textContent).toBe('预算与开工')
     expect(dom.q('[data-slot="proposal-toolbar"]')?.className).toContain('print:hidden')
     expect(text).not.toContain('水电施工交底版')
     expect(text).not.toContain('施工交付包')
