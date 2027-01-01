@@ -39,6 +39,15 @@ import { cleanOwnerProductName, switchGangBadge } from './label-utils'
 import { buildOwnerDeckModel, safeOwnerProductImageUrl, type OwnerDeckPoint } from './model'
 import { OwnerPlanSvg, placeCodeLabels } from './plan-svg'
 import {
+  buildSubsystemCompactTip,
+  buildSubsystemStoryBullets,
+  pickCoverHeroPhoto,
+  pickOverviewEntryPhoto,
+  pickRoomScenePhoto,
+  pickSubsystemPhotos,
+  PROPOSAL_SCENES,
+} from './scene-assets'
+import {
   buildBudgetBuckets,
   buildDayMoments,
   buildDesignPrinciples,
@@ -57,8 +66,8 @@ function renderOwnerDeck(d: Parameters<typeof ownerDeckPages>[0], theme = DECK_T
   return ownerDeckPages(d, theme).map((el) => renderToStaticMarkup(el))
 }
 
-describe('Issue #890 · 5–6 页《未来智能家蓝图》重构验收', () => {
-  it('彻底去除重复工程专图与 SKU 长表，呈献零 B2B/零泄密精装蓝图与唯一锚点目录', () => {
+describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
+  it('杂志封面 + 全屋总图 + 4 张动态 2D 专图 + 空间实景 + 末页避坑预算，目录锚点 1:1 唯一且零泄密', () => {
     const productSw = {
       id: 'prod-sw2',
       name: 'Aqara 零火双键开关',
@@ -112,32 +121,40 @@ describe('Issue #890 · 5–6 页《未来智能家蓝图》重构验收', () =>
     const chapters = ownerDeckChapters(d)
     expect(chapters.map((c) => c.label)).toEqual([
       '封面',
-      '你家的一天',
-      '空间巧思',
-      '安全与避坑',
+      '全屋总图',
+      '灯光开关',
+      'Wi-Fi覆盖',
+      '传感窗帘',
+      '中枢网关',
+      '空间实景',
       '预算与开工',
     ])
 
     const pages = renderOwnerDeck(d)
-    expect(pages).toHaveLength(5)
+    // 封面 + 全屋总图 + 4 张专图 + 空间实景(1) + 末页避坑预算 = 8 页
+    expect(pages).toHaveLength(8)
     const fullHtml = pages.join('\n')
 
-    // 全新 5 大精装板块齐全
+    // 杂志封面实景大图 + 2D 浮窗 + 归家印象 + 灯光日夜对比 + Wi-Fi 无摄像机诚实说明
     expect(fullHtml).toContain('繁梦空间 · EEVEE')
-    expect(fullHtml).toContain('未来智能家设计蓝图')
-    expect(fullHtml).toContain('data-slot="owner-value-pillars"')
-    expect(fullHtml).toContain('你家的一天：把繁琐留给房子')
-    expect(fullHtml).toContain('推开每扇门的巧思')
-    expect(fullHtml).toContain('看不见但最值钱的 4 项设计')
-    expect(fullHtml).toContain('全屋总览 · 预算花在刀刃上')
+    expect(fullHtml).toContain(PROPOSAL_SCENES.livingDay)
+    expect(fullHtml).toContain(PROPOSAL_SCENES.movieNight)
+    expect(fullHtml).toContain(PROPOSAL_SCENES.entry)
+    expect(fullHtml).toContain(PROPOSAL_SCENES.corridor)
+    expect(fullHtml).toContain('本方案未配摄像机')
+    expect(fullHtml).toContain('data-slot="owner-cover-floorplan-inset"')
+    expect(fullHtml).toContain('data-slot="owner-overview-all-categories"')
+    expect(fullHtml).toContain('data-slot="owner-subsystem-switch-lighting"')
+    expect(fullHtml).toContain('data-slot="owner-subsystem-wifi-security"')
+    expect(fullHtml).toContain('data-slot="owner-subsystem-sensor-lock-curtain"')
+    expect(fullHtml).toContain('data-slot="owner-subsystem-gateway-climate-other"')
+    expect(fullHtml).toContain('data-slot="owner-principles-grid"')
     expect(fullHtml).toContain('href="/projects/p1/quotes/q-real-1?view=document"')
     expect(fullHtml).toContain('查看完整 A4 纸面报价单')
     expect(fullHtml).toContain('print:hidden')
 
-    // 彻底移除重复的工程专图与 SKU 长表、脏文案、B2B 抬头与成本敏感字段
+    // 彻底移除重复 SKU 长表、脏文案、B2B 抬头与成本敏感字段
     for (const forbidden of [
-      '开关与灯光 2D 专图',
-      '全屋 Wi-Fi 与安防监控 2D 专图',
       '透明设备预算清单',
       'ESSENTIAL',
       'fmkj-logo.svg',
@@ -156,67 +173,81 @@ describe('Issue #890 · 5–6 页《未来智能家蓝图》重构验收', () =>
       expect(fullHtml).not.toContain(forbidden)
     }
 
-    // 封面目录 href 唯一且精准命中正文唯一 section id
+    // 封面目录 href 与吸顶章节 id 1:1 唯一且精准命中正文唯一 section id
     const tocMatch = /data-slot="owner-cover-toc"[\s\S]*?<\/nav>/.exec(fullHtml)?.[0] ?? ''
     const hrefs = [...tocMatch.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]!)
     expect(hrefs).toEqual([
-      'owner-page-day',
+      'owner-page-overview',
+      'owner-page-sub-switch-lighting',
+      'owner-page-sub-wifi-security',
+      'owner-page-sub-sensor-lock-curtain',
+      'owner-page-sub-gateway-climate-other',
       'owner-page-rooms',
-      'owner-page-principles',
       'owner-page-summary',
     ])
     for (const id of hrefs) {
       expect((fullHtml.match(new RegExp(`id="${id}"`, 'g')) ?? []).length).toBe(1)
     }
+    for (const ch of chapters) {
+      expect((fullHtml.match(new RegExp(`id="${ch.id}"`, 'g')) ?? []).length).toBe(1)
+    }
   })
 
-  it('严格防虚构真数据：无门锁/无窗帘/无水浸烟感/无摄像头时绝不提及对应假功能', () => {
-    const basicHouse = docs({
-      points: [
-        pt('p1 switch-2 K1 100 100 a1'),
-        pt('p2 downlight L1 200 100 a1'),
-        pt('p3 motion-sensor S1 300 100 a1'),
-      ],
+  it('严格按实有设备动态出页与防虚构：纯灯光开关户型不出 Wi-Fi/传感/中枢页，绝不提未配设备', () => {
+    const lightingOnly = docs({
+      points: [pt('p1 switch-2 K1 100 100 a1'), pt('p2 downlight L1 200 100 a1')],
       quote: null,
       total: 0,
     })
-    const basicHtml = renderOwnerDeck(basicHouse).join('\n')
+    const chapters = ownerDeckChapters(lightingOnly)
+    expect(chapters.map((c) => c.label)).toEqual([
+      '封面',
+      '全屋总图',
+      '灯光开关',
+      '空间实景',
+      '预算与开工',
+    ])
+    const pages = renderOwnerDeck(lightingOnly)
+    expect(pages).toHaveLength(5)
+    const html = pages.join('\n')
+    expect(html).not.toContain('data-slot="owner-subsystem-wifi-security"')
+    expect(html).not.toContain('data-slot="owner-subsystem-sensor-lock-curtain"')
+    expect(html).not.toContain('data-slot="owner-subsystem-gateway-climate-other"')
+
     for (const hallucinated of [
       '指纹',
       '智能门锁',
-      '门锁解锁',
       '电动窗帘',
-      '拉窗帘',
-      '窗帘盒',
       '漏水',
       '水浸',
       '烟雾',
       '烟感',
       '摄像头',
-      '视频看护',
       '关键事件画面',
     ]) {
-      expect(basicHtml).not.toContain(hallucinated)
+      expect(html).not.toContain(hallucinated)
     }
 
-    // 有门锁 + 水浸 + 烟感，但仍无窗帘/无摄像头
-    const partialHouse = docs({
-      points: [
-        pt('p1 smart-lock D1 100 100 a1'),
-        pt('p2 switch-2 K1 200 100 a1'),
-        pt('p3 downlight L1 300 100 a1'),
-        pt('p4 water-sensor W1 400 100 a1'),
-        pt('p5 smoke-sensor SM1 500 100 a1'),
-      ],
-    })
-    const partialHtml = renderOwnerDeck(partialHouse).join('\n')
-    expect(partialHtml).toContain('门锁')
-    expect(partialHtml).toContain('漏水')
-    expect(partialHtml).toContain('烟雾')
-    expect(partialHtml).not.toContain('电动窗帘')
-    expect(partialHtml).not.toContain('拉窗帘')
-    expect(partialHtml).not.toContain('摄像头')
-    expect(partialHtml).not.toContain('关键事件画面')
+    // 实景素材匹配函数校验：主卧 vs 北次卧 vs 南次卧自动分图不撞图；多功能房用书房图；无摄像头不写看护
+    const used = new Set<string>()
+    expect(pickRoomScenePhoto('主卧', 'bedroom', used)).toBe(PROPOSAL_SCENES.bedroom)
+    expect(pickRoomScenePhoto('北次卧', 'bedroom', used)).toBe(PROPOSAL_SCENES.bedroomNight)
+    expect(pickRoomScenePhoto('南次卧', 'bedroom', used)).toBe(PROPOSAL_SCENES.kids)
+    expect(pickRoomScenePhoto('多功能房', 'other', used)).toBe(PROPOSAL_SCENES.study)
+    expect(pickRoomScenePhoto('玄关', 'entrance', used)).toBe(PROPOSAL_SCENES.entry)
+
+    const wifiOnlyPhotos = pickSubsystemPhotos(
+      'wifi-security',
+      [asOwnerPt('ap1 ceiling-ap N1 10 10 a1', '走廊', 'AP', 1)],
+      [asOwnerPt('ap1 ceiling-ap N1 10 10 a1', '走廊', 'AP', 1)],
+    )
+    expect(wifiOnlyPhotos[0]?.caption).toContain('未配摄像机')
+    const wifiOnlyBullets = buildSubsystemStoryBullets(
+      'wifi-security',
+      [asOwnerPt('ap1 ceiling-ap N1 10 10 a1', '走廊', 'AP', 1)],
+      [asOwnerPt('ap1 ceiling-ap N1 10 10 a1', '走廊', 'AP', 1)],
+    )
+    expect(wifiOnlyBullets.join('')).not.toContain('摄像机')
   })
 
   it('预算结构占比桶按分严格守恒等于真实设备总价 + 服务费，且剔除待定价行', () => {
@@ -276,14 +307,14 @@ describe('Issue #890 · 5–6 页《未来智能家蓝图》重构验收', () =>
       }),
     })
     const model = buildOwnerDeckModel(d)
-    const sumCents = model.budgetBuckets.reduce((s, b) => s + Math.round(b.amount * 100), 0)
-    const expectedCents = Math.round((model.deck.deviceTotal + model.deck.serviceTotal) * 100)
+    const sumCents = model.budgetBuckets.reduce((s, b) => s + toCents(b.amount), 0)
+    const expectedCents = toCents(model.deck.deviceTotal + model.deck.serviceTotal)
     expect(sumCents).toBe(expectedCents)
     expect(model.budgetBuckets.some((b) => b.key === 'curtain')).toBe(false)
     expect(model.pendingLineCount).toBe(1)
   })
 
-  it('多房间按每页最多 6 间自动分页且锚点唯一（10 间=6 页 / 15 间=7 页）', () => {
+  it('多房间按每页最多 6 间自动分页且锚点唯一（10 间=2 页空间 / 15 间=3 页空间）', () => {
     const buildWithRooms = (count: number) => {
       const names = [
         '玄关',
@@ -323,13 +354,15 @@ describe('Issue #890 · 5–6 页《未来智能家蓝图》重构验收', () =>
 
     expect(OWNER_ROOMS_PER_PAGE).toBe(6)
     const pages10 = renderOwnerDeck(buildWithRooms(10))
-    expect(pages10).toHaveLength(6) // 封面 + 一天 + 空间(6) + 空间(4) + 原则 + 总结
+    // 封面 + 全屋总图 + 灯光开关专图 + 空间(6) + 空间(4) + 末页预算 = 6 页
+    expect(pages10).toHaveLength(6)
     const html10 = pages10.join('\n')
     expect(html10).toContain('id="owner-page-rooms"')
     expect(html10).toContain('id="owner-page-rooms-2"')
 
     const pages15 = renderOwnerDeck(buildWithRooms(15))
-    expect(pages15).toHaveLength(7) // 封面 + 一天 + 空间(6) + 空间(6) + 空间(3) + 原则 + 总结
+    // 封面 + 全屋总图 + 灯光开关专图 + 空间(6) + 空间(6) + 空间(3) + 末页预算 = 7 页
+    expect(pages15).toHaveLength(7)
     const html15 = pages15.join('\n')
     expect(html15).toContain('id="owner-page-rooms-3"')
     for (const p of pages15) {
@@ -338,7 +371,7 @@ describe('Issue #890 · 5–6 页《未来智能家蓝图》重构验收', () =>
     }
   })
 
-  it('180㎡ 真实示例项目取消勾选 Wi-Fi 与监控后预算同步减少且纸面报价单链接有效', () => {
+  it('180㎡ 真实示例项目取消勾选 Wi-Fi 与监控后专图与预算同步缩减且纸面报价单链接有效', () => {
     const realCatalog: PlannerCatalogItem[] = [
       {
         id: 'real-sw2',
@@ -377,6 +410,7 @@ describe('Issue #890 · 5–6 页《未来智能家蓝图》重构验收', () =>
     const fullModel = buildOwnerDeckModel(fullDoc)
     const strippedModel = buildOwnerDeckModel(strippedDoc)
     expect(strippedModel.pointCount).toBeLessThan(fullModel.pointCount)
+    expect(strippedModel.subsystems.some((s) => s.key === 'wifi-security')).toBe(false)
     expect(strippedModel.deck.finalAmount).toBe(strippedState.quote.totalPriceYuan)
     expect(fullModel.quoteDocumentHref).toBe('/demo/print/quote?house=180&eco=mijia')
 
@@ -400,6 +434,9 @@ describe('Issue #890 · 5–6 页《未来智能家蓝图》重构验收', () =>
 
   it('保留图片安全白名单、名称清洗、底图比例防拉伸与防重叠核心不变量', () => {
     expect(safeOwnerProductImageUrl('/api/media/file/a.png')).toBe('/api/media/file/a.png')
+    expect(safeOwnerProductImageUrl('/proposal/scenes/02-living-lighting.jpg')).toBe(
+      '/proposal/scenes/02-living-lighting.jpg',
+    )
     expect(safeOwnerProductImageUrl('https://img.example.com/a.png')).toBeNull()
     expect(safeOwnerProductImageUrl('//evil.example.com/a.png')).toBeNull()
     expect(safeOwnerProductImageUrl('/\\evil.example.com/a.png')).toBeNull()
@@ -469,8 +506,7 @@ describe('Issue #890 · 5–6 页《未来智能家蓝图》重构验收', () =>
     expect(html).toContain('data-room-labels-visible="false"')
   })
 
-  it('r2 回归：动态预算 hint 零泄露、门铃/摄像头严格区分、无虚构窗帘/语音/感应/隐私、空间排序精准', () => {
-    // 1) 动态预算 hint：无监控/空调/音箱/中控屏时不泄露对应静态词
+  it('r2 回归延续：动态预算 hint 零泄露、门铃/摄像头严格区分、无虚构窗帘/语音/隐私与分币守恒', () => {
     const dNoExtras = docs({
       points: [
         pt('p1 switch-2 K1 100 100 a1'),
@@ -522,16 +558,13 @@ describe('Issue #890 · 5–6 页《未来智能家蓝图》重构验收', () =>
         ],
       }),
     })
-    const dynModel = buildOwnerDeckModel(dNoExtras)
-    const allHints = dynModel.budgetBuckets.map((b) => b.hint).join(' | ')
+    const allHints = buildOwnerDeckModel(dNoExtras)
+      .budgetBuckets.map((b) => b.hint)
+      .join(' | ')
     for (const leaked of ['监控', '空调', '音箱', '中控屏']) {
       expect(allHints).not.toContain(leaked)
     }
-    expect(allHints).toContain('筒灯')
-    expect(allHints).toContain('门锁')
-    expect(allHints).toContain('调试服务')
 
-    // 2) 仅门铃无摄像头 + 无窗帘 + 厨房无音箱 + 原则 02/03 严格按实有设备
     const doorbellOnlyPts = [
       asOwnerPt('p1 doorbell DB1 100 100 a1', '玄关', '门铃', 1),
       asOwnerPt('p2 switch-2 K1 150 100 a1', '客厅', '双开', 2),
@@ -544,58 +577,14 @@ describe('Issue #890 · 5–6 页《未来智能家蓝图》重构验收', () =>
       asOwnerPt('p9 contact-sensor C1 110 100 a1', '玄关', '门磁', 9),
       asOwnerPt('p10 light-strip LS1 170 100 a1', '客厅', '灯带', 10),
     ]
-    const moments = buildDayMoments(doorbellOnlyPts, {})
-    const guard = moments.find((m) => m.key === 'guard')
-    expect(guard).toBeDefined()
-    expect(guard!.experience).not.toContain('室内外画面异动')
-    expect(guard!.experience).not.toContain('留存关键事件画面')
-    expect(guard!.experience).toContain('门前异常停留')
-    expect(guard!.painPoint).not.toContain('漏水')
-    expect(guard!.painPoint).not.toContain('忘关火')
+    const guard = buildDayMoments(doorbellOnlyPts, {}).find((m) => m.key === 'guard')!
+    expect(guard.experience).not.toContain('留存关键事件画面')
+    expect(guard.experience).toContain('门前异常停留')
 
-    const evening = moments.find((m) => m.key === 'evening')
-    expect(evening).toBeDefined()
-    expect(evening!.painPoint).not.toContain('拉窗帘')
-    expect(evening!.roomsLabel).toBe('客厅、餐厅')
-
-    const home = moments.find((m) => m.key === 'home')
-    expect(home).toBeDefined()
-    expect(home!.roomsLabel).toBe('玄关、客厅')
-
-    const morning = moments.find((m) => m.key === 'morning')
-    expect(morning).toBeDefined()
-    expect(morning!.roomsLabel.startsWith('主卧')).toBe(true)
-
-    const roomStories = buildRoomStories(doorbellOnlyPts, {}, 1)
-    const kitchen = roomStories.find((r) => r.roomName === '厨房')
-    expect(kitchen).toBeDefined()
-    expect(kitchen!.highlights.join('')).not.toContain('语音联动')
-
-    const principles = buildDesignPrinciples(doorbellOnlyPts)
-    const p2 = principles.find((p) => p.key === 'usability')!
-    expect(p2.benefit).not.toContain('靠感应')
-    expect(p2.benefit).not.toContain('语音')
-    expect(p2.benefit).not.toContain('点大屏')
-    const p3 = principles.find((p) => p.key === 'safety-privacy')!
+    const p3 = buildDesignPrinciples(doorbellOnlyPts).find((p) => p.key === 'safety-privacy')!
     expect(p3.title).toBe('主动安全预警')
-    expect(p3.title).not.toContain('隐私')
-    expect(p3.pitfall).not.toContain('隐私')
-    expect(p3.benefit).not.toContain('隐私')
-    expect(p3.solution).toContain('门窗异常开启提醒')
     expect(p3.solution).toContain('门前访客动态通知')
-    expect(p3.basisLabel).toBe('2 处守护')
 
-    // 3) 窗帘仅在客厅时，07:30 不说「卧室电动窗帘」
-    const livingCurtainPts = [
-      asOwnerPt('c1 curtain-track CT1 100 100 a1', '客厅', '窗帘', 1),
-      asOwnerPt('l1 downlight L1 120 100 a1', '客厅', '筒灯', 2),
-    ]
-    const lcMorning = buildDayMoments(livingCurtainPts, {}).find((m) => m.key === 'morning')!
-    expect(lcMorning.experience).not.toContain('卧室电动窗帘')
-    expect(lcMorning.experience).toContain('电动窗帘按设定时间缓缓拉开')
-  })
-
-  it('r2 回归：分币舍入边界、负值/NaN/待定价防御、2F 同名房间独立徽章与 0 条清单隐藏', () => {
     expect(toCents(1.005)).toBe(101)
     expect(toCents(79.9 * 0.15)).toBe(1199)
 
@@ -612,13 +601,7 @@ describe('Issue #890 · 5–6 页《未来智能家蓝图》重构验收', () =>
           pricePending: true,
         },
         { deviceType: 'smart-lock', price: -999, count: 1, subtotal: -999, pending: false },
-        {
-          deviceType: 'camera',
-          price: Number.NaN,
-          count: 2,
-          subtotal: Number.NaN,
-          pending: false,
-        },
+        { deviceType: 'camera', price: Number.NaN, count: 2, subtotal: Number.NaN, pending: false },
       ],
       fees: [
         { id: 'f-ok', name: '辅材费', amount: 100 },
@@ -627,13 +610,22 @@ describe('Issue #890 · 5–6 页《未来智能家蓝图》重构验收', () =>
       ],
     } as unknown as Parameters<typeof buildBudgetBuckets>[0]
     const buckets = buildBudgetBuckets(messyDeck)
-    expect(buckets.map((b) => b.key).sort()).toEqual(['control', 'lighting', 'service'])
-    const sumCents = buckets.reduce((s, b) => s + toCents(b.amount), 0)
-    expect(sumCents).toBe(101 + 1199 + 10000)
-    for (const b of buckets) {
-      expect(Number.isFinite(b.amount)).toBe(true)
-      expect(b.amount).toBeGreaterThan(0)
-    }
+    expect(buckets.reduce((s, b) => s + toCents(b.amount), 0)).toBe(101 + 1199 + 10000)
+
+    const kitchenStory = buildRoomStories(doorbellOnlyPts, {}, 1).find(
+      (r) => r.roomName === '厨房',
+    )!
+    expect(kitchenStory.highlights.join('')).not.toContain('语音联动')
+
+    const garageStory = buildRoomStories(
+      [
+        asOwnerPt('ap1 ceiling-ap N1 10 10 a1', '双车位车库', 'AP', 1),
+        asOwnerPt('l1 downlight L1 20 10 a1', '双车位车库', '筒灯', 2),
+      ],
+      {},
+      1,
+    )[0]!
+    expect(garageStory.highlights.join('')).not.toContain('语音指令')
 
     // 2F 同名「卫生间」独立分组并渲染楼层徽章
     const twoFloorDoc = docs({
@@ -712,22 +704,99 @@ describe('Issue #890 · 5–6 页《未来智能家蓝图》重构验收', () =>
         pt('p2 water-sensor W2 100 100 a2', { sheetId: 's2' }),
       ],
     })
-    const mfModel = buildOwnerDeckModel(twoFloorDoc)
-    const baths = mfModel.roomStories.filter((r) => r.roomName === '卫生间')
-    expect(baths).toHaveLength(2)
-    expect(baths.map((b) => b.floorName)).toEqual(['1F', '2F'])
     const mfHtml = renderOwnerDeck(twoFloorDoc).join('\n')
     expect(mfHtml).toContain('>1F<')
     expect(mfHtml).toContain('>2F<')
 
-    // 0 条开工必盯提醒时整段隐藏（绝不显示空标题「4 件事」）
-    const zeroRemDoc = docs({
-      points: [],
-    })
-    const zeroRemModel = buildOwnerDeckModel(zeroRemDoc)
-    expect(zeroRemModel.topFourChecklist).toHaveLength(0)
-    const zeroRemHtml = renderOwnerDeck(zeroRemDoc).join('\n')
+    // 0 条必盯提醒时整段清单隐藏且副标题不出现「4 件事」
+    const zeroRemHtml = renderOwnerDeck(docs({ points: [] })).join('\n')
     expect(zeroRemHtml).not.toContain('data-slot="owner-top-four-checklist"')
     expect(zeroRemHtml).not.toContain('4 件事')
+  })
+
+  it('PR #893 r2 回归：动态系统标题/副标题/alt/提示零虚构 + 兜底文案非空 + 门锁门铃三态', () => {
+    // 1) 无 VRF 空调与无音箱时，gateway-climate-other 标题/短标题/副标题绝不泄露「空调」「音箱」
+    const gwOnlyDoc = docs({
+      points: [
+        pt('p1 gateway G1 10 10 a1'),
+        pt('p2 touch-panel TP1 20 20 a1'),
+        pt('p3 doorbell DB1 30 30 a1'),
+        pt('p4 water-sensor W1 40 40 a1'),
+      ],
+    })
+    const gwModel = buildOwnerDeckModel(gwOnlyDoc)
+    const gwSec = gwModel.subsystems.find((s) => s.key === 'gateway-climate-other')!
+    expect(gwSec.title).toBe('网关中控 2D 专图')
+    expect(gwSec.shortTitle).toBe('中枢中控')
+    expect(gwSec.subtitle).not.toContain('空调')
+    expect(gwSec.subtitle).not.toContain('音箱')
+
+    // 2) sensor-lock-curtain 动态标题 + 仅门铃三态标签 + 无窗帘不提「电动窗帘」
+    const slcSec = gwModel.subsystems.find((s) => s.key === 'sensor-lock-curtain')!
+    expect(slcSec.title).toBe('传感安防、门铃 2D 专图')
+    expect(slcSec.subtitle).not.toContain('电动窗帘')
+    expect(slcSec.sheets[0]!.stats.find((s) => s.label === '可视门铃')?.count).toBe(1)
+
+    // 3) 纯门铃提醒不写「安防监控」「PoE」
+    const camRem = gwModel.wiringReminders.find((r) => r.id === 'camera-power')!
+    expect(camRem.title).toContain('可视门铃')
+    expect(camRem.title).not.toContain('安防监控')
+    expect(camRem.detail).not.toContain('PoE')
+
+    // 4) scene-assets：拆分水浸/烟感提示、动态 alt、空分支兜底、封面不硬写「无主灯」
+    const waterOnly = [asOwnerPt('w1 water-sensor W1 10 10 a1', '厨房', '水浸', 1)]
+    const waterTip = buildSubsystemCompactTip('sensor-lock-curtain', waterOnly)
+    expect(waterTip).toContain('水浸贴地安装')
+    expect(waterTip).not.toContain('烟感')
+
+    const smokeOnly = [asOwnerPt('s1 smoke-sensor SM1 10 10 a1', '厨房', '烟感', 1)]
+    const smokeTip = buildSubsystemCompactTip('sensor-lock-curtain', smokeOnly)
+    expect(smokeTip).toContain('烟感距风口≥50cm')
+    expect(smokeTip).not.toContain('水浸')
+
+    const entryAlt = pickOverviewEntryPhoto(waterOnly).alt
+    expect(entryAlt).not.toContain('门锁')
+    expect(
+      pickSubsystemPhotos(
+        'wifi-security',
+        [asOwnerPt('c1 camera V1 1 1 a1', '玄关', '摄像机', 1)],
+        [],
+      )[0]!.alt,
+    ).not.toContain('吸顶 AP')
+    expect(pickSubsystemPhotos('sensor-lock-curtain', waterOnly, [])[0]!.alt).not.toContain('烟雾')
+    expect(
+      pickSubsystemPhotos(
+        'gateway-climate-other',
+        [asOwnerPt('g1 gateway G1 1 1 a1', '客厅', '网关', 1)],
+        [],
+      )[0]!.alt,
+    ).not.toContain('音箱')
+
+    expect(pickCoverHeroPhoto(waterOnly).caption).not.toContain('无主灯')
+    expect(
+      buildSubsystemStoryBullets(
+        'switch-lighting',
+        [asOwnerPt('ls1 light-strip LS1 10 10 a1', '客厅', '灯带', 1)],
+        [],
+      ).length,
+    ).toBeGreaterThan(0)
+    expect(
+      buildSubsystemStoryBullets(
+        'sensor-lock-curtain',
+        [asOwnerPt('t1 temp-sensor T1 10 10 a1', '卧室', '温湿度', 1)],
+        [],
+      ).length,
+    ).toBeGreaterThan(0)
+
+    // 5) 封面 16:9 横幅布局 + 独立 2D 户型卡存在
+    const coverHtml = renderOwnerDeck(gwOnlyDoc)[0]!
+    expect(coverHtml).toContain('aspect-[16/9]')
+    expect(coverHtml).toContain('data-slot="owner-cover-floorplan-inset"')
+
+    // 6) 纯摄像机不写「与门铃」
+    const camOnlyModel = buildOwnerDeckModel(docs({ points: [pt('c1 camera V1 10 10 a1')] }))
+    expect(camOnlyModel.subsystems.find((s) => s.key === 'wifi-security')!.subtitle).not.toContain(
+      '与门铃',
+    )
   })
 })

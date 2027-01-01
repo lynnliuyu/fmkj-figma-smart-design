@@ -5,13 +5,15 @@
  * - 对称页脚：左户型生态摘要 · 中日期 · 右 `02 / 06`；
  * - 浅灰底 `#f1f5f9` + `mix-blend-multiply` 产品实图圆标 + 可选开关 `1/2/3/4` 键数微角标。
  */
+import { legendGroups } from '@/components/plan-legend'
 import { PointMarker } from '@/components/point-marker'
 import { categoryOfType } from '@/lib/device-types'
+import { markerSrc } from '@/lib/point-marker-data'
 import { cn } from '@/lib/utils'
 
 import { pad } from '../deck/model'
 import { switchGangBadge } from './label-utils'
-import type { OwnerDeckModel } from './model'
+import type { OwnerDeckModel, OwnerDeckPoint } from './model'
 
 export function OwnerSlide({
   anchorId,
@@ -218,5 +220,72 @@ export function OwnerProductBadge({
         </span>
       ) : null}
     </span>
+  )
+}
+
+/** 方案书页底横向图例：浅灰圆底产品实图 + 开关 1/2/3/4 键数微角标 + 计数 */
+export function OwnerPlanLegend({
+  points,
+  imageByType,
+  className,
+}: {
+  points: readonly OwnerDeckPoint[]
+  imageByType: Readonly<Record<string, string>>
+  className?: string
+}) {
+  const groups = legendGroups([...points])
+  if (!groups.length) return null
+  return (
+    <div
+      className={cn(
+        'flex flex-wrap items-center gap-x-[12px] gap-y-[6px] text-[10.5px] leading-none text-[#334155]',
+        className,
+      )}
+    >
+      <span className="font-semibold tracking-[0.14em] text-[#64748b]">图例</span>
+      {groups.flatMap((g) =>
+        g.rows.map((r) => {
+          const imgUrl = imageByType[r.type] ?? null
+          const gang = switchGangBadge(r.type)
+          return (
+            <span key={r.type} className="inline-flex items-center gap-[5px]">
+              <span className="relative inline-flex shrink-0">
+                {imgUrl ? (
+                  <span
+                    className="inline-flex size-[18px] items-center justify-center overflow-hidden rounded-full border bg-[#f1f5f9] p-[1px]"
+                    style={{ borderColor: g.color }}
+                  >
+                    <img
+                      src={imgUrl}
+                      alt=""
+                      loading="eager"
+                      decoding="sync"
+                      className="size-full rounded-full object-contain mix-blend-multiply"
+                    />
+                  </span>
+                ) : (
+                  <span
+                    className="inline-flex size-[18px] items-center justify-center rounded-full border bg-[#f1f5f9]"
+                    style={{ borderColor: `${g.color}88` }}
+                  >
+                    <img src={markerSrc(r.type)} alt="" className="size-[13px]" />
+                  </span>
+                )}
+                {gang ? (
+                  <span
+                    aria-hidden
+                    className="absolute -top-[2px] -right-[2px] inline-flex size-[10px] items-center justify-center rounded-full bg-[#0f172a] text-[6.5px] leading-none font-bold text-white ring-1 ring-white"
+                  >
+                    {gang}
+                  </span>
+                ) : null}
+              </span>
+              <span className="text-[#1e293b]">{r.name}</span>
+              <span className="doc-latin text-[#64748b] tabular-nums">×{r.count}</span>
+            </span>
+          )
+        }),
+      )}
+    </div>
   )
 }
