@@ -27,12 +27,17 @@ import type { PlannerCatalogItem } from '@/lib/owner-planner'
 import * as fx from '@/test-utils/ui-fixtures'
 
 import { DECK_THEMES } from '../deck'
+import type { DeckPoint } from '../deck/model'
 import { sheetCanvasSize } from '../deck/parts'
-import { ownerDeckPages } from './index'
+import { buildDynamicLivingScenes, buildDynamicSubsystemTips } from './dynamic-content'
+import { ownerDeckChapters, ownerDeckPages } from './index'
+import { cleanOwnerProductName, switchGangBadge } from './label-utils'
 import { buildOwnerDeckModel, safeOwnerProductImageUrl } from './model'
-import { OwnerPlanSvg } from './plan-svg'
+import { OwnerPlanSvg, placeCodeLabels } from './plan-svg'
 
 const { makeDeckPoint: pt, makeProjectDocs: docs } = fx
+const asDeckPt = (row: string, room: string, typeName: string, no = 1) =>
+  ({ ...pt(row), no, room, typeName, ref: null }) as unknown as DeckPoint
 
 function renderOwnerDeck(d: Parameters<typeof ownerDeckPages>[0], theme = DECK_THEMES.mono) {
   return ownerDeckPages(d, theme).map((el) => renderToStaticMarkup(el))
@@ -376,6 +381,7 @@ describe('Issue #882 · 全页产品实图圆形缩略标 + 封面微缩尺寸 +
     // 跨域第三方图床、协议相对路径、非法脚本与 SVG data URL 均拒绝，避免导出 PDF 污染或 XSS
     expect(safeOwnerProductImageUrl('https://img14.360buyimg.com/n1/prod.jpg')).toBeNull()
     expect(safeOwnerProductImageUrl('//evil.example.com/a.png')).toBeNull()
+    expect(safeOwnerProductImageUrl('/\\evil.example.com/a.png')).toBeNull()
     expect(safeOwnerProductImageUrl('javascript:alert(1)')).toBeNull()
     expect(safeOwnerProductImageUrl('data:image/svg+xml,<svg/>')).toBeNull()
     expect(safeOwnerProductImageUrl('')).toBeNull()
@@ -562,6 +568,7 @@ describe('Issue #882 · 全页产品实图圆形缩略标 + 封面微缩尺寸 +
     expect(sub18.roomGroups.reduce((sum, g) => sum + g.count, 0)).toBe(sub18.points.length)
     const html18 = renderOwnerDeck(d18)[2]!
     expect(html18).toContain('data-room-layout="two-col"')
+    expect(html18).toContain('data-room-density="ultra-compact"')
     expect(html18).toContain('data-room-overflow="true"')
     expect(html18).toContain('其余 3 个房间')
   })
@@ -607,5 +614,365 @@ describe('Issue #882 · 全页产品实图圆形缩略标 + 封面微缩尺寸 +
     const html = renderOwnerDeck(doc).join('\n')
     expect(html).toContain('href="/api/media/file/mj-sw2.png"')
     expect(html).toContain('href="/api/media/file/yl-dl.png"')
+  })
+})
+
+describe('Issue #885 · 高定画册级方案书升级验收测试', () => {
+  it('彻底洗净页眉/页脚/操作提示词/重复硬广与待定生态占位词', () => {
+    const base = docs({
+      points: [
+        pt('p1 switch-2 K1 100 100 a1'),
+        pt('p2 downlight L1 200 100 a1'),
+        pt('p3 smart-lock D1 300 100 a1'),
+      ],
+    })
+    const d = {
+      ...base,
+      project: { ...base.project, platform: '待定' as const },
+    }
+    const model = buildOwnerDeckModel(d)
+    expect(model.platformText).toBeNull()
+
+    const html = renderOwnerDeck(d).join('\n')
+    expect(html).toContain('繁梦空间 · EEVEE')
+    expect(html).not.toContain('ESSENTIAL')
+    expect(html).not.toContain('SMART HOME 2D BLUEPRINT &amp; BUDGET')
+    expect(html).not.toContain('SMART HOME 2D BLUEPRINT & BUDGET')
+    expect(html).not.toContain('套 2D 分品类专图')
+    expect(html).not.toContain('取消勾选后对应专图与预算自动同步移除')
+    expect(html).not.toContain('网页端可直达京东/淘宝，打印自动隐藏按钮')
+    expect(html).not.toContain('微信：智能玩家-L宇')
+    expect(html).not.toContain('匹配安装调试服务商')
+    expect(html).not.toContain('通用智能方案')
+    expect(html).not.toContain('fmkj-logo.svg')
+    expect(html).toContain('data-slot="owner-cover-toc"')
+    expect(html).toContain('href="#owner-page-overview"')
+    expect(html).toContain('href="#owner-page-budget"')
+    expect(html).toContain('href="#owner-page-wiring"')
+  })
+
+  it('动态注意点严格按本页实有设备派生（没配摄像头/烟感/水浸绝不提及）', () => {
+    const apOnlyTips = buildDynamicSubsystemTips('wifi-security', [
+      asDeckPt('ap1 ceiling-ap N1 10 10 a1', '客厅', '吸顶 AP', 1),
+      asDeckPt('rt1 ac-router N2 20 20 a1', '弱电箱', 'AC 路由', 2),
+    ])
+    const apText = apOnlyTips.join('\n')
+    expect(apText).toContain('CAT6A')
+    expect(apText).not.toContain('摄像头')
+    expect(apText).not.toContain('监控')
+    expect(apText).not.toContain('门铃')
+
+    const withCamTips = buildDynamicSubsystemTips('wifi-security', [
+      asDeckPt('cam1 camera V1 30 30 a1', '玄关', '摄像头', 1),
+    ])
+    expect(withCamTips.join('\n')).toContain('摄像头')
+    expect(withCamTips.join('\n')).not.toContain('CAT6A')
+
+    // 仅含 AP/路由（无摄像头/门铃）时，整页标题/副标题/目录均不出现「监控」或「摄像头」
+    const wifiOnlyDoc = docs({
+      points: [pt('ap1 ceiling-ap N1 100 100 a1'), pt('rt1 ac-router N2 200 100 a1')],
+    })
+    const wifiOnlyHtml = renderOwnerDeck(wifiOnlyDoc).join('\n')
+    expect(wifiOnlyHtml).toContain('全屋 Wi-Fi 网络覆盖 2D 专图')
+    expect(wifiOnlyHtml).not.toContain('监控')
+    expect(wifiOnlyHtml).not.toContain('摄像头')
+
+    // 水浸 + 烟感（无门磁）时，水电提醒标题与正文不出现「门磁」
+    const waterSmokeDoc = docs({
+      points: [pt('w1 water-sensor W1 100 100 a1'), pt('s1 smoke-sensor S1 200 100 a1')],
+    })
+    const wsHtml = renderOwnerDeck(waterSmokeDoc).join('\n')
+    expect(wsHtml).toContain('水浸 / 烟感定位验收')
+    expect(wsHtml).not.toContain('门磁')
+
+    const motionCurtainTips = buildDynamicSubsystemTips('sensor-lock-curtain', [
+      asDeckPt('m1 motion-sensor S1 10 10 a1', '主卧', '人体存在', 1),
+      asDeckPt('c1 curtain-track C1 20 20 a1', '客厅', '窗帘电机', 2),
+    ])
+    const mcText = motionCurtainTips.join('\n')
+    expect(mcText).toContain('毫米波')
+    expect(mcText).toContain('窗帘盒')
+    expect(mcText).not.toContain('水浸')
+    expect(mcText).not.toContain('烟感')
+    expect(mcText).not.toContain('门锁')
+  })
+
+  it('真实智能生活场景严格基于实有设备生成（>=2 个才成页，绝不虚构未配设备）', () => {
+    const bare = docs({
+      points: [pt('p1 switch-2 K1 10 10 a1'), pt('p2 downlight L1 20 20 a1')],
+    })
+    expect(buildOwnerDeckModel(bare).livingScenes).toEqual([])
+    expect(renderOwnerDeck(bare).join('\n')).not.toContain('本屋真实智能生活场景')
+
+    const richPoints = [
+      asDeckPt('p1 smart-lock D1 10 10 a1', '玄关', '智能门锁', 1),
+      asDeckPt('p2 switch-2 K1 20 10 a1', '客厅', '双开', 2),
+      asDeckPt('p3 light-strip L1 30 10 a1', '客厅', '灯带', 3),
+      asDeckPt('p4 motion-sensor S1 40 10 a1', '主卧', '人体存在', 4),
+      asDeckPt('p5 curtain-track C1 50 10 a1', '客厅', '窗帘电机', 5),
+      asDeckPt('p6 water-sensor W1 60 10 a1', '厨房', '水浸', 6),
+    ]
+    const scenes = buildDynamicLivingScenes(richPoints)
+    expect(scenes.map((s) => s.key)).toEqual(
+      expect.arrayContaining(['welcome', 'night', 'cinema', 'safety', 'away']),
+    )
+    const safety = scenes.find((s) => s.key === 'safety')!
+    expect(safety.trigger).toContain('水浸')
+    expect(safety.trigger).not.toContain('烟雾')
+    expect(safety.action).not.toContain('视频')
+    expect(safety.devices.map((d) => d.deviceType)).toEqual(['water-sensor'])
+
+    const richDoc = docs({ points: richPoints })
+    const chapters = ownerDeckChapters(richDoc)
+    expect(chapters.some((c) => c.id === 'owner-page-scenes' && c.label === '智能场景')).toBe(true)
+    expect(renderOwnerDeck(richDoc).join('\n')).toContain('id="owner-page-scenes"')
+  })
+
+  it('cleanOwnerProductName 自动去重品牌前缀、清洗爬虫【标签】并保留原名 tooltip', () => {
+    expect(cleanOwnerProductName({ name: '小米 · 小米门窗传感器 2', brand: '小米' })).toEqual({
+      displayName: '小米门窗传感器 2',
+      rawTitle: '小米 · 小米门窗传感器 2',
+    })
+    expect(cleanOwnerProductName({ name: 'Aqara 水浸传感器 T1', brand: 'Aqara' })).toEqual({
+      displayName: 'Aqara 水浸传感器 T1',
+      rawTitle: 'Aqara 水浸传感器 T1',
+    })
+    expect(
+      cleanOwnerProductName({
+        name: '【无边框筒灯】【经典白色】易来深防眩筒灯 M2【顺丰包邮】',
+        brand: 'Yeelight',
+      }),
+    ).toEqual({
+      displayName: 'Yeelight 易来深防眩筒灯 M2',
+      rawTitle: '【无边框筒灯】【经典白色】易来深防眩筒灯 M2【顺丰包邮】',
+    })
+    expect(
+      cleanOwnerProductName({
+        name: '【超长原名标题】XXX 旗舰款零火三键开关',
+        shortName: 'Aqara 三键开关 H1',
+        brand: 'Aqara',
+      }).displayName,
+    ).toBe('Aqara 三键开关 H1')
+    expect(switchGangBadge('switch-1')).toBe('1')
+    expect(switchGangBadge('switch-4')).toBe('4')
+    expect(switchGangBadge('downlight')).toBeNull()
+  })
+
+  it('OwnerPlanSvg：#f1f5f9 浅灰底衬、1/2/3/4 键角标、8 方向编号防重叠与标准底图去双重房名', () => {
+    // 1) 密集 8 点近似同位置碰撞避让：任意两标签包围盒零重叠
+    const cluster = Array.from({ length: 8 }, (_, i) => ({
+      id: `pt-${i}`,
+      code: `K${i + 10}`,
+      cx: 400 + (i % 3) * 14,
+      cy: 300 + Math.floor(i / 3) * 14,
+    }))
+    const placed = placeCodeLabels({
+      points: cluster,
+      outerR: 15,
+      unitPerPx: 1,
+      bounds: { x: 0, y: 0, w: 900, h: 650 },
+    })
+    expect(placed).toHaveLength(8)
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = i + 1; j < placed.length; j++) {
+        const a = placed[i]!.box
+        const b = placed[j]!.box
+        const overlap = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+        expect(overlap).toBe(false)
+      }
+    }
+
+    // 2) 规范标准图自动隐藏重复 SVG 房名，普通图保留房名，且含 #f1f5f9 与键数微角标
+    const baseSheet = {
+      id: 's-std',
+      elementId: 's-std',
+      index: 0,
+      name: '标准图',
+      x: 0,
+      y: 0,
+      width: 1200,
+      height: 800,
+      fileId: null,
+      url: '/brand/reference-floorplan-2d.jpg',
+      missing: false,
+      hasStandardizedBackdrop: true,
+    }
+    const areas = [
+      {
+        id: 'a1',
+        name: '客厅',
+        areaType: 'living' as const,
+        sheetId: 's-std',
+        x: 0,
+        y: 0,
+        width: 500,
+        height: 400,
+        poly: null,
+      },
+    ]
+    const swPoints = [
+      asDeckPt('sw1 switch-1 K1 200 200 a1', '客厅', '单开', 1),
+      asDeckPt('sw3 switch-3 K2 240 200 a1', '客厅', '三开', 2),
+    ]
+    const stdHtml = renderToStaticMarkup(
+      createElement(OwnerPlanSvg, {
+        sheet: baseSheet,
+        points: swPoints,
+        areas,
+        width: 834,
+        height: 620,
+        idPrefix: 'test-std',
+        showCodes: true,
+      }),
+    )
+    expect(stdHtml).toContain('fill="#f1f5f9"')
+    expect(stdHtml).toContain('data-switch-gang="1"')
+    expect(stdHtml).toContain('data-switch-gang="3"')
+    expect(stdHtml).toContain('data-room-labels-visible="false"')
+    expect(stdHtml).not.toContain('data-layer="room-labels"')
+
+    const rawHtml = renderToStaticMarkup(
+      createElement(OwnerPlanSvg, {
+        sheet: { ...baseSheet, hasStandardizedBackdrop: false },
+        points: swPoints,
+        areas,
+        width: 834,
+        height: 620,
+        idPrefix: 'test-raw',
+        showCodes: true,
+      }),
+    )
+    expect(rawHtml).toContain('data-room-labels-visible="true"')
+    expect(rawHtml).toContain('data-layer="room-labels"')
+  })
+
+  it('P02 全屋总图 22 类设备全部完整展示（零静默丢项）且预算页渲染 32×32 缩略图', () => {
+    const twentyTwoTypes = [
+      'switch-1',
+      'switch-2',
+      'switch-3',
+      'switch-4',
+      'downlight',
+      'spotlight',
+      'light-strip',
+      'ceiling-light',
+      'pendant-light',
+      'track-light',
+      'wall-light',
+      'panel-light',
+      'curtain-track',
+      'motion-sensor',
+      'contact-sensor',
+      'water-sensor',
+      'smoke-sensor',
+      'temp-sensor',
+      'smart-lock',
+      'doorbell',
+      'ceiling-ap',
+      'gateway',
+    ]
+    const points = twentyTwoTypes.map((type, idx) =>
+      pt(
+        `pt-${idx} ${type} P${idx + 1} ${80 + (idx % 6) * 140} ${80 + Math.floor(idx / 6) * 140} a1`,
+      ),
+    )
+    const d = docs({
+      points,
+      areas: [
+        {
+          id: 'a1',
+          name: '客厅',
+          areaType: 'living',
+          sheetId: 's1',
+          x: 0,
+          y: 0,
+          width: 1000,
+          height: 700,
+          poly: null,
+        },
+      ],
+    })
+    const pages = renderOwnerDeck(d)
+    const p02Overview = pages[1]!
+    expect(p02Overview).toContain('data-slot="owner-overview-all-categories"')
+    expect(p02Overview).toContain('data-category-count="22"')
+    expect(p02Overview).toContain('data-category-layout="two-col"')
+    expect(p02Overview).not.toContain('详见设备预算清单')
+    for (const type of twentyTwoTypes) {
+      expect(p02Overview).toContain(`data-overview-row="${type}"`)
+    }
+    const allHtml = pages.join('\n')
+    expect(allHtml).toContain('data-slot="owner-budget-thumb"')
+    expect(allHtml).toContain('按本屋实有启用设备汇总 · 公开零售参考价')
+  })
+
+  it('r2 回归：封面目录所有 anchorId 唯一且精准命中对应页 id（含多楼层与纯未映射章节），switch-4 场景芯片不漏项', () => {
+    const base = docs()
+    const s1 = base.sheets[0]!
+    const s2 = { ...s1, id: 's2', elementId: 'e2', index: 1, name: '2F 平面图' }
+    const multiDoc = docs({
+      sheets: [s1, s2],
+      floors: [
+        { sheetId: 's1', floorName: '1F', areas: [] },
+        { sheetId: 's2', floorName: '2F', areas: [] },
+      ],
+      points: [
+        pt('p1 switch-4 K1 100 100 a1', { sheetId: 's1' }),
+        pt('p2 ceiling-ap N1 200 100 a1', { sheetId: 's1' }),
+        pt('p3 smart-lock D1 300 100 a1', { sheetId: 's1' }),
+        pt('p4 motion-sensor M1 400 100 a1', { sheetId: 's1' }),
+        pt('p5 curtain-track C1 500 100 a1', { sheetId: 's1' }),
+        pt('p6 switch-4 K2 100 100 a1', { sheetId: 's2' }),
+        // 全未映射章节（无 sheetId）
+        pt('p7 gateway G1 9999 9999 a1', { sheetId: null, rx: null, ry: null }),
+      ],
+    })
+    const html = renderOwnerDeck(multiDoc).join('\n')
+    const tocMatch = /data-slot="owner-cover-toc"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? ''
+    const hrefs = [...tocMatch.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]!)
+    expect(hrefs.length).toBeGreaterThanOrEqual(7)
+    // 每个目录 href 必须唯一且能匹配到正文里唯一的 section id
+    expect(new Set(hrefs).size).toBe(hrefs.length)
+    for (const id of hrefs) {
+      const idMatches = html.match(new RegExp(`id="${id}"`, 'g')) ?? []
+      expect(idMatches.length).toBe(1)
+    }
+    expect(hrefs).toContain('owner-page-overview-2')
+    expect(hrefs).toContain('owner-page-sub-wifi-security')
+    expect(hrefs).toContain('owner-page-sub-sensor-lock-curtain')
+    expect(hrefs).toContain('owner-page-sub-gateway-climate-other')
+
+    // 仅使用四开（switch-4）户型在归家/起夜/观影场景仍输出 switch-4 芯片
+    const sw4Scenes = buildDynamicLivingScenes([
+      asDeckPt('p1 smart-lock D1 10 10 a1', '玄关', '智能门锁', 1),
+      asDeckPt('p2 switch-4 K1 20 10 a1', '客厅', '四开', 2),
+      asDeckPt('p3 motion-sensor M1 30 10 a1', '主卧', '人体存在', 3),
+      asDeckPt('p4 curtain-track C1 40 10 a1', '客厅', '窗帘电机', 4),
+    ])
+    for (const key of ['welcome', 'night', 'cinema'] as const) {
+      const scene = sw4Scenes.find((sc) => sc.key === key)!
+      expect(scene.devices.some((d) => d.deviceType === 'switch-4')).toBe(true)
+    }
+
+    // placeCodeLabels 对非法坐标和无效缩放比例安全防呆
+    expect(
+      placeCodeLabels({
+        points: [
+          { id: 'bad', code: 'X1', cx: Number.NaN, cy: 10 },
+          { id: 'ok', code: 'K1', cx: 100, cy: 100 },
+        ],
+        outerR: 15,
+        unitPerPx: 1,
+        bounds: { x: 0, y: 0, w: 500, h: 500 },
+      }).map((l) => l.id),
+    ).toEqual(['ok'])
+    expect(
+      placeCodeLabels({
+        points: [{ id: 'ok', code: 'K1', cx: 100, cy: 100 }],
+        outerR: 15,
+        unitPerPx: 0,
+        bounds: { x: 0, y: 0, w: 500, h: 500 },
+      }),
+    ).toEqual([])
   })
 })

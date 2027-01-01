@@ -16,6 +16,7 @@ import { areaTypeLabel, inferAreaType, isAreaType, type AreaType } from './area-
 import { BUILTIN_DEMO_SHEETS } from './builtin-demo-sheets'
 import { coverageOverrides } from './device-coverage'
 import { categoryOfType, deviceTypeOf, isDeviceType, pointCodePrefix } from './device-types'
+import { isSheetBackdropStandardized, readSheetBackdropMeta } from './floorplan-backdrop'
 import { isNonPointKind } from './point-filter'
 import {
   BLANK_SHEET_FILE_ID,
@@ -70,6 +71,8 @@ export type SheetInfo = Partial<SheetSourceGeometry> & {
   mmPerUnit?: number | null
   /** 比例来源：auto = AI 自动估算；manual = 手动拉线标定 */
   scaleSource?: 'auto' | 'manual' | null
+  /** 当前展示底图是否为规范复刻标准图（通常已内置中文房名，避免重复叠加 SVG 房名压墙） */
+  hasStandardizedBackdrop?: boolean
 }
 export type AreaInfo = {
   id: string
@@ -175,6 +178,9 @@ export function sceneSheets(
       const rawSrc = e.customData?.scaleSource
       const scaleSource: 'auto' | 'manual' | null =
         rawSrc === 'auto' ? 'auto' : rawSrc === 'manual' || mmPerUnit !== null ? 'manual' : null
+      const backdrop = readSheetBackdropMeta(e.customData, { url: file?.dataURL ?? null })
+      const standardized = isSheetBackdropStandardized(backdrop, e.customData?.standardizedFileId)
+      const hasStandardizedBackdrop = standardized && backdrop.activeBackdrop !== 'original'
       return {
         id: str(e.customData?.sheetId) || e.id,
         elementId: e.id,
@@ -189,6 +195,7 @@ export function sceneSheets(
         missing: !file,
         mmPerUnit,
         scaleSource,
+        hasStandardizedBackdrop,
         ...sheetSourceGeometry(e.customData),
       }
     })
