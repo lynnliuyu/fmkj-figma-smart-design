@@ -39,7 +39,10 @@ import { cleanOwnerProductName, switchGangBadge } from './label-utils'
 import { buildOwnerDeckModel, safeOwnerProductImageUrl, type OwnerDeckPoint } from './model'
 import { OwnerPlanSvg, placeCodeLabels } from './plan-svg'
 import {
+  buildSubsystemCompactTip,
   buildSubsystemStoryBullets,
+  pickCoverHeroPhoto,
+  pickOverviewEntryPhoto,
   pickRoomScenePhoto,
   pickSubsystemPhotos,
   PROPOSAL_SCENES,
@@ -122,7 +125,7 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
       '灯光开关',
       'Wi-Fi覆盖',
       '传感窗帘',
-      '中枢拓展',
+      '中枢网关',
       '空间实景',
       '预算与开工',
     ])
@@ -709,5 +712,91 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
     const zeroRemHtml = renderOwnerDeck(docs({ points: [] })).join('\n')
     expect(zeroRemHtml).not.toContain('data-slot="owner-top-four-checklist"')
     expect(zeroRemHtml).not.toContain('4 件事')
+  })
+
+  it('PR #893 r2 回归：动态系统标题/副标题/alt/提示零虚构 + 兜底文案非空 + 门锁门铃三态', () => {
+    // 1) 无 VRF 空调与无音箱时，gateway-climate-other 标题/短标题/副标题绝不泄露「空调」「音箱」
+    const gwOnlyDoc = docs({
+      points: [
+        pt('p1 gateway G1 10 10 a1'),
+        pt('p2 touch-panel TP1 20 20 a1'),
+        pt('p3 doorbell DB1 30 30 a1'),
+        pt('p4 water-sensor W1 40 40 a1'),
+      ],
+    })
+    const gwModel = buildOwnerDeckModel(gwOnlyDoc)
+    const gwSec = gwModel.subsystems.find((s) => s.key === 'gateway-climate-other')!
+    expect(gwSec.title).toBe('网关中控 2D 专图')
+    expect(gwSec.shortTitle).toBe('中枢中控')
+    expect(gwSec.subtitle).not.toContain('空调')
+    expect(gwSec.subtitle).not.toContain('音箱')
+
+    // 2) sensor-lock-curtain 动态标题 + 仅门铃三态标签 + 无窗帘不提「电动窗帘」
+    const slcSec = gwModel.subsystems.find((s) => s.key === 'sensor-lock-curtain')!
+    expect(slcSec.title).toBe('传感安防、门铃 2D 专图')
+    expect(slcSec.subtitle).not.toContain('电动窗帘')
+    expect(slcSec.sheets[0]!.stats.find((s) => s.label === '可视门铃')?.count).toBe(1)
+
+    // 3) 纯门铃提醒不写「安防监控」「PoE」
+    const camRem = gwModel.wiringReminders.find((r) => r.id === 'camera-power')!
+    expect(camRem.title).toContain('可视门铃')
+    expect(camRem.title).not.toContain('安防监控')
+    expect(camRem.detail).not.toContain('PoE')
+
+    // 4) scene-assets：拆分水浸/烟感提示、动态 alt、空分支兜底、封面不硬写「无主灯」
+    const waterOnly = [asOwnerPt('w1 water-sensor W1 10 10 a1', '厨房', '水浸', 1)]
+    const waterTip = buildSubsystemCompactTip('sensor-lock-curtain', waterOnly)
+    expect(waterTip).toContain('水浸贴地安装')
+    expect(waterTip).not.toContain('烟感')
+
+    const smokeOnly = [asOwnerPt('s1 smoke-sensor SM1 10 10 a1', '厨房', '烟感', 1)]
+    const smokeTip = buildSubsystemCompactTip('sensor-lock-curtain', smokeOnly)
+    expect(smokeTip).toContain('烟感距风口≥50cm')
+    expect(smokeTip).not.toContain('水浸')
+
+    const entryAlt = pickOverviewEntryPhoto(waterOnly).alt
+    expect(entryAlt).not.toContain('门锁')
+    expect(
+      pickSubsystemPhotos(
+        'wifi-security',
+        [asOwnerPt('c1 camera V1 1 1 a1', '玄关', '摄像机', 1)],
+        [],
+      )[0]!.alt,
+    ).not.toContain('吸顶 AP')
+    expect(pickSubsystemPhotos('sensor-lock-curtain', waterOnly, [])[0]!.alt).not.toContain('烟雾')
+    expect(
+      pickSubsystemPhotos(
+        'gateway-climate-other',
+        [asOwnerPt('g1 gateway G1 1 1 a1', '客厅', '网关', 1)],
+        [],
+      )[0]!.alt,
+    ).not.toContain('音箱')
+
+    expect(pickCoverHeroPhoto(waterOnly).caption).not.toContain('无主灯')
+    expect(
+      buildSubsystemStoryBullets(
+        'switch-lighting',
+        [asOwnerPt('ls1 light-strip LS1 10 10 a1', '客厅', '灯带', 1)],
+        [],
+      ).length,
+    ).toBeGreaterThan(0)
+    expect(
+      buildSubsystemStoryBullets(
+        'sensor-lock-curtain',
+        [asOwnerPt('t1 temp-sensor T1 10 10 a1', '卧室', '温湿度', 1)],
+        [],
+      ).length,
+    ).toBeGreaterThan(0)
+
+    // 5) 封面 16:9 横幅布局 + 独立 2D 户型卡存在
+    const coverHtml = renderOwnerDeck(gwOnlyDoc)[0]!
+    expect(coverHtml).toContain('aspect-[16/9]')
+    expect(coverHtml).toContain('data-slot="owner-cover-floorplan-inset"')
+
+    // 6) 纯摄像机不写「与门铃」
+    const camOnlyModel = buildOwnerDeckModel(docs({ points: [pt('c1 camera V1 10 10 a1')] }))
+    expect(camOnlyModel.subsystems.find((s) => s.key === 'wifi-security')!.subtitle).not.toContain(
+      '与门铃',
+    )
   })
 })

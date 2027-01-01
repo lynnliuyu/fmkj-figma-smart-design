@@ -37,7 +37,10 @@ export function OwnerCoverPage({
 }) {
   const { deck } = model
   const coverSheet = model.overviewSheets[0] ?? null
-  const allPoints = model.overviewSheets.flatMap((s) => s.points)
+  const allPoints = [
+    ...model.overviewSheets.flatMap((s) => s.points),
+    ...model.subsystems.flatMap((sub) => sub.unmappedPoints),
+  ]
   const heroPhoto = pickCoverHeroPhoto(allPoints)
   const totalBudgetLabel = model.allPendingZero ? '待定价' : yuanShort(deck.finalAmount)
   const coverMeta = [model.layoutSummary, model.platformText].filter(Boolean).join(' · ')
@@ -63,8 +66,8 @@ export function OwnerCoverPage({
           </p>
         </header>
 
-        {/* 主体双栏：左文案/获得感/预算/目录 + 右杂志级实景大图叠 2D 户型浮窗 */}
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_590px] items-stretch gap-[42px] py-[24px]">
+        {/* 主体双栏：左文案/获得感/预算/目录 + 右上横幅实景大图（无裁切）& 下方 2D 户型卡 */}
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_632px] items-stretch gap-[42px] py-[24px]">
           {/* 左侧 */}
           <div className="flex min-h-0 min-w-0 flex-col justify-between gap-[18px]">
             <div className="space-y-[10px]">
@@ -178,65 +181,62 @@ export function OwnerCoverPage({
             </div>
           </div>
 
-          {/* 右侧：杂志级实景大图 + 左下浮窗 2D 户型缩略图 */}
-          <div className="relative flex min-h-0 flex-col overflow-hidden rounded-[20px] border border-[#e5e7eb] bg-[#0f172a] shadow-[0_24px_60px_-28px_rgba(15,23,42,0.35)]">
-            <img
-              src={heroPhoto.src}
-              alt={heroPhoto.alt}
-              loading="eager"
-              decoding="sync"
-              className="size-full object-cover object-center"
-            />
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-x-0 top-0 h-[100px] bg-gradient-to-b from-black/32 to-transparent"
-            />
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-[230px] bg-gradient-to-t from-black/72 via-black/26 to-transparent"
-            />
+          {/* 右侧：上 16:9 完整横幅实景图（客厅与右墙中控全入画）+ 下本屋 2D 户型总览卡 */}
+          <div className="flex min-h-0 flex-col gap-[14px]">
+            <figure className="relative aspect-[16/9] w-full shrink-0 overflow-hidden rounded-[18px] border border-[#e5e7eb] bg-[#0f172a] shadow-[0_20px_50px_-28px_rgba(15,23,42,0.32)]">
+              <img
+                src={heroPhoto.src}
+                alt={heroPhoto.alt}
+                loading="eager"
+                decoding="sync"
+                className="size-full object-cover object-center"
+              />
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[92px] bg-gradient-to-t from-black/72 via-black/26 to-transparent"
+              />
+              <div className="absolute top-[14px] right-[14px] rounded-full bg-black/38 px-[10px] py-[3.5px] text-[10px] font-medium tracking-[0.06em] text-white/95 backdrop-blur-sm">
+                {heroPhoto.badge}
+              </div>
+              <figcaption className="absolute inset-x-[16px] bottom-[12px] text-[11.5px] leading-snug font-medium text-white/92">
+                {heroPhoto.caption}
+              </figcaption>
+            </figure>
 
-            {/* 右上极简实景角标 */}
-            <div className="absolute top-[18px] right-[18px] rounded-full bg-black/38 px-[11px] py-[4px] text-[10px] font-medium tracking-[0.06em] text-white/95 backdrop-blur-sm">
-              {heroPhoto.badge}
-            </div>
-
-            {/* 左下精致浮窗：嵌入本屋真实 2D 户型缩略图 */}
             <div
               data-slot="owner-cover-floorplan-inset"
-              className="absolute bottom-[18px] left-[18px] w-[244px] overflow-hidden rounded-[14px] border border-white/60 bg-white/95 p-[9px] shadow-[0_14px_34px_-12px_rgba(15,23,42,0.45)] backdrop-blur-sm"
+              className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[18px] border border-[#e5e7eb] bg-[#fafafa] p-[12px]"
             >
-              <div className="flex h-[156px] items-center justify-center overflow-hidden rounded-[8px] bg-[#f8fafc]">
+              <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[12px] border border-[#eceef2] bg-white">
                 {coverSheet ? (
                   <OwnerPlanSvg
                     sheet={coverSheet.sheet}
                     points={coverSheet.points}
                     areas={coverSheet.areas}
-                    width={226}
-                    height={156}
-                    markerSizePx={coverSheet.points.length > 48 ? 11 : 13}
+                    width={596}
+                    height={340}
+                    markerSizePx={
+                      coverSheet.points.length > 60 ? 15 : coverSheet.points.length > 36 ? 17 : 19
+                    }
                     idPrefix="owner-cover-preview"
                     showCodes={false}
                     showRoomLabels={false}
                   />
                 ) : (
-                  <span className="px-[12px] text-center text-[10.5px] text-[#94a3b8]">
+                  <span className="px-[16px] text-center text-[12px] text-[#94a3b8]">
                     完成户型布置后呈现 2D 布局图
                   </span>
                 )}
               </div>
-              <div className="mt-[6px] flex items-center justify-between px-[2px] text-[9.5px] text-[#475569]">
-                <span className="truncate font-medium text-[#111318]">本屋 2D 户型布局</span>
+              <div className="mt-[9px] flex shrink-0 items-center justify-between px-[4px] text-[10.5px] text-[#475569]">
+                <span className="truncate font-medium text-[#111318]">
+                  {coverSheet ? `本屋 2D 户型布局 · ${coverSheet.sheet.name}` : '本屋 2D 户型布局'}
+                </span>
                 <span className="doc-latin shrink-0 tabular-nums">
-                  {model.roomStories.length} 间 · {model.floorCount} 层
+                  {model.roomStories.length} 个日常空间 · {model.floorCount} 层
                 </span>
               </div>
             </div>
-
-            {/* 右下极简实景图注 */}
-            <p className="absolute right-[20px] bottom-[22px] max-w-[290px] text-right text-[11px] leading-snug text-white/88">
-              {heroPhoto.caption}
-            </p>
           </div>
         </div>
 

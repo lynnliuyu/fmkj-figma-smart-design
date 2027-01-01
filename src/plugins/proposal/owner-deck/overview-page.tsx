@@ -183,7 +183,7 @@ export function OwnerOverviewPlanPage({
               sheet={s.sheet}
               points={s.points}
               areas={s.areas}
-              width={816}
+              width={812}
               height={620}
               markerSizePx={s.points.length > 56 ? 20 : s.points.length > 36 ? 22 : 25}
               idPrefix={`owner-overview-${s.sheet.id}`}

@@ -56,14 +56,15 @@ const NET_TYPES = ['ac-router', 'ap-node', 'ceiling-ap', 'network-panel']
 
 /** P01 杂志级封面右侧实景大图 */
 export function pickCoverHeroPhoto(allPoints: readonly OwnerDeckPoint[]): ScenePhotoCard {
+  const hasLight = hasType(allPoints, ...MAIN_LIGHT_TYPES, 'light-strip')
   const hasCurtain = hasType(allPoints, 'curtain-track')
   const hasPanel = hasType(allPoints, 'touch-panel')
-  const parts: string[] = ['柔和无主灯氛围']
+  const parts: string[] = [hasLight ? '柔和灯光氛围' : '居家空间氛围参考']
   if (hasCurtain) parts.push('电动窗帘')
   if (hasPanel) parts.push('墙面中控')
   return {
     src: PROPOSAL_SCENES.livingDay,
-    alt: '现代客厅智能灯光与居家实景氛围示意',
+    alt: hasLight ? '现代客厅灯光与居家实景氛围示意' : '现代客厅居家实景氛围参考',
     badge: '实景氛围示意',
     caption: parts.join(' · '),
   }
@@ -78,9 +79,12 @@ export function pickOverviewEntryPhoto(sheetPoints: readonly OwnerDeckPoint[]): 
   if (hasLock) parts.push('智能门锁开启迎宾')
   if (hasStrip) parts.push('玄关与鞋柜柔和灯带')
   if (hasMotion) parts.push('有人即亮感应动线')
+  const altParts = ['玄关归家动线实景参考']
+  if (hasLock) altParts.push('智能门锁')
+  if (hasStrip) altParts.push('灯带氛围')
   return {
     src: PROPOSAL_SCENES.entry,
-    alt: '玄关归家迎宾灯光与门锁实景示意',
+    alt: altParts.join('：'),
     badge: '归家印象示意',
     caption: parts.length > 0 ? parts.join(' · ') : '玄关照明与日常归家动线质感参考',
   }
@@ -131,13 +135,21 @@ export function pickSubsystemPhotos(
 
   if (key === 'wifi-security') {
     let caption = '过道实景安装参考'
-    if (hasNet && hasRealCamera) caption = '吸顶 AP 隐形融入吊顶，配合看护视角'
-    else if (hasNet && !hasRealCamera) caption = '吸顶 AP 隐形融入吊顶（本方案未配摄像机）'
-    else if (!hasNet && hasRealCamera) caption = '公共动线看护安装视角示意'
+    let alt = '走廊公共动线安装实景参考'
+    if (hasNet && hasRealCamera) {
+      caption = '吸顶 AP 隐形融入吊顶，配合看护视角'
+      alt = '走廊吸顶 AP 与摄像机安装实景示意'
+    } else if (hasNet && !hasRealCamera) {
+      caption = '吸顶 AP 隐形融入吊顶（本方案未配摄像机）'
+      alt = '走廊吸顶 AP 隐形安装实景参考'
+    } else if (!hasNet && hasRealCamera) {
+      caption = '公共动线看护安装视角示意'
+      alt = '走廊摄像机看护视角实景参考'
+    }
     return [
       {
         src: PROPOSAL_SCENES.corridor,
-        alt: '走廊吸顶 AP 与公共动线实景安装示意',
+        alt,
         badge:
           hasNet && hasRealCamera ? '隐形组网与看护' : hasNet ? '吸顶 AP 隐形参考' : '安防看护视角',
         caption,
@@ -167,14 +179,14 @@ export function pickSubsystemPhotos(
       if (hasSmoke || !hasBathSafety) {
         cards.push({
           src: PROPOSAL_SCENES.kitchen,
-          alt: '厨房烟雾与水浸守护实景参考',
+          alt: `厨房${kitchenSafety}实景参考`,
           badge: '厨房安全',
           caption: `${kitchenSafety}实时盯防，异常秒推手机`,
         })
       } else {
         cards.push({
           src: PROPOSAL_SCENES.bathroom,
-          alt: '卫浴防渗与感应守护实景参考',
+          alt: `卫浴${kitchenSafety}实景参考`,
           badge: '卫浴守护',
           caption: `${kitchenSafety}与防滑夜灯联动，住得更安心`,
         })
@@ -205,11 +217,15 @@ export function pickSubsystemPhotos(
   if (hasSpeaker) hubParts.push('语音音箱')
   if (hasVrf) hubParts.push('空调预控温')
   if (hubParts.length === 0) hubParts.push('本地中枢稳控全屋')
+  const hubAlt =
+    hubParts.length > 0 && (hasPanel || hasSpeaker || hasVrf)
+      ? `书房实景参考：${hubParts.join('与')}`
+      : '书房居家与本地中枢稳控实景参考'
   return [
     {
       src: PROPOSAL_SCENES.study,
-      alt: '书房墙面中控屏与智能音箱实景参考',
-      badge: '全屋中枢与交互',
+      alt: hubAlt,
+      badge: hasPanel || hasSpeaker || hasVrf ? '全屋中枢与交互' : '全屋本地中枢',
       caption: hubParts.join(' · '),
     },
   ]
@@ -267,6 +283,9 @@ export function buildSubsystemStoryBullets(
         .join('、')
       bullets.push(`与本屋已配设备打通：${extras}，日常少按几十次开关。`)
     }
+    if (bullets.length === 0) {
+      bullets.push('已按实有灯具与灯带点位完成布局，白天自然通透、夜晚柔光不刺眼。')
+    }
     return bullets.slice(0, 3)
   }
 
@@ -312,6 +331,9 @@ export function buildSubsystemStoryBullets(
           ? '电动窗帘按日出日落或语音静音开合，观影自动合拢、晨起用自然光叫醒。'
           : '电动窗帘按日出日落自动开合，不用每天走到窗边手动扯纱拉布。',
       )
+    }
+    if (bullets.length === 0) {
+      bullets.push('已按本屋实有传感与守护设备完成点位分布，实时掌握居家状态更安心。')
     }
     return bullets.slice(0, 3)
   }
@@ -362,8 +384,8 @@ export function buildSubsystemCompactTip(
     const parts: string[] = []
     if (hasType(sheetPoints, 'curtain-track')) parts.push('窗帘盒留足单轨≥15/双轨≥20cm 宽并备电源')
     if (hasType(sheetPoints, 'motion-sensor')) parts.push('存在感应避开空调直吹')
-    if (hasType(sheetPoints, 'water-sensor', 'smoke-sensor'))
-      parts.push('水浸贴地、烟感距风口≥50cm')
+    if (hasType(sheetPoints, 'water-sensor')) parts.push('水浸贴地安装')
+    if (hasType(sheetPoints, 'smoke-sensor')) parts.push('烟感距风口≥50cm')
     return parts.length > 0 ? `${parts.join('；')}。` : '安装前核对门体厚度与传感避障位置。'
   }
   const parts: string[] = []

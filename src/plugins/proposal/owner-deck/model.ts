@@ -127,35 +127,23 @@ export const OWNER_SUBSYSTEM_DEFS: readonly OwnerSubsystemDef[] = [
     shortTitle: 'Wi-Fi 与监控',
     tag: 'WI-FI & SECURITY',
     subtitle: '仅高亮展示本屋已启用的 AP/路由、网络面板与摄像头点位及覆盖示意图',
-    tips: [
-      '主路由/交换机至每个 AP 点位单独直放 CAT6A 超六类网线回弱电箱。',
-      '弱电箱建议 ≥400×300mm 并预留 220V 五孔供电与通风散热空间。',
-      '室内外摄像头优先确认安装高度、电源/PoE 网线与视野无遮挡。',
-    ],
+    tips: [],
   },
   {
     key: 'sensor-lock-curtain',
-    title: '传感安防、门锁与电动窗帘 2D 专图',
-    shortTitle: '传感 · 门锁 · 窗帘',
+    title: '传感与居家守护 2D 专图',
+    shortTitle: '传感守护',
     tag: 'SENSING, LOCK & CURTAIN',
-    subtitle: '仅高亮展示本屋已启用的传感器、门锁与电动窗帘点位及感应示意范围',
-    tips: [
-      '毫米波存在传感器尽量预留顶面/高墙 220V 供电，避开空调直吹与窗帘飘动区。',
-      '电动窗帘盒建议净宽单轨 ≥15cm / 双轨 ≥20cm、深 ≥18cm，一端预留五孔插座。',
-      '水浸传感器贴地放置于厨卫净水器、洗衣机旁；烟感距梁边与风口 ≥50cm。',
-    ],
+    subtitle: '仅高亮展示本屋已启用的传感器、门锁/门铃与电动窗帘点位及感应示意范围',
+    tips: [],
   },
   {
     key: 'gateway-climate-other',
-    title: '网关中控、空调与拓展设备 2D 专图',
-    shortTitle: '中枢 · 空调 · 拓展',
+    title: '中枢与拓展设备 2D 专图',
+    shortTitle: '中枢与拓展',
     tag: 'HUB, CLIMATE & OTHERS',
-    subtitle: '仅高亮展示本屋已启用的中枢网关、中控屏、音箱、VRF 空调及拓展点位',
-    tips: [
-      '有线中枢网关优先直插主路由/交换机 LAN 口，断网仍可执行本地自动化。',
-      '86 中控屏建议安装于玄关或餐边柜黄金视线高（约 1.3–1.4m），使用 ≥55mm 深底盒。',
-      '中央空调 VRF 网关需提前确认内机品牌协议并预留供电与通讯总线。',
-    ],
+    subtitle: '仅高亮展示本屋已启用的中枢与拓展设备点位',
+    tips: [],
   },
 ] as const
 
@@ -451,10 +439,13 @@ function buildSubsystemStats(
   }
   if (key === 'sensor-lock-curtain') {
     const hasDoorbell = points.some((p) => p.deviceType === 'doorbell')
+    const hasSmartLock = points.some((p) => p.deviceType === 'smart-lock')
+    const lockLabel =
+      hasSmartLock && hasDoorbell ? '门锁与门铃' : hasDoorbell ? '可视门铃' : '智能门锁'
     return [
       { label: '传感器', count: countBy((p) => categoryOfType(p.deviceType)?.slug === 'sensor') },
       {
-        label: hasDoorbell ? '门锁与门铃' : '智能门锁',
+        label: lockLabel,
         count: countBy((p) => categoryOfType(p.deviceType)?.slug === 'lock'),
       },
       {
@@ -549,17 +540,30 @@ function buildDynamicWiringReminders(points: readonly DeckPoint[]): OwnerWiringR
     })
   }
 
-  const cameraCount = countOf((p) => p.deviceType === 'camera' || p.deviceType === 'doorbell')
-  if (cameraCount > 0) {
-    list.push({
-      id: 'camera-power',
-      phase: '水电阶段',
-      title: '安防监控 / 门铃供电与视野核对',
-      detail:
-        '摄像头点位预留 PoE 网线或 220V 电源，入户门上方提前确认安装高度与防雨遮挡；交付前实测手机端画面角度。',
-      matchedLabel: `检测到 ${cameraCount} 个安防视频点`,
-      critical: false,
-    })
+  const realCameraCount = countOf((p) => p.deviceType === 'camera')
+  const doorbellCount = countOf((p) => p.deviceType === 'doorbell')
+  if (realCameraCount > 0 || doorbellCount > 0) {
+    if (realCameraCount > 0) {
+      list.push({
+        id: 'camera-power',
+        phase: '水电阶段',
+        title: doorbellCount > 0 ? '安防监控 / 门铃供电与视野核对' : '安防监控供电与视野核对',
+        detail:
+          '摄像头点位预留 PoE 网线或 220V 电源，安装前确认高度与防雨遮挡；交付前实测手机端画面角度。',
+        matchedLabel: `检测到 ${realCameraCount + doorbellCount} 个视频安防点`,
+        critical: false,
+      })
+    } else {
+      list.push({
+        id: 'camera-power',
+        phase: '安装复核',
+        title: '可视门铃安装位置与供电核对',
+        detail:
+          '入户门外确认门铃安装高度、避开直晒与遮挡，提前决定采用电池供电或预留低压常电线路。',
+        matchedLabel: `检测到 ${doorbellCount} 个可视门铃`,
+        critical: false,
+      })
+    }
   }
 
   const lightCount = countOf((p) => categoryOfType(p.deviceType)?.slug === 'lighting')
@@ -732,10 +736,8 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
       const hasNet = matchingAll.some((p) =>
         ['ac-router', 'ap-node', 'ceiling-ap', 'network-panel'].includes(p.deviceType),
       )
-      const hasVideo = matchingAll.some(
-        (p) => p.deviceType === 'camera' || p.deviceType === 'doorbell',
-      )
-      if (hasNet && !hasVideo) {
+      const hasCamera = matchingAll.some((p) => p.deviceType === 'camera')
+      if (hasNet && !hasCamera) {
         resolvedDef = {
           ...def,
           title: '全屋 Wi-Fi 网络覆盖 2D 专图',
@@ -743,14 +745,64 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
           tag: 'WI-FI COVERAGE',
           subtitle: '仅高亮展示本屋已启用的 AP/路由与网络面板点位及覆盖示意',
         }
-      } else if (!hasNet && hasVideo) {
+      } else if (!hasNet && hasCamera) {
         resolvedDef = {
           ...def,
           title: '安防监控 2D 专图',
           shortTitle: '安防监控',
           tag: 'SECURITY CAMERA',
-          subtitle: '仅高亮展示本屋已启用的摄像头与门铃点位及视野示意',
+          subtitle: '仅高亮展示本屋已启用的摄像机点位及视野示意',
         }
+      }
+    } else if (def.key === 'sensor-lock-curtain') {
+      const hasSensor = matchingAll.some((p) => categoryOfType(p.deviceType)?.slug === 'sensor')
+      const hasSmartLock = matchingAll.some((p) => p.deviceType === 'smart-lock')
+      const hasDoorbell = matchingAll.some((p) => p.deviceType === 'doorbell')
+      const hasCurtain = matchingAll.some((p) => categoryOfType(p.deviceType)?.slug === 'curtain')
+      const parts: string[] = []
+      if (hasSensor) parts.push('传感安防')
+      if (hasSmartLock && hasDoorbell) parts.push('门锁门铃')
+      else if (hasSmartLock) parts.push('门锁')
+      else if (hasDoorbell) parts.push('门铃')
+      if (hasCurtain) parts.push('电动窗帘')
+      const label = parts.length > 0 ? parts.join('、') : '传感守护'
+      const shortParts: string[] = []
+      if (hasSensor) shortParts.push('传感')
+      if (hasSmartLock) shortParts.push('门锁')
+      else if (hasDoorbell) shortParts.push('门铃')
+      if (hasCurtain) shortParts.push('窗帘')
+      resolvedDef = {
+        ...def,
+        title: `${label} 2D 专图`,
+        shortTitle: shortParts.length > 0 ? shortParts.join(' · ') : '传感守护',
+        subtitle: `仅高亮展示本屋已启用的${label}点位${hasSensor ? '及感应示意范围' : ''}`,
+      }
+    } else if (def.key === 'gateway-climate-other') {
+      const hasGateway = matchingAll.some((p) => p.deviceType === 'gateway')
+      const hasPanel = matchingAll.some((p) => p.deviceType === 'touch-panel')
+      const hasSpeaker = matchingAll.some((p) => p.deviceType === 'speaker')
+      const hasVrf = matchingAll.some((p) => p.deviceType === 'vrf-controller')
+      const hubSet = new Set(['gateway', 'touch-panel', 'speaker', 'vrf-controller'])
+      const hasOther = matchingAll.some((p) => !hubSet.has(p.deviceType))
+      const parts: string[] = []
+      if (hasGateway && hasPanel) parts.push('网关中控')
+      else if (hasGateway) parts.push('中枢网关')
+      else if (hasPanel) parts.push('中控屏')
+      if (hasSpeaker) parts.push('智能音箱')
+      if (hasVrf) parts.push('空调控制')
+      if (hasOther) parts.push('拓展设备')
+      const label = parts.length > 0 ? parts.join('、') : '中枢设备'
+      const shortParts: string[] = []
+      if (hasGateway || hasPanel)
+        shortParts.push(hasGateway && hasPanel ? '中枢中控' : hasPanel ? '中控' : '中枢')
+      if (hasSpeaker) shortParts.push('音箱')
+      if (hasVrf) shortParts.push('空调')
+      if (hasOther) shortParts.push('拓展')
+      resolvedDef = {
+        ...def,
+        title: `${label} 2D 专图`,
+        shortTitle: shortParts.length > 0 ? shortParts.join(' · ') : '中枢设备',
+        subtitle: `仅高亮展示本屋已启用的${label}点位`,
       }
     }
     subsystems.push({
@@ -824,7 +876,21 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
       if (hasLock) return '门锁传感'
       return '传感守护'
     }
-    return sub.points.some((p) => p.deviceType === 'vrf-controller') ? '中枢空调' : '中枢拓展'
+    if (sub.key === 'gateway-climate-other') {
+      const hasVrf = sub.points.some((p) => p.deviceType === 'vrf-controller')
+      const hasGateway = sub.points.some((p) => p.deviceType === 'gateway')
+      const hasPanel = sub.points.some((p) => p.deviceType === 'touch-panel')
+      const hasSpeaker = sub.points.some((p) => p.deviceType === 'speaker')
+      const hubSet = new Set(['gateway', 'touch-panel', 'speaker', 'vrf-controller'])
+      const hasOther = sub.points.some((p) => !hubSet.has(p.deviceType))
+      if (hasVrf) return '中枢空调'
+      if (hasOther) return '中枢拓展'
+      if (hasGateway && hasPanel) return '中枢中控'
+      if (hasPanel) return '墙面中控'
+      if (hasSpeaker) return '智能音箱'
+      return '中枢网关'
+    }
+    return '中枢网关'
   }
 
   const chapters: OwnerChapterJump[] = [

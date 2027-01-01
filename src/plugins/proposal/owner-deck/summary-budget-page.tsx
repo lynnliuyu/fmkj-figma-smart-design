@@ -202,7 +202,8 @@ export function OwnerSummaryBudgetPage({
 
               {deck.discount > 0 ? (
                 <p className="text-[10.5px] text-[#64748b]">
-                  注：已含方案优惠 -¥{money(deck.discount)}，上方板块为优惠前原额汇总。
+                  另享方案优惠 -¥{money(deck.discount)}
+                  ，折后实付见封面与报价单，上方板块为优惠前原额汇总。
                 </p>
               ) : null}
             </div>

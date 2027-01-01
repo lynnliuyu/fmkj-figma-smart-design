@@ -32,7 +32,7 @@ export function OwnerRoomDesignPage({
   const partSuffix = pageCount > 1 ? `（${pageIndex + 1}/${pageCount}）` : ''
   const useTwoCols = rooms.length === 2 || rooms.length === 4
   const usedSrcOnPage = new Set<string>()
-  const photoHeightClass = rooms.length <= 3 ? 'h-[268px]' : useTwoCols ? 'h-[208px]' : 'h-[172px]'
+  const photoHeightClass = rooms.length <= 3 ? 'h-[268px]' : useTwoCols ? 'h-[184px]' : 'h-[172px]'
 
   return (
     <OwnerSlide
