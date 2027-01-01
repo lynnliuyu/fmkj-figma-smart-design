@@ -1,5 +1,5 @@
 /**
- * 仓内 13 张高定现代智能家居实景图统一索引与真数据匹配器（Issue #892）：
+ * 仓内 16 张高定现代智能家居实景图统一索引与真数据匹配器（Issue #892 / #898）：
  * - 全部来自 `public/proposal/scenes/*.jpg`（82–234KB 同源静态图，PDF/打印 100% 内嵌不跨域）；
  * - 严格依据本屋/本页/本房间实有 `deviceType` 选择图片与撰写图注，绝不虚构未配置设备。
  */
@@ -16,6 +16,7 @@ export const PROPOSAL_SCENES = {
   bedroom: '/proposal/scenes/05-bedroom-sleep.jpg',
   kids: '/proposal/scenes/06-kids-room.jpg',
   bathroom: '/proposal/scenes/07-bathroom-care.jpg',
+  bathroomGuest: '/proposal/scenes/16-bathroom-guest.jpg',
   balcony: '/proposal/scenes/08-balcony-laundry.jpg',
   study: '/proposal/scenes/09-study-focus.jpg',
   corridor: '/proposal/scenes/10-corridor-night.jpg',
@@ -418,13 +419,24 @@ export function pickRoomScenePhoto(
     return tryPick(PROPOSAL_SCENES.study, PROPOSAL_SCENES.livingDay)
   }
   if (effective === 'bathroom') {
-    return tryPick(PROPOSAL_SCENES.bathroom)
+    if (roomName.includes('公卫') || roomName.includes('客卫')) {
+      return tryPick(PROPOSAL_SCENES.bathroomGuest, PROPOSAL_SCENES.bathroom)
+    }
+    return tryPick(PROPOSAL_SCENES.bathroom, PROPOSAL_SCENES.bathroomGuest)
   }
   if (effective === 'balcony' || effective === 'laundry') {
     return tryPick(PROPOSAL_SCENES.balcony, PROPOSAL_SCENES.corridor)
   }
   if (effective === 'corridor' || effective === 'stairs') {
     return tryPick(PROPOSAL_SCENES.corridorNight, PROPOSAL_SCENES.corridor)
+  }
+  if (
+    effective === 'utility' ||
+    roomName.includes('家政') ||
+    roomName.includes('设备') ||
+    roomName.includes('锅炉')
+  ) {
+    return tryPick(PROPOSAL_SCENES.utility, PROPOSAL_SCENES.balcony)
   }
   if (effective === 'closet' || roomName.includes('衣帽') || roomName.includes('鞋帽')) {
     return tryPick(PROPOSAL_SCENES.entry, PROPOSAL_SCENES.corridorNight)
@@ -434,9 +446,6 @@ export function pickRoomScenePhoto(
   }
   if (effective === 'garage' || roomName.includes('车库')) {
     return tryPick(PROPOSAL_SCENES.garage, PROPOSAL_SCENES.corridorNight)
-  }
-  if (effective === 'utility' || roomName.includes('设备') || roomName.includes('锅炉')) {
-    return tryPick(PROPOSAL_SCENES.utility, PROPOSAL_SCENES.balcony)
   }
   return tryPick(PROPOSAL_SCENES.corridorNight, PROPOSAL_SCENES.study)
 }

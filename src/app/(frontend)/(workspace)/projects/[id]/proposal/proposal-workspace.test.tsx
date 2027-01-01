@@ -173,6 +173,102 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
     dom.unmount()
   })
 
+  it('点击「幻灯片演示」打开全屏 16:9 翻页叠加层，支持 ←/→ 翻页、ESC 退出、零重复 ID 与焦点恢复 (#898)', async () => {
+    const dom = createDomHarness()
+    dom.render(
+      <ProposalWorkspace
+        projectId="p1"
+        projectName="观云府"
+        hasPoints={true}
+        pageCount={2}
+        slideshowSlides={[
+          <section key="s1" id="owner-page-cover" data-export-page="slide" data-testid="slide-one">
+            第一页内容
+          </section>,
+          <section
+            key="s2"
+            id="owner-page-overview"
+            data-export-page="slide"
+            data-testid="slide-two"
+          >
+            第二页内容
+          </section>,
+        ]}
+        editable={true}
+        shareToken="tok-123"
+        shareConfig={SHARE_CONFIG}
+      >
+        <section id="owner-page-cover" data-export-page="slide" data-testid="native-deck">
+          滚动主画册
+        </section>
+      </ProposalWorkspace>,
+    )
+
+    expect(dom.q('[data-slot="proposal-slideshow-overlay"]')).toBeNull()
+    const trigger = dom.q<HTMLButtonElement>('[data-slot="proposal-slideshow-btn"]')
+    expect(trigger?.textContent).toContain('幻灯片演示')
+    trigger?.focus()
+
+    await act(async () => {
+      trigger?.click()
+    })
+    expect(dom.q('[data-slot="proposal-slideshow-overlay"]')).not.toBeNull()
+    // 演示态打开时底层滚动副本卸载，DOM 中只有一个 id="owner-page-cover" 与一个 data-export-page
+    expect(dom.q('[data-testid="native-deck"]')).toBeNull()
+    expect(dom.qa('#owner-page-cover')).toHaveLength(1)
+    expect(dom.qa('[data-export-page="slide"]')).toHaveLength(1)
+    expect(dom.q('[data-testid="slide-one"]')?.textContent).toContain('第一页内容')
+    expect(dom.q('[data-slot="proposal-slideshow-pager"]')?.textContent).toContain('01')
+
+    // 焦点在按钮上时按 Space 不应劫持翻页
+    const nextBtn = dom.q<HTMLButtonElement>('[data-slot="proposal-slideshow-next"]')!
+    await act(async () => {
+      nextBtn.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+    })
+    expect(dom.q('[data-testid="slide-one"]')?.textContent).toContain('第一页内容')
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    })
+    expect(dom.q('[data-testid="slide-two"]')?.textContent).toContain('第二页内容')
+    expect(dom.q('[data-slot="proposal-slideshow-pager"]')?.textContent).toContain('02')
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
+    })
+    expect(dom.q('[data-testid="slide-one"]')?.textContent).toContain('第一页内容')
+
+    await act(async () => {
+      nextBtn.click()
+    })
+    expect(dom.q('[data-testid="slide-two"]')?.textContent).toContain('第二页内容')
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    })
+    expect(dom.q('[data-slot="proposal-slideshow-overlay"]')).toBeNull()
+    expect(dom.q('[data-testid="native-deck"]')).not.toBeNull()
+    expect(document.activeElement).toBe(trigger)
+
+    // r3：演示态打开时触发 beforeprint，必须同步关闭演示并立刻重挂底层方案画册（防 Cmd+P 打出白页）
+    expect(dom.q('[data-slot="proposal-native-deck"]')?.className).toContain('print:!min-h-0')
+    await act(async () => {
+      trigger?.click()
+    })
+    expect(dom.q('[data-slot="proposal-slideshow-overlay"]')).not.toBeNull()
+    expect(dom.q('[data-testid="native-deck"]')).toBeNull()
+    let mountedSync = false
+    await act(async () => {
+      window.dispatchEvent(new Event('beforeprint'))
+      mountedSync =
+        dom.q('[data-slot="proposal-slideshow-overlay"]') === null &&
+        dom.q('[data-testid="native-deck"]') !== null
+    })
+    expect(mountedSync).toBe(true)
+    expect(dom.q<HTMLElement>('[data-slot="proposal-native-deck"]')?.style.minHeight).toBe('')
+    dom.unmount()
+  })
+
   it('/projects/[id]/archive 平滑重定向至 /projects/[id]/proposal', async () => {
     await expect(
       ProjectArchiveRedirectPage({ params: Promise.resolve({ id: 'proj-42' }) }),

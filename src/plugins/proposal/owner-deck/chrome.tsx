@@ -1,8 +1,8 @@
 /* eslint-disable @next/next/no-img-element -- 方案书导出 PDF 与打印须使用同源 <img> 确保完整内嵌 */
 /**
- * 高定建筑设计院精装画册页眉 / 页脚 / 图例 / 极简圆标（Issue #894）：
- * - 画廊暖白 `#fdfcfa` · 深炭墨 `#18181b` · 暖石炭灰 `#6b6b68` · 极细建筑发丝线 `#e4e2dc` · 低饱和古铜金 `#8f744b`；
- * - 零网页胶囊、零方框卡片、零阴影堆叠，靠留白与印刷字号建立出版物秩序。
+ * 现代画廊 × Apple Keynote 16:9 业主画册基础组件（Issue #898）：
+ * - 画廊纯白 `#ffffff` · 冷调雪花石膏展板 `#f6f7f8` · 深石墨 `#141414` · 副文 `#5a5f66` · 静谧注脚 `#8c929a` · 极细发丝线 `#e6e8eb` · 矿石松绿 `#2c3d39`；
+ * - 固定 1440×810（精确 16:9）宽屏幻灯片比例，兼顾连续滚读、全屏「幻灯片演示」与 16:9 横向无白边 PDF 输出。
  */
 import { legendGroups } from '@/components/plan-legend'
 import { PointMarker } from '@/components/point-marker'
@@ -14,6 +14,11 @@ import { pad } from '../deck/model'
 import { switchGangBadge } from './label-utils'
 import type { OwnerDeckModel, OwnerDeckPoint } from './model'
 
+/** 精确 16:9 宽屏打印尺寸（15in × 8.4375in = 1440px × 810px @ 96dpi，零缩放误差、零白边） */
+export function DeckWidescreenPrintStyle() {
+  return <style>{'@media print { @page { size: 15in 8.4375in; margin: 0; } }'}</style>
+}
+
 export function OwnerSlide({
   anchorId,
   model,
@@ -22,6 +27,7 @@ export function OwnerSlide({
   total,
   name,
   cover = false,
+  className,
   children,
 }: {
   anchorId?: string
@@ -31,56 +37,47 @@ export function OwnerSlide({
   total: number
   name: string
   cover?: boolean
+  className?: string
   children: React.ReactNode
 }) {
   return (
     <section
       id={anchorId}
-      data-export-page
+      data-export-page="slide"
+      data-export-height="810"
       data-figma-frame={name}
       data-owner-slide={anchorId ?? `page-${pad(no)}`}
       className={cn(
-        'relative mx-auto flex h-[960px] w-[1440px] shrink-0 scroll-mt-24 flex-col overflow-hidden bg-[#fdfcfa] text-[#18181b] antialiased shadow-[0_1px_2px_rgba(24,24,27,0.04),0_22px_50px_-24px_rgba(24,24,27,0.16)] ring-1 ring-[#e4e2dc] md:scroll-mt-16 print:scroll-mt-0 print:shadow-none print:ring-0 print:[zoom:0.7795]',
+        'relative mx-auto flex h-[810px] w-[1440px] shrink-0 scroll-mt-24 flex-col overflow-hidden bg-[#ffffff] text-[#141414] antialiased shadow-[0_1px_2px_rgba(20,20,20,0.04),0_24px_60px_-28px_rgba(20,20,20,0.14)] ring-1 ring-[#e6e8eb] md:scroll-mt-16 print:scroll-mt-0 print:shadow-none print:ring-0 print:[zoom:1]',
         no >= total ? 'break-after-auto' : 'break-after-page',
-        !cover && 'gap-[20px] px-[64px] pt-[36px] pb-[58px]',
+        !cover && 'px-[64px] pt-[46px] pb-[60px]',
+        className,
       )}
     >
-      {cover ? (
-        children
-      ) : (
-        <>
-          <OwnerDeckHeader projectName={model.projectName} chapterLabel={chapterLabel ?? name} />
-          {children}
-          <OwnerDeckFooter model={model} no={no} total={total} />
-        </>
-      )}
-    </section>
-  )
-}
+      {children}
 
-export function OwnerDeckHeader({
-  projectName,
-  chapterLabel,
-}: {
-  projectName: string
-  chapterLabel: string
-}) {
-  return (
-    <header
-      data-slot="owner-deck-header"
-      className="flex h-[26px] w-full shrink-0 items-center justify-between gap-[24px] border-b border-[#e4e2dc] pb-[8px]"
-    >
-      <div className="flex min-w-0 items-center gap-[10px] text-[11px] leading-none">
-        <span className="truncate font-medium tracking-[0.02em] text-[#18181b]">{projectName}</span>
-        <span className="text-[#c8c5bc]" aria-hidden>
-          —
-        </span>
-        <span className="truncate tracking-[0.04em] text-[#6b6b68]">{chapterLabel}</span>
+      {/* 右下极静谧画廊页码（不遮挡主体内容） */}
+      <div
+        data-slot="owner-deck-footer"
+        className="pointer-events-none absolute right-[64px] bottom-[22px] flex items-center gap-[12px]"
+      >
+        <OwnerPageNumber no={no} total={total} />
       </div>
-      <p className="doc-latin shrink-0 text-[9.5px] font-medium tracking-[0.28em] text-[#6b6b68]">
-        繁梦空间 · EEVEE
-      </p>
-    </header>
+
+      {/* 非封面左下极轻章节注脚 */}
+      {!cover ? (
+        <p
+          data-slot="owner-deck-header"
+          className="pointer-events-none absolute bottom-[22px] left-[64px] max-w-[640px] truncate text-[11px] leading-none tracking-[0.06em] text-[#8c929a]"
+        >
+          <span>{model.projectName}</span>
+          <span className="mx-[8px] text-[#d2d6dc]" aria-hidden>
+            ·
+          </span>
+          <span>{chapterLabel ?? name}</span>
+        </p>
+      ) : null}
+    </section>
   )
 }
 
@@ -88,75 +85,40 @@ export function OwnerPageNumber({ no, total }: { no: number; total: number }) {
   return (
     <div
       data-page-number
-      className="doc-latin flex shrink-0 items-center gap-[5px] text-[10.5px] tracking-[0.1em] whitespace-nowrap text-[#9a9892] tabular-nums"
+      className="doc-latin flex shrink-0 items-center gap-[5px] text-[11px] tracking-[0.14em] whitespace-nowrap text-[#8c929a] tabular-nums"
     >
-      <span className="font-semibold text-[#18181b]">{pad(no)}</span>
-      <span className="text-[#d4d0c7]">/</span>
+      <span className="font-medium text-[#141414]">{pad(no)}</span>
+      <span className="text-[#d2d6dc]">/</span>
       <span>{pad(total)}</span>
     </div>
   )
 }
 
-export function OwnerDeckFooter({
-  model,
-  no,
-  total,
-}: {
-  model: OwnerDeckModel
-  no: number
-  total: number
-}) {
-  const leftParts = [model.layoutSummary, model.platformText].filter(Boolean)
-  const leftText = leftParts.join(' · ') || model.projectName
-
-  return (
-    <footer
-      data-slot="owner-deck-footer"
-      className="absolute inset-x-[64px] bottom-[20px] flex flex-col gap-[8px]"
-    >
-      <div className="h-px w-full bg-[#e4e2dc]" />
-      <div className="grid h-[20px] grid-cols-3 items-center gap-[16px] text-[10px] leading-none tracking-[0.04em] text-[#6b6b68]">
-        <p className="truncate">{leftText}</p>
-        <p className="doc-latin text-center tracking-[0.08em] text-[#9a9892] tabular-nums">
-          {model.deck.date}
-        </p>
-        <div className="flex justify-end">
-          <OwnerPageNumber no={no} total={total} />
-        </div>
-      </div>
-    </footer>
-  )
-}
-
-/** 出版物级章节页题：古铜金细号 + 深炭墨标题 + 安静无框右对齐印刷体副注（零药丸徽章！） */
+/** 极简画廊章节标题（无编号、无边框、纯靠轻字重与留白建立秩序） */
 export function OwnerChapterHeader({
-  no,
   title,
   subtitle,
   meta,
 }: {
-  no: number
+  no?: number
   title: string
   subtitle?: string
   meta?: string
 }) {
   return (
-    <div className="flex h-[60px] w-full shrink-0 items-end justify-between gap-[24px]">
-      <div className="flex min-w-0 flex-1 items-end gap-[18px]">
-        <span className="doc-numeral text-[42px] leading-[0.82] font-light tracking-[-0.03em] text-[#8f744b] tabular-nums">
-          {pad(no)}
-        </span>
-        <div className="min-w-0 flex-1 space-y-[5px]">
-          <h2 className="doc-display truncate text-[27px] leading-[1.08] font-medium tracking-[-0.02em] text-[#18181b]">
-            {title}
-          </h2>
-          {subtitle ? (
-            <p className="doc-body truncate text-[12px] leading-none text-[#6b6b68]">{subtitle}</p>
-          ) : null}
-        </div>
+    <div className="flex w-full shrink-0 items-end justify-between gap-[24px] pb-[16px]">
+      <div className="min-w-0 flex-1 space-y-[5px]">
+        <h2 className="doc-display truncate text-[28px] leading-[1.12] font-light tracking-[-0.02em] text-[#141414]">
+          {title}
+        </h2>
+        {subtitle ? (
+          <p className="doc-body truncate text-[12.5px] font-light leading-none text-[#5a5f66]">
+            {subtitle}
+          </p>
+        ) : null}
       </div>
       {meta ? (
-        <p className="doc-latin shrink-0 pb-[2px] text-[11px] tracking-[0.08em] text-[#6b6b68] tabular-nums">
+        <p className="doc-latin shrink-0 pb-[3px] text-[11.5px] font-light tracking-[0.08em] text-[#8c929a] tabular-nums">
           {meta}
         </p>
       ) : null}
@@ -181,7 +143,7 @@ export function OwnerProductBadge({
   showGang?: boolean
   className?: string
 }) {
-  const ringColor = categoryOfType(deviceType)?.color ?? '#6b6b68'
+  const ringColor = categoryOfType(deviceType)?.color ?? '#5a5f66'
   const gang = showGang ? switchGangBadge(deviceType) : null
 
   return (
@@ -190,7 +152,7 @@ export function OwnerProductBadge({
         <span
           data-slot="owner-product-thumb"
           className={cn(
-            'inline-flex items-center justify-center overflow-hidden rounded-full bg-[#f1f0ec] p-[1.5px]',
+            'inline-flex items-center justify-center overflow-hidden rounded-full bg-[#f1f5f9] p-[1.5px]',
             sizeClass,
           )}
           style={{ boxShadow: `inset 0 0 0 1px ${ringColor}66` }}
@@ -206,7 +168,7 @@ export function OwnerProductBadge({
       ) : (
         <span
           className={cn(
-            'inline-flex items-center justify-center rounded-full bg-[#f1f0ec]',
+            'inline-flex items-center justify-center rounded-full bg-[#f1f5f9]',
             sizeClass,
           )}
           style={{ boxShadow: `inset 0 0 0 1px ${ringColor}55` }}
@@ -218,7 +180,7 @@ export function OwnerProductBadge({
         <span
           aria-hidden
           data-switch-gang-badge={gang}
-          className="absolute -top-[2px] -right-[2px] inline-flex size-[10.5px] items-center justify-center rounded-full bg-[#18181b] text-[6.5px] leading-none font-bold text-[#fdfcfa] ring-1 ring-[#fdfcfa]"
+          className="absolute -top-[2px] -right-[2px] inline-flex size-[10.5px] items-center justify-center rounded-full bg-[#141414] text-[6.5px] leading-none font-bold text-[#ffffff] ring-1 ring-[#ffffff]"
         >
           {gang}
         </span>
@@ -227,7 +189,7 @@ export function OwnerProductBadge({
   )
 }
 
-/** 方案书页底印刷体横向图例（无框，细圆标 + 名称 + 数量） */
+/** 展板底侧极简图例（圆点 + 品类名 + 数量，紧凑排布零截断） */
 export function OwnerPlanLegend({
   points,
   imageByType,
@@ -242,21 +204,20 @@ export function OwnerPlanLegend({
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center gap-x-[13px] gap-y-[5px] text-[10px] leading-none text-[#6b6b68]',
+        'flex flex-wrap items-center gap-x-[12px] gap-y-[4px] text-[10px] leading-none text-[#5a5f66]',
         className,
       )}
     >
-      <span className="font-medium tracking-[0.18em] text-[#9a9892]">图例</span>
       {groups.flatMap((g) =>
         g.rows.map((r) => {
           const imgUrl = imageByType[r.type] ?? null
           const gang = switchGangBadge(r.type)
           return (
-            <span key={r.type} className="inline-flex items-center gap-[4.5px]">
+            <span key={r.type} className="inline-flex items-center gap-[4px]">
               <span className="relative inline-flex shrink-0">
                 {imgUrl ? (
                   <span
-                    className="inline-flex size-[16px] items-center justify-center overflow-hidden rounded-full bg-[#f1f0ec] p-[1px]"
+                    className="inline-flex size-[14px] items-center justify-center overflow-hidden rounded-full bg-[#f1f5f9] p-[1px]"
                     style={{ boxShadow: `inset 0 0 0 1px ${g.color}88` }}
                   >
                     <img
@@ -269,23 +230,23 @@ export function OwnerPlanLegend({
                   </span>
                 ) : (
                   <span
-                    className="inline-flex size-[16px] items-center justify-center rounded-full bg-[#f1f0ec]"
+                    className="inline-flex size-[14px] items-center justify-center rounded-full bg-[#f1f5f9]"
                     style={{ boxShadow: `inset 0 0 0 1px ${g.color}66` }}
                   >
-                    <img src={markerSrc(r.type)} alt="" className="size-[11px]" />
+                    <img src={markerSrc(r.type)} alt="" className="size-[9.5px]" />
                   </span>
                 )}
                 {gang ? (
                   <span
                     aria-hidden
-                    className="absolute -top-[2px] -right-[2px] inline-flex size-[9px] items-center justify-center rounded-full bg-[#18181b] text-[6px] leading-none font-bold text-[#fdfcfa]"
+                    className="absolute -top-[2px] -right-[2px] inline-flex size-[8.5px] items-center justify-center rounded-full bg-[#141414] text-[5.5px] leading-none font-bold text-[#ffffff]"
                   >
                     {gang}
                   </span>
                 ) : null}
               </span>
-              <span className="text-[#18181b]">{r.name}</span>
-              <span className="doc-latin text-[#9a9892] tabular-nums">×{r.count}</span>
+              <span className="text-[#141414]">{r.name}</span>
+              <span className="doc-latin text-[#8c929a] tabular-nums">×{r.count}</span>
             </span>
           )
         }),

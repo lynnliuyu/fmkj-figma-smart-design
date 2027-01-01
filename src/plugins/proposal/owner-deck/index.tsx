@@ -1,6 +1,6 @@
 /**
  * 精装画册方案书装配入口（Issue #894）：
- * - 画廊暖白纸面 + 13 张高定实景图 + 动态 2D 专图，按实有设备出页；
+ * - 画廊纯白纸面 + 16 张高定实景图 + 动态 2D 专图，按实有设备出页；
  * - 顺序：
  *   01 封面（右 16:9 完整实景出血 + 下方 4 亮点与目录）→
  *   02 全屋 2D 总图 →
@@ -16,6 +16,7 @@ import type { ProjectDocsData } from '@/lib/project-docs'
 import { chunk } from '../deck/model'
 import type { DeckCtx } from '../deck/parts'
 import type { DeckTheme } from '../deck/themes'
+import { DeckWidescreenPrintStyle } from './chrome'
 import { OWNER_ANCHORS, OWNER_ROOMS_PER_PAGE, ownerSubsystemAnchor } from './label-utils'
 import { buildOwnerDeckModel, type OwnerChapterJump } from './model'
 import {
@@ -27,7 +28,7 @@ import {
   OwnerSummaryBudgetPage,
 } from './pages'
 
-export { OWNER_ROOMS_PER_PAGE }
+export { DeckWidescreenPrintStyle, OWNER_ROOMS_PER_PAGE }
 
 export type { OwnerChapterJump }
 

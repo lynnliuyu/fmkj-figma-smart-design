@@ -560,8 +560,9 @@ export async function renderPagesToJpegs(elements: HTMLElement[]): Promise<PageJ
     const restore = await prepareNodeForExport(el)
     try {
       const isSlide = el.dataset.exportPage === 'slide' || el.offsetWidth === 1440
+      const attrH = Number(el.dataset.exportHeight)
       const naturalW = isSlide ? 1440 : undefined
-      const naturalH = isSlide ? 960 : undefined
+      const naturalH = isSlide ? (Number.isFinite(attrH) && attrH > 0 ? attrH : 960) : undefined
       const canvas = await renderElementToCanvas(el, {
         pixelRatio,
         width: naturalW,

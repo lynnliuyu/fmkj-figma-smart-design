@@ -6,6 +6,7 @@
  * - 专图 `showCodes=true` 使用确定性 8 方向碰撞检测与避让偏移，消除大户型编号糊成一团；
  * - 规范标准图（`sheet.hasStandardizedBackdrop === true`）默认不再重复叠加 SVG 房名压墙。
  */
+import { useId } from 'react'
 import { PointDisplayEffects } from '@/components/point-display-effects'
 import { categoryOfType } from '@/lib/device-types'
 import { buildPointDisplayEffects, type PointDisplayEffect } from '@/lib/point-display-effects'
@@ -213,6 +214,7 @@ export function OwnerPlanSvg({
   showEffects = false,
   showRoomLabels,
   allPointsForCrop,
+  galleryTone = false,
 }: {
   sheet: SheetInfo
   points: readonly OwnerPlanPoint[]
@@ -229,6 +231,8 @@ export function OwnerPlanSvg({
   showRoomLabels?: boolean
   /** 专图裁剪参考整层全部点位与区域，保证不同专图在同楼层视角完全一致、便于业主对照 */
   allPointsForCrop?: readonly DeckPoint[]
+  /** 现代画廊淡冷灰展板色调（#F6F7F8 衬底 + 降饱和 CAD 底图，衬托点位与编号） */
+  galleryTone?: boolean
 }) {
   const { sw, sh } = sheetCanvasSize(sheet)
   const cropPoints = (allPointsForCrop ?? points) as DeckPoint[]
@@ -252,10 +256,11 @@ export function OwnerPlanSvg({
   // 留白更紧凑 + mix-blend-multiply 让白底产品图自然融入浅灰底衬 #f1f5f9
   const innerR = Math.max(outerR * 0.72, outerR - ringStroke * 0.45 - u(0.35))
   const symSize = innerR * 1.62
-  const safePrefix = idPrefix.replace(
+  const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const safePrefix = `${idPrefix.replace(
     /[^a-zA-Z0-9_-]/g,
     (ch) => `u${ch.codePointAt(0)!.toString(16)}_`,
-  )
+  )}-${reactId}`
 
   // 规范标准图（底图自身已清晰印有中文房名）默认不再重复叠加 SVG 房名压墙
   const effectiveShowRoomLabels =
@@ -318,13 +323,20 @@ export function OwnerPlanSvg({
   const gangR = u(badgePx <= 22 ? 4.8 : 5.6)
   const gangFont = u(badgePx <= 22 ? 6.6 : 7.4)
 
+  const paperBg = galleryTone ? '#f6f7f8' : '#ffffff'
+
   return (
     <div
-      className="relative isolate shrink-0 overflow-hidden bg-[#fdfcfa]"
+      className={
+        galleryTone
+          ? 'relative isolate shrink-0 overflow-hidden bg-[#f6f7f8]'
+          : 'relative isolate shrink-0 overflow-hidden bg-[#ffffff]'
+      }
       style={{ width, height }}
       data-owner-plan-svg={idPrefix}
       data-marker-px={badgePx}
       data-room-labels-visible={effectiveShowRoomLabels ? 'true' : 'false'}
+      data-gallery-tone={galleryTone ? 'true' : undefined}
     >
       {sheet.url ? (
         <img
@@ -338,11 +350,12 @@ export function OwnerPlanSvg({
             top: -vy * k,
             width: sw * k,
             height: sh * k,
-            opacity: showEffects ? 0.66 : 0.84,
+            opacity: showEffects ? (galleryTone ? 0.78 : 0.66) : galleryTone ? 0.92 : 0.84,
+            filter: galleryTone ? 'saturate(0.12) contrast(1.06) brightness(1.03)' : undefined,
           }}
         />
       ) : (
-        <div className="flex size-full items-center justify-center bg-[#f7f5f0] text-[13px] text-[#9a9892]">
+        <div className="flex size-full items-center justify-center bg-[#f6f7f8] text-[13px] text-[#8c929a]">
           当前楼层底图暂未上传，点位按坐标示意
         </div>
       )}
@@ -365,7 +378,7 @@ export function OwnerPlanSvg({
         ) : null}
 
         {showEffects && effects.length > 0 ? (
-          <PointDisplayEffects effects={effects} idPrefix={idPrefix} />
+          <PointDisplayEffects effects={effects} idPrefix={safePrefix} />
         ) : null}
 
         {placedPoints.map(({ p, cx, cy, productImage, catColor, clipId, gang }) => (
@@ -375,8 +388,8 @@ export function OwnerPlanSvg({
             data-device-type={p.deviceType}
             data-point-marker-kind={productImage ? 'product' : 'symbol'}
           >
-            {/* 外圈暖白纸底光晕：压在深色墙体或线条上依然边缘利落 */}
-            <circle cx={cx} cy={cy} r={outerR + haloPad} fill="#fdfcfa" fillOpacity={0.94} />
+            {/* 外圈展板底衬光晕：压在深色墙体或线条上依然边缘利落 */}
+            <circle cx={cx} cy={cy} r={outerR + haloPad} fill={paperBg} fillOpacity={0.96} />
             {productImage && clipId ? (
               <>
                 {/* 浅灰底衬 #f1f5f9 + 品类细边，告别白底商品白上加白隐身 */}

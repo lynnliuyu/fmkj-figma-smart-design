@@ -1,9 +1,10 @@
 'use client'
 
-import { useCallback, useEffect, useState, useTransition } from 'react'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
+import { flushSync } from 'react-dom'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { BookOpen, Check, Copy, FileDown, Link2, Printer, Share2, X } from 'lucide-react'
+import { BookOpen, Check, Copy, FileDown, Link2, Play, Printer, Share2, X } from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
@@ -25,6 +26,7 @@ import { cn } from '@/lib/utils'
 
 import { setShareSettings } from '../archive/actions'
 import { ShareSettings } from '../archive/share-settings'
+import { ProposalSlideshowOverlay } from './proposal-slideshow'
 
 /**
  * 原生全屏「方案」页工作台（Issue #783 / #861 / #871 / #876）：
@@ -38,6 +40,7 @@ export function ProposalWorkspace({
   hasPoints,
   pageCount = 0,
   chapters = [],
+  slideshowSlides,
   exportName,
   editable,
   shareToken,
@@ -49,6 +52,7 @@ export function ProposalWorkspace({
   hasPoints: boolean
   pageCount?: number
   chapters?: readonly { id: string; label: string }[]
+  slideshowSlides?: readonly React.ReactNode[]
   exportName?: string
   editable: boolean
   shareToken: string
@@ -58,6 +62,10 @@ export function ProposalWorkspace({
   const router = useRouter()
   const showToast = useToast()
   const desktopBridge = useDesktopBridge()
+  const [slideshowOpen, setSlideshowOpen] = useState(false)
+  const deckWrapperRef = useRef<HTMLDivElement>(null)
+  const savedScrollRef = useRef<number>(0)
+  const savedDeckHeightRef = useRef<number>(0)
   const [shareOpen, setShareOpen] = useState(false)
   const [shareEnabled, setShareEnabled] = useState(shareConfig.enabled)
   const [togglingShare, startToggleShare] = useTransition()
@@ -127,6 +135,37 @@ export function ProposalWorkspace({
       setExporting(false)
     }
   }, [desktopBridge, exportPdf, resolvedExportName, showToast])
+
+  const openSlideshow = useCallback(() => {
+    const scroller = document.querySelector<HTMLElement>('[data-slot="workspace-body"]')
+    savedScrollRef.current = scroller ? scroller.scrollTop : window.scrollY
+    savedDeckHeightRef.current = deckWrapperRef.current?.offsetHeight ?? 0
+    setSlideshowOpen(true)
+  }, [])
+
+  const closeSlideshow = useCallback(() => {
+    setSlideshowOpen(false)
+  }, [])
+
+  useEffect(() => {
+    if (!slideshowOpen) return
+    const onBeforePrint = () => {
+      flushSync(() => setSlideshowOpen(false))
+    }
+    window.addEventListener('beforeprint', onBeforePrint)
+    return () => window.removeEventListener('beforeprint', onBeforePrint)
+  }, [slideshowOpen])
+
+  useEffect(() => {
+    if (slideshowOpen) return
+    const targetScroll = savedScrollRef.current
+    if (targetScroll <= 0) return
+    const scroller = document.querySelector<HTMLElement>('[data-slot="workspace-body"]')
+    window.requestAnimationFrame(() => {
+      if (scroller) scroller.scrollTop = targetScroll
+      else window.scrollTo(0, targetScroll)
+    })
+  }, [slideshowOpen])
 
   function handleExportPdf() {
     if (desktopBridge?.printToPdf) {
@@ -245,6 +284,17 @@ export function ProposalWorkspace({
         >
           {hasPoints ? (
             <>
+              {slideshowSlides && slideshowSlides.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={openSlideshow}
+                  icon={<Play className="size-3.5" />}
+                  label="幻灯片演示"
+                  data-slot="proposal-slideshow-btn"
+                />
+              ) : null}
               <Button
                 type="button"
                 variant="secondary"
@@ -281,10 +331,21 @@ export function ProposalWorkspace({
         </div>
       </div>
 
-      {/* 原生全屏方案画册主内容（零 iframe、零嵌套卡片、零双滚动条） */}
-      <div data-slot="proposal-native-deck" className="w-full pt-4 print:pt-0">
+      {/* 原生全屏方案画册主内容（零 iframe、零嵌套卡片、零双滚动条；演示态临时卸载消除重复 DOM ID 与 clipPath） */}
+      <div
+        ref={deckWrapperRef}
+        data-slot="proposal-native-deck"
+        className="w-full pt-4 print:!min-h-0 print:pt-0"
+        style={
+          slideshowOpen && savedDeckHeightRef.current > 0
+            ? { minHeight: savedDeckHeightRef.current }
+            : undefined
+        }
+      >
         {hasPoints ? (
-          children
+          slideshowOpen ? null : (
+            children
+          )
         ) : (
           <div
             data-slot="proposal-empty-state"
@@ -336,6 +397,15 @@ export function ProposalWorkspace({
         onSaveWithPicker={() => void handleSavePdfWithPicker()}
         onCopyLink={() => void handleCopyDownloadUrl()}
       />
+
+      {/* 全屏 16:9 幻灯片演示模式 */}
+      {slideshowSlides && slideshowSlides.length > 0 ? (
+        <ProposalSlideshowOverlay
+          isOpen={slideshowOpen}
+          slides={slideshowSlides}
+          onClose={closeSlideshow}
+        />
+      ) : null}
 
       {/* 「分享」轻弹窗（#870：极简白底编辑风，安全设置默认折叠） */}
       {shareOpen ? (

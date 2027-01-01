@@ -1,4 +1,3 @@
-import { A4LandscapeStyle } from '@/app/(frontend)/print/_components/project-print-shell'
 import { relId } from '@/lib/access'
 import { resolveFinalQuote } from '@/lib/deliverables'
 import { inferScopeFromTitle, POINT_SCOPES } from '@/lib/point-scopes'
@@ -9,10 +8,15 @@ import {
   customizeTheme,
   DECK_THEMES,
   DEFAULT_DECK_THEME,
+  DeckFrame,
   DeckRoot,
   isDeckTheme,
 } from '@/plugins/proposal/deck'
-import { ownerDeckChapters, ownerDeckPages } from '@/plugins/proposal/owner-deck'
+import {
+  DeckWidescreenPrintStyle,
+  ownerDeckChapters,
+  ownerDeckPages,
+} from '@/plugins/proposal/owner-deck'
 import { loadProposalTemplates } from '@/plugins/proposal/registry'
 import {
   DEFAULT_PROPOSAL_TEMPLATE,
@@ -99,6 +103,14 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
     scope === 'all' ? null : (POINT_SCOPES.find((x) => x.value === scope)?.label ?? null)
   const exportName = `${displayName}-${tpl?.label ?? '素白极简'}${scopeLabel ? `-${scopeLabel}` : ''}`
 
+  const slideshowSlides = hasPoints
+    ? deckPages.map((page, idx) => (
+        <DeckFrame key={idx} theme={theme}>
+          {page}
+        </DeckFrame>
+      ))
+    : undefined
+
   return (
     <ProposalWorkspace
       projectId={pid}
@@ -106,6 +118,7 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
       hasPoints={hasPoints}
       pageCount={deckPages.length}
       chapters={chapters}
+      slideshowSlides={slideshowSlides}
       exportName={exportName}
       editable={!readOnly}
       shareToken={shareConfig.token}
@@ -113,7 +126,7 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
     >
       {hasPoints && docs ? (
         <>
-          <A4LandscapeStyle />
+          <DeckWidescreenPrintStyle />
           <DeckRoot theme={theme}>{deckPages}</DeckRoot>
         </>
       ) : null}
