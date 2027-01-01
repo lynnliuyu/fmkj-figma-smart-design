@@ -216,6 +216,7 @@ export function buildDynamicLivingScenes(points: readonly DeckPoint[]): OwnerLiv
       'switch-1',
       'switch-2',
       'switch-3',
+      'switch-4',
       'downlight',
       'spotlight',
       'light-strip',
@@ -250,6 +251,8 @@ export function buildDynamicLivingScenes(points: readonly DeckPoint[]): OwnerLiv
       'ceiling-light',
       'switch-1',
       'switch-2',
+      'switch-3',
+      'switch-4',
     ]
     scenes.push({
       id: 'scene-night',
@@ -282,8 +285,10 @@ export function buildDynamicLivingScenes(points: readonly DeckPoint[]): OwnerLiv
       'downlight',
       'light-strip',
       'ceiling-light',
+      'switch-1',
       'switch-2',
       'switch-3',
+      'switch-4',
     ]
     scenes.push({
       id: 'scene-cinema',
@@ -391,6 +396,7 @@ export function buildDynamicLivingScenes(points: readonly DeckPoint[]): OwnerLiv
       'switch-1',
       'switch-2',
       'switch-3',
+      'switch-4',
       'motion-sensor',
       'curtain-track',
     ]

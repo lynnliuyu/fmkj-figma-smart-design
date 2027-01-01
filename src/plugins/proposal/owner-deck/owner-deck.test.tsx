@@ -381,6 +381,7 @@ describe('Issue #882 · 全页产品实图圆形缩略标 + 封面微缩尺寸 +
     // 跨域第三方图床、协议相对路径、非法脚本与 SVG data URL 均拒绝，避免导出 PDF 污染或 XSS
     expect(safeOwnerProductImageUrl('https://img14.360buyimg.com/n1/prod.jpg')).toBeNull()
     expect(safeOwnerProductImageUrl('//evil.example.com/a.png')).toBeNull()
+    expect(safeOwnerProductImageUrl('/\\evil.example.com/a.png')).toBeNull()
     expect(safeOwnerProductImageUrl('javascript:alert(1)')).toBeNull()
     expect(safeOwnerProductImageUrl('data:image/svg+xml,<svg/>')).toBeNull()
     expect(safeOwnerProductImageUrl('')).toBeNull()
@@ -567,6 +568,7 @@ describe('Issue #882 · 全页产品实图圆形缩略标 + 封面微缩尺寸 +
     expect(sub18.roomGroups.reduce((sum, g) => sum + g.count, 0)).toBe(sub18.points.length)
     const html18 = renderOwnerDeck(d18)[2]!
     expect(html18).toContain('data-room-layout="two-col"')
+    expect(html18).toContain('data-room-density="ultra-compact"')
     expect(html18).toContain('data-room-overflow="true"')
     expect(html18).toContain('其余 3 个房间')
   })
@@ -902,5 +904,75 @@ describe('Issue #885 · 高定画册级方案书升级验收测试', () => {
     const allHtml = pages.join('\n')
     expect(allHtml).toContain('data-slot="owner-budget-thumb"')
     expect(allHtml).toContain('按本屋实有启用设备汇总 · 公开零售参考价')
+  })
+
+  it('r2 回归：封面目录所有 anchorId 唯一且精准命中对应页 id（含多楼层与纯未映射章节），switch-4 场景芯片不漏项', () => {
+    const base = docs()
+    const s1 = base.sheets[0]!
+    const s2 = { ...s1, id: 's2', elementId: 'e2', index: 1, name: '2F 平面图' }
+    const multiDoc = docs({
+      sheets: [s1, s2],
+      floors: [
+        { sheetId: 's1', floorName: '1F', areas: [] },
+        { sheetId: 's2', floorName: '2F', areas: [] },
+      ],
+      points: [
+        pt('p1 switch-4 K1 100 100 a1', { sheetId: 's1' }),
+        pt('p2 ceiling-ap N1 200 100 a1', { sheetId: 's1' }),
+        pt('p3 smart-lock D1 300 100 a1', { sheetId: 's1' }),
+        pt('p4 motion-sensor M1 400 100 a1', { sheetId: 's1' }),
+        pt('p5 curtain-track C1 500 100 a1', { sheetId: 's1' }),
+        pt('p6 switch-4 K2 100 100 a1', { sheetId: 's2' }),
+        // 全未映射章节（无 sheetId）
+        pt('p7 gateway G1 9999 9999 a1', { sheetId: null, rx: null, ry: null }),
+      ],
+    })
+    const html = renderOwnerDeck(multiDoc).join('\n')
+    const tocMatch = /data-slot="owner-cover-toc"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? ''
+    const hrefs = [...tocMatch.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]!)
+    expect(hrefs.length).toBeGreaterThanOrEqual(7)
+    // 每个目录 href 必须唯一且能匹配到正文里唯一的 section id
+    expect(new Set(hrefs).size).toBe(hrefs.length)
+    for (const id of hrefs) {
+      const idMatches = html.match(new RegExp(`id="${id}"`, 'g')) ?? []
+      expect(idMatches.length).toBe(1)
+    }
+    expect(hrefs).toContain('owner-page-overview-2')
+    expect(hrefs).toContain('owner-page-sub-wifi-security')
+    expect(hrefs).toContain('owner-page-sub-sensor-lock-curtain')
+    expect(hrefs).toContain('owner-page-sub-gateway-climate-other')
+
+    // 仅使用四开（switch-4）户型在归家/起夜/观影场景仍输出 switch-4 芯片
+    const sw4Scenes = buildDynamicLivingScenes([
+      asDeckPt('p1 smart-lock D1 10 10 a1', '玄关', '智能门锁', 1),
+      asDeckPt('p2 switch-4 K1 20 10 a1', '客厅', '四开', 2),
+      asDeckPt('p3 motion-sensor M1 30 10 a1', '主卧', '人体存在', 3),
+      asDeckPt('p4 curtain-track C1 40 10 a1', '客厅', '窗帘电机', 4),
+    ])
+    for (const key of ['welcome', 'night', 'cinema'] as const) {
+      const scene = sw4Scenes.find((sc) => sc.key === key)!
+      expect(scene.devices.some((d) => d.deviceType === 'switch-4')).toBe(true)
+    }
+
+    // placeCodeLabels 对非法坐标和无效缩放比例安全防呆
+    expect(
+      placeCodeLabels({
+        points: [
+          { id: 'bad', code: 'X1', cx: Number.NaN, cy: 10 },
+          { id: 'ok', code: 'K1', cx: 100, cy: 100 },
+        ],
+        outerR: 15,
+        unitPerPx: 1,
+        bounds: { x: 0, y: 0, w: 500, h: 500 },
+      }).map((l) => l.id),
+    ).toEqual(['ok'])
+    expect(
+      placeCodeLabels({
+        points: [{ id: 'ok', code: 'K1', cx: 100, cy: 100 }],
+        outerR: 15,
+        unitPerPx: 0,
+        bounds: { x: 0, y: 0, w: 500, h: 500 },
+      }),
+    ).toEqual([])
   })
 })

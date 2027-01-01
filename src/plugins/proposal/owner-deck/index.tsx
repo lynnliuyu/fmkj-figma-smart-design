@@ -56,13 +56,13 @@ export function ownerDeckPages(d: ProjectDocsData, theme: DeckTheme) {
   // A. 全屋 2D 点位总图（按楼层）
   for (let i = 0; i < model.overviewSheets.length; i++) {
     const s = model.overviewSheets[i]!
-    const isFirstOverview = i === 0
+    const overviewAnchorId = i === 0 ? OWNER_ANCHORS.overview : `${OWNER_ANCHORS.overview}-${i + 1}`
     const pageNo = renders.length + 1
     tocEntries.push({
       label: model.overviewSheets.length > 1 ? `全屋总图 · ${s.floorName}` : '全屋 2D 点位总图',
       detail: `${s.points.length}点`,
       pageNo,
-      anchorId: OWNER_ANCHORS.overview,
+      anchorId: overviewAnchorId,
     })
     renders.push((no, total) => (
       <OwnerOverviewPlanPage
@@ -70,7 +70,7 @@ export function ownerDeckPages(d: ProjectDocsData, theme: DeckTheme) {
         model={model}
         s={s}
         floorCount={model.overviewSheets.length}
-        isFirstOverview={isFirstOverview}
+        anchorId={overviewAnchorId}
         no={no}
         total={total}
       />
@@ -82,15 +82,21 @@ export function ownerDeckPages(d: ProjectDocsData, theme: DeckTheme) {
   let subsystemAnchorAssigned = false
   for (const section of model.subsystems) {
     let firstForSection = true
-    for (const s of section.sheets) {
-      const isFirstSubsystem = !subsystemAnchorAssigned
-      subsystemAnchorAssigned = true
+    const sectionAnchorId = !subsystemAnchorAssigned
+      ? OWNER_ANCHORS.subsystems
+      : `owner-page-sub-${section.key}`
+    for (let si = 0; si < section.sheets.length; si++) {
+      const s = section.sheets[si]!
+      const pageAnchorId = firstForSection
+        ? sectionAnchorId
+        : `owner-page-sub-${section.key}-${s.sheet.id}`
       if (firstForSection) {
+        subsystemAnchorAssigned = true
         tocEntries.push({
           label: `${section.shortTitle}专图`,
           detail: `${section.totalPoints}点`,
           pageNo: renders.length + 1,
-          anchorId: OWNER_ANCHORS.subsystems,
+          anchorId: pageAnchorId,
         })
         firstForSection = false
       }
@@ -102,19 +108,23 @@ export function ownerDeckPages(d: ProjectDocsData, theme: DeckTheme) {
           section={section}
           s={s}
           allFloorPoints={allFloorPoints}
-          isFirstSubsystem={isFirstSubsystem}
+          anchorId={pageAnchorId}
           no={no}
           total={total}
         />
       ))
     }
     if (section.unmappedPoints.length > 0) {
+      const unmappedAnchorId = firstForSection
+        ? sectionAnchorId
+        : `owner-page-sub-${section.key}-unmapped`
       if (firstForSection) {
+        subsystemAnchorAssigned = true
         tocEntries.push({
           label: `${section.shortTitle}明细`,
           detail: `${section.totalPoints}点`,
           pageNo: renders.length + 1,
-          anchorId: OWNER_ANCHORS.subsystems,
+          anchorId: unmappedAnchorId,
         })
       }
       renders.push((no, total) => (
@@ -122,6 +132,7 @@ export function ownerDeckPages(d: ProjectDocsData, theme: DeckTheme) {
           ctx={ctx}
           model={model}
           section={section}
+          anchorId={unmappedAnchorId}
           no={no}
           total={total}
         />

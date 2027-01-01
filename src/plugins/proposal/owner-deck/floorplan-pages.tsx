@@ -52,10 +52,11 @@ function AllCategoriesPanel({ rows }: { rows: readonly OwnerDeviceSummaryRow[] }
           )}
         >
           {rows.map((row) => {
+            const hasNamed = Boolean(row.modelLabel && row.modelLabel !== '待选型')
             const { displayName, rawTitle } = cleanOwnerProductName({
               name: row.modelLabel,
               brand: row.brand,
-              pending: row.pending,
+              pending: !hasNamed,
             })
             return (
               <div
@@ -93,10 +94,11 @@ function AllCategoriesPanel({ rows }: { rows: readonly OwnerDeviceSummaryRow[] }
       ) : (
         <div className="flex flex-1 flex-col divide-y divide-[#eef0f3] overflow-hidden bg-white px-[14px]">
           {rows.map((row) => {
+            const hasNamed = Boolean(row.modelLabel && row.modelLabel !== '待选型')
             const { displayName, rawTitle } = cleanOwnerProductName({
               name: row.modelLabel,
               brand: row.brand,
-              pending: row.pending,
+              pending: !hasNamed,
             })
             return (
               <div
@@ -152,6 +154,7 @@ export function OwnerOverviewPlanPage({
   s,
   floorCount,
   isFirstOverview = false,
+  anchorId,
   no,
   total,
 }: {
@@ -160,6 +163,7 @@ export function OwnerOverviewPlanPage({
   s: OwnerOverviewSheet
   floorCount: number
   isFirstOverview?: boolean
+  anchorId?: string
   no: number
   total: number
 }) {
@@ -168,7 +172,7 @@ export function OwnerOverviewPlanPage({
 
   return (
     <OwnerSlide
-      anchorId={isFirstOverview ? OWNER_ANCHORS.overview : undefined}
+      anchorId={anchorId ?? (isFirstOverview ? OWNER_ANCHORS.overview : undefined)}
       model={model}
       chapterLabel={floorCount > 1 ? `全屋总图 · ${s.floorName}` : '全屋 2D 点位总图'}
       no={no}
@@ -236,6 +240,7 @@ function SubsystemRoomDistributionCard({
 }) {
   const roomCount = roomGroups.length
   const twoCol = roomCount >= 9
+  const ultraCompact = roomCount >= 13
   const compactSingle = roomCount >= 7 && roomCount <= 8
   const spaciousSingle = roomCount <= 4
   const showOverflowTile = roomCount > MAX_SUBSYSTEM_ROOM_TILES
@@ -249,9 +254,15 @@ function SubsystemRoomDistributionCard({
     <div
       data-slot="owner-subsystem-room-breakdown"
       data-room-layout={twoCol ? 'two-col' : compactSingle ? 'compact' : 'comfortable'}
+      data-room-density={ultraCompact ? 'ultra-compact' : 'default'}
       className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] border border-[#e5e7eb] bg-[#fafafa]"
     >
-      <div className="flex shrink-0 items-center justify-between border-b border-[#e5e7eb] bg-white px-[14px] py-[9px]">
+      <div
+        className={cn(
+          'flex shrink-0 items-center justify-between border-b border-[#e5e7eb] bg-white px-[14px]',
+          ultraCompact ? 'py-[7px]' : 'py-[9px]',
+        )}
+      >
         <p className="text-[12.5px] font-semibold text-[#111318]">按房间分布明细</p>
         <p className="doc-latin text-[11px] text-[#64748b] tabular-nums">
           {roomCount} 个房间 · {totalPoints} 个设备
@@ -259,25 +270,52 @@ function SubsystemRoomDistributionCard({
       </div>
 
       {twoCol ? (
-        <div className="grid flex-1 content-start grid-cols-2 gap-[7px] overflow-hidden p-[10px]">
+        <div
+          className={cn(
+            'grid flex-1 content-start grid-cols-2 overflow-hidden',
+            ultraCompact ? 'gap-[4px] p-[6px]' : 'gap-[7px] p-[10px]',
+          )}
+        >
           {visibleGroups.map((room) => (
             <div
               key={room.roomName}
               data-room-row={room.roomName}
-              className="flex min-w-0 flex-col gap-[4px] rounded-[9px] border border-[#e8ebf0] bg-white px-[9px] py-[7px]"
+              className={cn(
+                'flex min-w-0 flex-col rounded-[9px] border border-[#e8ebf0] bg-white',
+                ultraCompact ? 'gap-[2px] px-[7px] py-[4px]' : 'gap-[4px] px-[9px] py-[7px]',
+              )}
             >
-              <div className="flex items-center justify-between gap-[6px]">
-                <div className="flex min-w-0 items-center gap-[6px]">
-                  <RoomIconBadge name={room.roomName} size="xs" />
-                  <span className="truncate text-[11.5px] font-semibold leading-tight text-[#111318]">
+              <div className="flex items-center justify-between gap-[5px]">
+                <div className="flex min-w-0 items-center gap-[5px]">
+                  <RoomIconBadge
+                    name={room.roomName}
+                    size="xs"
+                    className={ultraCompact ? 'size-[16px] rounded-[5px]' : undefined}
+                  />
+                  <span
+                    className={cn(
+                      'truncate font-semibold leading-tight text-[#111318]',
+                      ultraCompact ? 'text-[10.5px]' : 'text-[11.5px]',
+                    )}
+                  >
                     {room.roomName}
                   </span>
                 </div>
-                <span className="doc-latin shrink-0 text-[10.5px] font-semibold text-[#475569] tabular-nums">
+                <span
+                  className={cn(
+                    'doc-latin shrink-0 font-semibold text-[#475569] tabular-nums',
+                    ultraCompact ? 'text-[9.5px]' : 'text-[10.5px]',
+                  )}
+                >
                   {room.count} 个
                 </span>
               </div>
-              <div className="flex flex-wrap gap-x-[6px] gap-y-[2px] text-[9.5px] leading-[1.35] text-[#64748b]">
+              <div
+                className={cn(
+                  'flex flex-wrap gap-x-[5px] gap-y-[1px] text-[#64748b]',
+                  ultraCompact ? 'text-[9px] leading-[1.25]' : 'text-[9.5px] leading-[1.35]',
+                )}
+              >
                 {room.types.map((t) => (
                   <span key={t.deviceType} className="whitespace-nowrap">
                     {t.typeName}×{t.count}
@@ -289,17 +327,20 @@ function SubsystemRoomDistributionCard({
           {showOverflowTile ? (
             <div
               data-room-overflow="true"
-              className="flex min-w-0 flex-col justify-center gap-[3px] rounded-[9px] border border-dashed border-[#cbd5e1] bg-[#f8fafc] px-[9px] py-[7px]"
+              className={cn(
+                'flex min-w-0 flex-col justify-center rounded-[9px] border border-dashed border-[#cbd5e1] bg-[#f8fafc]',
+                ultraCompact ? 'gap-[2px] px-[7px] py-[4px]' : 'gap-[3px] px-[9px] py-[7px]',
+              )}
             >
               <div className="flex items-center justify-between gap-[6px]">
-                <span className="truncate text-[11px] font-medium text-[#475569]">
+                <span className="truncate text-[10.5px] font-medium text-[#475569]">
                   其余 {overflowGroups.length} 个房间
                 </span>
-                <span className="doc-latin shrink-0 text-[10.5px] font-semibold text-[#111318] tabular-nums">
+                <span className="doc-latin shrink-0 text-[10px] font-semibold text-[#111318] tabular-nums">
                   {overflowDeviceCount} 个
                 </span>
               </div>
-              <p className="line-clamp-2 text-[9.5px] leading-[1.3] text-[#64748b]">
+              <p className="line-clamp-2 text-[9px] leading-[1.25] text-[#64748b]">
                 {overflowGroups.map((g) => g.roomName).join('、')}
               </p>
             </div>
@@ -415,6 +456,7 @@ export function OwnerSubsystemPlanPage({
   s,
   allFloorPoints,
   isFirstSubsystem = false,
+  anchorId,
   no,
   total,
 }: {
@@ -424,6 +466,7 @@ export function OwnerSubsystemPlanPage({
   s: OwnerSubsystemSheet
   allFloorPoints: DeckPoint[]
   isFirstSubsystem?: boolean
+  anchorId?: string
   no: number
   total: number
 }) {
@@ -442,7 +485,7 @@ export function OwnerSubsystemPlanPage({
 
   return (
     <OwnerSlide
-      anchorId={isFirstSubsystem ? OWNER_ANCHORS.subsystems : undefined}
+      anchorId={anchorId ?? (isFirstSubsystem ? OWNER_ANCHORS.subsystems : undefined)}
       model={model}
       chapterLabel={`${section.shortTitle}${floorSuffix}`}
       no={no}
@@ -541,17 +584,20 @@ export function OwnerSubsystemUnmappedPage({
   ctx,
   model,
   section,
+  anchorId,
   no,
   total,
 }: {
   ctx: DeckCtx
   model: OwnerDeckModel
   section: OwnerSubsystemSection
+  anchorId?: string
   no: number
   total: number
 }) {
   return (
     <OwnerSlide
+      anchorId={anchorId}
       model={model}
       chapterLabel={`${section.shortTitle} · 待定位`}
       no={no}
@@ -579,8 +625,11 @@ export function OwnerSubsystemUnmappedPage({
             </span>,
             <span key="m" className="text-[#475569]">
               {
-                cleanOwnerProductName({ name: r.modelLabel, brand: r.brand, pending: r.pending })
-                  .displayName
+                cleanOwnerProductName({
+                  name: r.modelLabel,
+                  brand: r.brand,
+                  pending: !r.modelLabel || r.modelLabel === '待选型',
+                }).displayName
               }
             </span>,
             <span key="c" className="doc-latin text-[#334155] tabular-nums">

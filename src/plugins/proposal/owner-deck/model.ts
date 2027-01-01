@@ -42,7 +42,7 @@ export function safeOwnerProductImageUrl(rawUrl: string | null | undefined): str
   if (typeof rawUrl !== 'string') return null
   const trimmed = rawUrl.trim()
   if (!trimmed) return null
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed
+  if (trimmed.startsWith('/') && !/^\/[/\\]/.test(trimmed)) return trimmed
   if (SAFE_DATA_IMAGE_RE.test(trimmed)) return trimmed
   if (/^https?:\/\//i.test(trimmed)) {
     try {

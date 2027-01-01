@@ -94,6 +94,7 @@ export function placeCodeLabels({
   unitPerPx: number
   bounds: { x: number; y: number; w: number; h: number }
 }): LabelPlacement[] {
+  if (!Number.isFinite(unitPerPx) || unitPerPx <= 0) return []
   const u = (px: number) => px * unitPerPx
   const labelH = u(11)
   const fontSize = u(9.2)
@@ -101,8 +102,9 @@ export function placeCodeLabels({
   const circleKeepOut = outerR + u(1.5)
   const rings = [u(2.6), u(11.5), u(20.5)]
 
-  // 稳定排序确保同一份输入永远得到完全一致的 SVG
-  const ordered = [...points]
+  // 过滤无效坐标并稳定排序，确保同一份输入永远得到完全一致的 SVG
+  const validPoints = points.filter((p) => Number.isFinite(p.cx) && Number.isFinite(p.cy))
+  const ordered = [...validPoints]
     .filter((p) => Boolean(p.code?.trim()))
     .sort(
       (a, b) =>
@@ -139,7 +141,7 @@ export function placeCodeLabels({
         }
 
         let circleHits = 0
-        for (const other of points) {
+        for (const other of validPoints) {
           if (circleHitsRect(other.cx, other.cy, circleKeepOut, box)) {
             circleHits += 1
           }
@@ -282,7 +284,9 @@ export function OwnerPlanSvg({
   }
 
   const placedPoints = points.flatMap((p, idx) => {
-    if (p.rx == null || p.ry == null) return []
+    if (p.rx == null || p.ry == null || !Number.isFinite(p.rx) || !Number.isFinite(p.ry)) {
+      return []
+    }
     const cx = p.rx * sw
     const cy = p.ry * sh
     const productImage = safeOwnerProductImageUrl(p.imageUrl)

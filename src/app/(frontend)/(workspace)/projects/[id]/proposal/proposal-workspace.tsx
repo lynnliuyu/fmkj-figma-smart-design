@@ -187,8 +187,15 @@ export function ProposalWorkspace({
 
   function handleJumpToChapter(id: string) {
     const target = document.getElementById(id)
-    if (target) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (!target) return
+    const toolbar = document.querySelector<HTMLElement>('[data-slot="proposal-toolbar"]')
+    const scroller = document.querySelector<HTMLElement>('[data-slot="workspace-body"]')
+    const offsetBottom = toolbar ? toolbar.getBoundingClientRect().bottom : 0
+    const delta = target.getBoundingClientRect().top - offsetBottom - 12
+    if (scroller) {
+      scroller.scrollBy({ top: delta, behavior: 'smooth' })
+    } else {
+      window.scrollBy({ top: delta, behavior: 'smooth' })
     }
   }
 
