@@ -29,7 +29,7 @@ import * as fx from '@/test-utils/ui-fixtures'
 import { DECK_THEMES } from '../deck'
 import { sheetCanvasSize } from '../deck/parts'
 import { ownerDeckPages } from './index'
-import { buildOwnerDeckModel } from './model'
+import { buildOwnerDeckModel, safeOwnerProductImageUrl } from './model'
 import { OwnerPlanSvg } from './plan-svg'
 
 const { makeDeckPoint: pt, makeProjectDocs: docs } = fx
@@ -359,5 +359,253 @@ describe('Issue #807 · 纯业主极简真数据 2D 分品类方案书', () => {
     )
     const lm = parseImgMetrics(landscapeHtml)
     expect(Math.abs(lm.imgW / lm.imgH - 1.5)).toBeLessThan(0.001)
+  })
+})
+
+describe('Issue #882 · 全页产品实图圆形缩略标 + 封面微缩尺寸 + 专图右侧按房间统计无裁切', () => {
+  it('safeOwnerProductImageUrl 仅放行同源路径与安全栅格 data URL，阻断跨域外链防 PDF 污染', () => {
+    expect(safeOwnerProductImageUrl('/api/media/file/aqara-sw2.png')).toBe(
+      '/api/media/file/aqara-sw2.png',
+    )
+    expect(safeOwnerProductImageUrl('http://localhost:3000/api/media/file/downlight.webp')).toBe(
+      '/api/media/file/downlight.webp',
+    )
+    expect(safeOwnerProductImageUrl('data:image/png;base64,iVBORw0KGgo=')).toBe(
+      'data:image/png;base64,iVBORw0KGgo=',
+    )
+    // 跨域第三方图床、协议相对路径、非法脚本与 SVG data URL 均拒绝，避免导出 PDF 污染或 XSS
+    expect(safeOwnerProductImageUrl('https://img14.360buyimg.com/n1/prod.jpg')).toBeNull()
+    expect(safeOwnerProductImageUrl('//evil.example.com/a.png')).toBeNull()
+    expect(safeOwnerProductImageUrl('javascript:alert(1)')).toBeNull()
+    expect(safeOwnerProductImageUrl('data:image/svg+xml,<svg/>')).toBeNull()
+    expect(safeOwnerProductImageUrl('')).toBeNull()
+  })
+
+  it('P01 封面、P02 全屋总图与 P03 专图优先渲染圆形产品实图，缺失时回退矢量图标，且封面圆标更小巧', () => {
+    const productSw2 = {
+      id: 'prod-sw2-img',
+      name: 'Aqara 零火双键开关 H1',
+      sku: 'AQ-H1-2G',
+      deviceType: 'switch-2',
+      price: 199,
+      unit: '个',
+      status: 'active',
+      platforms: ['米家'],
+      brand: { id: 'b1', name: 'Aqara', slug: 'aqara' },
+      image: { id: 'm1', url: '/api/media/file/aq-h1-2g.png', alt: '双键开关' },
+    }
+    const productLight = {
+      id: 'prod-dl-img',
+      name: '易来深防眩筒灯 M2',
+      sku: 'YL-DL-M2',
+      deviceType: 'downlight',
+      price: 99,
+      unit: '个',
+      status: 'active',
+      platforms: ['米家'],
+      brand: { id: 'b2', name: 'Yeelight', slug: 'yeelight' },
+      image: { id: 'm2', url: '/api/media/file/yl-dl-m2.png', alt: '筒灯' },
+    }
+    const productMismatch = {
+      id: 'prod-mismatch',
+      name: '误绑射灯图',
+      sku: 'BAD-1',
+      deviceType: 'spotlight',
+      price: 88,
+      unit: '个',
+      status: 'active',
+      platforms: ['米家'],
+      brand: null,
+      image: { id: 'm3', url: '/api/media/file/wrong-type.png', alt: '错误绑定' },
+    }
+
+    const d = docs({
+      areas: [
+        {
+          id: 'a-living',
+          name: '客厅',
+          areaType: 'living',
+          sheetId: 's1',
+          x: 0,
+          y: 0,
+          width: 400,
+          height: 400,
+          poly: null,
+        },
+        {
+          id: 'a-master',
+          name: '主卧',
+          areaType: 'bedroom',
+          sheetId: 's1',
+          x: 400,
+          y: 0,
+          width: 400,
+          height: 400,
+          poly: null,
+        },
+      ],
+      points: [
+        pt('p1 switch-2 K01 120 120 a-living', { productId: 'prod-sw2-img' }),
+        pt('p2 downlight L01 220 180 a-living', { productId: 'prod-dl-img' }),
+        // 无产品图 → 回退矢量图标
+        pt('p3 spotlight L02 520 180 a-master'),
+        // 错误 deviceType 产品绑定 → 拒绝错绑图片并回退矢量图标
+        pt('p4 switch-3 K02 560 220 a-master', { productId: 'prod-mismatch' }),
+      ],
+      productById: new Map<string, unknown>([
+        ['prod-sw2-img', productSw2],
+        ['prod-dl-img', productLight],
+        ['prod-mismatch', productMismatch],
+      ]) as never,
+    })
+
+    const pages = renderOwnerDeck(d)
+    const [p01Cover, p02Overview, p03SwitchLighting] = pages
+
+    // P01 封面右图：精致小圆标（15–18px），含圆形 clipPath 与真实产品图，同时支持矢量回退
+    expect(p01Cover).toContain('data-owner-plan-svg="owner-cover-preview"')
+    const coverMarkerPx = Number(/data-marker-px="(\d+)"/.exec(p01Cover!)?.[1] ?? 0)
+    expect(coverMarkerPx).toBeGreaterThanOrEqual(15)
+    expect(coverMarkerPx).toBeLessThanOrEqual(18)
+    expect(p01Cover).toContain('<clipPath id="owner-cover-preview-pt-clip-0">')
+    expect(p01Cover).toContain('href="/api/media/file/aq-h1-2g.png"')
+    expect(p01Cover).toContain('href="/api/media/file/yl-dl-m2.png"')
+    expect(p01Cover).not.toContain('/api/media/file/wrong-type.png')
+    expect(p01Cover).toContain('data-point-marker-kind="product"')
+    expect(p01Cover).toContain('data-point-marker-kind="symbol"')
+
+    // P02 全屋总图：平面图圆标 + 左右设备清单缩略图均为真实产品图
+    const overviewMarkerPx = Number(/data-marker-px="(\d+)"/.exec(p02Overview!)?.[1] ?? 0)
+    expect(overviewMarkerPx).toBeGreaterThan(coverMarkerPx)
+    expect(p02Overview).toContain('data-slot="owner-product-thumb"')
+    expect(p02Overview).toContain('src="/api/media/file/aq-h1-2g.png"')
+    expect(p02Overview).toContain('href="/api/media/file/yl-dl-m2.png"')
+    expect(p02Overview).toContain('preserveAspectRatio="xMidYMid meet"')
+
+    // P03 开关与灯光专图：平面图圆标 + 编号 + 右侧改为「按房间分布明细」
+    const subMarkerPx = Number(/data-marker-px="(\d+)"/.exec(p03SwitchLighting!)?.[1] ?? 0)
+    expect(subMarkerPx).toBeGreaterThanOrEqual(26)
+    expect(p03SwitchLighting).toContain('href="/api/media/file/aq-h1-2g.png"')
+    expect(p03SwitchLighting).toContain('>K01</text>')
+    expect(p03SwitchLighting).toContain('按房间分布明细')
+    expect(p03SwitchLighting).not.toContain('本页实有设备明细')
+    expect(p03SwitchLighting).toContain('data-room-row="客厅"')
+    expect(p03SwitchLighting).toContain('data-room-row="主卧"')
+  })
+
+  it('P03–P06 右侧按房间分布明细严格按真实房间分组且总数恒等于本页点位数（含 8 间紧凑与 18 间双列防溢出）', () => {
+    const buildHouseDocs = (roomNames: string[]) => {
+      const areas = roomNames.map((name, i) => ({
+        id: `room-${i}`,
+        name,
+        areaType: 'living' as const,
+        sheetId: 's1',
+        x: (i % 6) * 180,
+        y: Math.floor(i / 6) * 200,
+        width: 170,
+        height: 190,
+        poly: null,
+      }))
+      const points = roomNames.flatMap((_, i) => {
+        const x = (i % 6) * 180 + 80
+        const y = Math.floor(i / 6) * 200 + 80
+        const list = [pt(`sw-${i} switch-2 K${i + 1} ${x} ${y} room-${i}`)]
+        if (i === 0) {
+          list.push(
+            pt(`dl-a downlight L1 ${x + 10} ${y + 10} room-${i}`),
+            pt(`dl-b downlight L2 ${x + 20} ${y + 10} room-${i}`),
+            pt(`sp-a spotlight L3 ${x + 30} ${y + 10} room-${i}`),
+            pt(`st-a light-strip L4 ${x + 40} ${y + 10} room-${i}`),
+          )
+        } else if (i % 2 === 1) {
+          list.push(pt(`dl-${i} downlight L${i + 10} ${x + 12} ${y + 12} room-${i}`))
+        }
+        return list
+      })
+      return docs({ areas, points })
+    }
+
+    // 1) 8 个房间：触发 compact 单列防裁切布局，客厅排首位且全部房间计数之和等于本页总点位数
+    const eightRooms = ['客厅', '主卧', '厨房', '卫生间', '玄关', '儿童房', '餐厅', '阳台']
+    const d8 = buildHouseDocs(eightRooms)
+    const m8 = buildOwnerDeckModel(d8)
+    const sub8 = m8.subsystems.find((s) => s.key === 'switch-lighting')!.sheets[0]!
+    expect(sub8.roomGroups).toHaveLength(8)
+    expect(sub8.roomGroups[0]!.roomName).toBe('客厅')
+    expect(sub8.roomGroups[0]!.count).toBe(5)
+    expect(sub8.roomGroups[0]!.summaryLabel).toContain('双开×1')
+    expect(sub8.roomGroups[0]!.summaryLabel).toContain('筒灯×2')
+    expect(sub8.roomGroups[0]!.summaryLabel).toContain('射灯×1')
+    expect(sub8.roomGroups[0]!.summaryLabel).toContain('灯带×1')
+    expect(sub8.roomGroups.reduce((sum, g) => sum + g.count, 0)).toBe(sub8.points.length)
+    const html8 = renderOwnerDeck(d8)[2]!
+    expect(html8).toContain('data-room-layout="compact"')
+    expect(html8).toContain('8 个房间 · 16 个设备')
+    for (const r of eightRooms) expect(html8).toContain(`data-room-row="${r}"`)
+
+    // 1b) 9 个房间：触发 two-col 双列网格，避免长提示词挤压导致第 9 行溢出
+    const nineRooms = [...eightRooms, '书房']
+    const d9 = buildHouseDocs(nineRooms)
+    const html9 = renderOwnerDeck(d9)[2]!
+    expect(html9).toContain('data-room-layout="two-col"')
+    expect(html9).toContain('9 个房间 · 17 个设备')
+    expect(html9).toContain('data-room-row="书房"')
+
+    // 2) 18 个房间（大平层/独栋极端场景）：自动切换 two-col 双列网格 + 16 格封顶含诚实其余汇总格
+    const eighteenRooms = Array.from({ length: 18 }, (_, i) =>
+      i === 0 ? '挑空客厅' : `空间${String(i + 1).padStart(2, '0')}`,
+    )
+    const d18 = buildHouseDocs(eighteenRooms)
+    const m18 = buildOwnerDeckModel(d18)
+    const sub18 = m18.subsystems.find((s) => s.key === 'switch-lighting')!.sheets[0]!
+    expect(sub18.roomGroups).toHaveLength(18)
+    expect(sub18.roomGroups.reduce((sum, g) => sum + g.count, 0)).toBe(sub18.points.length)
+    const html18 = renderOwnerDeck(d18)[2]!
+    expect(html18).toContain('data-room-layout="two-col"')
+    expect(html18).toContain('data-room-overflow="true"')
+    expect(html18).toContain('其余 3 个房间')
+  })
+
+  it('180㎡ 真实示例项目各专图右侧房间分布计数均严格等于本页点位数', () => {
+    const realCatalog: PlannerCatalogItem[] = [
+      {
+        id: 'real-sw2',
+        name: '米家零火双键开关',
+        sku: 'MJ-SW2-REAL',
+        deviceType: 'switch-2',
+        priceYuan: 149,
+        unit: '个',
+        brand: '小米',
+        imageUrl: '/api/media/file/mj-sw2.png',
+        hasJdLink: true,
+        hasTaobaoUrl: false,
+        hasTaobaoTpwd: false,
+      },
+      {
+        id: 'real-dl',
+        name: '易来深防眩筒灯',
+        sku: 'YL-DL-REAL',
+        deviceType: 'downlight',
+        priceYuan: 89,
+        unit: '个',
+        brand: 'Yeelight',
+        imageUrl: '/api/media/file/yl-dl.png',
+        hasJdLink: true,
+        hasTaobaoUrl: false,
+        hasTaobaoTpwd: false,
+      },
+    ]
+    const state = computeDemoProjectState('180', realCatalog, 'mijia')
+    const doc = buildDemoProposalDocsDataFromState(state)
+    const model = buildOwnerDeckModel(doc)
+    for (const section of model.subsystems) {
+      for (const sheet of section.sheets) {
+        const roomSum = sheet.roomGroups.reduce((sum, g) => sum + g.count, 0)
+        expect(roomSum).toBe(sheet.points.length)
+      }
+    }
+    const html = renderOwnerDeck(doc).join('\n')
+    expect(html).toContain('href="/api/media/file/mj-sw2.png"')
+    expect(html).toContain('href="/api/media/file/yl-dl.png"')
   })
 })
