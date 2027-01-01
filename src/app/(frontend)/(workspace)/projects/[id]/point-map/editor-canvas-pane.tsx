@@ -47,8 +47,6 @@ type Props = {
   readOnly: boolean
   isOriginalReferenceView?: boolean
   switchSheetBackdrop?: (mode: SheetBackdropMode) => void
-  realigningWall?: boolean
-  onRealignWall?: () => void
   mounted: boolean
   resolvedTheme: string | undefined
   ready: boolean
@@ -117,8 +115,6 @@ export function PointMapCanvasPane({
   readOnly,
   isOriginalReferenceView = false,
   switchSheetBackdrop,
-  realigningWall = false,
-  onRealignWall,
   mounted,
   resolvedTheme,
   ready,
@@ -238,17 +234,6 @@ export function PointMapCanvasPane({
                   当前为原始底图对照视图（点位已按规范图隐藏），点击「切回规范底图」继续编辑
                 </span>
                 <div className="flex shrink-0 items-center gap-1">
-                  {!readOnly && onRealignWall ? (
-                    <Button
-                      data-slot="point-map-banner-realign-wall"
-                      size="sm"
-                      variant="secondary"
-                      isDisabled={realigningWall}
-                      isLoading={realigningWall}
-                      onClick={onRealignWall}
-                      label="免费对齐墙体"
-                    />
-                  ) : null}
                   {!readOnly && switchSheetBackdrop ? (
                     <Button
                       data-slot="point-map-switch-back-standardized"

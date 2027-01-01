@@ -231,15 +231,24 @@ describe('项目概览标准复刻图优先 & 底部服务横幅贴底 (#817 追
 
   it('quotes / project-overview / proposal-workspace 三页底部服务横幅组均使用 flex-1 + mt-auto 沉稳贴底', () => {
     const rootDir = process.cwd()
-    for (const rel of [
-      'src/app/(frontend)/(workspace)/projects/[id]/quotes/page.tsx',
-      'src/app/(frontend)/(workspace)/projects/[id]/project-overview.tsx',
-      'src/app/(frontend)/(workspace)/projects/[id]/proposal/proposal-workspace.tsx',
-    ]) {
+    for (const [rel, expectedClass] of [
+      [
+        'src/app/(frontend)/(workspace)/projects/[id]/quotes/page.tsx',
+        'mt-auto flex flex-col gap-3 pt-8',
+      ],
+      [
+        'src/app/(frontend)/(workspace)/projects/[id]/project-overview.tsx',
+        'mt-auto flex flex-col gap-3 pt-8',
+      ],
+      [
+        'src/app/(frontend)/(workspace)/projects/[id]/proposal/proposal-workspace.tsx',
+        'mt-auto flex flex-col gap-3 pt-10 print:hidden',
+      ],
+    ] as const) {
       const source = readFileSync(path.join(rootDir, rel), 'utf8')
       expect(source).toContain('flex-1')
       expect(source).toContain('data-slot="page-bottom-service-banners"')
-      expect(source).toContain('mt-auto flex flex-col gap-3 pt-8')
+      expect(source).toContain(expectedClass)
     }
   })
 })

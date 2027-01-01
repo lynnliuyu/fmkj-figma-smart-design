@@ -166,7 +166,7 @@ describe('Issue #831 点位编辑页比例防变形、hash 标题美化与规范
     expect(read('src/board/canvas/export.ts')).not.toContain('preserveAspectRatio="none"')
   })
 
-  it('3) 编辑页已配准规范底图切原图时不隐藏点位，且支持免费「对齐墙体」调用 /point-map/realign', () => {
+  it('3) 编辑页已配准规范底图切原图时不隐藏点位，前端移除「对齐墙体」按钮但保留 /point-map/realign 后端接口 (#876)', () => {
     const editorSrc = read(
       'src/app/(frontend)/(workspace)/projects/[id]/point-map/point-map-editor.tsx',
     )
@@ -182,8 +182,15 @@ describe('Issue #831 点位编辑页比例防变形、hash 标题美化与规范
     const toolbarSrc = read(
       'src/app/(frontend)/(workspace)/projects/[id]/point-map/editor-toolbar.tsx',
     )
-    expect(toolbarSrc).toContain('point-map-realign-wall-button')
+    expect(toolbarSrc).not.toContain('point-map-realign-wall-button')
+    expect(toolbarSrc).not.toContain('对齐墙体')
     expect(toolbarSrc).toContain('point-map-backdrop-toggle')
+
+    const canvasPaneSrc = read(
+      'src/app/(frontend)/(workspace)/projects/[id]/point-map/editor-canvas-pane.tsx',
+    )
+    expect(canvasPaneSrc).not.toContain('point-map-banner-realign-wall')
+    expect(canvasPaneSrc).not.toContain('对齐墙体')
   })
 
   it('4) R1 回归：存在未保存修改时 runRealignWall 必先触发保存；保存失败则中止且保留 dirty 不发 /realign', async () => {

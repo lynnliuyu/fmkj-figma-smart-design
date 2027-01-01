@@ -1,9 +1,18 @@
+import { A4LandscapeStyle } from '@/app/(frontend)/print/_components/project-print-shell'
 import { relId } from '@/lib/access'
 import { resolveFinalQuote } from '@/lib/deliverables'
-import { inferScopeFromTitle } from '@/lib/point-scopes'
+import { inferScopeFromTitle, POINT_SCOPES } from '@/lib/point-scopes'
 import { parseShareConfig, presentShareConfig } from '@/lib/project-access'
+import { loadProjectDocs } from '@/lib/project-docs'
 import { projectDisplayName } from '@/lib/project-name'
-import { appendReturnTo } from '@/lib/safe-return-to'
+import {
+  customizeTheme,
+  DECK_THEMES,
+  DEFAULT_DECK_THEME,
+  DeckRoot,
+  isDeckTheme,
+} from '@/plugins/proposal/deck'
+import { ownerDeckPages } from '@/plugins/proposal/owner-deck'
 import { loadProposalTemplates } from '@/plugins/proposal/registry'
 import {
   DEFAULT_PROPOSAL_TEMPLATE,
@@ -17,8 +26,10 @@ import { ProposalWorkspace } from './proposal-workspace'
 export const dynamic = 'force-dynamic'
 
 /**
- * 项目主导航「方案」页（`/projects/[id]/proposal`，Issue #783 / #861）：
- * 收口为唯一默认极简模板（`mono` 素白极简），首屏 80%+ 面积沉浸式直出实时方案书画册。
+ * 项目主导航「方案」页（`/projects/[id]/proposal`，Issue #783 / #861 / #876）：
+ * - 收口为唯一默认极简模板（`mono` 素白极简）；
+ * - 拆除 `<iframe>` 套娃，服务端直接装配 `loadProjectDocs` 并原生全宽直出 `DeckRoot` 画册；
+ * - 顶栏原地直出「打印 / 导出 PDF / 分享」，保留 `/print/projects/[id]/proposal` 兼容路由。
  */
 export default async function ProjectProposalPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -27,15 +38,27 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
     getProjectDeals(id),
   ])
 
-  const shareDoc = await payload
-    .findByID({
-      collection: 'projects',
-      id: project.id,
-      depth: 0,
-      overrideAccess: true,
-      select: { shareConfig: true } as never,
-    })
-    .catch(() => null)
+  const pid = String(project.id)
+  const final = resolveFinalQuote(quotes, {
+    contractQuoteId: relId(contract?.quote),
+    finalQuoteId: relId(project.finalQuote),
+  })
+  const finalQuote = final.quote
+  const scope = finalQuote ? inferScopeFromTitle(finalQuote.title) : 'all'
+
+  const [shareDoc, templates, docs] = await Promise.all([
+    payload
+      .findByID({
+        collection: 'projects',
+        id: project.id,
+        depth: 0,
+        overrideAccess: true,
+        select: { shareConfig: true } as never,
+      })
+      .catch(() => null),
+    loadProposalTemplates(user),
+    loadProjectDocs(pid, user, scope, finalQuote ? String(finalQuote.id) : null),
+  ])
   const rawShare = (shareDoc as { shareConfig?: unknown } | null)?.shareConfig
   const shareConfig = parseShareConfig(rawShare)
   if (!rawShare || typeof (rawShare as { token?: unknown })?.token !== 'string') {
@@ -50,48 +73,48 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
       .catch(() => null)
   }
 
-  const templates = await loadProposalTemplates(user)
-  const pid = String(project.id)
-  const selfPath = `/projects/${pid}/proposal`
-  const points = project.pointCount ?? 0
   const displayName = projectDisplayName(project.name)
-
-  const final = resolveFinalQuote(quotes, {
-    contractQuoteId: relId(contract?.quote),
-    finalQuoteId: relId(project.finalQuote),
-  })
-  const finalQuote = final.quote
-
   const deckTemplates = ownerTemplates(templates)
   const tpl =
     resolveProposalTemplate(project.proposalTemplate, deckTemplates) ??
     resolveProposalTemplate(DEFAULT_PROPOSAL_TEMPLATE, deckTemplates) ??
     deckTemplates[0] ??
     null
-  const templateValue = tpl?.value ?? DEFAULT_PROPOSAL_TEMPLATE
+  const theme = customizeTheme(
+    DECK_THEMES[tpl && isDeckTheme(tpl.theme) ? tpl.theme : DEFAULT_DECK_THEME],
+    tpl
+      ? {
+          headline: tpl.headline,
+          coverTagline: tpl.tagline,
+          coverPhoto: tpl.coverPhoto,
+          accent: tpl.accent,
+        }
+      : {},
+  )
 
-  const buildProposalUrl = (opts?: { embed?: boolean; withFrom?: boolean }) => {
-    const query = new URLSearchParams({
-      template: templateValue,
-      ...(opts?.embed ? { embed: '1' } : {}),
-      ...(finalQuote
-        ? { quoteId: String(finalQuote.id), scope: inferScopeFromTitle(finalQuote.title) }
-        : {}),
-    })
-    const href = `/print/projects/${pid}/proposal?${query.toString()}`
-    return opts?.withFrom ? appendReturnTo(href, selfPath) : href
-  }
+  const hasPoints = Boolean(docs && docs.points.length > 0)
+  const deckPages = hasPoints && docs ? ownerDeckPages(docs, theme) : []
+  const scopeLabel =
+    scope === 'all' ? null : (POINT_SCOPES.find((x) => x.value === scope)?.label ?? null)
+  const exportName = `${displayName}-${tpl?.label ?? '素白极简'}${scopeLabel ? `-${scopeLabel}` : ''}`
 
   return (
     <ProposalWorkspace
       projectId={pid}
       projectName={displayName}
-      hasPoints={points > 0}
+      hasPoints={hasPoints}
+      pageCount={deckPages.length}
+      exportName={exportName}
       editable={!readOnly}
-      embedUrl={buildProposalUrl({ embed: true })}
-      fullUrl={buildProposalUrl({ withFrom: true })}
       shareToken={shareConfig.token}
       shareConfig={presentShareConfig(shareConfig)}
-    />
+    >
+      {hasPoints && docs ? (
+        <>
+          <A4LandscapeStyle />
+          <DeckRoot theme={theme}>{deckPages}</DeckRoot>
+        </>
+      ) : null}
+    </ProposalWorkspace>
   )
 }

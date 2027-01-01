@@ -471,6 +471,16 @@
     size: A4;
     margin: 14mm;
   }
+  /* 未分层样式优先级高于 Tailwind @layer utilities；打印态显式清零外框边距、边框、圆角、阴影与浅灰底色 */
+  .openui-shell,
+  .openui-workspace-stage,
+  .openui-main-card {
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+  }
   /* 打印交付物时隐藏 Astryx 浮层（toast / popover / dialog / 下拉菜单）、刻度滚动条与 AI 悬浮气泡 */
   [data-astryx-toast-fallback],
   [data-astryx-layer-root],

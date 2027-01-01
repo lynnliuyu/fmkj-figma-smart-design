@@ -98,12 +98,15 @@ export function ScaledStack({
   return (
     <div
       ref={outer}
-      className={cn('relative w-full overflow-hidden', className)}
+      className={cn(
+        'relative w-full overflow-hidden print:!h-auto print:!max-w-none print:!overflow-visible print:!px-0',
+        className,
+      )}
       style={{ height: scale ? height * scale : undefined }}
     >
       <div
         ref={inner}
-        className="origin-top-left"
+        className="origin-top-left print:!w-auto print:![transform:none] print:!opacity-100"
         style={{ width, transform: `scale(${scale || 1})`, opacity: scale ? 1 : 0 }}
       >
         {children}

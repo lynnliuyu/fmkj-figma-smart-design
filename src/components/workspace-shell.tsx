@@ -294,15 +294,15 @@ function WorkspaceShellInner({
         data-slot="openui-shell"
         data-sidebar-collapsed={sidebarCollapsed ? 'true' : 'false'}
         data-immersive={immersiveFullscreen ? 'true' : 'false'}
-        className="openui-shell flex h-dvh w-full overflow-hidden"
+        className="openui-shell flex h-dvh w-full overflow-hidden print:block print:h-auto print:overflow-visible print:bg-white"
       >
-        <a href="#astryx-app-shell-main" className="figma-bypass-link">
+        <a href="#astryx-app-shell-main" className="figma-bypass-link print:hidden">
           跳到正文
         </a>
 
         {/* 桌面端（md+）融入柔灰外框槽的可折叠极简侧栏 */}
         {!immersiveFullscreen ? (
-          <div className="hidden h-full shrink-0 md:flex">
+          <div className="hidden h-full shrink-0 md:flex print:hidden">
             <AppSidebar
               user={user}
               brand={brand}
@@ -317,7 +317,10 @@ function WorkspaceShellInner({
 
         {/* 窄屏（< md）滑动侧栏抽屉 */}
         {!immersiveFullscreen && mobileSidebarOpen ? (
-          <div data-slot="mobile-sidebar-drawer" className="fixed inset-0 z-50 flex md:hidden">
+          <div
+            data-slot="mobile-sidebar-drawer"
+            className="fixed inset-0 z-50 flex md:hidden print:hidden"
+          >
             <button
               type="button"
               data-slot="mobile-sidebar-backdrop"
@@ -346,7 +349,7 @@ function WorkspaceShellInner({
         <div
           data-slot="workspace-stage"
           data-immersive={immersiveFullscreen ? 'true' : 'false'}
-          className="openui-workspace-stage relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+          className="openui-workspace-stage relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden print:block print:overflow-visible"
         >
           {/* 顶栏（全屏沉浸态自动隐藏） */}
           {!immersiveFullscreen ? (
@@ -354,7 +357,7 @@ function WorkspaceShellInner({
               role="banner"
               aria-label="工作台导航"
               data-slot="workspace-topbar"
-              className="desktop-topbar desktop-drag-region flex shrink-0 items-center justify-between gap-3"
+              className="desktop-topbar desktop-drag-region flex shrink-0 items-center justify-between gap-3 print:hidden"
             >
               <div className="flex min-w-0 items-center gap-1.5">
                 <button
@@ -511,19 +514,19 @@ function WorkspaceShellInner({
           <div
             data-slot="workspace-card"
             data-immersive={immersiveFullscreen ? 'true' : 'false'}
-            className="openui-main-card relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+            className="openui-main-card relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden print:block print:overflow-visible print:rounded-none print:border-0 print:bg-white print:shadow-none"
           >
             {/* 主内容滚动区 + 现代横杠刻度滚动条（绝不被 AI 副驾挤压宽度） */}
             <div
               data-slot="workspace-split"
-              className="relative flex min-h-0 flex-1 overflow-hidden"
+              className="relative flex min-h-0 flex-1 overflow-hidden print:block print:overflow-visible"
             >
               <main
                 id="astryx-app-shell-main"
                 ref={mainScrollRef}
                 data-slot="workspace-body"
                 className={cn(
-                  'min-h-0 min-w-0 flex-1 bg-background',
+                  'min-h-0 min-w-0 flex-1 bg-background print:h-auto print:overflow-visible print:bg-white',
                   immersiveFullscreen
                     ? 'h-dvh overflow-hidden'
                     : 'tick-scroll-native-hidden overflow-x-hidden overflow-y-auto',
@@ -532,7 +535,7 @@ function WorkspaceShellInner({
                 <div
                   data-slot="workspace-page"
                   className={cn(
-                    'flex min-w-0 flex-col',
+                    'flex min-w-0 flex-col print:m-0 print:block print:min-h-0 print:max-w-none print:gap-0 print:p-0',
                     immersiveFullscreen
                       ? 'h-full w-full overflow-hidden p-0'
                       : 'mx-auto min-h-full w-full max-w-[1360px] gap-6 px-6 pt-6 pb-20 md:px-8 md:pt-7 md:pb-20',

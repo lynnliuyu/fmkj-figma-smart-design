@@ -774,8 +774,6 @@ function PointMapEditorInner({
         switchSheetBackdrop={session.switchSheetBackdrop}
         standardizeCost={session.effectiveStandardizeCost}
         standardizing={session.standardizing}
-        realigningWall={session.realigningWall}
-        onRealignWall={() => void session.runRealignWall()}
         openStandardizeConfirm={session.openStandardizeConfirm}
         openAutoGeneratePoints={session.openAutoGeneratePoints}
         tool={tool}
@@ -846,8 +844,6 @@ function PointMapEditorInner({
           readOnly={readOnly}
           isOriginalReferenceView={isOriginalReferenceView}
           switchSheetBackdrop={session.switchSheetBackdrop}
-          realigningWall={session.realigningWall}
-          onRealignWall={() => void session.runRealignWall()}
           mounted={mounted}
           resolvedTheme={resolvedTheme}
           ready={vp.ready}
