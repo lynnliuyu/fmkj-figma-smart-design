@@ -24,7 +24,7 @@ import { ShareSettings } from '../archive/share-settings'
  * 极简「方案」页工作台（Issue #783 / #845 / #861）：
  * - 全站收口为唯一默认极简模板（`mono` 素白极简），去掉多余风格切换圆点条；
  * - 首屏 80%+ 面积沉浸直出「我的智能家方案」实时画册；
- * - 顶部仅收敛 2 个高频动作：①「导出 PDF」、②「分享给家人 / 电工」（轻弹窗）。
+ * - 顶部仅收敛 2 个高频动作：①「导出 PDF」、②「分享」（轻弹窗）。
  */
 export function ProposalWorkspace({
   projectId,
@@ -130,7 +130,7 @@ export function ProposalWorkspace({
               size="sm"
               onClick={() => setShareOpen(true)}
               icon={<Share2 className="size-3.5" />}
-              label="分享给家人 / 电工"
+              label="分享"
               data-slot="proposal-share-trigger"
             />
           </div>
@@ -188,23 +188,25 @@ export function ProposalWorkspace({
         {editable ? <InstallOrderEntry projectId={projectId} variant="banner" /> : null}
       </div>
 
-      {/* 「分享给家人 / 电工」轻弹窗 */}
+      {/* 「分享」轻弹窗（#870：极简白底编辑风，安全设置默认折叠） */}
       {shareOpen ? (
         <Dialog
           isOpen={shareOpen}
           onOpenChange={(open) => setShareOpen(open)}
           data-no-drag="true"
-          aria-label="分享给家人 / 电工"
-          width="min(92vw, 520px)"
+          aria-label="分享"
+          width="min(92vw, 420px)"
           padding={0}
         >
           <div
             data-slot="proposal-share-dialog"
             className="flex flex-col bg-card text-card-foreground"
           >
-            <div className="flex items-center justify-between gap-3 border-b border-border/70 px-5 py-4">
+            <div className="flex items-center justify-between gap-3 border-b border-border/60 px-5 py-3.5">
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-foreground">分享给家人 / 电工</h2>
+                <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-foreground">
+                  分享
+                </h2>
                 <Badge
                   variant={shareEnabled ? 'success' : 'neutral'}
                   label={shareEnabled ? '已开启' : '已关闭'}
@@ -218,12 +220,12 @@ export function ProposalWorkspace({
               />
             </div>
 
-            <div className="space-y-4 p-5">
-              <div className="flex items-center justify-between gap-3 rounded-xl bg-subtle/55 px-4 py-3 ring-1 ring-border/70">
+            <div className="space-y-3.5 p-5">
+              <div className="flex items-center justify-between gap-4">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-foreground">免登录只读分享链接</p>
+                  <p className="text-sm font-medium text-foreground">公开只读链接</p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    发给家人商量方案，或分享给施工方查看 2D 点位与预算清单
+                    持链接可免登录查看方案与清单
                   </p>
                 </div>
                 {editable ? (
@@ -231,19 +233,19 @@ export function ProposalWorkspace({
                     type="button"
                     role="switch"
                     aria-checked={shareEnabled}
-                    aria-label="开启或关闭免登录分享"
+                    aria-label="开启或关闭公开只读链接"
                     data-slot="proposal-share-toggle"
                     disabled={togglingShare}
                     onClick={handleToggleShareEnabled}
                     className={cn(
-                      'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+                      'relative inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
                       shareEnabled ? 'bg-primary' : 'bg-muted-foreground/30',
                     )}
                   >
                     <span
                       className={cn(
                         'inline-block size-4.5 rounded-full bg-white shadow-xs transition-transform',
-                        shareEnabled ? 'translate-x-5.5' : 'translate-x-1',
+                        shareEnabled ? 'translate-x-4.75' : 'translate-x-0.75',
                       )}
                     />
                   </button>
@@ -251,8 +253,8 @@ export function ProposalWorkspace({
               </div>
 
               {shareEnabled ? (
-                <div className="flex items-center gap-2 rounded-xl bg-muted/45 px-3.5 py-2.5 ring-1 ring-border/70">
-                  <Link2 className="size-4 shrink-0 text-muted-foreground" />
+                <div className="flex items-center gap-2 rounded-xl bg-subtle/70 p-1.5 pl-3 ring-1 ring-border/70">
+                  <Link2 className="size-3.5 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
                     {sharePathPreview}
                   </span>
@@ -270,12 +272,12 @@ export function ProposalWorkspace({
               ) : null}
 
               {editable && shareEnabled ? (
-                <div className="border-t border-border/60 pt-1">
+                <div className="border-t border-border/60 pt-2">
                   <ShareSettings
                     projectId={projectId}
                     config={{ ...shareConfig, enabled: shareEnabled }}
                     embedded
-                    defaultExpanded
+                    defaultExpanded={false}
                   />
                 </div>
               ) : null}

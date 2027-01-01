@@ -13,7 +13,7 @@ import {
   DocTitle,
   docTable,
 } from '@/documents/parts'
-import { docToolbarGroups, resolveDocSetup } from '@/documents/registry'
+import { resolveDocSetup } from '@/documents/registry'
 import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
 import { getCatalog, resolveMediaUrl } from '@/lib/cached-data'
@@ -23,7 +23,7 @@ import type { StoredScene } from '@/lib/point-scene'
 import { quoteShortTitle } from '@/lib/project-name'
 import { buildQuoteFloorGroups } from '@/lib/quote-areas'
 import { isEmptyDraftQuote, isPendingQuotePrice, quoteTotals, yuan } from '@/lib/quotes'
-import { appendReturnTo, resolveContextualBack } from '@/lib/safe-return-to'
+import { resolveContextualBack } from '@/lib/safe-return-to'
 import { cn } from '@/lib/utils'
 import type { Media, Project, User } from '@/payload-types'
 import {
@@ -72,7 +72,7 @@ export default async function PrintQuotePage({
 
   const project = typeof quote.project === 'object' ? (quote.project as Project) : null
   const ownerId = project ? relId(project.owner) : null
-  const [setup, owner, siblingQuotes] = await Promise.all([
+  const [setup, owner] = await Promise.all([
     resolveDocSetup(
       'quote',
       { style: sp.style, layout: sp.layout ?? sp.template },
@@ -91,20 +91,6 @@ export default async function PrintQuotePage({
             })
             .catch(() => null) as Promise<User | null>)
         : Promise.resolve(null),
-    project
-      ? payload
-          .find({
-            collection: 'quotes',
-            where: { project: { equals: project.id } },
-            sort: '-updatedAt',
-            limit: 6,
-            depth: 0,
-            user,
-            overrideAccess: false,
-            select: { title: true, total: true },
-          })
-          .then((res) => res.docs)
-      : Promise.resolve([]),
   ])
 
   const { style, company } = setup
@@ -214,19 +200,6 @@ export default async function PrintQuotePage({
     company.address && `地址：${company.address}`,
   ].filter(Boolean) as string[]
   const t = docTable(style)
-  const base = `/print/quotes/${id}`
-  const href = (patch: Partial<Search>) => {
-    const q = new URLSearchParams({
-      layout,
-      style: style.id,
-      markers,
-      ...(sp.plans === '0' ? { plans: '0' } : {}),
-    })
-    for (const [k, v] of Object.entries(patch))
-      if (v === undefined) q.delete(k)
-      else q.set(k, v)
-    return appendReturnTo(`${base}?${q.toString()}`, sp.from)
-  }
   const resolvedBack = resolveContextualBack({
     from: sp.from,
     fallbackHref: project ? `/projects/${project.id}/quotes/${quote.id}` : '/projects',
@@ -256,43 +229,6 @@ export default async function PrintQuotePage({
       <PrintToolbar
         back={resolvedBack}
         exportName={`${projectLabel ? `${projectLabel}-` : ''}${quoteLabel}-${setup.layouts.find((l) => l.value === layout)?.label ?? ''}`}
-        groups={[
-          ...(siblingQuotes.length > 1
-            ? [
-                {
-                  label: '版本',
-                  value: String(quote.id),
-                  options: siblingQuotes.slice(0, 4).map((sq) => ({
-                    value: String(sq.id),
-                    label: `${sq.title.replace(project?.name ?? '', '').trim() || '报价'} ¥${(sq.total ?? 0).toLocaleString('zh-CN')}`,
-                    href: `/print/quotes/${sq.id}?layout=${layout}&style=${style.id}&markers=${markers}`,
-                  })),
-                },
-              ]
-            : []),
-          ...docToolbarGroups({ ...setup, layout }, (p) => href(p)),
-          ...(hasPlans
-            ? [
-                {
-                  label: '点位图',
-                  value: showPlans ? markers : 'hide',
-                  options: [
-                    {
-                      value: 'symbol',
-                      label: '设备图标',
-                      href: href({ markers: 'symbol', plans: undefined }),
-                    },
-                    {
-                      value: 'product',
-                      label: '产品图',
-                      href: href({ markers: 'product', plans: undefined }),
-                    },
-                    { value: 'hide', label: '不含', href: href({ plans: '0' }) },
-                  ],
-                },
-              ]
-            : []),
-        ]}
       />
       <DocRoot style={style}>
         <DocArticle className={layout === 'budget' ? 'px-[12mm] py-[10mm]' : undefined}>

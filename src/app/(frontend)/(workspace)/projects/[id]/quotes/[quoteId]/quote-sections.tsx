@@ -202,10 +202,10 @@ export const QuoteOverviewCard = memo(function QuoteOverviewCard({
               size="sm"
               data-slot="quote-owner-share-button"
               className={TOOLBAR_BTN_CLASS}
-              tooltip="发给家人商量或发给电工查看免登录方案、点位图与预算"
+              tooltip="复制只读分享链接"
               onClick={onCopyOwnerShare}
               icon={copiedOwnerShare ? <Check className="text-success" /> : <Share2 />}
-              label={copiedOwnerShare ? '已复制分享链接' : '分享给家人 / 电工'}
+              label={copiedOwnerShare ? '已复制分享链接' : '分享'}
             />
           ) : null}
           <ExpertReviewEntry

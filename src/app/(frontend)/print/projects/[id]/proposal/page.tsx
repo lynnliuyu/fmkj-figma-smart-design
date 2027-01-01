@@ -5,7 +5,7 @@ import { PrintToolbar } from '@/components/print-toolbar'
 import { Button } from '@astryxdesign/core/Button'
 import { DocEmpty } from '@/documents/parts'
 import { isPointScope, loadProjectDocs, POINT_SCOPES, type PointScope } from '@/lib/project-docs'
-import { appendReturnTo, resolveContextualBack } from '@/lib/safe-return-to'
+import { resolveContextualBack } from '@/lib/safe-return-to'
 import { constructionDeckPages } from '@/plugins/proposal/construction-deck'
 import {
   customizeTheme,
@@ -15,7 +15,6 @@ import {
   isDeckTheme,
 } from '@/plugins/proposal/deck'
 import { ownerDeckPages } from '@/plugins/proposal/owner-deck'
-import { buildTemplateGallery } from '@/plugins/proposal/preview'
 import { loadProposalTemplates } from '@/plugins/proposal/registry'
 import {
   DEFAULT_PROPOSAL_TEMPLATE,
@@ -25,15 +24,8 @@ import {
 } from '@/plugins/proposal/templates'
 import { getPluginFlags } from '@/plugins/state'
 
-import {
-  formatPrintDate,
-  projectSwitchGroup,
-  requirePrintUser,
-  scopeSwitchGroup,
-} from '../../../_components/project-print-loader'
+import { formatPrintDate, requirePrintUser } from '../../../_components/project-print-loader'
 import { A4LandscapeStyle } from '../../../_components/project-print-shell'
-import { ProposalDisplayProfileSwitcher } from './display-profile-switcher'
-import { ProposalTemplateSwitcher } from './template-switcher'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: '智能家居方案', robots: { index: false, follow: false } }
@@ -124,28 +116,6 @@ export default async function ProposalPage({
       ? sp.markers
       : 'symbol'
   const date = formatPrintDate()
-  const base = `/print/projects/${id}/proposal`
-  const activeQuoteId = docs.quote ? String(docs.quote.id) : ''
-  const href = (patch: {
-    template?: string
-    markers?: string
-    scope?: string
-    quoteId?: string
-  }) => {
-    const q = new URLSearchParams({
-      template: patch.template ?? tpl.value,
-      markers: patch.markers ?? markers,
-      scope: patch.scope ?? scope,
-    })
-    const nextQuoteId =
-      patch.quoteId !== undefined
-        ? patch.quoteId
-        : patch.scope && patch.scope !== scope
-          ? ''
-          : activeQuoteId
-    if (nextQuoteId) q.set('quoteId', nextQuoteId)
-    return appendReturnTo(`${base}?${q.toString()}`, sp.from)
-  }
   const resolvedBack = resolveContextualBack({
     from: sp.from,
     fallbackHref: `/projects/${id}/proposal`,
@@ -155,13 +125,6 @@ export default async function ProposalPage({
     docs.points.length === 0 ? (
       <DocEmpty projectId={id}>点位图里还没有点位。布置好设备后，这里会生成整套方案。</DocEmpty>
     ) : null
-  // 模板选择器：缩略图与页数直接用本项目的数据计算（只在打开选择器时渲染）
-  const gallery = embed
-    ? null
-    : buildTemplateGallery(templates, docs, { insights: flags['room-insights'] })
-  const templateLinks = Object.fromEntries(
-    templates.map((x) => [x.value, href({ template: x.value })]),
-  )
 
   return (
     <div
@@ -172,58 +135,11 @@ export default async function ProposalPage({
       }
     >
       <A4LandscapeStyle />
-      {gallery ? (
+      {!embed ? (
         <PrintToolbar
           back={resolvedBack}
           exportName={`${docs.project.name}-${tpl.label}${scope === 'all' ? '' : '-' + POINT_SCOPES.find((x) => x.value === scope)!.label}`}
           wide={deck}
-          picker={
-            gallery.items.length > 1 ? (
-              <ProposalTemplateSwitcher
-                templates={gallery.items}
-                thumbs={gallery.thumbs}
-                value={t}
-                links={templateLinks}
-                previewLinks={Object.fromEntries(
-                  Object.entries(templateLinks).map(([k, v]) => [k, `${v}&embed=1`]),
-                )}
-                pageNote="按本项目计算"
-              />
-            ) : undefined
-          }
-          extra={
-            <ProposalDisplayProfileSwitcher
-              projectId={id}
-              initial={(docs.project as { displayProfile?: unknown }).displayProfile}
-            />
-          }
-          groups={[
-            ...projectSwitchGroup(
-              docs.projectList,
-              id,
-              (pid) =>
-                `/print/projects/${pid}/proposal?template=${encodeURIComponent(t)}&scope=${scope}`,
-            ),
-            scopeSwitchGroup(scope, (nextScope) => href({ scope: nextScope })),
-            ...(docs.quotes.length > 1
-              ? [
-                  {
-                    label: '报价版本',
-                    value: activeQuoteId,
-                    options: docs.quotes.slice(0, 4).map((q) => ({
-                      value: q.id,
-                      label: `${q.id === docs.finalQuoteId ? '定稿 · ' : ''}${q.title.replace(docs.project.name, '').trim() || '报价'} ¥${q.total.toLocaleString('zh-CN')}`,
-                      href: href({ quoteId: q.id, scope: q.scope }),
-                    })),
-                  },
-                ]
-              : []),
-            {
-              label: '点位',
-              value: markers,
-              options: markerOptions.map((o) => ({ ...o, href: href({ markers: o.value }) })),
-            },
-          ]}
         />
       ) : null}
       {deck ? (

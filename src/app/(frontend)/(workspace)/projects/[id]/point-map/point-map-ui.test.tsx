@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const pushMock = vi.fn()
 const refreshMock = vi.fn()
 const toastMock = vi.fn()
-const setDisplayProfileMock = vi.fn(async () => ({ ok: true as const }))
 const syncQuoteMock = vi.fn(async () => mockSyncQuoteOk('q2', 1200))
 const boardCanvasSpy = vi.fn()
 
@@ -27,17 +26,12 @@ vi.mock('@/board/canvas/board-canvas', () => ({
     return <div data-testid="mock-board-canvas" />
   },
 }))
-vi.mock('./display-profile-action', () => ({
-  setDisplayProfile: (...args: unknown[]) =>
-    (setDisplayProfileMock as (...a: unknown[]) => unknown)(...args),
-}))
 vi.mock('../quotes/actions', () => ({
   createQuoteFromProject: vi.fn(),
   syncQuoteFromPointMap: (...args: unknown[]) =>
     (syncQuoteMock as (...a: unknown[]) => unknown)(...args),
 }))
 
-import { ProposalDisplayProfileSwitcher } from '@/app/(frontend)/print/projects/[id]/proposal/display-profile-switcher'
 import { AI_PAGE_ACTION } from '@/lib/ai-bridge'
 import type { StoredScene } from '@/lib/point-scene'
 import {
@@ -114,7 +108,6 @@ beforeEach(() => {
   refreshMock.mockReset()
   toastMock.mockReset()
   boardCanvasSpy.mockReset()
-  setDisplayProfileMock.mockReset().mockResolvedValue({ ok: true })
   syncQuoteMock.mockReset().mockResolvedValue(mockSyncQuoteOk('q2', 1200))
   dom.setup()
 })
@@ -183,30 +176,6 @@ describe('PointMapStatusBar', () => {
     expect(footer?.textContent).toContain('比例已标定')
     expect(footer?.textContent).not.toContain('撤销')
     expect(footer?.textContent).not.toContain('保存')
-  })
-})
-
-describe('ProposalDisplayProfileSwitcher', () => {
-  it('可在方案演示页切换显示方案并触发 router.refresh() 刷新实时渲染', async () => {
-    await dom.mount(<ProposalDisplayProfileSwitcher projectId="proj-1" initial="construction" />)
-    const trigger = dom.q<HTMLButtonElement>('button')!
-    expect(trigger.textContent).toContain('显示：施工图')
-    await dom.click(trigger)
-
-    const pop = dom.qBody('[data-slot="proposal-display-profile-popover"]')
-    expect(pop).not.toBeNull()
-    for (const s of ['业主展示', '技术交底', '汇报演示']) expect(pop?.textContent).toContain(s)
-
-    const ownerOption = Array.from(pop?.querySelectorAll('input,button,[role="radio"]') ?? []).find(
-      (el) =>
-        el.getAttribute('aria-label')?.includes('业主展示') || el.textContent?.includes('业主展示'),
-    )
-    expect(ownerOption).toBeTruthy()
-    await dom.click(ownerOption!)
-
-    expect(setDisplayProfileMock).toHaveBeenCalledWith('proj-1', 'owner')
-    expect(refreshMock).toHaveBeenCalledTimes(1)
-    expect(trigger.textContent).toContain('显示：业主展示')
   })
 })
 

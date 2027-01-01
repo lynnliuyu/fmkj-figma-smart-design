@@ -3,12 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { ChevronDown, FileDown, ImageDown, Lock, Printer, SlidersHorizontal } from 'lucide-react'
+import { FileDown, Lock, Printer } from 'lucide-react'
 
 import { Button } from '@astryxdesign/core/Button'
-import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
-import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu'
-import { Popover } from '@astryxdesign/core/Popover'
 import { useToast } from '@astryxdesign/core/Toast'
 import { ContextualBackLink } from '@/components/contextual-back-link'
 import { useDesktopBridge } from '@/components/desktop-chrome'
@@ -19,48 +16,37 @@ import {
   type PdfExportResultState,
 } from '@/components/pdf-export-dialog'
 import { COLLECT_MESSAGE, type CollectResult } from '@/lib/doc-collect'
-import {
-  exportPagesAsPdfBundle,
-  renderPagesToJpegs,
-  renderPagesToPngDataUrls,
-  waitForPageAssets,
-} from '@/lib/export-pdf'
+import { exportPagesAsPdfBundle, renderPagesToJpegs, waitForPageAssets } from '@/lib/export-pdf'
 import { A4_LANDSCAPE_PX, A4_PORTRAIT_PX, resolvePrintPreview } from '@/lib/print-preview'
 import { cn } from '@/lib/utils'
 
 type Option = { value: string; label: string; href: string }
 
 /**
- * 打印页顶部工具条：切换模板 / 选项、直接导出 PDF、导出图片。
- * - locked：当前内容需要更高会员等级（严格模式），可以预览但不能导出；
- * - note：右侧的小提示（例如「专业版模板」）；
+ * 极简打印 / 导出 PDF 顶栏（#870）：
+ * - 左：上下文返回按钮（小程序 WebView 自动隐藏）
+ * - 右：「打印」（次按钮）+「导出 PDF」（主按钮，桌面端优先原生矢量 PDF，网页端直出 PDF）
  * - 网址带 auto=pdf 时自动导出；带 auto=collect 时把 PDF 页发回交付资料包页面（见 lib/doc-collect）。
  */
 export function PrintToolbar({
   back,
-  groups,
   exportName,
   wide = false,
   locked,
   note,
-  picker,
-  extra,
   localExport = false,
 }: {
   back: { href: string; label: string }
-  groups: { label: string; value: string; options: Option[] }[]
+  /** @deprecated #870 起不再展示「版式与选项」弹窗，仅保留可选类型兼容旧调用方 */
+  groups?: { label: string; value: string; options: Option[] }[]
   exportName: string
   /** 页面比 A4 宽（例如按 1440px 设计稿排版的方案）时，工具条跟着加宽 */
   wide?: boolean
   locked?: { message: string; href: string }
   note?: string
-  /** 放在「版式与选项」前面的选择器（例如带缩略图的方案模板选择器） */
-  picker?: React.ReactNode
-  /** 紧邻模板选择器展示的附加操作控件（例如方案显示方案切换） */
-  extra?: React.ReactNode
   localExport?: boolean
 }) {
-  const [busy, setBusy] = useState<'pdf' | 'img' | null>(null)
+  const [busy, setBusy] = useState(false)
   const [exportResult, setExportResult] = useState<PdfExportResultState | null>(null)
   const [copied, setCopied] = useState(false)
   const [inMiniProgram, setInMiniProgram] = useState(false)
@@ -78,10 +64,8 @@ export function PrintToolbar({
     }
   }, [])
 
-  // 手机 / 小程序窄屏预览：纵向长文（报价单 / 合同 / 交底）**铺满屏宽重排**，不再整页缩放 ——
-  // 390 宽下原来的 0.4710 缩放会把 11.5px 正文压到 5.4px，业主在手机上根本读不清。
-  // 定宽画布（点位图 / 方案页）仍然等比缩小，重排会破坏构图。
-  // 导出时 export-pdf.ts 会把 zoom 还原为 1（<article> 也会临时固定为 210mm），所以不影响 PDF 尺寸。
+  // 手机 / 小程序窄屏预览：纵向长文（报价单 / 合同 / 交底）铺满屏宽重排，定宽画布等比缩小。
+  // 导出时 export-pdf.ts 会把 zoom 还原为 1，不影响 PDF 尺寸。
   useEffect(() => {
     const root = document.documentElement
     const applyPrintPreview = () => {
@@ -92,7 +76,6 @@ export function PrintToolbar({
         window.screen?.width || 9999,
       )
       const px = (v: number) => `${(Math.round(v * 10000) / 10000).toFixed(4)}`
-      // 纵向长文：交给 CSS 重排（见 styles.css 的 `[data-export-page='flow']` 窄屏规则），zoom 恒为 1
       root.style.setProperty(
         '--paper-zoom',
         px(
@@ -103,7 +86,6 @@ export function PrintToolbar({
         '--paper-reflow',
         resolvePrintPreview({ paperWidth: A4_PORTRAIT_PX, viewportWidth: vw, kind: 'flow' }).mode,
       )
-      // 定宽画布：等比缩小
       root.style.setProperty(
         '--sheet-zoom',
         px(
@@ -128,7 +110,7 @@ export function PrintToolbar({
   }, [searchParams])
 
   const exportPdf = useCallback(async () => {
-    setBusy('pdf')
+    setBusy(true)
     try {
       const pages = [...document.querySelectorAll<HTMLElement>('[data-export-page]')]
       if (!pages.length) return
@@ -152,7 +134,7 @@ export function PrintToolbar({
     } catch {
       showToast({ body: 'PDF 导出失败，请稍后重试', type: 'error' })
     } finally {
-      setBusy(null)
+      setBusy(false)
     }
   }, [exportName, localExport, showToast])
 
@@ -165,7 +147,6 @@ export function PrintToolbar({
         if (!locked) void exportPdf()
         return
       }
-      // 交付资料包：渲染 PDF 页并发回打开这个页面的资料包页面
       const key = searchParams.get('collect') ?? ''
       const reply = (msg: CollectResult, transfer: Transferable[] = []) =>
         window.parent.postMessage(msg, window.location.origin, transfer)
@@ -199,7 +180,7 @@ export function PrintToolbar({
       await exportPdf()
       return
     }
-    setBusy('pdf')
+    setBusy(true)
     try {
       await waitForPageAssets()
       const res = await desktopBridge.printToPdf({
@@ -216,72 +197,15 @@ export function PrintToolbar({
     } catch {
       showToast({ body: '矢量 PDF 保存失败，请重试', type: 'error' })
     } finally {
-      setBusy(null)
+      setBusy(false)
     }
   }, [desktopBridge, exportName, exportPdf, showToast, wide])
 
-  const exportImages = async () => {
-    setBusy('img')
-    try {
-      const pages = [...document.querySelectorAll<HTMLElement>('[data-export-page]')]
-      const urls = await renderPagesToPngDataUrls(pages)
-      if (!urls.length) return
-      const files = urls.map((url, i) => ({
-        name:
-          urls.length > 1
-            ? `${exportName}-${String(i + 1).padStart(2, '0')}.jpg`
-            : `${exportName}.jpg`,
-        dataUrl: url,
-      }))
-
-      // 桌面客户端一次选择目录批量落盘，避免多页导出连弹 N 个系统保存框。
-      if (desktopBridge?.saveBatchDirectory) {
-        const res = await desktopBridge.saveBatchDirectory({
-          title: `选择保存位置（共 ${files.length} 张图片）`,
-          files,
-        })
-        if (res?.canceled) return
-        if (!res?.ok) {
-          showToast({ body: res?.error || '批量保存图片失败，请重试', type: 'error' })
-          return
-        }
-        showToast({
-          body:
-            urls.length > 1
-              ? `已一次性保存 ${res.count ?? urls.length} 页高清图片到所选目录`
-              : '已保存高清图片到所选目录',
-        })
-        return
-      }
-
-      for (const file of files) {
-        const a = document.createElement('a')
-        a.href = file.dataUrl
-        a.download = file.name
-        a.style.display = 'none'
-        document.body.appendChild(a)
-        a.click()
-        a.remove()
-        await new Promise((r) => setTimeout(r, 250))
-      }
-      setCopied(false)
-      setExportResult({
-        kind: 'img',
-        fileName: `${exportName}.jpg`,
-        pageCount: urls.length,
-        sizeKb: 0,
-        blob: null,
-        downloadUrl: null,
-        previewUrl: null,
-        previewImages: urls,
-      })
-      showToast({
-        body: urls.length > 1 ? `已生成 ${urls.length} 页高清图片` : '已生成高清图片',
-      })
-    } catch {
-      showToast({ body: '导出失败，请稍后重试', type: 'error' })
-    } finally {
-      setBusy(null)
+  const handleExportPdf = () => {
+    if (desktopBridge?.printToPdf) {
+      void exportNativePdf()
+    } else {
+      void exportPdf()
     }
   }
 
@@ -305,38 +229,6 @@ export function PrintToolbar({
     }
   }
 
-  // 提取当前选中项摘要（例如「栖序雅致 · 整装」），避免顶栏铺满几十个按钮
-  const summaryParts = groups
-    .filter((g) => g.label !== '项目')
-    .map((g) => g.options.find((o) => o.value === g.value)?.label)
-    .filter(Boolean)
-    .slice(0, 2)
-
-  const exportItems: DropdownMenuOption[] = [
-    ...(desktopBridge?.printToPdf
-      ? [
-          {
-            id: 'native-pdf',
-            label: '保存矢量 PDF',
-            icon: <FileDown className="size-4" />,
-            onClick: () => void exportNativePdf(),
-          },
-        ]
-      : []),
-    {
-      id: 'pdf',
-      label: desktopBridge?.printToPdf ? '生成可分享 PDF' : '导出 PDF',
-      icon: <FileDown className="size-4" />,
-      onClick: () => void exportPdf(),
-    },
-    {
-      id: 'img',
-      label: desktopBridge?.saveBatchDirectory ? '批量导出图片到文件夹' : '导出图片',
-      icon: <ImageDown className="size-4" />,
-      onClick: () => void exportImages(),
-    },
-  ]
-
   return (
     <>
       <div
@@ -345,7 +237,7 @@ export function PrintToolbar({
       >
         <div
           className={cn(
-            'mx-auto flex h-11 items-center justify-between gap-1.5 overflow-x-auto px-2.5 [scrollbar-width:none] sm:gap-2 sm:px-4',
+            'mx-auto flex h-12 items-center justify-between gap-2 px-3 sm:px-5',
             wide ? 'max-w-[1440px]' : 'max-w-[297mm]',
           )}
         >
@@ -357,12 +249,7 @@ export function PrintToolbar({
             />
           )}
 
-          <div
-            className={cn(
-              'flex min-w-0 items-center gap-1.5 sm:gap-2',
-              isMpView && 'w-full justify-between',
-            )}
-          >
+          <div className={cn('flex min-w-0 items-center gap-2', isMpView && 'w-full justify-end')}>
             {note && !locked ? (
               <span className="hidden rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground sm:inline-block">
                 {note}
@@ -381,95 +268,32 @@ export function PrintToolbar({
               </span>
             ) : null}
 
-            {picker}
-
-            {extra}
-
-            {groups.length > 0 ? (
-              <Popover
-                alignment="end"
-                width={320}
-                content={
-                  <div className="space-y-3.5">
-                    {groups.map((g) => (
-                      <div key={g.label} className="space-y-1.5">
-                        <p className="text-xs font-medium text-muted-foreground">{g.label}</p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {g.options.map((o) => {
-                            const active = o.value === g.value
-                            return (
-                              <Button
-                                key={o.value}
-                                size="sm"
-                                variant={active ? 'primary' : 'secondary'}
-                                className="h-7 rounded-md px-2.5 text-xs"
-                                href={o.href}
-                                as={Link}
-                                label={o.label}
-                              />
-                            )
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                }
-              >
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="h-8 gap-1.5 text-xs"
-                  icon={<SlidersHorizontal />}
-                  label={summaryParts.length > 0 ? '版式与选项（已调整）' : '版式与选项'}
-                />
-              </Popover>
-            ) : null}
-
             {!isMpView ? (
               <Button
                 type="button"
                 size="sm"
-                variant="primary"
+                variant="secondary"
                 className="h-8 shrink-0"
-                isDisabled={busy !== null || Boolean(locked)}
+                isDisabled={busy || Boolean(locked)}
                 onClick={() => window.setTimeout(() => window.print(), 0)}
                 icon={<Printer />}
-                label="直接打印"
+                label="打印"
+                data-slot="print-toolbar-print-btn"
               />
             ) : null}
 
-            {isMpView ? (
-              <Button
-                size="sm"
-                className="ml-auto h-8 shrink-0 gap-1.5 px-2.5 text-xs"
-                isDisabled={busy !== null || Boolean(locked)}
-                isLoading={busy !== null}
-                onClick={() => void exportPdf()}
-                icon={<FileDown />}
-                label={busy ? '生成中…' : '导出 PDF'}
-              />
-            ) : (
-              <DropdownMenu
-                alignment="end"
-                menuWidth="9rem"
-                placement="below"
-                items={exportItems}
-                renderTrigger={(triggerProps) => (
-                  <Button
-                    {...triggerProps}
-                    size="sm"
-                    className="h-8"
-                    isDisabled={busy !== null || Boolean(locked)}
-                    isLoading={busy !== null}
-                    icon={<FileDown />}
-                    endContent={<ChevronDown />}
-                    label={
-                      busy === 'pdf' ? '生成 PDF 中…' : busy === 'img' ? '生成图片中…' : '导出 PDF'
-                    }
-                  />
-                )}
-              />
-            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              className="h-8 shrink-0"
+              isDisabled={busy || Boolean(locked)}
+              isLoading={busy}
+              onClick={handleExportPdf}
+              icon={<FileDown />}
+              label={busy ? '生成中…' : '导出 PDF'}
+              data-slot="print-toolbar-export-btn"
+            />
           </div>
         </div>
       </div>

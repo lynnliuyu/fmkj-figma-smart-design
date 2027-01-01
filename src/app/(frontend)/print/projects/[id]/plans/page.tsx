@@ -3,18 +3,13 @@ import { PointMarker } from '@/components/point-marker'
 import { PrintToolbar } from '@/components/print-toolbar'
 import { ProductThumb } from '@/components/product-thumb'
 import { DocEmpty, DocRoot, docTable } from '@/documents/parts'
-import { docToolbarGroups } from '@/documents/registry'
 import { deviceTypeOf, DEVICE_TYPE_ORDER } from '@/lib/device-types'
 import { planAreaOf } from '@/lib/point-scene'
 import { docNumber, scopeTitle, type DocPoint } from '@/lib/project-docs'
-import { appendReturnTo, resolveContextualBack } from '@/lib/safe-return-to'
+import { resolveContextualBack } from '@/lib/safe-return-to'
 import { cn } from '@/lib/utils'
 
-import {
-  loadProjectPrintContext,
-  projectSwitchGroup,
-  scopeSwitchGroup,
-} from '../../../_components/project-print-loader'
+import { loadProjectPrintContext } from '../../../_components/project-print-loader'
 import {
   A4LandscapeStyle,
   PrintDeviceTypeCell,
@@ -87,12 +82,6 @@ export default async function PlansPrintPage({
   const withSummary = sheets.length > 1 && usedTypes.length > 0
   const totalPages = sheets.length + (withSummary ? 1 : 0)
   const kind = scopeTitle(scope) ? `${scopeTitle(scope)}点位图` : '点位图'
-  const base = `/print/projects/${id}/plans`
-  const href = (patch: { style?: string; layout?: string; scope?: string }) =>
-    appendReturnTo(
-      `${base}?${new URLSearchParams({ style: patch.style ?? style.id, layout: patch.layout ?? layout, scope: patch.scope ?? scope }).toString()}`,
-      sp.from,
-    )
   const resolvedBack = resolveContextualBack({
     from: sp.from,
     fallbackHref: `/projects/${id}/proposal`,
@@ -109,20 +98,7 @@ export default async function PlansPrintPage({
   return (
     <div className="min-h-screen bg-muted/40 print:bg-white">
       <A4LandscapeStyle />
-      <PrintToolbar
-        back={resolvedBack}
-        exportName={`${d.project.name}-${kind}`}
-        groups={[
-          ...projectSwitchGroup(
-            d.projectList,
-            id,
-            (pid) =>
-              `/print/projects/${pid}/plans?style=${style.id}&layout=${layout}&scope=${scope}`,
-          ),
-          ...docToolbarGroups(setup, href),
-          scopeSwitchGroup(scope, (nextScope) => href({ scope: nextScope })),
-        ]}
-      />
+      <PrintToolbar back={resolvedBack} exportName={`${d.project.name}-${kind}`} />
       <DocRoot style={style}>
         <div className="space-y-6 py-6 print:space-y-0 print:py-0">
           {sheets.length === 0 ? (

@@ -23,7 +23,6 @@ import {
   MoreHorizontal,
   PencilLine,
   Plus,
-  Presentation,
   Redo2,
   Ruler,
   SlidersHorizontal,
@@ -51,7 +50,6 @@ import {
 } from '@/lib/floorplan-backdrop'
 import { inPointScope, POINT_SCOPES, type PointScope } from '@/lib/point-scopes'
 import { formatReadableSheetName, type PointInfo } from '@/lib/point-scene'
-import { appendReturnTo } from '@/lib/safe-return-to'
 import { cn } from '@/lib/utils'
 import { PointMapAuditBadge } from './audit-badge'
 import { BOARD_TOOLS, BoardLayersPanel, LAYER_ROWS } from './board-toolbar'
@@ -881,23 +879,6 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                   <FileJson className="size-3.5 shrink-0 text-muted-foreground" />
                   <span>导出画板 JSON</span>
                 </button>
-                {plugins.proposal ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void openLinkedPage(
-                        appendReturnTo(
-                          `/print/projects/${projectId}/proposal?scope=${scope}`,
-                          `/projects/${projectId}/point-map`,
-                        ),
-                      )
-                    }
-                    className={MENU_ROW_CLS}
-                  >
-                    <Presentation className="size-3.5 shrink-0 text-muted-foreground" />
-                    <span>查看方案演示</span>
-                  </button>
-                ) : null}
                 {!readOnly ? (
                   <button
                     type="button"
