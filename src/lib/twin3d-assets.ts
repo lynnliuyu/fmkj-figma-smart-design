@@ -464,7 +464,7 @@ const FURNITURE_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, SupportedTwin3dFu
     'laundry_sink_cabinet',
   ],
   [
-    /(?:oven[_\s-]*tall[_\s-]*cabinet|steam[_\s-]*oven[_\s-]*cabinet|double[_\s-]*oven[_\s-]*cabinet|appliance[_\s-]*tall[_\s-]*cabinet|(?:嵌入式)?(?:双联)?蒸?烤箱高柜|嵌入式双联蒸烤箱|厨电高柜|厨房电器高柜)/iu,
+    /(?:oven[_\s-]*tall[_\s-]*cabinet|steam[_\s-]*oven[_\s-]*cabinet|double[_\s-]*oven[_\s-]*cabinet|built[_\s-]*in[_\s-]*oven[_\s-]*cabinet|embedded[_\s-]*oven[_\s-]*cabinet|appliance[_\s-]*tall[_\s-]*cabinet|(?:嵌入式)?(?:双联)?蒸?烤(?:箱)?高柜|嵌入式双联蒸烤箱|(?:厨房)?(?:嵌入式)?电器高柜|厨电高柜|厨房端部高柜)/iu,
     'oven_tall_cabinet',
   ],
   [
@@ -661,7 +661,7 @@ export const LAUNDRY_SINK_CABINET_LABEL_RE =
   /(?:laundry[_\s-]*sink(?:[_\s-]*cabinet)?|utility[_\s-]*sink(?:[_\s-]*cabinet)?|(?:家政间?)?(?:一体)?(?:陶瓷)?洗衣盆(?:台?柜)?|搓衣盆(?:柜)?|洗衣台柜|阳台洗衣柜|家政台盆)/iu
 
 export const OVEN_TALL_CABINET_LABEL_RE =
-  /(?:oven[_\s-]*tall[_\s-]*cabinet|steam[_\s-]*oven[_\s-]*cabinet|double[_\s-]*oven[_\s-]*cabinet|(?:嵌入式)?(?:双联)?蒸?烤箱高柜|嵌入式双联蒸烤箱|厨电高柜|厨房电器高柜)/iu
+  /(?:oven[_\s-]*tall[_\s-]*cabinet|steam[_\s-]*oven[_\s-]*cabinet|double[_\s-]*oven[_\s-]*cabinet|built[_\s-]*in[_\s-]*oven[_\s-]*cabinet|embedded[_\s-]*oven[_\s-]*cabinet|appliance[_\s-]*tall[_\s-]*cabinet|(?:嵌入式)?(?:双联)?蒸?烤(?:箱)?高柜|嵌入式双联蒸烤箱|(?:厨房)?(?:嵌入式)?电器高柜|厨电高柜|厨房端部高柜)/iu
 
 const REFINEMENT_RULES: ReadonlyArray<
   readonly [readonly SupportedTwin3dFurnitureAssetId[], RegExp, SupportedTwin3dFurnitureAssetId]

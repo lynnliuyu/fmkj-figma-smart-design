@@ -238,6 +238,7 @@ export function buildEeveeProjectTwinPayload(opts: {
     rawScaleSource === 'manual' ? 'manual' : rawScaleSource === 'auto' ? 'auto' : null
   const calibrated = calibrateTwin3dShellOnRead(rawBaseShell, {
     scaleSource: sheetScaleSource,
+    projectName: opts.project.name ?? null,
   })
   let baseShell = calibrated.shell
   if (baseShell.rooms?.length && baseShell.openings.some((o) => o.type === 'bay_window')) {

@@ -15,6 +15,7 @@ import {
   type NeedLightingDesign,
   type NeedTier,
 } from '@/lib/need-flow'
+import { buildPointGeometryLookup, computeLightStripMetersByProduct } from '@/lib/light-strip-quote'
 import {
   fillDefaultProducts,
   isPointData,
@@ -397,23 +398,39 @@ export function buildExpressQuoteDraft(opts: {
     opts.selectionTier,
   )
   const elements = ((opts.pointMap as { elements?: unknown[] } | null)?.elements ?? []) as {
+    id?: string
     isDeleted?: boolean
     customData?: PointCustomData
   }[]
-  const points = elements
-    .filter((el) => !el?.isDeleted && isPointData(el?.customData))
-    .map((el) => el.customData!)
+  const validElements = elements.filter((el) => !el?.isDeleted && isPointData(el?.customData))
+  const points = validElements.map((el) => el.customData!)
+  const { mmPerUnitByPointId, areaByPointId } = buildPointGeometryLookup(opts.pointMap)
+  const meterInputs = validElements.map((el) => ({
+    id: el.id,
+    customData: el.customData!,
+    mmPerUnit: el.id ? (mmPerUnitByPointId.get(el.id) ?? null) : null,
+    area: el.id ? (areaByPointId.get(el.id) ?? null) : null,
+  }))
 
   const summary = summarizePoints(points, byId, defaults)
+  const stripMetersByProduct = computeLightStripMetersByProduct({
+    points: meterInputs,
+    byId,
+    defaults,
+  })
   const items: ExpressQuoteDraftItem[] = [...summary.products.entries()]
-    .map(([id, row]) => ({ p: byId.get(id)!, row }))
+    .map(([id, row]) => ({
+      p: byId.get(id)!,
+      row,
+      quantity: stripMetersByProduct.get(id) ?? row.count,
+    }))
     .filter(({ p }) => Boolean(p))
     .sort(
       (a, b) =>
         DEVICE_TYPE_ORDER.indexOf(a.p.deviceType ?? a.row.deviceType) -
         DEVICE_TYPE_ORDER.indexOf(b.p.deviceType ?? b.row.deviceType),
     )
-    .map(({ p, row }) => {
+    .map(({ p, row, quantity }) => {
       const unitPrice = opts.role === 'owner' ? pickOwnerCatalogUnitPrice(p) : 0
       const pricePending = opts.role === 'integrator' || !(unitPrice > 0)
       return {
@@ -426,7 +443,7 @@ export function buildExpressQuoteDraft(opts: {
         unit: p.unit,
         price: pricePending ? 0 : unitPrice,
         pricePending,
-        quantity: row.count,
+        quantity,
       }
     })
 

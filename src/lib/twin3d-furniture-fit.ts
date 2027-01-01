@@ -599,12 +599,13 @@ export function fitAndClampVisionFurniture(
   const openingSpans = buildOpeningSpans(walls, openings)
   const buildingBounds = polygonBounds(walls.flatMap((w) => [w.start, w.end]))
 
-  return furniture.map((item) => {
+  const fitted: Twin3dFurnitureSpec[] = furniture.map((item): Twin3dFurnitureSpec => {
     if (item.placement.mode !== 'world') return item
     if (OUTDOOR_TWIN3D_ASSET_IDS.has(item.assetId) || item.assetId === 'car_sedan') return item
 
     const [origX, origY] = item.placement.position
-    // 贴墙/嵌墙装饰件（如电视背景墙、壁挂炉、挂画）自带精确贴墙坐标且未越出建筑外墙时保持原位
+    // 贴墙/嵌墙装饰件（如独立电视背景墙组合柜、壁挂炉、挂画）自带精确贴墙坐标且未越出建筑外墙时保持原位；
+    // 若同墙同时存在 tv_console + tv_wall，则由后置 alignTvWallAndConsolePairs 统一收敛防重叠与防穿墙
     if (WALL_MOUNTED_ASSET_IDS.has(item.assetId) && item.size?.width && item.size?.depth) {
       const ext = obbAxisExtents(item.size.width, item.size.depth, item.placement.rotationDeg ?? 0)
       const insideBuilding =
@@ -742,13 +743,118 @@ export function fitAndClampVisionFurniture(
       roomId: item.roomId ?? room.id,
       placement: {
         ...item.placement,
-        position: [best.cx, best.cy],
+        position: [best.cx, best.cy] as Twin3dVec2Mm,
         rotationDeg: best.rotDeg,
       },
       size: {
         ...(item.size ?? {}),
         width: best.width,
         depth: best.depth,
+      },
+    }
+  })
+
+  return alignTvWallAndConsolePairs(roomsById, rooms, walls, fitted)
+}
+
+/**
+ * 同墙 `tv_wall` + `tv_console` 协同防重叠与防穿墙对齐（Issue #877）：
+ * - 壁挂电视 `tv_wall` 收敛为超薄挂墙深度（<= 120mm）且挂装标高 >= 1050mm（位于 440mm 电视柜正上方）；
+ * - 背面与同墙电视柜背墙面平齐（距墙内表面 >= 22mm 零穿墙），避免背景厚块穿透外墙或与电视柜互穿叠压。
+ */
+function alignTvWallAndConsolePairs(
+  roomsById: Map<string, Twin3dRoomSpec>,
+  rooms: readonly Twin3dRoomSpec[],
+  walls: readonly Twin3dWallSpec[],
+  items: readonly Twin3dFurnitureSpec[],
+): Twin3dFurnitureSpec[] {
+  const consoles = items.filter(
+    (it) => it.assetId === 'tv_console' && it.placement.mode === 'world',
+  )
+  if (!consoles.length) return [...items]
+
+  return items.map((item) => {
+    if (item.assetId !== 'tv_wall' || item.placement.mode !== 'world') return item
+    const [tx, ty] = item.placement.position
+    const tvRot = normalizeCardinalDeg(item.placement.rotationDeg ?? 0)
+    let tvDepth = Math.min(120, Math.max(45, item.size?.depth ?? 65))
+    let tvWidth = Math.min(2200, Math.max(950, item.size?.width ?? 1450))
+
+    const paired = consoles.find((c) => {
+      if (c.placement.mode !== 'world') return false
+      if (item.roomId && c.roomId && item.roomId !== c.roomId) return false
+      if (normalizeCardinalDeg(c.placement.rotationDeg ?? 0) !== tvRot) return false
+      const [cx, cy] = c.placement.position
+      const cSpec = getDefaultFurnitureFootprint('tv_console')
+      const cWidth = c.size?.width ?? cSpec.width
+      const lateralDist = tvRot === 0 || tvRot === 180 ? Math.abs(tx - cx) : Math.abs(ty - cy)
+      const normalDist = tvRot === 0 || tvRot === 180 ? Math.abs(ty - cy) : Math.abs(tx - cx)
+      return lateralDist <= Math.max(900, cWidth * 0.6) && normalDist <= 900
+    })
+
+    if (!paired || paired.placement.mode !== 'world') {
+      return item
+    }
+
+    const [cx, cy] = paired.placement.position
+    const cSpec = getDefaultFurnitureFootprint('tv_console')
+    const cWidth = paired.size?.width ?? cSpec.width
+    const cDepth = paired.size?.depth ?? cSpec.depth
+    tvWidth = Math.min(tvWidth, Math.max(1200, Math.round(cWidth * 0.9)))
+
+    // 与同墙电视柜背墙面平齐（挂在柜体正上方贴墙处，不穿出外墙也不与柜体水平互穿）
+    let nextX = tx
+    let nextY = ty
+    if (tvRot === 0) {
+      nextX = cx
+      nextY = Math.round(cy - cDepth / 2 + tvDepth / 2)
+    } else if (tvRot === 180) {
+      nextX = cx
+      nextY = Math.round(cy + cDepth / 2 - tvDepth / 2)
+    } else if (tvRot === 90) {
+      nextX = Math.round(cx - cDepth / 2 + tvDepth / 2)
+      nextY = cy
+    } else {
+      nextX = Math.round(cx + cDepth / 2 - tvDepth / 2)
+      nextY = cy
+    }
+
+    const room =
+      (item.roomId ? roomsById.get(item.roomId) : undefined) ??
+      (paired.roomId ? roomsById.get(paired.roomId) : undefined) ??
+      rooms.find((r) => pointInPolygonWithMargin(nextX, nextY, r.polygon, 2))
+    if (room && room.polygon.length >= 3) {
+      if (!isObbClearInRoom(nextX, nextY, tvWidth, tvDepth, tvRot, room.polygon, walls, 8)) {
+        const clamped = clampCenterAndSizeToRoom(
+          nextX,
+          nextY,
+          tvWidth,
+          tvDepth,
+          tvRot,
+          room.polygon,
+          walls,
+          950,
+          45,
+        )
+        nextX = clamped.cx
+        nextY = clamped.cy
+        tvWidth = clamped.width
+        tvDepth = Math.min(120, clamped.depth)
+      }
+    }
+
+    return {
+      ...item,
+      placement: {
+        ...item.placement,
+        position: [nextX, nextY],
+        rotationDeg: tvRot,
+        elevation: Math.max(1050, item.placement.elevation ?? 1050),
+      },
+      size: {
+        ...(item.size ?? {}),
+        width: tvWidth,
+        depth: tvDepth,
       },
     }
   })

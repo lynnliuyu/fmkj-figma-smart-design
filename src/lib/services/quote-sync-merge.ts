@@ -28,7 +28,7 @@ export type PreservedQuoteRow = {
 
 export type SyncEntry = {
   p: CatalogProduct
-  row: { count: number; fromDefault: number; deviceType: string }
+  row: { count: number; quantity?: number; fromDefault: number; deviceType: string }
 }
 
 export type MergedQuoteItem = {
@@ -140,7 +140,7 @@ function buildRestoredPreservedItem(
     unit: preserved.unit ?? targetProduct.unit ?? null,
     price: pricePending ? 0 : preserved.price,
     pricePending,
-    quantity: row.count,
+    quantity: row.quantity ?? row.count,
   }
 }
 
@@ -257,7 +257,7 @@ export function buildMergedSyncQuoteItems({
         unit: keep.unit ?? fallbackProduct?.unit ?? null,
         price: pricePending ? 0 : (fallbackPrice ?? 0),
         pricePending,
-        quantity: row.count,
+        quantity: row.quantity ?? row.count,
       }
     }
 
@@ -282,7 +282,7 @@ export function buildMergedSyncQuoteItems({
       unit: p.unit,
       price: pricePending ? 0 : p.price,
       pricePending,
-      quantity: row.count,
+      quantity: row.quantity ?? row.count,
     }
   })
 

@@ -46,6 +46,7 @@ import { getPayloadClient } from '@/lib/payload'
 import { canEditProject } from '@/lib/project-access'
 import { ARCHIVED_MESSAGE, READONLY_COLLAB_MESSAGE } from '@/lib/project-guards'
 import { withProjectLock } from '@/lib/project-lock'
+import { DEFAULT_PLATFORM } from '@/lib/projects'
 import {
   buildSheetElements,
   compactScene,
@@ -374,7 +375,7 @@ async function runPipelineFromStep(opts: {
           projectName: projectDoc.name,
           pointMap: nextPointMapRaw,
           defaultProducts: projectDoc.defaultProducts,
-          platform: plan.platform ?? projectDoc.platform ?? null,
+          platform: plan.platform ?? projectDoc.platform ?? DEFAULT_PLATFORM,
           catalog,
           selectionTier: plan.selectionTier,
         })
@@ -668,7 +669,7 @@ export async function createAndRunExpressPlan(
         name: projectName,
         status: 'active',
         owner: userId,
-        ...(plan.platform ? { platform: plan.platform } : {}),
+        platform: plan.platform ?? DEFAULT_PLATFORM,
         ...(plan.needSummary ? { needSummary: plan.needSummary } : {}),
         pointMap: initialScene as never,
         displayProfile: plan.role === 'owner' ? 'owner' : 'construction',

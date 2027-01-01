@@ -1,4 +1,9 @@
-import type { ScaleSource } from '@/board/core/scale'
+import {
+  orientPlanDimensions,
+  parseAreaM2Hint,
+  parsePlanDimensionsHint,
+  type ScaleSource,
+} from '@/board/core/scale'
 import { floorTagFromSheetName } from '@/lib/area-analysis'
 import { inferAreaType } from '@/lib/area-types'
 import {
@@ -415,10 +420,14 @@ export function buildTwin3dVisionPrompt(opts: {
   areas: InspectedSheetArea[]
   sourceWidth: number
   sourceHeight: number
+  projectName?: string | null
 }): string {
   const lines = [
     `请解析这张住宅户型图（图纸名：${opts.sheet.name}，图片尺寸：${opts.sourceWidth}×${opts.sourceHeight} px），输出可直接用于 3D 白模重建的紧凑纯空间几何 JSON。`,
   ]
+  const hintSource = `${opts.projectName ?? ''} ${opts.sheet.name}`.trim()
+  const dimHint = parsePlanDimensionsHint(hintSource)
+  const areaHint = parseAreaM2Hint(hintSource)
   if (opts.sheet.mmPerUnit && opts.sheet.mmPerUnit > 0) {
     if (opts.sheet.scaleSource === 'manual') {
       lines.push(
@@ -426,12 +435,24 @@ export function buildTwin3dVisionPrompt(opts: {
       )
     } else {
       lines.push(
-        `比例参考（自动初估）：图纸初估约 ${opts.sheet.mmPerUnit} mm/单位（整图约 ${Math.round(opts.sheet.width * opts.sheet.mmPerUnit)} × ${Math.round(opts.sheet.height * opts.sheet.mmPerUnit)} mm）。若图纸四周含大片草坪/泳池/车道留白，切勿把整张画布按小公寓强行压缩，请务必以建筑本体物理常识锚点校核（双车库宽/深 ≥5500mm、主卧短边 ≥3000mm、常规次卧 ≥2400mm、完整卫生间 ≥1400mm、室内门洞 750–950mm）。`,
+        `比例参考（自动初估）：图纸初估约 ${opts.sheet.mmPerUnit} mm/单位（整图约 ${Math.round(opts.sheet.width * opts.sheet.mmPerUnit)} × ${Math.round(opts.sheet.height * opts.sheet.mmPerUnit)} mm）。优先以图上尺寸标注链与门洞物理常识锚点校核（室内房门 750–950mm、入户门 950–1050mm、双车库 ≥5500mm、主卧短边 ≥3000mm、常规次卧 ≥2400mm），严禁无依据将中小户型放大 1.5–2 倍或将大宅过度压缩。`,
       )
     }
+  } else if (dimHint) {
+    const oriented = orientPlanDimensions(
+      dimHint,
+      opts.sourceWidth / Math.max(1, opts.sourceHeight),
+    )
+    lines.push(
+      `比例强参考（来自项目/图纸名标注）：建筑外轮廓总宽约 ${oriented.widthMm} mm × 总深约 ${oriented.heightMm} mm（约 ${dimHint.areaM2}㎡），请严格以此量级作为外墙总跨度基准，并结合室内房门 750–950mm、入户门 950–1050mm、双人床 1500–2000×2000–2200mm 核对，严禁把约 ${Math.round(dimHint.areaM2)}㎡ 户型放大成 200㎡+。`,
+    )
+  } else if (areaHint) {
+    lines.push(
+      `尺度参考：项目参考面积约 ${areaHint}㎡；优先读取图面印刷总长总宽尺寸链，并严格用物理常识核对（室内房门 750–950mm、入户门 950–1050mm、标准双人床 1500–2000×2000–2200mm、双车库 ≥5500mm、层高约 2800mm），严禁脱离真实比例虚胖放大或过度压缩。`,
+    )
   } else {
     lines.push(
-      '尺度参考：常规房门宽 800-900 mm、入户门宽 950-1050 mm、双车库宽/深 ≥5500 mm、主卧短边 ≥3000 mm、层高约 2800 mm。墙厚优先按图实测。',
+      '尺度参考：优先直接读取图面印刷的总长/总宽尺寸标注链；无尺寸标注时严格以门洞与家具物理尺度锚定（室内房门 750–950 mm、入户门 950–1050 mm、标准双人床 1500–2000×2000–2200 mm、双车库宽/深 ≥5500 mm、主卧短边 ≥3000 mm、层高约 2800 mm），严禁把 70–100㎡ 两三居放大成 12m×18m（200㎡+）。墙厚优先按图实测。',
     )
   }
 

@@ -5,13 +5,17 @@ import { getPayloadClient } from '@/lib/payload'
 import { moduleKeyOfDeviceType, readEnabledCategoriesFromPointMap } from '@/lib/owner-planner'
 import { iterateValidPointElements } from '@/lib/point-filter'
 import {
+  buildPointGeometryLookup,
+  computeLightStripMetersByProduct,
+  type QuoteMeterPointInput,
+} from '@/lib/light-strip-quote'
+import {
   fillDefaultProducts,
   parseDefaults,
   pointDeviceType,
   summarizePoints,
   type PointCustomData,
 } from '@/lib/point-map-items'
-import { analyzeScene, type StoredScene } from '@/lib/point-scene'
 import type { RoomContext } from '@/plugins/smart-select/auto-select'
 import {
   inferScopeFromTitle,
@@ -66,31 +70,35 @@ function scopedPoints(
   pointMap: unknown,
   scope: PointScope,
   byId: Map<string, { id: string; deviceType: string | null; status?: string }>,
-) {
+): { points: PointCustomData[]; meterInputs: QuoteMeterPointInput[] } {
   const entries = iterateValidPointElements(pointMap)
-  if (entries.length === 0) return []
+  if (entries.length === 0) return { points: [], meterInputs: [] }
 
-  // 提取每个点位所属房间上下文（用于小空间/功能间吸顶灯选型护栏，不改变未画区域场景的兼容行为）
-  const roomByPointId = new Map<string, RoomContext>()
-  const analyzed = analyzeScene(pointMap as Partial<StoredScene> | null)
-  const areaById = new Map(analyzed.areas.map((a) => [a.id, a]))
-  for (const pt of analyzed.points) {
-    const area = pt.areaId ? areaById.get(pt.areaId) : undefined
-    if (area) roomByPointId.set(pt.id, { areaType: area.areaType, name: area.name })
-  }
+  // 提取每个点位所属房间上下文与标尺（用于小空间吸顶灯选型护栏与灯带按米工程计价）
+  const { mmPerUnitByPointId, areaByPointId } = buildPointGeometryLookup(pointMap)
 
   const enabledCategories = readEnabledCategoriesFromPointMap(pointMap)
   const enabledSet = enabledCategories ? new Set(enabledCategories) : null
   const out: PointCustomData[] = []
+  const meterInputs: QuoteMeterPointInput[] = []
   for (const { id, customData } of entries) {
-    const room = id ? roomByPointId.get(id) : undefined
+    const area = id ? areaByPointId.get(id) : undefined
+    const room: RoomContext | undefined = area
+      ? { areaType: area.areaType, name: area.name }
+      : undefined
     const pointData: PointCustomData = room ? { ...customData, room } : customData
     const dt = pointDeviceType(pointData, byId)
     if (inPointScope(dt, scope) && (!enabledSet || enabledSet.has(moduleKeyOfDeviceType(dt)))) {
       out.push(pointData)
+      meterInputs.push({
+        id,
+        customData: pointData,
+        mmPerUnit: id ? (mmPerUnitByPointId.get(id) ?? null) : null,
+        area: area ?? null,
+      })
     }
   }
-  return out
+  return { points: out, meterInputs }
 }
 
 /** 从项目点位图按范围汇总产品并按设备类型顺序排好（生成报价、同步报价、AI 报价工具共用）。 */
@@ -102,7 +110,7 @@ export function summarizePointMapForQuote(
   scope: PointScope,
 ) {
   const byId = new Map(catalog.map((p) => [p.id, p]))
-  const points = scopedPoints(pointMap, scope, byId)
+  const { points, meterInputs } = scopedPoints(pointMap, scope, byId)
   const roomContextsByType: Partial<Record<string, RoomContext[]>> = {}
   for (const pt of points) {
     if (!pt.room) continue
@@ -119,8 +127,19 @@ export function summarizePointMapForQuote(
     },
   )
   const summary = summarizePoints(points, byId, defaults)
+  const stripMetersByProduct = computeLightStripMetersByProduct({
+    points: meterInputs,
+    byId,
+    defaults,
+  })
   const entries = [...summary.products.entries()]
-    .map(([id, row]) => ({ p: byId.get(id)!, row }))
+    .map(([id, row]) => {
+      const meteredQty = stripMetersByProduct.get(id)
+      return {
+        p: byId.get(id)!,
+        row: meteredQty !== undefined ? { ...row, quantity: meteredQty } : row,
+      }
+    })
     .sort(
       (a, b) =>
         DEVICE_TYPE_ORDER.indexOf(a.p.deviceType ?? a.row.deviceType) -
@@ -177,7 +196,13 @@ export async function createQuoteForProject(
     await getCatalog(),
     scope,
   )
-  const items = entries.map(({ p, row }) => toQuoteItem(p, row.deviceType, row.count))
+  const items = entries.map(({ p, row }) =>
+    toQuoteItem(
+      p,
+      row.deviceType,
+      'quantity' in row && row.quantity !== undefined ? row.quantity : row.count,
+    ),
+  )
 
   const company = await getCompanyInfo(relId(project.owner) || user.id)
   const existing = await payload.count({
