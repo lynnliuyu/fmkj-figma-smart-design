@@ -28,7 +28,7 @@ import {
   OwnerSummaryBudgetPage,
 } from './pages'
 
-export const OWNER_ROOMS_PER_PAGE = 6
+export const OWNER_ROOMS_PER_PAGE = 4
 
 export type { OwnerChapterJump }
 

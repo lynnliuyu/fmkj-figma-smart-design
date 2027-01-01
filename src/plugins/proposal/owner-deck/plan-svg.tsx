@@ -320,7 +320,7 @@ export function OwnerPlanSvg({
 
   return (
     <div
-      className="relative shrink-0 overflow-hidden bg-white"
+      className="relative shrink-0 overflow-hidden bg-[#fdfcfa]"
       style={{ width, height }}
       data-owner-plan-svg={idPrefix}
       data-marker-px={badgePx}
@@ -332,17 +332,17 @@ export function OwnerPlanSvg({
           alt={sheet.name}
           loading="eager"
           decoding="sync"
-          className="absolute max-w-none select-none"
+          className="absolute max-w-none select-none mix-blend-multiply"
           style={{
             left: -vx * k,
             top: -vy * k,
             width: sw * k,
             height: sh * k,
-            opacity: showEffects ? 0.68 : 0.82,
+            opacity: showEffects ? 0.66 : 0.84,
           }}
         />
       ) : (
-        <div className="flex size-full items-center justify-center bg-neutral-50 text-[13px] text-neutral-400">
+        <div className="flex size-full items-center justify-center bg-[#f7f5f0] text-[13px] text-[#9a9892]">
           当前楼层底图暂未上传，点位按坐标示意
         </div>
       )}
@@ -375,8 +375,8 @@ export function OwnerPlanSvg({
             data-device-type={p.deviceType}
             data-point-marker-kind={productImage ? 'product' : 'symbol'}
           >
-            {/* 外圈柔白光晕：压在深色墙体或线条上依然边缘利落 */}
-            <circle cx={cx} cy={cy} r={outerR + haloPad} fill="#ffffff" fillOpacity={0.94} />
+            {/* 外圈暖白纸底光晕：压在深色墙体或线条上依然边缘利落 */}
+            <circle cx={cx} cy={cy} r={outerR + haloPad} fill="#fdfcfa" fillOpacity={0.94} />
             {productImage && clipId ? (
               <>
                 {/* 浅灰底衬 #f1f5f9 + 品类细边，告别白底商品白上加白隐身 */}
