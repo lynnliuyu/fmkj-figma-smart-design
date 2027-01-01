@@ -112,11 +112,7 @@ function SheetUploadButton({
       data-slot={isFirst ? 'point-map-upload-first-sheet' : 'point-map-add-floor'}
       className="flex shrink-0 items-center"
     >
-      <Tooltip
-        placement="below"
-        focusTrigger="never"
-        content={isFirst ? '上传 PNG / JPG 户型图，自动裁切' : '上传户型图，新增一个楼层'}
-      >
+      <Tooltip placement="below" focusTrigger="never" content={isFirst ? '上传户型图' : '新增楼层'}>
         <Button
           variant={variant}
           size="sm"
@@ -636,11 +632,7 @@ export const PointMapToolbar = memo(function PointMapToolbar({
               <Tooltip
                 placement="below"
                 focusTrigger="never"
-                content={
-                  canPromptTwin3d
-                    ? '一键基于当前户型与 2D 点位生成可交互 3D 展厅'
-                    : '进入 3D 智控空间联动预览'
-                }
+                content={canPromptTwin3d ? '生成 3D 展厅' : '进入 3D 空间'}
               >
                 <Button
                   data-slot="point-map-twin3d-btn"

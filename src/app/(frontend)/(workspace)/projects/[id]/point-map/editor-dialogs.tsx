@@ -130,7 +130,7 @@ export const PointMapDialogs = memo(function PointMapDialogs({
           header={
             <DialogHeader
               title="重命名图纸"
-              subtitle="名称显示在楼层菜单、导出图纸和报价的区域分组里。"
+              subtitle="显示在楼层菜单与导出图纸中"
               onOpenChange={(o) => !o && setRenaming(null)}
             />
           }
@@ -179,9 +179,9 @@ export const PointMapDialogs = memo(function PointMapDialogs({
           header={
             <DialogHeader
               title={`删除图纸「${snap.sheets.find((x) => x.id === confirmDelete)?.name ?? ''}」？`}
-              subtitle={`图纸上的 ${
+              subtitle={`将同时删除图纸上的 ${
                 snap.points.filter((p) => p.sheetId === confirmDelete).length
-              } 个点位会一起删除。删除后可以按 Ctrl/⌘ + Z 撤销。`}
+              } 个点位（Ctrl/⌘ + Z 可撤销）`}
               onOpenChange={(o) => !o && setConfirmDelete(null)}
             />
           }
@@ -207,9 +207,9 @@ export const PointMapDialogs = memo(function PointMapDialogs({
           header={
             <DialogHeader
               title="标定图纸比例"
-              subtitle={`刚才画的线在图纸上长 ${
+              subtitle={`所画线段长 ${
                 calib ? Math.round(calib.units) : 0
-              } 个单位，它实际有多长？标定后网格按 25cm 显示，灯具可按真实尺寸落图。`}
+              } 单位，输入实际米数以按真实比例显示灯具`}
               onOpenChange={(o) => !o && setCalib(null)}
             />
           }
@@ -306,15 +306,7 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                     : 'AI 视觉智能生成点位（免费）'}
                 </span>
               }
-              subtitle={
-                <>
-                  云端视觉 AI
-                  将双图对照原图与规范白底图：原图自带灯光/开关标注时忠实复刻现有点位，纯户型图则精准识别真实房间与门窗排布点位。
-                  <strong className="font-medium text-foreground">
-                    此操作会覆盖目标图纸上的当前点位（生成后可随时点击「撤销」或 Ctrl/⌘ + Z 恢复）。
-                  </strong>
-                </>
-              }
+              subtitle="AI 识别户型房间与门窗排布点位，将覆盖当前点位（可撤销）"
               onOpenChange={(open) => {
                 if (!open && !smartGenerating) setAutoGenOpen(false)
               }}
@@ -336,7 +328,7 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                     data-slot="point-map-original-fallback-notice"
                     className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-foreground"
                   >
-                    当前已选择跳过规范复刻，将直接基于原始户型图进行视觉智能布点；原图完整保留不覆盖，稍后仍可随时补充规范复刻。
+                    直接基于原图布点（原图保留，可随时补充规范复刻）
                   </div>
                 ) : null}
 
@@ -377,12 +369,12 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                         {
                           value: 'preserve_and_supplement' as const,
                           title: '保留原图点位 + 智能补全缺失设备（推荐）',
-                          desc: '若原图自带灯光/开关点位将 100% 忠实复刻，并温和补齐窗帘、传感器、网关等缺失智能设备；纯户型图则按户型智能布点',
+                          desc: '保留原图点位，并补齐缺失的智能设备',
                         },
                         {
                           value: 'preserve_only' as const,
                           title: '仅还原原图点位（不额外新增设备）',
-                          desc: '若原图自带设计点位，100% 纯还原原图不新增设备；若原图无标注则按纯户型智能布点',
+                          desc: '纯还原原图点位；无标注时按户型智能布点',
                         },
                       ] as const
                     ).map((opt) => {
@@ -428,7 +420,7 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                   <div className="space-y-0.5 pr-3">
                     <div className="font-medium text-foreground">同时生成照明灯具点位</div>
                     <div className="text-xs text-muted-foreground">
-                      开启后一并生成吸顶灯、筒射灯与灯带；关闭则仅生成智能开关、网关、AP、窗帘与传感器
+                      开启含吸顶灯、筒射灯与灯带；关闭仅含开关与传感
                     </div>
                   </div>
                   <Switch
@@ -440,16 +432,15 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                   />
                 </div>
 
-                <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-muted-foreground">
+                <div className="space-y-1 rounded-lg border border-border bg-muted/30 px-3 py-2 text-muted-foreground">
                   <p className="text-foreground">
-                    <strong className="font-medium">费用与兜底承诺：</strong>
                     {smartPointsCost > 0 ? (
                       <>
-                        本次消耗 <strong className="text-primary">{smartPointsCost} 积分</strong>
-                        ，视觉识别异常或超时将自动全额退还，绝不静默套用假户型模板。
+                        消耗 <strong className="text-primary">{smartPointsCost} 积分</strong> ·
+                        失败自动全额退还
                       </>
                     ) : (
-                      <>当前限时免费（0 积分），视觉识别异常将明确提示，绝不静默套用假户型模板。</>
+                      <>限时免费（0 积分）</>
                     )}
                   </p>
                   {(() => {
@@ -463,10 +454,8 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                         : snap.areas.length
                     return (
                       <p>
-                        {targetAreas > 0
-                          ? `将以已手画的 ${targetAreas} 个房间区域作为锚点（严格保留您的区域划分）精准排布点位`
-                          : '当前图纸尚未手画房间区域，视觉 AI 将按图纸真实墙体与功能标注自动识别并划分全部真实房间'}
-                        {targetPts > 0 ? `，并覆盖现有的 ${targetPts} 个点位（可撤销）。` : '。'}
+                        {targetAreas > 0 ? `按已有 ${targetAreas} 个区域布点` : '自动识别划分房间'}
+                        {targetPts > 0 ? `，覆盖现有 ${targetPts} 个点位（可撤销）` : ''}
                       </p>
                     )
                   })()}
@@ -536,7 +525,7 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                   {standardizeCost <= 0 ? '首单免费 · 0 积分' : `${standardizeCost} 积分`}）
                 </span>
               }
-              subtitle="一键重绘为繁梦设计院规范建筑白底图，大幅提升 2D 与 3D 识图质量"
+              subtitle="重绘标准建筑白底图，原图永久保留"
               onOpenChange={(open) => {
                 if (!open && !standardizing) setStandardizeConfirmSheetId(null)
               }}
@@ -547,37 +536,24 @@ export const PointMapDialogs = memo(function PointMapDialogs({
               <div className="space-y-3 text-xs leading-relaxed text-muted-foreground">
                 <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-3 text-foreground">
                   <p>
-                    <strong className="font-medium">积分与退款保障：</strong>
                     {standardizeCost <= 0 ? (
                       <>
-                        本次享受{' '}
-                        <strong className="text-primary">新用户首单免费体验（0 积分）</strong>
-                        ，不消耗你的 30 积分 3D 体验额度（第 2 次起 2 积分 /
-                        次）；若生成超时或失败不扣次数且完整保留免费资格。
+                        <strong className="text-primary">首单免费（0 积分）</strong>（第 2 次起 2
+                        积分）· 失败不扣次数 · 约 60–120 秒（小户型约 45–120 秒）
                       </>
                     ) : (
                       <>
-                        本次将从账户扣除{' '}
-                        <strong className="text-primary">{standardizeCost} 积分</strong>
-                        ，常规及大平层预计耗时约 60–120 秒（简单小户型约 45–120
-                        秒）；若生成超时或失败，积分将自动全额退还。
+                        消耗 <strong className="text-primary">{standardizeCost} 积分</strong> ·
+                        失败自动全额退还 · 约 60–120 秒（小户型约 45–120 秒）
                       </>
                     )}
                   </p>
-                  <p data-slot="point-map-standardize-steps-preview">
-                    <strong className="font-medium">分步处理流程：</strong>
-                    识别墙体门窗 → 重绘矢量底图 → 校对空间标注，期间请保持页面开启。
-                  </p>
-                  <p>
-                    <strong className="font-medium">锁墙复刻标准：</strong>
-                    转为纯白底（#FFFFFF）、深炭灰实墙、标准门窗弧线与淡灰家具轮廓，清除水印、色偏与施工飞线，严格对齐原画布不偏移已有坐标点位。
-                  </p>
-                  <p>
-                    <strong className="font-medium">原图永久保留：</strong>
-                    复刻后可在顶部工具栏随时 <strong className="text-success">0 扣费</strong>{' '}
-                    在「规范底图 /
-                    原图」之间自由切换；原图会完整留存，后续智能布点会自动对照原图保留现有点位，后续
-                    3D 生成自动使用当前激活底图。
+                  <p
+                    data-slot="point-map-standardize-steps-preview"
+                    className="text-muted-foreground"
+                  >
+                    识别墙体门窗 → 重绘矢量底图 → 校对空间标注 · 原图保留可随时{' '}
+                    <strong className="text-success">0 扣费</strong> 切换
                   </p>
                 </div>
 
@@ -585,7 +561,7 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                   task="standardize"
                   active={standardizing}
                   dataSlot="point-map-standardize-status"
-                  detailNote="常规户型预计耗时约 60–120 秒：识别墙体门窗 → 重绘矢量底图 → 校对空间标注，异常或超时自动全额退还积分"
+                  detailNote="约 60–120 秒 · 识别墙体门窗 → 重绘矢量底图 → 校对空间标注 · 失败全额退还"
                   className="rounded-lg px-3 py-2.5"
                 />
 
@@ -599,7 +575,7 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                     />
                     {onSkipStandardizeToAutoGen && !standardizeAuthExpired ? (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-foreground">
-                        <span>复刻服务暂时波动，也可先跳过复刻直接基于原图智能布点：</span>
+                        <span>服务波动？也可直接基于原图布点：</span>
                         <Button
                           size="sm"
                           variant="secondary"

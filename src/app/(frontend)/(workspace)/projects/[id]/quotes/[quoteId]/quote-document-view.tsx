@@ -443,11 +443,7 @@ export const QuoteDocumentView = memo(function QuoteDocumentView({
           </div>
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <FileText className="size-3.5 shrink-0" />
-            <span>
-              {dirty
-                ? '实时同步当前编辑内容（含未保存修改）'
-                : 'A4 纸面实时预览 · 可直接打印或导出 PDF'}
-            </span>
+            <span>{dirty ? '实时同步（含未保存修改）' : 'A4 实时预览'}</span>
           </div>
         </div>
 
@@ -523,8 +519,8 @@ export const QuoteDocumentView = memo(function QuoteDocumentView({
               {activeGroups.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-neutral-200 bg-neutral-50/70 px-6 py-10 text-center text-[13px] text-neutral-500">
                   {pendingRows.length > 0
-                    ? '当前报价全部设备处于「待定价」状态，待补充单价后即可计入参考总价。'
-                    : '当前报价暂未添加设备，请切回「编辑视图」同步点位图或添加产品。'}
+                    ? '全部设备待定价，补充单价后计入总价'
+                    : '暂无设备，请切回「编辑视图」添加'}
                 </div>
               ) : (
                 <>
@@ -620,19 +616,13 @@ export const QuoteDocumentView = memo(function QuoteDocumentView({
                     </p>
                   </div>
                 ) : null}
-                <div className="space-y-1 rounded-[6px] bg-neutral-50/90 px-3.5 py-3 ring-1 ring-neutral-200/70">
+                <div className="space-y-1 rounded-[6px] bg-neutral-50/90 px-3.5 py-2.5 ring-1 ring-neutral-200/70">
                   <h3 className="text-[11.5px] font-semibold tracking-[0.04em] text-neutral-700">
-                    不含项与价格说明
+                    说明
                   </h3>
-                  <ul className="space-y-1 text-[11.5px] leading-[1.6] text-neutral-500">
-                    <li>
-                      ·
-                      本报价包含清单所列智能设备及已填附加服务，不含水电开槽布线、木工吊顶、窗帘布艺及第三方土建施工。
-                    </li>
-                    <li>
-                      · 单价按在售参考零售价实时核算，最终数量与型号以现场复核及实际下单为准。
-                    </li>
-                  </ul>
+                  <p className="text-[11.5px] leading-[1.6] text-neutral-500">
+                    不含水电、木工及软装施工；最终数量与型号以现场复核为准。
+                  </p>
                 </div>
               </div>
 
@@ -697,7 +687,7 @@ export const QuoteDocumentView = memo(function QuoteDocumentView({
 
             {/* 5. 极简纸底页脚 */}
             <footer className="mt-7 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3 text-[11px] text-neutral-400">
-              <span>由真实 2D 点位与在售产品库实时生成 · 仅供业主预算核对，不含内部底价</span>
+              <span>真实点位实时生成 · 仅供预算核对</span>
               <span className="font-mono tabular-nums">
                 {itemCount} 项型号 · 共 {formattedTotalQty} 件
               </span>

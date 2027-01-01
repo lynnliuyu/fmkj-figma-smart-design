@@ -236,7 +236,7 @@ export function ExpressMinimalUpload({
             上传你的户型图
           </h1>
           <p className="mx-auto max-w-md text-sm leading-relaxed text-balance text-muted-foreground sm:text-base">
-            先一次性生成全屋智能点位，再到项目详情页自由勾选类别、实时联动报价。
+            自动生成 2D 点位与实时报价
           </p>
         </div>
 
@@ -309,12 +309,8 @@ export function ExpressMinimalUpload({
                 <span className="flex size-12 items-center justify-center rounded-2xl bg-background text-muted-foreground shadow-2xs ring-1 ring-border/70">
                   <Upload className="size-5" />
                 </span>
-                <p className="mt-4 text-sm font-medium text-foreground">
-                  点击、拖拽或手机拍照上传户型图
-                </p>
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  支持 PNG / JPG / WebP，最大 10MB
-                </p>
+                <p className="mt-4 text-sm font-medium text-foreground">点击或拖拽上传户型图</p>
+                <p className="mt-1.5 text-xs text-muted-foreground">PNG / JPG / WebP · 最大 10MB</p>
               </>
             )}
           </div>
@@ -375,7 +371,7 @@ export function ExpressMinimalUpload({
               }
             />
             <p className="text-center text-[11px] text-muted-foreground">
-              2D 点位与调方案永久免费 · 首单上传规范识图 0 积分体验（第 2 次起{' '}
+              2D 点位免费 · 首单识图 0 积分（第 2 次起{' '}
               {standardizeCost > 0 ? `${standardizeCost} 积分` : '2 积分'}）
             </p>
           </div>
@@ -424,12 +420,8 @@ export function ExpressMinimalUpload({
           <div data-slot="express-sample-dialog" className="bg-card text-card-foreground">
             <div className="flex items-center justify-between gap-3 border-b border-border/70 px-5 py-3.5">
               <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-foreground">
-                  118㎡ 示范户型预览（勾选体验实时联动报价）
-                </h2>
-                <p className="text-[11px] text-muted-foreground">
-                  仅作交互体验，上传你家户型图后将在项目详情页生成真实点位与报价单
-                </p>
+                <h2 className="text-sm font-semibold text-foreground">118㎡ 示范户型预览</h2>
+                <p className="text-[11px] text-muted-foreground">勾选类别实时联动报价，仅供体验</p>
               </div>
               <IconButton
                 size="sm"
@@ -502,7 +494,7 @@ export function ExpressMinimalUpload({
                   <div className="max-h-96 divide-y divide-border/60 overflow-y-auto rounded-2xl bg-background ring-1 ring-border/75">
                     {sampleQuote.lines.length === 0 ? (
                       <p className="p-6 text-center text-xs text-muted-foreground">
-                        已取消勾选全部类别，勾选上方任意类别即可恢复点位与报价。
+                        勾选上方类别查看点位与报价
                       </p>
                     ) : (
                       sampleQuote.lines.map((line) => (

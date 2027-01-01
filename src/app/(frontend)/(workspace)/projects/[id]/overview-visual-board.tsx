@@ -279,7 +279,7 @@ export function OverviewVisualBoard({
                 尚未上传户型底图
               </p>
               <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                前往点位图工作台上传户型图并放置设备，此处将自动呈现清爽的平面与点位视图。
+                上传户型图并布点后自动预览
               </p>
               <div className="mt-6">
                 <Button
@@ -332,10 +332,10 @@ export function OverviewVisualBoard({
             </p>
             <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
               {activeFloor && activeFloor.pointCount > 0
-                ? `自动继承当前 ${activeFloor.pointCount} 个 2D 点位与户型，一键生成可交互 3D 展厅，支持录 10 秒 3D 视频给业主看。`
+                ? `自动继承当前 ${activeFloor.pointCount} 个 2D 点位，一键生成 3D 展厅`
                 : activeFloor
-                  ? '自动继承当前户型底图，一键生成可交互 3D 展厅，支持实时预览灯光氛围与录 10 秒 3D 视频给业主看。'
-                  : '上传户型底图并布点后，可自动继承 2D 点位一键生成可交互 3D 展厅，支持录 10 秒 3D 视频给业主看。'}
+                  ? '基于当前户型一键生成 3D 展厅'
+                  : '上传户型图并布点后一键生成 3D 展厅'}
             </p>
             <div className="mt-6">
               <Button

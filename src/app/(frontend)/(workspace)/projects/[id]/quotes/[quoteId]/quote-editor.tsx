@@ -1007,7 +1007,7 @@ export function QuoteEditor({
             <div id="quote-lines-panel">
               {quote.items.length === 0 ? (
                 <p className="px-6 py-10 text-center text-sm text-muted-foreground">
-                  还没有产品。可以在点位图里放置设备后重新生成，或点击「添加产品」。
+                  暂无产品，可从点位图同步或点击「添加产品」
                 </p>
               ) : !pricedItems.length ? null : showFloorsView ? (
                 <QuoteFloorsView

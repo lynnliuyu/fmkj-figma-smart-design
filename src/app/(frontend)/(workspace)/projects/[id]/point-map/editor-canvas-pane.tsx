@@ -158,7 +158,7 @@ export function PointMapCanvasPane({
   setNotices,
   snap,
   dwgEnabled,
-  aiCopilot,
+  aiCopilot: _aiCopilot,
   canPromptTwin3d = false,
   twin3dBusy = false,
   onLaunchTwin3d,
@@ -230,9 +230,7 @@ export function PointMapCanvasPane({
                 className="liquid-glass absolute top-3 left-1/2 z-10 flex w-max max-w-[min(44rem,calc(100%-1.5rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-primary/25 px-3.5 py-2 text-xs shadow-lg"
               >
                 <Info className="size-3.5 shrink-0 text-primary" />
-                <span className="text-foreground">
-                  当前为原始底图对照视图（点位已按规范图隐藏），点击「切回规范底图」继续编辑
-                </span>
+                <span className="text-foreground">原始底图对照视图，点位已隐藏</span>
                 <div className="flex shrink-0 items-center gap-1">
                   {!readOnly && switchSheetBackdrop ? (
                     <Button
@@ -260,11 +258,11 @@ export function PointMapCanvasPane({
             <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-primary/30 bg-background/95 px-3 py-1.5 text-xs shadow-sm">
               {armed
                 ? isLightStripSymbol(armed)
-                  ? '逐点点击拉出直线 / L / U 型灯带（自动 0°/45°/90° 吸附），双击 / Enter / Esc 结束；直接拖拽或双击单点可速落直线灯带'
-                  : `点击图纸放置「${armedLabel}」，右键或 Esc 结束`
+                  ? '逐点绘制灯带，双击或 Esc 结束'
+                  : `点击图纸放置「${armedLabel}」，Esc 结束`
                 : tool === 'area'
-                  ? '点击房间拐角描出轮廓，点回起点或双击完成；直接拖动画矩形'
-                  : '沿已知长度拖一条线（按住 Shift 水平 / 垂直）'}
+                  ? '点击描出区域轮廓，双击完成'
+                  : '沿已知长度拉线标定'}
               <Button
                 size="sm"
                 variant="ghost"
@@ -287,9 +285,9 @@ export function PointMapCanvasPane({
             >
               <Wand2 className="size-3.5 shrink-0 text-primary" />
               <span className="text-foreground">
-                已添加「{standardizeBannerSheet.name}」，建议一键「规范复刻（
-                {standardizeCost <= 0 ? '首单免费 · 0 积分' : `${standardizeCost} 积分`}
-                ）」转为设计院标准建筑白底图，原图永久保留可随时切回
+                建议「规范复刻（
+                {standardizeCost <= 0 ? '首单免费' : `${standardizeCost} 积分`}
+                ）」转为白底标准图，原图保留
               </span>
               <div className="flex shrink-0 items-center gap-1.5">
                 <Button
@@ -298,8 +296,8 @@ export function PointMapCanvasPane({
                   onClick={() => openStandardizeConfirm(standardizeBannerSheet.sheetId)}
                   label={
                     standardizeCost <= 0
-                      ? '立即复刻（首单免费 · 0 积分）'
-                      : `立即复刻（${standardizeCost} 积分）`
+                      ? '规范复刻（免费）'
+                      : `规范复刻（${standardizeCost} 积分）`
                   }
                 />
                 {onSkipStandardizeToAutoGen ? (
@@ -308,7 +306,7 @@ export function PointMapCanvasPane({
                     size="sm"
                     variant="secondary"
                     onClick={onSkipStandardizeToAutoGen}
-                    label="跳过，直接用原图布点"
+                    label="用原图布点"
                   />
                 ) : null}
                 <Button
@@ -351,8 +349,8 @@ export function PointMapCanvasPane({
             <div className="liquid-glass absolute top-16 left-1/2 z-10 flex max-w-xl -translate-x-1/2 items-center gap-2 rounded-2xl border border-primary/25 px-3.5 py-2 text-xs shadow-md">
               <Info className="size-4 shrink-0 text-primary" />
               <span>
-                发现 {new Date(draft.at).toLocaleString('zh-CN')} 未保存的本地草稿
-                {draft.base !== serverUpdatedAt ? '。项目已有较新版本，恢复会替换当前画布。' : ''}
+                发现未保存的本地草稿
+                {draft.base !== serverUpdatedAt ? '（恢复将覆盖当前画布）' : ''}
               </span>
               <Button
                 size="sm"
@@ -409,14 +407,8 @@ export function PointMapCanvasPane({
                 <div className="space-y-1">
                   <p className="text-sm font-semibold text-foreground">先添加户型图</p>
                   <p className="text-xs text-muted-foreground">
-                    点击此处或顶部「上传户型图」添加 PNG / JPG 户型图
-                    {dwgEnabled ? '，或从顶部下拉箭头导入 DWG 图纸' : ''}，会自动裁切适配标准图纸。
+                    点击上传 PNG / JPG{dwgEnabled ? ' / DWG' : ''} 户型图
                   </p>
-                  {aiCopilot && (
-                    <p className="text-xs text-muted-foreground">
-                      也可以按 ⌘I 打开右下角 AI 助手。
-                    </p>
-                  )}
                 </div>
               </button>
             </div>

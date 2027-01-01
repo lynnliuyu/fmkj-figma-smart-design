@@ -85,8 +85,8 @@ export function PointMapTwin3dNudgeBanner({
     >
       <Box aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
       <span className="text-foreground">
-        已布好 <strong className="font-semibold tabular-nums">{pointCount}</strong>{' '}
-        个点位，一键升级可交互 3D 智控空间，支持录 10 秒视频发业主
+        已布好 <strong className="font-semibold tabular-nums">{pointCount}</strong> 个点位，一键生成
+        3D 空间
       </span>
       <div className="flex shrink-0 items-center gap-1">
         <Button

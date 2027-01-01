@@ -147,9 +147,8 @@ export function SwapProductDialog({
             subtitle={
               line ? (
                 <>
-                  当前：{line.name} · {line.pendingPrice ? PENDING_QUOTE_PRICE : yuan(line.price)}
-                  。只列出「
-                  {deviceTypeLabel(line.deviceType)}」的在售产品。
+                  当前：{line.name} · {line.pendingPrice ? PENDING_QUOTE_PRICE : yuan(line.price)} ·
+                  仅「{deviceTypeLabel(line.deviceType)}」在售
                 </>
               ) : null
             }
@@ -303,8 +302,8 @@ export function SwapProductDialog({
                 {groups.length === 0 ? (
                   <EmptyState
                     compact
-                    title={candidates.length ? '没有匹配的产品' : '没有同类型的其他在售产品'}
-                    description="换个关键词试试，或先在产品库里补充同类产品"
+                    title={candidates.length ? '没有匹配的产品' : '暂无同类在售产品'}
+                    description="换个关键词试试"
                   />
                 ) : null}
               </div>
@@ -325,15 +324,13 @@ export function SwapProductDialog({
               ) : null}
               {canSetDefault ? (
                 <CheckboxInput
-                  label="同时设为项目默认型号（之后从点位图生成报价也用这个型号）"
+                  label="同时设为项目默认型号"
                   value={setDefault}
                   onChange={(v) => setSetDefault(v === true)}
                 />
               ) : null}
               {manualPrice ? (
-                <p className="text-xs text-warning">
-                  当前单价是手动修改过的，更换后将改为新产品的售价。
-                </p>
+                <p className="text-xs text-warning">更换后将按新产品单价计算</p>
               ) : null}
             </div>
           </LayoutContent>

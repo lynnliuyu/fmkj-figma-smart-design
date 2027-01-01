@@ -62,7 +62,7 @@ export function Twin3dGenerateConfirmDialog({
         header={
           <DialogHeader
             title={mode === 'regenerate' ? '确认重新生成 3D 空间' : '确认生成本项目 3D 空间'}
-            subtitle={`基于「${sheetName || '本项目户型图'}」${allowOriginalFallback && !isStandardized ? '（基于原图直建）' : '（已规范复刻）'}AI 重建真实墙体、门窗与房间布局`}
+            subtitle={`基于「${sheetName || '户型图'}」${allowOriginalFallback && !isStandardized ? '（原图直建）' : '（已规范复刻）'}重建 3D 户型`}
             onOpenChange={handleSafeOpenChange}
             endContent={
               <div className="flex items-center gap-1.5 rounded-xl border bg-muted/40 px-3 py-1.5 text-xs">
@@ -81,37 +81,23 @@ export function Twin3dGenerateConfirmDialog({
                 <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
                   <ShieldCheck className="size-4 shrink-0 text-success" />
                   <span>
-                    本次消耗{' '}
-                    <strong className="text-foreground tabular-nums">{generateCost} 积分</strong>
-                    ，失败自动全额退还；生成后查看 3D、切换 2D/3D 与分享给家人均 0 扣费。
+                    消耗{' '}
+                    <strong className="text-foreground tabular-nums">{generateCost} 积分</strong> ·
+                    失败自动全额退还 · 生成后查看与分享 0 扣费
                   </span>
                 </div>
               ) : (
-                <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3.5 text-xs leading-relaxed text-muted-foreground">
-                  <div className="flex items-start gap-2 font-medium text-foreground">
-                    <Coins className="mt-0.5 size-4 shrink-0 text-primary" />
+                <div className="space-y-1.5 rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-2 font-medium text-foreground">
+                    <Coins className="size-4 shrink-0 text-primary" />
                     <span>
-                      本次操作将消耗 <strong className="tabular-nums">{generateCost} 积分</strong>
-                      （从当前账户余额预扣）
+                      消耗 <strong className="tabular-nums">{generateCost} 积分</strong>
+                      （失败自动全额退还）
                     </span>
                   </div>
-                  <div className="flex items-start gap-2">
-                    <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
-                    <span>
-                      <strong>失败自动全额退还：</strong>
-                      若视觉识别超时、解析异常或几何校验未通过，系统将自动全额退还 {
-                        generateCost
-                      }{' '}
-                      积分，原项目数据保持不变。
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2">
-                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
-                    <span>
-                      <strong>后续使用 0 扣费：</strong>
-                      生成完成后，反复查看 3D 模型、切换 2D/3D、保存 2K
-                      渲染图与分享给家人漫游均不额外扣费；智能点位与报价始终与 2D 点位图单源同步。
-                    </span>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="size-4 shrink-0 text-primary" />
+                    <span>生成后查看 3D、切换 2D/3D 与分享均 0 扣费</span>
                   </div>
                 </div>
               )}
@@ -123,8 +109,7 @@ export function Twin3dGenerateConfirmDialog({
                 >
                   <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
                   <span>
-                    已选择跳过规范复刻，将直接基于原图重建 3D
-                    空间；原图保留不覆盖，生成失败仍将全额退还 {generateCost} 积分。
+                    将直接基于原图重建 3D（原图保留，失败自动全额退还 {generateCost} 积分）
                   </span>
                 </div>
               ) : null}
@@ -152,7 +137,7 @@ export function Twin3dGenerateConfirmDialog({
                 task="twin-3d"
                 active={generating}
                 dataSlot="twin3d-generating-status"
-                detailNote={`大图约需 1–3 分钟；生成完成后将自动进入 3D 空间，失败会全额退还 ${generateCost} 积分。`}
+                detailNote={`约 1–3 分钟，失败自动全额退还 ${generateCost} 积分`}
               />
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">

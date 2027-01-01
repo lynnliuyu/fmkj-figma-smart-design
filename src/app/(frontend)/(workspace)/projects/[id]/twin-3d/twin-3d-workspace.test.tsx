@@ -196,7 +196,7 @@ describe('Twin3dWorkspace 交互与 30 积分规则', () => {
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(dom.q('img[src="/demo-plans/gy-1f-light.png"]')).not.toBeNull()
-    expectText(dom.container.textContent, ['3D 空间仅用于呈现户型立体结构'], ['Projects.twin3d'])
+    expectText(dom.container.textContent, ['重建 3D 户型结构'], ['Projects.twin3d'])
 
     dom.clickSlot('twin3d-generate-button')
     expectText(document.body.textContent, ['30 积分', '失败自动全额退还', '0 扣费'])
@@ -560,7 +560,7 @@ describe('Twin3dWorkspace 交互与 30 积分规则', () => {
     expect(
       openDialog.querySelectorAll('[data-slot="twin3d-original-fallback-notice"]'),
     ).toHaveLength(1)
-    expectText(openDialog.textContent, ['（基于原图直建）'], ['（已规范复刻）'])
+    expectText(openDialog.textContent, ['（原图直建）'], ['（已规范复刻）'])
 
     await dom.clickAsync(bodySlot<HTMLButtonElement>('twin3d-confirm-generate', true))
     expect(fetchMock).toHaveBeenCalledTimes(1)

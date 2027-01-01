@@ -55,7 +55,7 @@ export function Twin3dStandardizeConfirmDialog({
         header={
           <DialogHeader
             title="请先规范复刻底图"
-            subtitle={`对「${sheetName || '本项目户型图'}」重绘繁梦标准建筑白底图（保留原图不覆盖）`}
+            subtitle={`将「${sheetName || '户型图'}」转为标准白底图（保留原图）`}
             onOpenChange={handleSafeOpenChange}
             endContent={
               <div className="flex items-center gap-1.5 rounded-xl border bg-muted/40 px-3 py-1.5 text-xs">
@@ -70,34 +70,29 @@ export function Twin3dStandardizeConfirmDialog({
         content={
           <LayoutContent padding={5}>
             <div data-slot="twin3d-standardize-confirm-dialog" className="space-y-4 text-sm">
-              <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3.5 text-xs leading-relaxed text-muted-foreground">
-                <div className="flex items-start gap-2 font-medium text-foreground">
-                  <Coins className="mt-0.5 size-4 shrink-0 text-primary" />
+              <div className="space-y-1.5 rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+                <div className="flex items-center gap-2 font-medium text-foreground">
+                  <Coins className="size-4 shrink-0 text-primary" />
                   <span>
                     {standardizeCost <= 0 ? (
                       <>
-                        本次享受{' '}
-                        <strong className="text-primary">新用户首单免费体验（0 积分）</strong>
-                        ，不消耗你的 {generateCost} 积分 3D 体验额度（第 2 次起 2 积分 / 次）
+                        首单免费体验（<strong className="text-primary">0 积分</strong>），第 2 次起
+                        2 积分 / 次
                       </>
                     ) : (
                       <>
-                        本次规范复刻将消耗{' '}
-                        <strong className="tabular-nums">{standardizeCost} 积分</strong>
-                        （完成后立即可点击生成 {generateCost} 积分 3D 空间）
+                        消耗 <strong className="tabular-nums">{standardizeCost} 积分</strong>
+                        ，完成后解锁 3D 生成（{generateCost} 积分）
                       </>
                     )}
                   </span>
                 </div>
-                <div className="flex items-start gap-2">
-                  <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="size-4 shrink-0 text-success" />
                   <span>
-                    <strong>
-                      {standardizeCost <= 0 ? '失败不扣次数：' : '失败自动全额退还：'}
-                    </strong>
                     {standardizeCost <= 0
-                      ? '若生成异常系统不扣除任何积分且完整保留首单免费资格；原底图完整保留，可随时在 2D 点位图切换查看。'
-                      : `若生成异常系统将自动全额退还 ${standardizeCost} 积分；原底图完整保留，可随时在 2D 点位图切换查看。`}
+                      ? '失败不扣次数 · 原图完整保留可随时切换'
+                      : `失败自动全额退还 ${standardizeCost} 积分 · 原图保留可随时切换`}
                   </span>
                 </div>
               </div>
@@ -114,7 +109,7 @@ export function Twin3dStandardizeConfirmDialog({
                   />
                   {!authExpired && !readOnly ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3.5 py-2.5 text-xs text-foreground">
-                      <span>复刻服务暂时波动？也可跳过复刻直接基于原图生成 3D：</span>
+                      <span>服务波动？也可直接基于原图继续：</span>
                       <Button
                         variant="secondary"
                         size="sm"
@@ -132,7 +127,7 @@ export function Twin3dStandardizeConfirmDialog({
                 task="standardize"
                 active={standardizing}
                 dataSlot="twin3d-standardizing-status"
-                detailNote="完成后将自动同步为标准建筑白底图，并解锁「生成本项目 3D 空间」。"
+                detailNote="完成后自动同步标准白底图并解锁 3D 生成"
               />
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">

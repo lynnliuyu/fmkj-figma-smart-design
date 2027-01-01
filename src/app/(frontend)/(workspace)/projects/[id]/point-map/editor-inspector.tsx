@@ -272,8 +272,8 @@ export const PointMapInspector = memo(function PointMapInspector({
                 </div>
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
                   {selectedStripLength
-                    ? '按图纸标定比例实时计算；拖端点改长短，拖线段中点增拐点，双击拐点删除。'
-                    : '标定图纸比例后实时显示米数；拖端点改长短，拖线段中点增拐点，双击拐点删除。'}
+                    ? '拖端点调长度，双击拐点删除'
+                    : '标定比例后显示米数 · 拖端点调长度'}
                 </p>
               </section>
             ) : null}

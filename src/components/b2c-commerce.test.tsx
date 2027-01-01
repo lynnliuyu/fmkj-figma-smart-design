@@ -174,7 +174,7 @@ describe('Issue #786 · 淘宝安全跳转与隐私头 + 电商购买按钮 + ¥
       />,
     )
 
-    expect(dom.el.textContent).toContain('¥20 找专属顾问 1 对 1 审方案改报价')
+    expect(dom.el.textContent).toContain('¥20 专家 1 对 1 审方案改报价')
     expect(document.querySelector('[data-slot="expert-review-dialog"]')).toBeNull()
 
     await act(async () => {

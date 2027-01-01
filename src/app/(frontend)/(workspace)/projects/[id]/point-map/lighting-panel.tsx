@@ -145,10 +145,10 @@ export function LightingPanel({
         </div>
         <p className="text-xs text-muted-foreground">
           {fam.deviceType === 'light-strip'
-            ? '选定后在图纸上逐点点击拉出直线 / L / U 型发光灯带（自动 0°/45°/90° 贴墙吸附），双击或 Enter 结束。'
+            ? '点击图纸绘制灯带，双击结束'
             : real && !calibrated
-              ? '当前图纸未标定，按比例的灯具先按固定大小示意；标定后自动换成真实尺寸。'
-              : `计入报价：按设备类型统计（${fam.variants.length} 个尺寸档）。`}
+              ? '未标定图纸，暂按固定尺寸显示'
+              : `${fam.variants.length} 个尺寸档`}
         </p>
       </div>
     </div>

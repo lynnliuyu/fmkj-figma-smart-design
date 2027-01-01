@@ -582,14 +582,11 @@ export function ProjectOverview({
                     ))}
                   </ul>
                 ) : (
-                  <p className="py-4 text-xs text-muted-foreground">
-                    该报价单尚无设备明细，点击下方进入报价单补充型号与价格。
-                  </p>
+                  <p className="py-4 text-xs text-muted-foreground">暂无设备明细</p>
                 )}
                 {primaryQuote.itemCount > primaryQuote.previewItems.length ? (
                   <p className="mt-3 text-xs text-muted-foreground tabular-nums">
-                    另有 {primaryQuote.itemCount - primaryQuote.previewItems.length}{' '}
-                    项设备明细，点击查看完整报价单
+                    另有 {primaryQuote.itemCount - primaryQuote.previewItems.length} 项设备明细
                   </p>
                 ) : null}
               </div>
@@ -626,7 +623,7 @@ export function ProjectOverview({
               </span>
               <p className="mt-4 text-sm font-medium text-foreground">尚未生成报价单</p>
               <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
-                依据当前点位图自动匹配型号与数量，生成清晰可打印的设备报价单。
+                从点位图自动生成设备报价单
               </p>
               <div className="mt-5">
                 <Button
@@ -689,7 +686,7 @@ export function ProjectOverview({
               </span>
               <p className="mt-4 text-sm font-medium text-foreground">尚未生成方案书</p>
               <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
-                完成设备点位布置后，此处将直接呈现本项目实时方案书画册。
+                布好点位后自动生成方案书
               </p>
               <div className="mt-5">
                 <Button
@@ -758,9 +755,8 @@ export function ProjectOverview({
           <div className="space-y-4 p-5">
             <h3 className="text-sm font-semibold text-foreground">确认重新布设照明点位？</h3>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              当前图纸包含手工或 AI 识别点位。切换为「
-              {confirmOverwriteLighting === 'no_main_light' ? '无主灯' : '有主灯'}
-              」方案将重新布设点位并同步更新草稿报价单。
+              切换为「{confirmOverwriteLighting === 'no_main_light' ? '无主灯' : '有主灯'}
+              」将重新布设照明点位并更新报价。
             </p>
             <div className="flex justify-end gap-2">
               <Button
