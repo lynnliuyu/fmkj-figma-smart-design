@@ -54,11 +54,6 @@ export function OwnerSummaryBudgetPage({
       <OwnerChapterHeader
         no={no}
         title="底层保障与预算分布"
-        subtitle={
-          topFourChecklist.length > 0
-            ? `看清入住前的 4 项基础保障、预算投向，以及开工前交予工长的 ${topFourChecklist.length} 条备忘`
-            : '看清入住前的 4 项基础保障，以及每一笔真实预算投向'
-        }
         meta={`${model.roomStories.length} 间 · ${model.floorCount} 层`}
       />
 
@@ -119,11 +114,11 @@ export function OwnerSummaryBudgetPage({
                   <p className="text-[11px] font-medium tracking-[0.14em] text-[#6b6b68]">
                     全案预算分布
                   </p>
-                  <p className="mt-[4px] text-[10.5px] text-[#9a9892]">
-                    {model.pendingLineCount > 0 && !model.allPendingZero
-                      ? `公开零售参考价 · 另 ${model.pendingLineCount} 项待定价未计入占比`
-                      : '按真实已定价设备实时汇总'}
-                  </p>
+                  {model.pendingLineCount > 0 && !model.allPendingZero ? (
+                    <p className="mt-[4px] text-[10.5px] text-[#9a9892]">
+                      含 {model.pendingLineCount} 项待定价未计入
+                    </p>
+                  ) : null}
                 </div>
                 <p
                   data-slot="owner-summary-total"
@@ -203,9 +198,8 @@ export function OwnerSummaryBudgetPage({
               ) : null}
             </div>
 
-            {/* 网页端克制下划线文字链接（彻底告别突兀黑底大按钮，打印自动隐藏） */}
-            <div className="flex items-baseline justify-between gap-[12px] border-t border-[#e4e2dc] pt-[12px]">
-              <p className="text-[10.5px] text-[#9a9892]">逐件型号、单价与购买渠道收拢于报价单</p>
+            {/* 网页端克制下划线文字链接（打印自动隐藏） */}
+            <div className="flex items-baseline justify-end border-t border-[#e4e2dc] pt-[12px]">
               <Link
                 href={model.quoteDocumentHref}
                 prefetch={false}
@@ -226,14 +220,9 @@ export function OwnerSummaryBudgetPage({
             data-slot="owner-top-four-checklist"
             className="shrink-0 space-y-[12px] border-t border-[#e4e2dc] pt-[16px]"
           >
-            <div className="flex items-baseline justify-between">
-              <h3 className="text-[11px] font-semibold tracking-[0.14em] text-[#8f744b]">
-                开工前给工长的 {topFourChecklist.length} 条备忘
-              </h3>
-              <span className="text-[10px] tracking-[0.04em] text-[#9a9892]">
-                按本屋实有设备自动筛选
-              </span>
-            </div>
+            <h3 className="text-[11px] font-semibold tracking-[0.14em] text-[#8f744b]">
+              开工前给工长的 {topFourChecklist.length} 条备忘
+            </h3>
             <div className="grid grid-cols-4 gap-[28px]">
               {topFourChecklist.map((r, i) => (
                 <div

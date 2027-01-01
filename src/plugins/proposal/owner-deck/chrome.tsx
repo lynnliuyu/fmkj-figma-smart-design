@@ -137,20 +137,22 @@ export function OwnerChapterHeader({
 }: {
   no: number
   title: string
-  subtitle: string
+  subtitle?: string
   meta?: string
 }) {
   return (
-    <div className="flex h-[64px] w-full shrink-0 items-end justify-between gap-[24px]">
+    <div className="flex h-[60px] w-full shrink-0 items-end justify-between gap-[24px]">
       <div className="flex min-w-0 flex-1 items-end gap-[18px]">
         <span className="doc-numeral text-[42px] leading-[0.82] font-light tracking-[-0.03em] text-[#8f744b] tabular-nums">
           {pad(no)}
         </span>
-        <div className="min-w-0 flex-1 space-y-[6px]">
+        <div className="min-w-0 flex-1 space-y-[5px]">
           <h2 className="doc-display truncate text-[27px] leading-[1.08] font-medium tracking-[-0.02em] text-[#18181b]">
             {title}
           </h2>
-          <p className="doc-body truncate text-[12.5px] leading-none text-[#6b6b68]">{subtitle}</p>
+          {subtitle ? (
+            <p className="doc-body truncate text-[12px] leading-none text-[#6b6b68]">{subtitle}</p>
+          ) : null}
         </div>
       </div>
       {meta ? (

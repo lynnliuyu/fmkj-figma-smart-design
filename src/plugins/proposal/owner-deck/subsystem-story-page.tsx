@@ -51,16 +51,6 @@ export function OwnerSubsystemStoryPage({
   const photos = pickSubsystemPhotos(section.key, s.points, allProjectPoints)
   const storyBullets = buildSubsystemStoryBullets(section.key, s.points, allProjectPoints)
   const compactTip = buildSubsystemCompactTip(section.key, s.points)
-  const hasWaves = s.points.some((p) =>
-    [
-      'ac-router',
-      'ap-node',
-      'ceiling-ap',
-      'motion-sensor',
-      'smoke-sensor',
-      'water-sensor',
-    ].includes(p.deviceType),
-  )
 
   const visibleRooms = s.roomGroups.slice(0, MAX_ROOM_NAMES_INLINE)
   const hiddenRoomCount = Math.max(0, s.roomGroups.length - visibleRooms.length)
@@ -82,8 +72,8 @@ export function OwnerSubsystemStoryPage({
       <OwnerChapterHeader
         no={no}
         title={title}
-        subtitle={`${section.subtitle}${hasWaves ? ' · 已叠加覆盖与感应波纹示意' : ''}`}
-        meta={`本页 ${s.points.length} 处点位`}
+        subtitle={section.subtitle}
+        meta={`共 ${s.points.length} 处`}
       />
 
       <div
@@ -134,7 +124,7 @@ export function OwnerSubsystemStoryPage({
                   <div
                     className={cn(
                       'w-full overflow-hidden rounded-[2px] bg-[#ebe7df]',
-                      dualPhotos ? 'aspect-[4/3]' : 'aspect-[16/9]',
+                      dualPhotos ? 'aspect-[16/10]' : 'aspect-[16/9]',
                     )}
                   >
                     <img
@@ -176,26 +166,21 @@ export function OwnerSubsystemStoryPage({
               ))}
             </div>
 
-            {/* 无框舒展印刷体生活解读 */}
-            <div className="space-y-[10px]">
-              <h3 className="text-[11px] font-semibold tracking-[0.14em] text-[#8f744b]">
-                设计说明与居住体验
-              </h3>
-              <ul className="space-y-[10px]">
-                {storyBullets.map((line) => (
-                  <li
-                    key={line}
-                    className={cn(
-                      'flex items-start gap-[10px] text-[#18181b]/88',
-                      dualPhotos ? 'text-[12px] leading-[1.6]' : 'text-[12.5px] leading-[1.68]',
-                    )}
-                  >
-                    <span aria-hidden className="mt-[9px] h-px w-[10px] shrink-0 bg-[#8f744b]" />
-                    <span>{line}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            {/* 无框极简生活要点 */}
+            <ul className="space-y-[10px]">
+              {storyBullets.map((line) => (
+                <li
+                  key={line}
+                  className={cn(
+                    'flex items-start gap-[10px] text-[#18181b]/88',
+                    dualPhotos ? 'text-[12px] leading-[1.58]' : 'text-[12.5px] leading-[1.65]',
+                  )}
+                >
+                  <span aria-hidden className="mt-[9px] h-px w-[10px] shrink-0 bg-[#8f744b]" />
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ul>
           </div>
 
           {/* 底部细线分隔：1 行清爽空间文字 + 1 行静谧施工注脚 */}

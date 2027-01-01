@@ -790,10 +790,40 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
       ).length,
     ).toBeGreaterThan(0)
 
-    // 5) 封面跨页全高出血布局（零圆角、零贴片、零叠字）
+    // 5) 封面 16:9 原生零裁切出血大图（零框、零贴片、零叠字）+ 零解释性废话
     const coverHtml = renderOwnerDeck(gwOnlyDoc)[0]!
     expect(coverHtml).toContain('data-slot="owner-cover-bleed-photo"')
+    expect(coverHtml).toContain('w-[924px]')
+    expect(coverHtml).toContain('h-[520px]')
     expect(coverHtml).not.toContain('bg-gradient-to-t')
+
+    const fullGwHtml = renderOwnerDeck(gwOnlyDoc).join('\n')
+    for (const bloat of [
+      '仅高亮展示本屋已启用',
+      '尺寸与点位以现场复核为准',
+      '本画册基于真实户型与配置编排',
+      '逐件型号、单价与购买渠道收拢于报价单',
+      '按本屋实有设备自动筛选',
+    ]) {
+      expect(fullGwHtml).not.toContain(bloat)
+    }
+
+    // 7) 车库 vs 设备间文案与实景图均不撞车
+    const gStory = buildRoomStories(
+      [asOwnerPt('l1 downlight L1 10 10 a1', '双车位车库', '筒灯', 1)],
+      {},
+      1,
+    )[0]!
+    const uStory = buildRoomStories(
+      [asOwnerPt('w1 water-sensor W1 10 10 a1', '设备锅炉间', '水浸', 1)],
+      {},
+      1,
+    )[0]!
+    expect(gStory.theme).not.toBe(uStory.theme)
+    const uUsed = new Set<string>()
+    expect(pickRoomScenePhoto('双车位车库', 'garage', uUsed)).not.toBe(
+      pickRoomScenePhoto('设备锅炉间', 'utility', uUsed),
+    )
 
     // 6) 纯摄像机不写「与门铃」
     const camOnlyModel = buildOwnerDeckModel(docs({ points: [pt('c1 camera V1 10 10 a1')] }))

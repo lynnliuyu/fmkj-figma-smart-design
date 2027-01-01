@@ -320,7 +320,7 @@ export function OwnerPlanSvg({
 
   return (
     <div
-      className="relative shrink-0 overflow-hidden bg-[#fdfcfa]"
+      className="relative isolate shrink-0 overflow-hidden bg-[#fdfcfa]"
       style={{ width, height }}
       data-owner-plan-svg={idPrefix}
       data-marker-px={badgePx}

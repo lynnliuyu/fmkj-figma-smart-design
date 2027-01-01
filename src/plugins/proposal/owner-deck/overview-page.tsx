@@ -155,7 +155,7 @@ export function OwnerOverviewPlanPage({
   total: number
 }) {
   const title = floorCount > 1 ? `全屋 2D 设备点位总图 · ${s.floorName}` : '全屋 2D 设备点位总图'
-  const subtitle = `${s.sheet.name} · ${s.roomCount} 个功能区 · ${s.typeCount} 类实有设备`
+  const subtitle = `${s.sheet.name} · ${s.roomCount} 区 · ${s.typeCount} 类`
   const entryPhoto = pickOverviewEntryPhoto(s.points)
 
   return (
@@ -186,7 +186,7 @@ export function OwnerOverviewPlanPage({
               points={s.points}
               areas={s.areas}
               width={838}
-              height={644}
+              height={624}
               markerSizePx={s.points.length > 56 ? 21 : s.points.length > 36 ? 23 : 26}
               idPrefix={`owner-overview-${s.sheet.id}`}
             />
@@ -195,11 +195,8 @@ export function OwnerOverviewPlanPage({
             <OwnerPlanLegend
               points={s.points}
               imageByType={s.deviceImageByType}
-              className="max-h-[38px] overflow-hidden"
+              className="max-h-[56px] overflow-hidden"
             />
-            <span className="shrink-0 text-[9.5px] tracking-[0.04em] text-[#9a9892]">
-              尺寸与点位以现场复核为准
-            </span>
           </div>
         </div>
 
