@@ -139,11 +139,11 @@ export function PlanFigure({
   const H = Math.round(sh * 2)
   const scaleFactor = sheetSymbolScaleFactor(mmPerUnit)
   const stripWidthScale = (W / sw) * effectiveStripWidthScale(mmPerUnit)
-  const baseSize = mode === 'product' ? 84 : 64
+  const baseSize = mode === 'product' ? 60 : 64
   const prodItemS = Math.round(baseSize * Math.max(0.65, scaleFactor) * 10) / 10
-  const prodStrokeW = Math.max(3, Math.round(prodItemS * 0.065 * 10) / 10)
+  const prodStrokeW = Math.max(2.5, Math.round(prodItemS * 0.055 * 10) / 10)
   const prodOuterR = prodItemS / 2
-  const prodInnerR = Math.max(10, prodOuterR - prodStrokeW - 3)
+  const prodInnerR = Math.max(10, prodOuterR - prodStrokeW - 2)
   const areaFontSize = Math.max(16, Math.round(22 * Math.pow(scaleFactor, 0.4)))
   const productClipPrefix = useId().replace(/:/g, '')
 

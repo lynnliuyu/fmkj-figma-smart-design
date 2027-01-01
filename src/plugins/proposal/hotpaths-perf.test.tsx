@@ -729,7 +729,7 @@ describe('Issue #651 核心高频路径基准（300 点位 / 16 房间 / 3 层 /
     }
     if (runBench) console.log('BENCH_JSON=' + JSON.stringify(report, null, 2))
 
-    // 严格字节级 / 语义级等价性断言（#786 封面去顾问抬头 + 设备明细挂京东/淘宝布尔标记基线更新）
+    // 严格字节级 / 语义级等价性断言（#786 封面去顾问抬头 + 设备明细挂京东/淘宝布尔标记；#878 PlanFigure product 圆标 84→60 更新 productHash）
     expect(deckQuoteSample.sheets.length).toBe(3)
     expect(deckQuoteSample.items.length).toBe(56)
     expect(deckQuoteDigest).toBe('331f062c3c246462')
@@ -737,7 +737,7 @@ describe('Issue #651 核心高频路径基准（300 点位 / 16 房间 / 3 层 /
     expect(sha256(deckHtml)).toBe('40375d3791b0a775')
     expect(sha256(constructionHtml)).toBe('fe3948a28b30344f')
     expect(sha256(pfSymbolHtml)).toBe('541ef14d2f3fc709')
-    expect(sha256(pfProductHtml)).toBe('c0d347d712f063f6')
+    expect(sha256(pfProductHtml)).toBe('d3b1b678cd47f90c')
     expect(pmOptimizedDigest).toBe(382)
   })
 })

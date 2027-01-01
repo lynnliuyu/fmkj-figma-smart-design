@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
+  Crosshair,
   Lock,
   MapPinned,
   Plus,
@@ -31,7 +32,6 @@ import { ExpertReviewEntry } from '@/components/expert-review-dialog'
 import { InstallOrderEntry } from '@/components/install-marketplace/order-chips'
 import { WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 import { PlanFigure } from '@/components/plan-figure'
-import { PointMarker } from '@/components/point-marker'
 import { ProductBuyLinks } from '@/components/product-buy-links'
 import { ProductThumb } from '@/components/product-thumb'
 import { contractStatusLabel } from '@/lib/contracts'
@@ -46,6 +46,9 @@ import {
   type QuoteCatalogIndex,
   type QuoteEditorLine as Line,
 } from './quote-items-table'
+import { RoomIconBadge } from './room-badge'
+
+const formatYuanCompact = (n: number) => yuan(n).replace(/\.00$/, '')
 
 export type QuoteFee = { key: string; name: string; amount: number }
 
@@ -386,7 +389,7 @@ export const QuoteFloorsView = memo(function QuoteFloorsView({
               </span>
             </div>
             <div className="text-sm font-semibold tabular-nums">
-              楼层小计 {yuan(floor.subtotal)}
+              楼层小计 {formatYuanCompact(floor.subtotal)}
             </div>
           </div>
           {floor.sheetUrl ? (
@@ -408,147 +411,172 @@ export const QuoteFloorsView = memo(function QuoteFloorsView({
             </div>
           ) : null}
           {/* 瀑布流两列：房间卡片高度差别大，网格会留下大块空白 */}
-          <div className="gap-3 md:columns-2">
-            {floor.rooms.map((room) => (
-              <div
-                key={room.id}
-                className="mb-3 flex break-inside-avoid flex-col rounded-xl border bg-background p-3.5"
-              >
-                <div className="mb-2.5 flex items-baseline justify-between border-b pb-2">
-                  <div className="flex flex-wrap items-baseline gap-1.5">
-                    <span className="text-sm font-semibold">{room.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {room.typeLabel} · {room.pointCount} 个点位
-                    </span>
-                    {hasProject && room.typeLabel !== '未分区' ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-auto p-0 text-xs text-muted-foreground hover:text-foreground"
-                        onClick={() => onSwitchToPointMap({ area: room.name })}
-                        label="定位房间"
-                      />
-                    ) : null}
-                  </div>
-                  <span className="text-sm font-semibold tabular-nums">{yuan(room.subtotal)}</span>
-                </div>
-                <div className="divide-y">
-                  {room.lines.map((line) => (
-                    <div
-                      key={`${room.id}-${line.deviceType}-${line.productId}`}
-                      className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:gap-2.5"
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                        <ProductThumb
-                          src={line.image}
-                          alt={line.name}
-                          size={96}
-                          loading="lazy"
-                          className="size-10 shrink-0"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex min-w-0 items-center gap-1.5">
-                            <PointMarker type={line.deviceType} className="size-4 shrink-0" />
-                            <QuoteItemName item={line} className="text-sm font-medium" />
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                            <span>{line.typeName}</span>
-                            {line.sku ? <span>· {line.sku}</span> : null}
-                            {line.codes.length ? (
-                              <span className="inline-flex flex-wrap items-center gap-1 font-mono text-xs">
-                                （
-                                {line.codes.map((code, idx) => (
-                                  <span key={code}>
-                                    {hasProject ? (
-                                      <Link
-                                        type="inherit"
-                                        hasUnderline
-                                        tooltip={`在点位图中定位并选中 ${code}`}
-                                        onClick={() => onSwitchToPointMap({ point: code })}
-                                      >
-                                        {code}
-                                      </Link>
-                                    ) : (
-                                      code
-                                    )}
-                                    {idx < line.codes.length - 1 ? '、' : ''}
-                                  </span>
-                                ))}
-                                ）
-                              </span>
-                            ) : null}
-                            {!readOnly && line.lineKey ? (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-auto p-0 text-xs text-muted-foreground no-underline hover:text-primary hover:no-underline"
-                                onClick={() => onSwapLine(line.lineKey!)}
-                                icon={<ArrowLeftRight />}
-                                label="更换型号"
-                              />
-                            ) : null}
-                            {line.productId ? (
-                              <ProductBuyLinks
-                                productId={line.productId}
-                                productName={line.name}
-                                hasJd={jdLinkedIds.has(line.productId)}
-                                hasTaobaoUrl={taobaoUrlIds.has(line.productId)}
-                                hasTaobaoTpwd={taobaoTpwdIds.has(line.productId)}
-                                size="xs"
-                              />
-                            ) : null}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 pl-[calc(var(--spacing)*10+var(--spacing)*2.5)] text-xs tabular-nums sm:shrink-0 sm:flex-col sm:items-end sm:justify-center sm:gap-0 sm:pl-0 sm:text-right">
-                        <div className="flex items-center gap-1 text-muted-foreground sm:order-2 sm:mt-1 sm:justify-end">
-                          <span>¥</span>
-                          <EditableNumber
-                            value={line.price}
-                            disabled={readOnly || !line.lineKey}
-                            label={`${room.name} ${line.name} 单价`}
-                            manualPrice={Boolean(
-                              line.productId && manualPriceIds.has(line.productId),
-                            )}
-                            className={cn('h-6 w-20 px-1.5 text-xs', INLINE_NUM)}
-                            onChange={(n) =>
-                              line.lineKey && onUpdateLine(line.lineKey, { price: n })
-                            }
-                            onBlurValue={(n) => {
-                              if (
-                                line.lineKey &&
-                                line.productId &&
-                                pendingCatalogIds.has(line.productId) &&
-                                !isPositiveQuotePrice(n)
-                              ) {
-                                onUpdateLine(line.lineKey, { price: 0, pendingPrice: true })
-                              }
-                            }}
-                          />
-                          <span>
-                            × {line.quantity}
-                            {line.unit || '个'}
-                          </span>
-                        </div>
-                        <div className="text-sm font-semibold sm:order-1">
-                          {yuan(line.subtotal)}
-                        </div>
-                        {line.lineKey ? (
-                          <OriginPriceHint
-                            originPrice={catalogPriceOf(line.productId)}
-                            currentPrice={line.price}
-                            readOnly={readOnly}
-                            onRestore={(price) => onUpdateLine(line.lineKey!, { price })}
-                            className="mt-0.5 w-full sm:order-3 sm:w-auto"
-                          />
+          <div className="gap-3.5 md:columns-2">
+            {floor.rooms.map((room) => {
+              const showDistinctType =
+                Boolean(room.typeLabel) &&
+                room.typeLabel !== room.name &&
+                room.typeLabel !== '未分区'
+              return (
+                <div
+                  key={room.id}
+                  data-slot="quote-room-card"
+                  className="mb-3.5 flex break-inside-avoid flex-col rounded-2xl border border-border/80 bg-background p-4 shadow-2xs"
+                >
+                  <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <RoomIconBadge name={room.name} typeLabel={room.typeLabel} />
+                      <div className="flex min-w-0 flex-wrap items-baseline gap-1.5">
+                        <span className="truncate text-sm font-semibold text-foreground">
+                          {room.name}
+                        </span>
+                        {showDistinctType ? (
+                          <span className="text-xs text-muted-foreground">{room.typeLabel}</span>
                         ) : null}
+                        <span className="rounded-full bg-subtle px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                          {room.pointCount} 处
+                        </span>
                       </div>
                     </div>
-                  ))}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="text-sm font-semibold tabular-nums text-foreground">
+                        {formatYuanCompact(room.subtotal)}
+                      </span>
+                      {hasProject && room.typeLabel !== '未分区' ? (
+                        <IconButton
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          data-slot="quote-room-locate-btn"
+                          className="text-muted-foreground hover:text-foreground"
+                          onClick={() => onSwitchToPointMap({ area: room.name })}
+                          icon={<Crosshair className="size-3.5" />}
+                          tooltip="定位房间"
+                          label="定位房间"
+                        />
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="divide-y divide-border/55">
+                    {room.lines.map((line) => (
+                      <div
+                        key={`${room.id}-${line.deviceType}-${line.productId}`}
+                        data-slot="quote-room-device-row"
+                        className="flex flex-col gap-2 py-3 first:pt-0.5 last:pb-0.5 sm:flex-row sm:items-center sm:gap-3"
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <ProductThumb
+                            src={line.image}
+                            alt={line.name}
+                            size={96}
+                            loading="lazy"
+                            className="size-10 shrink-0 rounded-lg ring-1 ring-border/60"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <QuoteItemName
+                              item={line}
+                              className="text-[13.5px] leading-snug font-medium text-foreground"
+                            />
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                              <span className="rounded bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                {line.typeName}
+                              </span>
+                              {line.codes.length ? (
+                                <span className="inline-flex flex-wrap items-center gap-1 font-mono text-[11px] text-muted-foreground">
+                                  {line.codes.map((code, idx) => (
+                                    <span key={code}>
+                                      {hasProject ? (
+                                        <Link
+                                          type="inherit"
+                                          hasUnderline
+                                          tooltip={`在点位图中定位并选中 ${code}`}
+                                          onClick={() => onSwitchToPointMap({ point: code })}
+                                        >
+                                          {code}
+                                        </Link>
+                                      ) : (
+                                        code
+                                      )}
+                                      {idx < line.codes.length - 1 ? '·' : ''}
+                                    </span>
+                                  ))}
+                                </span>
+                              ) : null}
+                              {!readOnly && line.lineKey ? (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-auto p-0 text-[11px] text-muted-foreground no-underline hover:text-primary hover:no-underline"
+                                  onClick={() => onSwapLine(line.lineKey!)}
+                                  icon={<ArrowLeftRight className="size-3" />}
+                                  label="换型号"
+                                />
+                              ) : null}
+                              {line.productId ? (
+                                <ProductBuyLinks
+                                  productId={line.productId}
+                                  productName={line.name}
+                                  hasJd={jdLinkedIds.has(line.productId)}
+                                  hasTaobaoUrl={taobaoUrlIds.has(line.productId)}
+                                  hasTaobaoTpwd={taobaoTpwdIds.has(line.productId)}
+                                  size="xs"
+                                />
+                              ) : null}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pl-[calc(var(--spacing)*10+var(--spacing)*2.5)] text-xs tabular-nums sm:shrink-0 sm:flex-col sm:items-end sm:justify-center sm:gap-0.5 sm:pl-0 sm:text-right">
+                          <div className="text-sm font-semibold text-foreground sm:order-1">
+                            {formatYuanCompact(line.subtotal)}
+                          </div>
+                          <div className="flex items-center gap-0.5 text-[11.5px] text-muted-foreground sm:order-2 sm:justify-end">
+                            <span>¥</span>
+                            <EditableNumber
+                              value={line.price}
+                              disabled={readOnly || !line.lineKey}
+                              label={`${room.name} ${line.name} 单价`}
+                              manualPrice={Boolean(
+                                line.productId && manualPriceIds.has(line.productId),
+                              )}
+                              className={cn(
+                                'h-5.5 w-16 px-0.5 text-center text-[11.5px]',
+                                INLINE_NUM,
+                              )}
+                              onChange={(n) =>
+                                line.lineKey && onUpdateLine(line.lineKey, { price: n })
+                              }
+                              onBlurValue={(n) => {
+                                if (
+                                  line.lineKey &&
+                                  line.productId &&
+                                  pendingCatalogIds.has(line.productId) &&
+                                  !isPositiveQuotePrice(n)
+                                ) {
+                                  onUpdateLine(line.lineKey, { price: 0, pendingPrice: true })
+                                }
+                              }}
+                            />
+                            <span className="whitespace-nowrap">
+                              ×{line.quantity}
+                              {line.unit || '个'}
+                            </span>
+                          </div>
+                          {line.lineKey ? (
+                            <OriginPriceHint
+                              originPrice={catalogPriceOf(line.productId)}
+                              currentPrice={line.price}
+                              readOnly={readOnly}
+                              onRestore={(price) => onUpdateLine(line.lineKey!, { price })}
+                              className="mt-0.5 w-full sm:order-3 sm:w-auto"
+                            />
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       ))}

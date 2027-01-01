@@ -95,8 +95,8 @@ describe('PlanFigure（#564 点位图比例、产品图与折线灯带渲染）'
     const badgeCircle = circles[1]!
     expect(badgeCircle.getAttribute('fill')).toBe('#ffffff')
     const r = Number(badgeCircle.getAttribute('r'))
-    expect(r).toBeLessThan(39)
-    expect(r).toBeGreaterThan(20)
+    expect(r).toBeLessThan(26)
+    expect(r).toBeGreaterThanOrEqual(18)
 
     // 没有产品图的点位平滑回退到设备图标
     const fallbackImages = Array.from(svg.querySelectorAll('image')).filter((img) =>
