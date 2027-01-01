@@ -88,10 +88,10 @@ export function OwnerCoverPage({
             </div>
           </div>
 
-          {/* 右侧 924×520（16:9 原生零裁切！）向右全幅出血，零框零贴片零叠字 */}
+          {/* 右侧 924×520（16:9 原生零裁切！），与页面 64px 边距利落对齐 */}
           <div
             data-slot="owner-cover-bleed-photo"
-            className="-mr-[64px] h-[520px] w-[924px] shrink-0 overflow-hidden bg-[#ebe7df]"
+            className="h-[520px] w-[924px] shrink-0 overflow-hidden bg-[#ebe7df]"
           >
             <img
               src={PROPOSAL_SCENES.livingDay}

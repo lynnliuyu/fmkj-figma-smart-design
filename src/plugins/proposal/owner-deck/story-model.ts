@@ -709,7 +709,7 @@ function buildRoomCopy(
     if (hasMotion || hasMainLight) highlights.push('车辆进出即时照亮暗区。')
     if (hasWater) highlights.push('管路旁贴地监测渗水。')
   } else if (areaType === 'utility') {
-    theme = '管路渗漏早预警，暗区不摸黑'
+    theme = hasWater ? '管路渗漏早预警，进出即时补光' : '进出即时补光'
     if (hasWater) highlights.push('设备管路旁贴地防漏水。')
     if (hasMotion || hasMainLight) highlights.push('进出检修即时补光。')
   } else {

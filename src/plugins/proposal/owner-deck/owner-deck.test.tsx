@@ -808,7 +808,7 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
       expect(fullGwHtml).not.toContain(bloat)
     }
 
-    // 7) 车库 vs 设备间文案与实景图均不撞车
+    // 7) 车库 vs 设备间专属实景图 + utility 无水浸传感器时不承诺「管路渗漏早预警」
     const gStory = buildRoomStories(
       [asOwnerPt('l1 downlight L1 10 10 a1', '双车位车库', '筒灯', 1)],
       {},
@@ -819,11 +819,17 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
       {},
       1,
     )[0]!
+    const uDryStory = buildRoomStories(
+      [asOwnerPt('l2 downlight L2 10 10 a1', '设备锅炉间', '筒灯', 1)],
+      {},
+      1,
+    )[0]!
     expect(gStory.theme).not.toBe(uStory.theme)
+    expect(uStory.theme).toContain('管路渗漏早预警')
+    expect(uDryStory.theme).not.toContain('管路渗漏')
     const uUsed = new Set<string>()
-    expect(pickRoomScenePhoto('双车位车库', 'garage', uUsed)).not.toBe(
-      pickRoomScenePhoto('设备锅炉间', 'utility', uUsed),
-    )
+    expect(pickRoomScenePhoto('双车位车库', 'garage', uUsed)).toBe(PROPOSAL_SCENES.garage)
+    expect(pickRoomScenePhoto('设备锅炉间', 'utility', uUsed)).toBe(PROPOSAL_SCENES.utility)
 
     // 6) 纯摄像机不写「与门铃」
     const camOnlyModel = buildOwnerDeckModel(docs({ points: [pt('c1 camera V1 10 10 a1')] }))

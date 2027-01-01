@@ -520,11 +520,12 @@ function buildDynamicWiringReminders(points: readonly DeckPoint[]): OwnerWiringR
   const wifiCount = countOf((p) =>
     ['ac-router', 'ap-node', 'ceiling-ap', 'network-panel'].includes(p.deviceType),
   )
+  const hasApPoint = countOf((p) => ['ap-node', 'ceiling-ap'].includes(p.deviceType)) > 0
   if (wifiCount > 0) {
     list.push({
       id: 'wifi-cat6a',
       phase: '水电阶段',
-      title: 'AP 直放超六类网线',
+      title: hasApPoint ? 'AP 直放超六类网线' : '弱电网络直放超六类网线',
       detail: 'CAT6A 单根直回弱电箱，箱体 ≥400×300 留供电。',
       matchedLabel: `${wifiCount} 个网络点`,
       critical: true,

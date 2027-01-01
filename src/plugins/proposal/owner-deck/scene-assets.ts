@@ -22,6 +22,8 @@ export const PROPOSAL_SCENES = {
   movieNight: '/proposal/scenes/11-movie-night.jpg',
   bedroomNight: '/proposal/scenes/12-bedroom-night.jpg',
   corridorNight: '/proposal/scenes/13-corridor-night.jpg',
+  garage: '/proposal/scenes/14-garage.jpg',
+  utility: '/proposal/scenes/15-utility.jpg',
 } as const
 
 export type ScenePhotoCard = {
@@ -431,10 +433,10 @@ export function pickRoomScenePhoto(
     return tryPick(PROPOSAL_SCENES.balcony, PROPOSAL_SCENES.livingDay)
   }
   if (effective === 'garage' || roomName.includes('车库')) {
-    return tryPick(PROPOSAL_SCENES.entry, PROPOSAL_SCENES.corridor)
+    return tryPick(PROPOSAL_SCENES.garage, PROPOSAL_SCENES.corridorNight)
   }
   if (effective === 'utility' || roomName.includes('设备') || roomName.includes('锅炉')) {
-    return tryPick(PROPOSAL_SCENES.balcony, PROPOSAL_SCENES.corridorNight)
+    return tryPick(PROPOSAL_SCENES.utility, PROPOSAL_SCENES.balcony)
   }
   return tryPick(PROPOSAL_SCENES.corridorNight, PROPOSAL_SCENES.study)
 }

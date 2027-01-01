@@ -195,7 +195,7 @@ export function OwnerOverviewPlanPage({
             <OwnerPlanLegend
               points={s.points}
               imageByType={s.deviceImageByType}
-              className="max-h-[56px] overflow-hidden"
+              className="max-h-[60px] overflow-hidden"
             />
           </div>
         </div>
