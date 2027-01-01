@@ -1,4 +1,4 @@
-import { parseAreaM2Hint } from '@/board/core/scale'
+import { parseAreaM2Hint, parsePlanDimensionsHint } from '@/board/core/scale'
 import { AREA_TYPES, type AreaType } from '@/lib/area-types'
 import { deviceTypeOf, isDeviceType } from '@/lib/device-types'
 
@@ -206,15 +206,23 @@ export function buildSmartPointsVisionPrompt(opts: {
   const boundsHint = opts.contentBounds
     ? `提示：已检测到本图纸的有效建筑内容主体位于整图归一化区间 x∈[${opts.contentBounds[0].toFixed(3)}, ${opts.contentBounds[2].toFixed(3)}], y∈[${opts.contentBounds[1].toFixed(3)}, ${opts.contentBounds[3].toFixed(3)}]，区间外为纯白留白，所有房间多边形与点位都必须落在该有效户型区域内。`
     : ''
-  const areaHint = parseAreaM2Hint(`${opts.projectName} ${opts.sheetName}`)
+  const hintText = `${opts.projectName} ${opts.sheetName}`
+  const areaHint = parseAreaM2Hint(hintText)
+  const dimHint = parsePlanDimensionsHint(hintText)
   const scaleInstruction = [
     '【任务三：推算户型真实建筑尺度（scaleEstimate，用于自动标尺与图标比例联动）】',
     '请综合以下客观建筑线索估算【建筑本体外轮廓（不含四周大片草坪/泳池/弧形车道留白）】或整图有效区的真实宽度（widthMm）与高度（heightMm，单位毫米）及室内建筑面积（areaM2）：',
-    '1. 优先直接读取图面印刷的尺寸标注链（如 17200、3600、4200 等轴线/开间进深毫米数）；',
-    '2. 无尺寸标注时，严禁把带大庭院/泳池/车道的独栋画布按普通小公寓压缩！必须以建筑本体物理常识锚点反推：双车库进深 ≥5500mm / 宽 ≥5400mm（单车库进深 ≥5200mm）、主卧短边 ≥3000mm（面积 ≥11㎡）、常规次卧短边 ≥2400mm、完整卫生间短边 ≥1400mm、入户门宽 900–1000mm、室内房门宽 750–950mm、标准双人床 1800×2000mm、标准单部电梯井约 2000×2200mm；',
-    ...(areaHint
-      ? [`3. 项目名称/图纸名参考面积线索：约 ${areaHint}㎡（仅作量级校核，仍以实际户型跨度为准）；`]
-      : []),
+    '1. 优先直接读取图面印刷的尺寸标注链（如 7186、10975、17200、3600、4200 等轴线/开间进深毫米数）；',
+    '2. 无尺寸标注时，严禁把带大庭院/泳池/车道的独栋画布按普通小公寓压缩，也严禁把 70–100㎡ 两三居放大成 200㎡+！必须以建筑本体物理常识锚点反推：双车库进深 ≥5500mm / 宽 ≥5400mm（单车库进深 ≥5200mm）、主卧短边 ≥3000mm（面积 ≥11㎡）、常规次卧短边 ≥2400mm、完整卫生间短边 ≥1400mm、入户门宽 900–1000mm、室内房门宽 750–950mm、标准双人床 1800×2000mm、标准单部电梯井约 2000×2200mm；',
+    ...(dimHint
+      ? [
+          `3. 项目名称/图纸名显式总尺寸线索：约 ${dimHint.widthMm}×${dimHint.heightMm} mm（约 ${dimHint.areaM2}㎡，请核对图面外圈标注并保持一致）；`,
+        ]
+      : areaHint
+        ? [
+            `3. 项目名称/图纸名参考面积线索：约 ${areaHint}㎡（仅作量级校核，仍以实际户型跨度为准）；`,
+          ]
+        : []),
     '在顶层 JSON 输出 "scaleEstimate": {"widthMm": 16800, "heightMm": 23500, "areaM2": 320, "basis": "按图面双人床1800mm与双车库5800mm跨度估算"}（若确实无法判断可省略）。',
   ].join('\n')
 

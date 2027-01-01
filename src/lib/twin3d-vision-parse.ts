@@ -609,6 +609,10 @@ export function parseAndAlignTwin3dVisionResult(
     sourceHeight: number
     areas: InspectedSheetArea[]
     scaleSource?: ScaleSource | null
+    sheetMmPerUnit?: number | null
+    sheetWidth?: number | null
+    sheetHeight?: number | null
+    projectName?: string | null
   },
 ): Twin3dShell {
   const refundText = () => `本次扣除的 ${getTwin3dGenerateCost()} 积分已全额退还`
@@ -959,7 +963,7 @@ export function parseAndAlignTwin3dVisionResult(
     )
     .map(({ item }) => item)
 
-  // 物理常识尺度兜底自检（仅非手动标定生效）：若 3D 房间/车库/门洞被异常缩水，先等比放大回真实人类尺度再贴合家具
+  // 双向物理常识尺度与显式标尺兜底自检：防缩水放大 + 防虚胖回缩，同时锁定 wallBoundsPx 保持 2D↔3D 精确重合
   const calibrated = calibrateTwin3dGeometryByPhysicalAnchors({
     walls: cleanWalls,
     openings: cleanOpenings,
@@ -967,6 +971,11 @@ export function parseAndAlignTwin3dVisionResult(
     furniture: visionFurniture,
     backdrop2d: cleanBackdrop2d,
     scaleSource: ctx.scaleSource ?? null,
+    sheetMmPerUnit: ctx.sheetMmPerUnit ?? null,
+    sheetWidth: ctx.sheetWidth ?? null,
+    sheetHeight: ctx.sheetHeight ?? null,
+    projectName: ctx.projectName ?? null,
+    enforceManualMmPerUnit: true,
   })
   const finalWalls = calibrated.walls
   const finalOpenings = calibrated.openings

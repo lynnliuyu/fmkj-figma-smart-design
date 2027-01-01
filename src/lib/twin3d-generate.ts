@@ -234,6 +234,7 @@ export async function generateProjectTwin3d(opts: {
         enteredRun = true
         const extracted = await extractShell({
           userId,
+          projectName: rawProject.name,
           sheet: inspected.sheet!,
           areas: inspected.areas,
           imageBuffer: loadedImage.buffer,

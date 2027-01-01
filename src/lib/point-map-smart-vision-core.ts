@@ -4,6 +4,7 @@ import {
   effectiveDeOverlapGapPx,
   parseRawVisionScaleEstimate,
   type AutoSheetScale,
+  type PlanDimensionsHint,
 } from '@/board/core/scale'
 import type { AreaObj, BoardDoc, BoardObj, SheetObj, Vec } from '@/board/core/types'
 import { createArea, createPoint, updateSheet } from '@/board/packs/smart-home/ops'
@@ -494,6 +495,8 @@ export function parseAndValidateSmartPointsVisionResult(
     filterDeviceType?: (deviceType: string) => boolean
     /** 可选项目建筑面积线索（㎡），用于交叉校核 AI 自动标尺估算 */
     projectAreaM2?: number | null
+    /** 可选项目总长宽线索（mm，如 7.2×11m），用于交叉校核 AI 自动标尺估算 */
+    planDimensions?: PlanDimensionsHint | null
     /** 可选底图有效内容归一化包围盒 */
     contentBounds?: [number, number, number, number] | null
   },
@@ -580,6 +583,7 @@ export function parseAndValidateSmartPointsVisionResult(
     estimatedHeightMm: rawScale.estimatedHeightMm,
     estimatedAreaM2: rawScale.estimatedAreaM2,
     projectAreaM2: opts.projectAreaM2,
+    planDimensions: opts.planDimensions,
     roomsCount: rooms.length,
     rooms: rooms.map((r) => ({
       name: r.name,

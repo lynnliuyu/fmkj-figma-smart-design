@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const { callVisionMock } = vi.hoisted(() => ({
+const { callVisionMock, getVisionModelsMock } = vi.hoisted(() => ({
   callVisionMock: vi.fn(),
+  getVisionModelsMock: vi.fn(),
 }))
 
 vi.mock('@/lib/payload', () => ({ getPayloadClient: vi.fn() }))
@@ -11,12 +12,14 @@ vi.mock('@/plugins/ai-copilot/vision', async (importOriginal) => {
   return {
     ...actual,
     callVision: callVisionMock,
+    getVisionModels: getVisionModelsMock,
     encodeImageForVision: vi.fn(async () => 'data:image/jpeg;base64,ZmFrZQ=='),
   }
 })
 
 import {
   extractTwin3dShellFromFloorplan,
+  prioritizeTwin3dVisionModels,
   TWIN3D_VISION_MIN_FALLBACK_BUDGET_MS,
   TWIN3D_VISION_PRIMARY_TIMEOUT_MS,
   TWIN3D_VISION_TIMEOUT_MS,
@@ -50,15 +53,49 @@ function runExtract(opts?: { timeoutMs?: number; primaryTimeoutMs?: number }) {
   })
 }
 
-describe('Issue #754 · 3D 识图 100s 主备快速切换与总预算守卫', () => {
+describe('Issue #754 / #877 · 3D 识图主备模型优先排序、75s 主超时快速切换与总预算守卫', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
     callVisionMock.mockReset()
+    getVisionModelsMock.mockReset()
   })
 
-  it('主模型默认硬超时为 100s、总预算 320s，主模型超时满 100s 时立即切到备选并给足 220s 预算', async () => {
-    expect(TWIN3D_VISION_PRIMARY_TIMEOUT_MS).toBe(100_000)
+  it('Issue #877: 默认路由优先将 gpt-6.3-astra 排为 3D 识图主选、gemini-4-neon 留作备选，砍掉 100s 白等', async () => {
+    expect(prioritizeTwin3dVisionModels(CANDIDATES).map((m) => m.id)).toEqual([
+      'gpt-6.3-astra',
+      'gemini-4-neon',
+    ])
+
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+    getVisionModelsMock.mockResolvedValueOnce(CANDIDATES)
+    callVisionMock.mockResolvedValueOnce({
+      text: VALID_VISION_JSON,
+      usage: null,
+      model: CANDIDATES[1],
+      durationMs: 42_000,
+    })
+
+    const res = await extractTwin3dShellFromFloorplan({
+      userId: 'u-priority',
+      sheet: makeInspectedSheet({ width: 1200, height: 800 }),
+      areas: [],
+      imageBuffer: Buffer.from('fake-png'),
+      sourceWidth: 1200,
+      sourceHeight: 800,
+      backdropImageUrl: '/api/media/file/plan.png',
+    })
+    expect(callVisionMock).toHaveBeenCalledTimes(1)
+    expect(callVisionMock.mock.calls[0]?.[0]).toMatchObject({
+      models: [CANDIDATES[1]],
+      timeoutMs: 75_000,
+    })
+    expect(res.modelId).toBe('gpt-6.3-astra')
+    expect(res.usedFallback).toBe(false)
+  })
+
+  it('主模型默认硬超时为 75s、总预算 320s，主模型超时满 75s 时立即切到备选并给足 245s 预算', async () => {
+    expect(TWIN3D_VISION_PRIMARY_TIMEOUT_MS).toBe(75_000)
     expect(TWIN3D_VISION_TIMEOUT_MS).toBe(320_000)
     expect(TWIN3D_VISION_MIN_FALLBACK_BUDGET_MS).toBe(20_000)
 
@@ -87,7 +124,7 @@ describe('Issue #754 · 3D 识图 100s 主备快速切换与总预算守卫', ()
       })
 
     const task = runExtract()
-    await vi.advanceTimersByTimeAsync(99_999)
+    await vi.advanceTimersByTimeAsync(74_999)
     expect(primarySignal?.aborted).toBe(false)
     expect(callVisionMock).toHaveBeenCalledTimes(1)
 
@@ -95,12 +132,12 @@ describe('Issue #754 · 3D 识图 100s 主备快速切换与总预算守卫', ()
     const res = await task
     expect(primarySignal?.aborted).toBe(true)
     expect(callVisionMock).toHaveBeenCalledTimes(2)
-    expect(callVisionMock.mock.calls[0]?.[0]).toMatchObject({ timeoutMs: 100_000 })
-    expect(callVisionMock.mock.calls[1]?.[0]).toMatchObject({ timeoutMs: 220_000 })
+    expect(callVisionMock.mock.calls[0]?.[0]).toMatchObject({ timeoutMs: 75_000 })
+    expect(callVisionMock.mock.calls[1]?.[0]).toMatchObject({ timeoutMs: 245_000 })
     expect(res.modelId).toBe('gpt-6.3-astra')
     expect(res.usedFallback).toBe(true)
     expect(res.attempts).toEqual([
-      { modelId: 'gemini-4-neon', durationMs: 100_000, ok: false },
+      { modelId: 'gemini-4-neon', durationMs: 75_000, ok: false },
       { modelId: 'gpt-6.3-astra', durationMs: 12_000, ok: true },
     ])
   })
@@ -170,11 +207,11 @@ describe('Issue #754 · 3D 识图 100s 主备快速切换与总预算守卫', ()
     const task = runExtract()
     const handled = task.catch((err) => err)
 
-    await vi.advanceTimersByTimeAsync(100_000)
+    await vi.advanceTimersByTimeAsync(75_000)
     expect(callVisionMock).toHaveBeenCalledTimes(2)
     expect(backupSignal?.aborted).toBe(false)
 
-    await vi.advanceTimersByTimeAsync(219_999)
+    await vi.advanceTimersByTimeAsync(244_999)
     expect(backupSignal?.aborted).toBe(false)
 
     await vi.advanceTimersByTimeAsync(1)

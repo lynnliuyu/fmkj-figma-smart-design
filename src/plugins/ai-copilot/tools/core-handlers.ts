@@ -14,8 +14,8 @@ import {
 } from '@/lib/quotes'
 import {
   saveQuoteInput,
+  buildQuoteItemsFromSummary,
   summarizePointMapForQuote,
-  toQuoteItem,
 } from '@/lib/services/quote-service'
 import type { Project } from '@/payload-types'
 
@@ -546,7 +546,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       catalog,
       'all',
     )
-    const items = entries.map(({ p, row }) => toQuoteItem(p, row.deviceType, row.count))
+    const items = buildQuoteItemsFromSummary(entries)
     if (items.length === 0) {
       return {
         result: {

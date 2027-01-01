@@ -1,5 +1,6 @@
 import { relId } from '@/lib/access'
 import type { CatalogProduct } from '@/lib/cached-data'
+import { resolveSyncedEntryQuantity } from '@/lib/light-strip-quote'
 import { inPointScope, POINT_SCOPES, type PointScope } from '@/lib/point-scopes'
 import {
   hasCatalogPositivePrice,
@@ -28,7 +29,13 @@ export type PreservedQuoteRow = {
 
 export type SyncEntry = {
   p: CatalogProduct
-  row: { count: number; fromDefault: number; deviceType: string }
+  row: {
+    count: number
+    quantity?: number
+    meters?: number
+    fromDefault: number
+    deviceType: string
+  }
 }
 
 export type MergedQuoteItem = {
@@ -130,6 +137,7 @@ function buildRestoredPreservedItem(
       ? true
       : preserved.pricePending
 
+  const effectiveUnit = preserved.unit?.trim() || targetProduct.unit?.trim() || null
   return {
     product: targetProduct.id,
     deviceType: targetProduct.deviceType ?? expectedType,
@@ -137,10 +145,10 @@ function buildRestoredPreservedItem(
     name: preserved.name || targetProduct.name,
     shortName: preserved.shortName ?? (targetProduct.shortName?.trim() || null),
     sku: preserved.sku ?? targetProduct.sku ?? null,
-    unit: preserved.unit ?? targetProduct.unit ?? null,
+    unit: effectiveUnit,
     price: pricePending ? 0 : preserved.price,
     pricePending,
-    quantity: row.count,
+    quantity: resolveSyncedEntryQuantity(row, effectiveUnit),
   }
 }
 
@@ -246,6 +254,7 @@ export function buildMergedSyncQuoteItems({
       const pricePending = isPositiveQuotePrice(fallbackPrice)
         ? false
         : keepWasPending || fallbackPrice === null
+      const effectiveUnit = keep.unit?.trim() || fallbackProduct?.unit?.trim() || null
       return {
         ...(keep.id ? { id: keep.id } : {}),
         product: keepProductId ?? null,
@@ -254,10 +263,10 @@ export function buildMergedSyncQuoteItems({
         name: keepName ?? fallbackProduct?.name ?? (isSameProduct ? p.name : missingCatalogName),
         shortName: keepShortName ?? (fallbackProduct?.shortName?.trim() || null),
         sku: keep.sku ?? fallbackProduct?.sku ?? null,
-        unit: keep.unit ?? fallbackProduct?.unit ?? null,
+        unit: effectiveUnit,
         price: pricePending ? 0 : (fallbackPrice ?? 0),
         pricePending,
-        quantity: row.count,
+        quantity: resolveSyncedEntryQuantity(row, effectiveUnit),
       }
     }
 
@@ -282,7 +291,7 @@ export function buildMergedSyncQuoteItems({
       unit: p.unit,
       price: pricePending ? 0 : p.price,
       pricePending,
-      quantity: row.count,
+      quantity: resolveSyncedEntryQuantity(row, p.unit),
     }
   })
 

@@ -5,6 +5,7 @@ import { getCatalog } from '@/lib/cached-data'
 import { getPayloadClient } from '@/lib/payload'
 import { normalizeScene, sceneSheets, type StoredScene } from '@/lib/point-scene'
 import { withProjectLock } from '@/lib/project-lock'
+import { deriveSheetMmPerUnitFromTwin3dShell } from '@/lib/twin3d-scale-guard'
 import {
   buildEeveeProjectTwinPayload,
   resolveTwin3dShellForSheet,
@@ -66,17 +67,70 @@ export async function persistProjectTwin3dFloor(opts: {
       availableSheetIds,
     })
 
+    // 若 2D 目标图纸尚无标尺且非手动标定，自动将已校核 3D 壳体比例尺回写至 sheet.mmPerUnit（2D/3D/灯带米数单一真值源）
+    let updatedPointMap: unknown = undefined
+    if (opts.shell && resolvedSheetId && latestPointMap && typeof latestPointMap === 'object') {
+      const rawMap = latestPointMap as { elements?: unknown[]; [key: string]: unknown }
+      if (Array.isArray(rawMap.elements)) {
+        const sheets = sceneSheets(
+          normalizeScene(latestPointMap as Partial<StoredScene> | null | undefined).elements,
+        )
+        const targetSheet = sheets.find((s) => s.id === resolvedSheetId)
+        if (targetSheet) {
+          const idx = rawMap.elements.findIndex(
+            (el) =>
+              el && typeof el === 'object' && (el as { id?: unknown }).id === targetSheet.elementId,
+          )
+          if (idx >= 0) {
+            const rawEl = rawMap.elements[idx] as {
+              customData?: Record<string, unknown>
+              [key: string]: unknown
+            }
+            const cd = rawEl.customData ?? {}
+            const hasMm =
+              typeof cd.mmPerUnit === 'number' && Number.isFinite(cd.mmPerUnit) && cd.mmPerUnit > 0
+            if (!hasMm && cd.scaleSource !== 'manual') {
+              const derivedMm = deriveSheetMmPerUnitFromTwin3dShell(
+                opts.shell,
+                targetSheet.width,
+                targetSheet.height,
+              )
+              if (derivedMm !== null) {
+                const nextElements = [...rawMap.elements]
+                nextElements[idx] = {
+                  ...rawEl,
+                  customData: {
+                    ...cd,
+                    mmPerUnit: derivedMm,
+                    scaleSource: 'auto',
+                  },
+                }
+                updatedPointMap = { ...rawMap, elements: nextElements }
+              }
+            }
+          }
+        }
+      }
+    }
+
     await opts.payload.update({
       collection: 'projects',
       id: opts.projectId,
-      data: { twin3d: nextStored } as never,
+      data: {
+        twin3d: nextStored,
+        ...(updatedPointMap !== undefined ? { pointMap: updatedPointMap } : {}),
+      } as never,
       user: opts.user,
       overrideAccess: false,
       req,
       depth: 0,
     })
 
-    return { nextStored, latestPointMap, resolvedSheetId }
+    return {
+      nextStored,
+      latestPointMap: updatedPointMap ?? latestPointMap,
+      resolvedSheetId,
+    }
   })
 }
 

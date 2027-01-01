@@ -1,7 +1,7 @@
 import sharp from 'sharp'
 
 import { decodeScene, encodeDoc } from '@/board/packs/smart-home/codec'
-import { parseAreaM2Hint } from '@/board/core/scale'
+import { parseAreaM2Hint, parsePlanDimensionsHint } from '@/board/core/scale'
 import type { BoardDoc, SheetObj } from '@/board/core/types'
 import { sheetsOf } from '@/board/core/ops'
 import {
@@ -402,6 +402,7 @@ export async function runVisionSmartPointsForSheet(opts: {
       }
 
       try {
+        const hintText = `${opts.projectName} ${opts.sheet.name}`
         const plan = parseAndValidateSmartPointsVisionResult(visionRes.text, {
           sheetX: opts.sheet.sheetObj.x,
           sheetY: opts.sheet.sheetObj.y,
@@ -411,7 +412,8 @@ export async function runVisionSmartPointsForSheet(opts: {
           existingAreas,
           annotationMode,
           filterDeviceType: opts.filterDeviceType,
-          projectAreaM2: parseAreaM2Hint(`${opts.projectName} ${opts.sheet.name}`),
+          projectAreaM2: parseAreaM2Hint(hintText),
+          planDimensions: parsePlanDimensionsHint(hintText),
           contentBounds,
         })
         budget.assertRemaining()

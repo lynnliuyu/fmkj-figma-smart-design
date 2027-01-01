@@ -134,12 +134,37 @@ export async function loadProjectFloorplanImage(opts: {
 const TWIN3D_VISION_SYSTEM =
   '你是资深住宅建筑 CAD 空间建模工程师与全屋智能设计师。请严格根据真实户型图纸抽取与原图几何一致的建筑墙体、门窗洞口、房间轮廓与纯白模家具，严格只输出一个 JSON 对象，不附带 Markdown 说明，不编造图上不存在的商品价格、SKU 或智能开关点位。'
 
-/** 单次 3D 识图总超时上限（320s，低于路由 maxDuration=360s，保证主候选 100s + 备选 220s 充裕预算）。 */
+/** 单次 3D 识图总超时上限（320s，低于路由 maxDuration=360s，保证主候选 75s + 备选 245s 充裕预算）。 */
 export const TWIN3D_VISION_TIMEOUT_MS = 320_000
-/** 多候选时主模型（候选 0）单次硬超时上限（100s），避免主模型慢/卡死耗尽总预算，为备选模型保留 ~220s 充裕空间。 */
-export const TWIN3D_VISION_PRIMARY_TIMEOUT_MS = 100_000
+/** 多候选时主模型（候选 0）单次硬超时上限（75s），避免主模型慢/卡死白等 100s，同时为备选保留 ~245s 充裕空间。 */
+export const TWIN3D_VISION_PRIMARY_TIMEOUT_MS = 75_000
 /** 切换备用候选模型所需的最小剩余总预算（20s），不足时不再发起注定超时的回退调用。 */
 export const TWIN3D_VISION_MIN_FALLBACK_BUDGET_MS = 20_000
+/** 3D 识图送图最长边上限（px）：结合 `withoutEnlargement: true` 绝不无意义放大原图，并压减 2K+ 复刻图传输与首字耗时。 */
+export const TWIN3D_VISION_IMAGE_MAX_SIDE = 1440
+
+function twin3dVisionPriority(m: Pick<AiModelConfig, 'id' | 'apiModel' | 'name'>): number {
+  const s = `${m.id} ${m.apiModel ?? ''} ${m.name ?? ''}`.toLowerCase()
+  if (/gpt-?6\.?3.*astra|gpt-?6.*astra/.test(s)) return 0
+  if (/gpt-?6|(?:^|[^a-z])astra(?:$|[^a-z])/.test(s)) return 1
+  if (/gemini-?4.*neon|\bneon\b/.test(s)) return 2
+  if (/gemini/.test(s)) return 3
+  return 4
+}
+
+/**
+ * 3D 空间几何识图专用模型优先级（Issue #877）：
+ * 线上实测 `gpt-6.3-astra` 稳定 ~50-60s 一次出图，而 `gemini-4-neon` 偶发挂满主超时；
+ * 因此将 `gpt-6.3-astra` 排为主选、`gemini-4-neon` 留作备选，砍掉 100s 超时白等。
+ */
+export function prioritizeTwin3dVisionModels<
+  T extends Pick<AiModelConfig, 'id' | 'apiModel' | 'name'>,
+>(models: readonly T[]): T[] {
+  return models
+    .map((m, idx) => ({ m, idx, rank: twin3dVisionPriority(m) }))
+    .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+    .map((entry) => entry.m)
+}
 
 export type Twin3dVisionAttemptRecord = {
   modelId: string
@@ -159,6 +184,7 @@ export type ExtractTwin3dResult = {
 /** Runs the configured vision model on the project floorplan and returns a normalized `Twin3dShell`. */
 export async function extractTwin3dShellFromFloorplan(opts: {
   userId: string
+  projectName?: string | null
   sheet: NonNullable<InspectedFloorplan['sheet']>
   areas: InspectedSheetArea[]
   imageBuffer: Buffer
@@ -170,7 +196,9 @@ export async function extractTwin3dShellFromFloorplan(opts: {
   primaryTimeoutMs?: number
   minFallbackBudgetMs?: number
 }): Promise<ExtractTwin3dResult> {
-  const models = opts.models ?? (await getVisionModels({ userId: opts.userId }))
+  const models = opts.models
+    ? [...opts.models]
+    : prioritizeTwin3dVisionModels(await getVisionModels({ userId: opts.userId }))
   if (!models.length) {
     throw new Twin3dGenerateError(
       '视觉识图模型暂不可用，请先在后台「AI 设置」启用支持识图的模型并配置密钥，本次消耗已自动退还',
@@ -180,8 +208,8 @@ export async function extractTwin3dShellFromFloorplan(opts: {
   }
 
   const encoded = await encodeImageForVision(opts.imageBuffer, {
-    maxSide: 1600,
-    quality: 84,
+    maxSide: TWIN3D_VISION_IMAGE_MAX_SIDE,
+    quality: 82,
   }).catch(() => null)
   if (!encoded) {
     throw new Twin3dGenerateError('户型图编码失败，请确认图纸格式清晰有效', 400)
@@ -192,6 +220,7 @@ export async function extractTwin3dShellFromFloorplan(opts: {
     areas: opts.areas,
     sourceWidth: opts.sourceWidth,
     sourceHeight: opts.sourceHeight,
+    projectName: opts.projectName ?? null,
   })
 
   const totalTimeoutMs = Math.max(1, opts.timeoutMs ?? TWIN3D_VISION_TIMEOUT_MS)
@@ -313,6 +342,10 @@ export async function extractTwin3dShellFromFloorplan(opts: {
           sourceHeight: opts.sourceHeight,
           areas: opts.areas,
           scaleSource: opts.sheet.scaleSource ?? null,
+          sheetMmPerUnit: opts.sheet.mmPerUnit ?? null,
+          sheetWidth: opts.sheet.width,
+          sheetHeight: opts.sheet.height,
+          projectName: opts.projectName ?? null,
         })
         attempts.push({
           modelId: response.model.id,

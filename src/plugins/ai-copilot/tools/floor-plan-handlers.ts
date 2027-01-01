@@ -1,3 +1,11 @@
+import { buildDefaultWallStripPath, polylineAnchor } from '@/board/core/light-strip-path'
+import {
+  computeAutoSheetScale,
+  parseAreaM2Hint,
+  parsePlanDimensionsHint,
+  parseRawVisionScaleEstimate,
+} from '@/board/core/scale'
+import type { AreaObj } from '@/board/core/types'
 import { inferAreaType, isAreaType } from '@/lib/area-types'
 import {
   CAMERA_PER_FLOOR,
@@ -800,11 +808,68 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
         notes.push(`「${sheet.name}」视觉模型暂时不可用，未规划`)
         continue
       }
-      const parsed = extractJson<{ placements?: Array<Record<string, unknown>>; notes?: unknown }>(
-        res.text,
-      )
+      const parsed = extractJson<{
+        placements?: Array<Record<string, unknown>>
+        scaleEstimate?: unknown
+        notes?: unknown
+      }>(res.text)
       const parsedNote = trimStr(parsed?.notes, 120)
       if (parsedNote) notes.push(`「${sheet.name}」${parsedNote}`)
+
+      // 自动标尺回填（仅未手动标定时生效，保证 2D 灯带米数与后续 3D 识图共用真实比例尺）
+      let sheetMmPerUnit: number | null = null
+      const sheetEl = elements.find((e) => e.id === sheet.elementId)
+      const existingMm = sheetEl?.customData?.mmPerUnit
+      if (typeof existingMm === 'number' && Number.isFinite(existingMm) && existingMm > 0) {
+        sheetMmPerUnit = existingMm
+      } else if (sheetEl && sheetEl.customData?.scaleSource !== 'manual') {
+        const hintText = `${project.name ?? ''} ${sheet.name}`
+        const rawScale = parseRawVisionScaleEstimate(parsed?.scaleEstimate)
+        const autoScale = computeAutoSheetScale({
+          sheetWidth: sheet.width,
+          sheetHeight: sheet.height,
+          estimatedWidthMm: rawScale.estimatedWidthMm,
+          estimatedHeightMm: rawScale.estimatedHeightMm,
+          estimatedAreaM2: rawScale.estimatedAreaM2,
+          projectAreaM2: parseAreaM2Hint(hintText),
+          planDimensions: parsePlanDimensionsHint(hintText),
+          roomsCount: sheetAreas.length,
+          rooms: sheetAreas.map((a) => ({
+            name: a.name,
+            areaType: a.areaType,
+            bbox: [
+              (a.x - sheet.x) / Math.max(1, sheet.width),
+              (a.y - sheet.y) / Math.max(1, sheet.height),
+              (a.x + a.width - sheet.x) / Math.max(1, sheet.width),
+              (a.y + a.height - sheet.y) / Math.max(1, sheet.height),
+            ],
+          })),
+          basis: rawScale.basis,
+        })
+        if (autoScale) {
+          sheetMmPerUnit = autoScale.mmPerUnit
+          sheetEl.customData = {
+            ...(sheetEl.customData ?? {}),
+            mmPerUnit: autoScale.mmPerUnit,
+            scaleSource: 'auto',
+          }
+        }
+      }
+
+      const boardAreaObjs: AreaObj[] = sheetAreas.map((a) => ({
+        id: a.id,
+        kind: 'area',
+        x: a.x,
+        y: a.y,
+        w: a.width,
+        h: a.height,
+        areaType: a.areaType,
+        name: a.name,
+        ...(a.poly && a.poly.length >= 3
+          ? { poly: a.poly.map(([px, py]) => ({ x: px, y: py })) }
+          : {}),
+      }))
+
       const { accepted } = filterVisionPlacements({
         rawPlacements: parsed?.placements ?? [],
         allowed,
@@ -823,13 +888,35 @@ export const floorPlanToolHandlers: Record<string, AiToolHandler> = {
       for (const item of accepted) {
         const code = nextPointCode(item.deviceType, usedCodes)
         usedCodes.add(code)
+        const rawCx = sheet.x + item.x * sheet.width
+        const rawCy = sheet.y + item.y * sheet.height
+        let cx = rawCx
+        let cy = rawCy
+        let stripPath: Array<{ x: number; y: number }> | undefined
+        let stripAngle: number | undefined
+        if (item.deviceType === 'light-strip') {
+          stripPath = buildDefaultWallStripPath(
+            { x: rawCx, y: rawCy },
+            boardAreaObjs,
+            sheetMmPerUnit,
+          )
+          const anchor = polylineAnchor(stripPath)
+          cx = anchor.point.x
+          cy = anchor.point.y
+          stripAngle = anchor.angle
+        }
         const [marker, label] = buildPointElements({
           deviceType: item.deviceType,
-          cx: sheet.x + item.x * sheet.width,
-          cy: sheet.y + item.y * sheet.height,
+          cx,
+          cy,
           code,
         })
-        marker.customData = { ...(marker.customData ?? {}), aiPlanned: true }
+        if (stripAngle !== undefined) marker.angle = stripAngle
+        marker.customData = {
+          ...(marker.customData ?? {}),
+          aiPlanned: true,
+          ...(stripPath && stripPath.length >= 2 ? { path: stripPath } : {}),
+        }
         elements.push(marker, label)
         created.push({
           deviceType: item.deviceType,

@@ -114,7 +114,13 @@ export default async function ProjectQuotesPage({
                 overrideAccess: false,
                 select: {
                   title: true,
-                  items: { product: true, deviceType: true, name: true, quantity: true },
+                  items: {
+                    product: true,
+                    deviceType: true,
+                    name: true,
+                    unit: true,
+                    quantity: true,
+                  },
                 },
               })
               .catch(() => null),
@@ -129,6 +135,7 @@ export default async function ProjectQuotesPage({
           product: relId(row.product),
           deviceType: row.deviceType ?? null,
           name: row.name,
+          unit: row.unit ?? null,
           quantity: row.quantity,
         }))
         quoteDriftById.set(

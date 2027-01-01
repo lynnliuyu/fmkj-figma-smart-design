@@ -15,6 +15,8 @@ import {
   type NeedLightingDesign,
   type NeedTier,
 } from '@/lib/need-flow'
+import { buildPointGeometryLookup, computeLightStripMetersByProduct } from '@/lib/light-strip-quote'
+import { iterateValidPointElements } from '@/lib/point-filter'
 import {
   fillDefaultProducts,
   isPointData,
@@ -396,24 +398,42 @@ export function buildExpressQuoteDraft(opts: {
     opts.platform,
     opts.selectionTier,
   )
-  const elements = ((opts.pointMap as { elements?: unknown[] } | null)?.elements ?? []) as {
-    isDeleted?: boolean
-    customData?: PointCustomData
-  }[]
-  const points = elements
-    .filter((el) => !el?.isDeleted && isPointData(el?.customData))
-    .map((el) => el.customData!)
+  const validElements = iterateValidPointElements(opts.pointMap)
+  const { mmPerUnitByPointId, areaByPointId } = buildPointGeometryLookup(opts.pointMap)
+  const points: PointCustomData[] = []
+  const meterInputs = validElements.map(({ id, customData }) => {
+    const area = id ? areaByPointId.get(id) : undefined
+    const pointData: PointCustomData = area
+      ? { ...customData, room: { areaType: area.areaType, name: area.name } }
+      : customData
+    points.push(pointData)
+    return {
+      id,
+      customData: pointData,
+      mmPerUnit: id ? (mmPerUnitByPointId.get(id) ?? null) : null,
+      area: area ?? null,
+    }
+  })
 
   const summary = summarizePoints(points, byId, defaults)
+  const stripMetersByProduct = computeLightStripMetersByProduct({
+    points: meterInputs,
+    byId,
+    defaults,
+  })
   const items: ExpressQuoteDraftItem[] = [...summary.products.entries()]
-    .map(([id, row]) => ({ p: byId.get(id)!, row }))
+    .map(([id, row]) => ({
+      p: byId.get(id)!,
+      row,
+      quantity: stripMetersByProduct.get(id) ?? row.count,
+    }))
     .filter(({ p }) => Boolean(p))
     .sort(
       (a, b) =>
         DEVICE_TYPE_ORDER.indexOf(a.p.deviceType ?? a.row.deviceType) -
         DEVICE_TYPE_ORDER.indexOf(b.p.deviceType ?? b.row.deviceType),
     )
-    .map(({ p, row }) => {
+    .map(({ p, row, quantity }) => {
       const unitPrice = opts.role === 'owner' ? pickOwnerCatalogUnitPrice(p) : 0
       const pricePending = opts.role === 'integrator' || !(unitPrice > 0)
       return {
@@ -426,7 +446,7 @@ export function buildExpressQuoteDraft(opts: {
         unit: p.unit,
         price: pricePending ? 0 : unitPrice,
         pricePending,
-        quantity: row.count,
+        quantity,
       }
     })
 
