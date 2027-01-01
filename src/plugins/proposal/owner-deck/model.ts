@@ -5,11 +5,77 @@
  * - 严格按实有设备类型动态生成本屋水电预留与安装提醒；
  * - 零假数据、零硬编码价格/型号、零顾问抬头与 B2B 话术、零敏感成本/联盟链接泄露。
  */
-import { categoryOfType, deviceTypeOf } from '@/lib/device-types'
+import { categoryOfType, DEVICE_TYPE_ORDER, deviceTypeOf } from '@/lib/device-types'
 import type { AreaInfo, SheetInfo } from '@/lib/point-scene'
 import type { ProjectDocsData } from '@/lib/project-docs'
 
 import { buildDeck, codeRange, type DeckItem, type DeckModel, type DeckPoint } from '../deck/model'
+
+const DEVICE_TYPE_ORDER_INDEX = new Map<string, number>(DEVICE_TYPE_ORDER.map((t, i) => [t, i]))
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|webp|gif|avif);base64,[a-z0-9+/=\s]+$/i
+const SAME_ORIGIN_MEDIA_PREFIXES = ['/api/media/', '/media/', '/demo-', '/proposal/', '/brand/']
+
+function configuredPublicOrigins(): Set<string> {
+  const origins = new Set<string>()
+  for (const raw of [process.env.PUBLIC_URL, process.env.NEXT_PUBLIC_SITE_URL]) {
+    if (!raw) continue
+    try {
+      origins.add(new URL(raw).origin)
+    } catch {
+      // ignore invalid env value
+    }
+  }
+  return origins
+}
+
+/**
+ * 仅放行同源相对路径或安全 `data:image/*` 内联图，杜绝跨域外链在导出 PDF / Canvas 时造成污染或漏图。
+ * 若服务端绝对地址指向本站配置的 PUBLIC_URL 或本机媒体路径，则自动规整为同源相对路径。
+ */
+export function safeOwnerProductImageUrl(rawUrl: string | null | undefined): string | null {
+  if (typeof rawUrl !== 'string') return null
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return null
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed
+  if (SAFE_DATA_IMAGE_RE.test(trimmed)) return trimmed
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed)
+      const isLocalHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'
+      const isConfiguredOrigin = configuredPublicOrigins().has(parsed.origin)
+      const isKnownMediaPath = SAME_ORIGIN_MEDIA_PREFIXES.some((prefix) =>
+        parsed.pathname.startsWith(prefix),
+      )
+      if ((isLocalHost || isConfiguredOrigin) && isKnownMediaPath) {
+        return `${parsed.pathname}${parsed.search}`
+      }
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+function resolvePointProductImageUrl(
+  point: DeckPoint,
+  d: ProjectDocsData,
+  deck: DeckModel,
+): string | null {
+  const candidateIds: string[] = []
+  if (point.productId) candidateIds.push(point.productId)
+  if (point.ref) {
+    const itemPid = deck.itemOf.get(point.ref)?.productId
+    if (itemPid && !candidateIds.includes(itemPid)) candidateIds.push(itemPid)
+  }
+  for (const pid of candidateIds) {
+    const prod = d.productById.get(pid)
+    if (!prod) continue
+    if (prod.deviceType && prod.deviceType !== point.deviceType) continue
+    const safeUrl = safeOwnerProductImageUrl(prod.image?.url)
+    if (safeUrl) return safeUrl
+  }
+  return null
+}
 
 export type OwnerSubsystemKey =
   | 'switch-lighting'
@@ -96,12 +162,18 @@ export function classifyOwnerSubsystem(deviceType: string): OwnerSubsystemKey {
   return 'gateway-climate-other'
 }
 
+export type OwnerDeckPoint = DeckPoint & {
+  /** 同源安全的真实在售产品图片地址；无实图时为 null，渲染层回退矢量设备图标 */
+  imageUrl: string | null
+}
+
 export type OwnerDeviceSummaryRow = {
   key: string
   deviceType: string
   typeName: string
   modelLabel: string
   brand: string | null
+  imageUrl: string | null
   count: number
   unit: string
   codesLabel: string
@@ -114,20 +186,37 @@ export type OwnerDeviceSummaryRow = {
   ref: string | null
 }
 
+export type OwnerSubsystemRoomTypeCount = {
+  deviceType: string
+  typeName: string
+  count: number
+  codes: string[]
+}
+
+export type OwnerSubsystemRoomGroup = {
+  roomName: string
+  count: number
+  types: OwnerSubsystemRoomTypeCount[]
+  summaryLabel: string
+  codesLabel: string
+}
+
 export type OwnerSubsystemSheet = {
   sheet: SheetInfo
   floorName: string
   areas: AreaInfo[]
-  points: DeckPoint[]
+  points: OwnerDeckPoint[]
   stats: { label: string; count: number }[]
   deviceRows: OwnerDeviceSummaryRow[]
+  roomGroups: OwnerSubsystemRoomGroup[]
+  deviceImageByType: Readonly<Record<string, string>>
 }
 
 export type OwnerSubsystemSection = OwnerSubsystemDef & {
   totalPoints: number
-  points: DeckPoint[]
+  points: OwnerDeckPoint[]
   sheets: OwnerSubsystemSheet[]
-  unmappedPoints: DeckPoint[]
+  unmappedPoints: OwnerDeckPoint[]
   unmappedRows: OwnerDeviceSummaryRow[]
 }
 
@@ -135,9 +224,10 @@ export type OwnerOverviewSheet = {
   sheet: SheetInfo
   floorName: string
   areas: AreaInfo[]
-  points: DeckPoint[]
+  points: OwnerDeckPoint[]
   leftRows: OwnerDeviceSummaryRow[]
   rightRows: OwnerDeviceSummaryRow[]
+  deviceImageByType: Readonly<Record<string, string>>
   roomCount: number
   typeCount: number
 }
@@ -174,8 +264,11 @@ export type OwnerDeckModel = {
   tocEntries: { label: string; detail: string; pageNo: number }[]
 }
 
-function buildDeviceRows(points: DeckPoint[], deck: DeckModel): OwnerDeviceSummaryRow[] {
-  const buckets = new Map<string, { deviceType: string; ref: string | null; pts: DeckPoint[] }>()
+function buildDeviceRows(points: OwnerDeckPoint[], deck: DeckModel): OwnerDeviceSummaryRow[] {
+  const buckets = new Map<
+    string,
+    { deviceType: string; ref: string | null; pts: OwnerDeckPoint[] }
+  >()
   for (const p of points) {
     const bucketKey = `${p.deviceType}\0${p.ref ?? 'unlinked'}`
     let entry = buckets.get(bucketKey)
@@ -193,12 +286,14 @@ function buildDeviceRows(points: DeckPoint[], deck: DeckModel): OwnerDeviceSumma
     const hasNamed = item && Boolean(item.sku || (item.name && !item.name.endsWith('（待选型）')))
     const modelLabel = hasNamed ? item.name : '待选型'
     const rooms = [...new Set(bucket.pts.map((p) => p.room).filter(Boolean))]
+    const imageUrl = bucket.pts.find((p) => Boolean(p.imageUrl))?.imageUrl ?? null
     rows.push({
       key,
       deviceType: bucket.deviceType,
       typeName,
       modelLabel,
       brand: hasNamed ? item.brand : null,
+      imageUrl,
       count: bucket.pts.length,
       unit: item?.unit ?? '个',
       codesLabel: codeRange(bucket.pts.map((p) => p.code)) || '待编号',
@@ -217,6 +312,72 @@ function buildDeviceRows(points: DeckPoint[], deck: DeckModel): OwnerDeviceSumma
 
   rows.sort((a, b) => b.count - a.count || a.typeName.localeCompare(b.typeName, 'zh-CN'))
   return rows
+}
+
+function buildDeviceImageByType(
+  rows: readonly OwnerDeviceSummaryRow[],
+  points: readonly OwnerDeckPoint[],
+): Record<string, string> {
+  const map: Record<string, string> = {}
+  for (const row of rows) {
+    if (row.imageUrl && !map[row.deviceType]) {
+      map[row.deviceType] = row.imageUrl
+    }
+  }
+  for (const pt of points) {
+    if (pt.imageUrl && !map[pt.deviceType]) {
+      map[pt.deviceType] = pt.imageUrl
+    }
+  }
+  return map
+}
+
+function buildSubsystemRoomGroups(points: readonly OwnerDeckPoint[]): OwnerSubsystemRoomGroup[] {
+  const byRoom = new Map<string, OwnerDeckPoint[]>()
+  for (const p of points) {
+    const roomName = p.room?.trim() || '公共区域'
+    const list = byRoom.get(roomName)
+    if (list) list.push(p)
+    else byRoom.set(roomName, [p])
+  }
+
+  const groups: OwnerSubsystemRoomGroup[] = []
+  for (const [roomName, roomPoints] of byRoom.entries()) {
+    const byType = new Map<string, OwnerDeckPoint[]>()
+    for (const p of roomPoints) {
+      const list = byType.get(p.deviceType)
+      if (list) list.push(p)
+      else byType.set(p.deviceType, [p])
+    }
+    const types: OwnerSubsystemRoomTypeCount[] = [...byType.entries()]
+      .map(([deviceType, pts]) => ({
+        deviceType,
+        typeName: deviceTypeOf(deviceType)?.name ?? pts[0]?.typeName ?? '智能设备',
+        count: pts.length,
+        codes: pts.map((p) => p.code).filter(Boolean),
+      }))
+      .sort((a, b) => {
+        const oa = DEVICE_TYPE_ORDER_INDEX.get(a.deviceType) ?? 999
+        const ob = DEVICE_TYPE_ORDER_INDEX.get(b.deviceType) ?? 999
+        return oa - ob || b.count - a.count || a.typeName.localeCompare(b.typeName, 'zh-CN')
+      })
+
+    groups.push({
+      roomName,
+      count: roomPoints.length,
+      types,
+      summaryLabel: types.map((t) => `${t.typeName}×${t.count}`).join(' · '),
+      codesLabel: codeRange(roomPoints.map((p) => p.code)),
+    })
+  }
+
+  groups.sort(
+    (a, b) =>
+      (a.roomName === '公共区域' ? 1 : 0) - (b.roomName === '公共区域' ? 1 : 0) ||
+      b.count - a.count ||
+      a.roomName.localeCompare(b.roomName, 'zh-CN'),
+  )
+  return groups
 }
 
 function buildSubsystemStats(
@@ -424,9 +585,19 @@ function buildDynamicWiringReminders(points: readonly DeckPoint[]): OwnerWiringR
 
 export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
   const deck = buildDeck(d)
-  const allPoints = deck.sheets.flatMap((s) => s.points)
+  const enrichPoint = (p: DeckPoint): OwnerDeckPoint => ({
+    ...p,
+    imageUrl: resolvePointProductImageUrl(p, d, deck),
+  })
+  const enrichedSheets = deck.sheets.map((s) => ({
+    ...s,
+    points: s.points.map(enrichPoint),
+  }))
+  const allPoints = enrichedSheets.flatMap((s) => s.points)
   const mappedIds = new Set(allPoints.map((p) => p.id))
-  const unmappedAll = d.points.filter((p) => !mappedIds.has(p.id)).map(deck.deckPoint)
+  const unmappedAll = d.points
+    .filter((p) => !mappedIds.has(p.id))
+    .map((p) => enrichPoint(deck.deckPoint(p)))
   const everyPoint = [...allPoints, ...unmappedAll]
 
   // 启用品类胶囊摘要（仅显示真实存在点位的类别）
@@ -449,7 +620,7 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
   const categoryPills = [...catBuckets.values()].sort((a, b) => b.count - a.count)
 
   // 核心板块 A：按楼层汇总全屋 2D 总图 + 左右分栏清单
-  const overviewSheets: OwnerOverviewSheet[] = deck.sheets.map((s) => {
+  const overviewSheets: OwnerOverviewSheet[] = enrichedSheets.map((s) => {
     const rows = buildDeviceRows(s.points, deck)
     const mid = Math.ceil(rows.length / 2)
     return {
@@ -459,6 +630,7 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
       points: s.points,
       leftRows: rows.slice(0, mid),
       rightRows: rows.slice(mid),
+      deviceImageByType: buildDeviceImageByType(rows, s.points),
       roomCount: s.groups.length,
       typeCount: s.types,
     }
@@ -471,16 +643,19 @@ export function buildOwnerDeckModel(d: ProjectDocsData): OwnerDeckModel {
     if (matchingAll.length === 0) continue
 
     const subSheets: OwnerSubsystemSheet[] = []
-    for (const s of deck.sheets) {
+    for (const s of enrichedSheets) {
       const sp = s.points.filter((p) => classifyOwnerSubsystem(p.deviceType) === def.key)
       if (sp.length === 0) continue
+      const deviceRows = buildDeviceRows(sp, deck)
       subSheets.push({
         sheet: s.sheet,
         floorName: s.floorName,
         areas: s.areas,
         points: sp,
         stats: buildSubsystemStats(def.key, sp),
-        deviceRows: buildDeviceRows(sp, deck),
+        deviceRows,
+        roomGroups: buildSubsystemRoomGroups(sp),
+        deviceImageByType: buildDeviceImageByType(deviceRows, sp),
       })
     }
 

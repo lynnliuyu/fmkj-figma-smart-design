@@ -1,26 +1,123 @@
+/* eslint-disable @next/next/no-img-element -- 方案书导出 PDF 与打印须使用同源 <img> 确保完整内嵌 */
 /**
- * 纯业主极简真数据方案书页面组件（Issue #807）：
+ * 纯业主极简真数据方案书页面组件（Issue #807 / #882）：
  * - 彻底去除旧版无关沙发意境图、B2B 顾问抬头、合同付款节点与签字栏；
  * - 全文聚焦 4 大业主核心板块：极简封面 / 全屋 2D 总图 / 按实有品类 2D 专图 / 透明预算 + 针对性水电提醒；
  * - 严格保留 A4 横版 `1440×960`（`print:[zoom:0.7795]`）清晰分页打印体验。
  */
 import Link from 'next/link'
 
-import { PlanLegend } from '@/components/plan-legend'
+import { legendGroups } from '@/components/plan-legend'
 import { PointMarker } from '@/components/point-marker'
 import { ProductBuyLinks } from '@/components/product-buy-links'
+import { categoryOfType } from '@/lib/device-types'
+import { markerSrc } from '@/lib/point-marker-data'
 import { cn } from '@/lib/utils'
 
 import { money, pad, yuanShort, type DeckFee, type DeckItem, type DeckPoint } from '../deck/model'
 import { amountFont, DeckTable, PageNumber, Slide, type DeckCtx } from '../deck/parts'
 import type {
   OwnerDeckModel,
+  OwnerDeckPoint,
   OwnerDeviceSummaryRow,
   OwnerOverviewSheet,
+  OwnerSubsystemRoomGroup,
   OwnerSubsystemSection,
   OwnerSubsystemSheet,
 } from './model'
 import { OwnerPlanSvg } from './plan-svg'
+
+/** 圆形真实产品图徽标（有在售产品实图时优先渲染白底+品类细边圆标，无实图时回退矢量图标） */
+function OwnerProductBadge({
+  imageUrl,
+  deviceType,
+  alt,
+  sizeClass = 'size-[24px]',
+  markerClass = 'size-[20px]',
+  className,
+}: {
+  imageUrl: string | null | undefined
+  deviceType: string
+  alt: string
+  sizeClass?: string
+  markerClass?: string
+  className?: string
+}) {
+  if (!imageUrl) {
+    return <PointMarker type={deviceType} className={cn(markerClass, 'shrink-0', className)} />
+  }
+  const ringColor = categoryOfType(deviceType)?.color ?? '#64748b'
+  return (
+    <span
+      data-slot="owner-product-thumb"
+      className={cn(
+        'inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border-[1.25px] bg-white p-[1.5px]',
+        sizeClass,
+        className,
+      )}
+      style={{ borderColor: ringColor }}
+    >
+      <img
+        src={imageUrl}
+        alt={alt}
+        loading="eager"
+        decoding="sync"
+        className="size-full rounded-full object-contain"
+      />
+    </span>
+  )
+}
+
+/** 方案书页底横向图例：优先展示与平面图一致的圆形产品实图，无实图时回退矢量图标 */
+function OwnerPlanLegend({
+  points,
+  imageByType,
+  className,
+}: {
+  points: readonly OwnerDeckPoint[]
+  imageByType: Readonly<Record<string, string>>
+  className?: string
+}) {
+  const groups = legendGroups([...points])
+  if (!groups.length) return null
+  return (
+    <div
+      className={cn(
+        'flex flex-wrap items-center gap-x-[12px] gap-y-[5px] text-[11px] leading-none',
+        className,
+      )}
+    >
+      <span className="doc-strong tracking-[0.12em]">图例</span>
+      {groups.flatMap((g) =>
+        g.rows.map((r) => {
+          const imgUrl = imageByType[r.type] ?? null
+          return (
+            <span key={r.type} className="inline-flex items-center gap-[5px]">
+              {imgUrl ? (
+                <span
+                  className="inline-flex size-[17px] shrink-0 items-center justify-center overflow-hidden rounded-full border bg-white p-[1px]"
+                  style={{ borderColor: g.color }}
+                >
+                  <img
+                    src={imgUrl}
+                    alt=""
+                    loading="eager"
+                    decoding="sync"
+                    className="size-full rounded-full object-contain"
+                  />
+                </span>
+              ) : (
+                <img src={markerSrc(r.type)} alt="" className="size-[16px]" />
+              )}
+              <span>{r.name}</span>
+              <span className="doc-latin opacity-60">×{r.count}</span>
+            </span>
+          )
+        }),
+      )}
+    </div>
+  )
+}
 
 function OwnerChapterHeader({
   no,
@@ -71,7 +168,14 @@ function CalloutListColumn({ title, rows }: { title: string; rows: OwnerDeviceSu
       <div className="flex flex-1 flex-col divide-y divide-doc-rule/55 overflow-hidden px-[14px]">
         {visible.map((row) => (
           <div key={row.key} className="flex items-start gap-[10px] py-[10px]">
-            <PointMarker type={row.deviceType} className="mt-[2px] size-[20px] shrink-0" />
+            <OwnerProductBadge
+              imageUrl={row.imageUrl}
+              deviceType={row.deviceType}
+              alt={row.modelLabel !== '待选型' ? row.modelLabel : row.typeName}
+              sizeClass="size-[24px]"
+              markerClass="size-[20px]"
+              className="mt-[1px]"
+            />
             <div className="min-w-0 flex-1 space-y-[2px]">
               <div className="flex items-baseline justify-between gap-[6px]">
                 <p className="doc-strong truncate text-[12.5px] leading-tight text-doc-ink">
@@ -239,6 +343,15 @@ export function OwnerCoverPage({
                   areas={coverSheet.areas}
                   width={494}
                   height={336}
+                  markerSizePx={
+                    coverSheet.points.length > 70
+                      ? 13
+                      : coverSheet.points.length > 42
+                        ? 15
+                        : coverSheet.points.length > 26
+                          ? 16
+                          : 18
+                  }
                   idPrefix="owner-cover-preview"
                   showRoomLabels={false}
                 />
@@ -315,14 +428,15 @@ export function OwnerOverviewPlanPage({
               areas={s.areas}
               width={756}
               height={584}
+              markerSizePx={s.points.length > 52 ? 20 : s.points.length > 34 ? 22 : 24}
               idPrefix={`owner-overview-${s.sheet.id}`}
               showRoomLabels
             />
           </div>
           <div className="flex items-center justify-between gap-[16px]">
-            <PlanLegend
+            <OwnerPlanLegend
               points={s.points}
-              variant="inline"
+              imageByType={s.deviceImageByType}
               className="doc-body max-h-[34px] overflow-hidden text-[11px] text-doc-ink"
             />
             <span className="doc-body shrink-0 text-[10.5px] text-doc-muted">
@@ -334,6 +448,142 @@ export function OwnerOverviewPlanPage({
         <CalloutListColumn title="右侧设备清单" rows={s.rightRows} />
       </div>
     </Slide>
+  )
+}
+
+const MAX_SUBSYSTEM_ROOM_TILES = 16
+
+/**
+ * 分品类专图右侧「按房间分布明细」自适应渲染：
+ * - ≤6 房间：宽松单列（含房间名、设备数、品类数量明细与点位号）；
+ * - 7–8 房间：紧凑单列（2 行利落排版，严格控高，彻底消除底部半截裁切）；
+ * - ≥9 房间：紧凑双列网格（最多展示 15 间 + 其余汇总格，100% 计入且零溢出）。
+ */
+function SubsystemRoomDistributionCard({
+  roomGroups,
+  totalPoints,
+}: {
+  roomGroups: readonly OwnerSubsystemRoomGroup[]
+  totalPoints: number
+}) {
+  const roomCount = roomGroups.length
+  const twoCol = roomCount >= 9
+  const twoColWrap = twoCol && roomCount <= 12
+  const compactSingle = roomCount >= 7 && roomCount <= 8
+  const spaciousSingle = roomCount <= 4
+  const showOverflowTile = roomCount > MAX_SUBSYSTEM_ROOM_TILES
+  const visibleGroups = showOverflowTile
+    ? roomGroups.slice(0, MAX_SUBSYSTEM_ROOM_TILES - 1)
+    : roomGroups
+  const overflowGroups = showOverflowTile ? roomGroups.slice(MAX_SUBSYSTEM_ROOM_TILES - 1) : []
+  const overflowDeviceCount = overflowGroups.reduce((sum, g) => sum + g.count, 0)
+
+  return (
+    <div
+      data-slot="owner-subsystem-room-breakdown"
+      data-room-layout={twoCol ? 'two-col' : compactSingle ? 'compact' : 'comfortable'}
+      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[8px] border border-doc-rule/75 bg-(--deck-card)"
+    >
+      <div className="flex shrink-0 items-center justify-between border-b border-doc-rule/65 px-[14px] py-[8px]">
+        <p className="doc-strong text-[12.5px] text-doc-ink">按房间分布明细</p>
+        <p className="doc-latin text-[11px] text-doc-muted tabular-nums">
+          {roomCount} 个房间 · {totalPoints} 个设备
+        </p>
+      </div>
+
+      {twoCol ? (
+        <div className="grid flex-1 content-start grid-cols-2 gap-[6px] overflow-hidden p-[10px]">
+          {visibleGroups.map((room) => (
+            <div
+              key={room.roomName}
+              data-room-row={room.roomName}
+              className="flex min-w-0 flex-col gap-[2px] rounded-[6px] border border-doc-rule/55 bg-(--deck-panel)/35 px-[9px] py-[5.5px]"
+            >
+              <div className="flex items-center justify-between gap-[6px]">
+                <span className="doc-strong truncate text-[11.5px] leading-tight text-doc-ink">
+                  {room.roomName}
+                </span>
+                <span className="doc-latin shrink-0 text-[11px] font-semibold text-doc-accent tabular-nums">
+                  {room.count} 个
+                </span>
+              </div>
+              <p
+                className={cn(
+                  'doc-body text-[10px] leading-[1.32] text-doc-muted',
+                  twoColWrap ? 'line-clamp-2' : 'truncate',
+                )}
+                title={room.summaryLabel}
+              >
+                {room.summaryLabel}
+              </p>
+            </div>
+          ))}
+          {showOverflowTile ? (
+            <div
+              data-room-overflow="true"
+              className="flex min-w-0 flex-col justify-center gap-[2px] rounded-[6px] border border-dashed border-doc-rule/75 bg-(--deck-panel)/25 px-[9px] py-[5.5px]"
+            >
+              <div className="flex items-center justify-between gap-[6px]">
+                <span className="doc-strong truncate text-[11px] text-doc-muted">
+                  其余 {overflowGroups.length} 个房间
+                </span>
+                <span className="doc-latin shrink-0 text-[11px] font-semibold text-doc-accent tabular-nums">
+                  {overflowDeviceCount} 个
+                </span>
+              </div>
+              <p className="doc-body truncate text-[9.5px] text-doc-muted/85">
+                {overflowGroups.map((g) => g.roomName).join('、')}
+              </p>
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <div className="flex flex-1 flex-col divide-y divide-doc-rule/55 overflow-hidden px-[14px]">
+          {visibleGroups.map((room) => (
+            <div
+              key={room.roomName}
+              data-room-row={room.roomName}
+              className={cn(
+                'flex flex-col',
+                compactSingle ? 'gap-[2px] py-[5.5px]' : 'gap-[3px] py-[9px]',
+              )}
+            >
+              <div className="flex items-center justify-between gap-[8px]">
+                <span
+                  className={cn(
+                    'doc-strong truncate leading-tight text-doc-ink',
+                    compactSingle ? 'text-[12px]' : 'text-[13px]',
+                  )}
+                >
+                  {room.roomName}
+                </span>
+                <span className="doc-latin shrink-0 rounded-full bg-(--deck-panel)/80 px-[8px] py-[1.5px] text-[11px] font-semibold text-doc-accent tabular-nums">
+                  {room.count} 个
+                </span>
+              </div>
+              <p
+                className={cn(
+                  'doc-body leading-[1.38] text-doc-muted',
+                  compactSingle
+                    ? 'truncate text-[10.5px]'
+                    : spaciousSingle
+                      ? 'line-clamp-2 text-[11.5px]'
+                      : 'truncate text-[11.5px]',
+                )}
+                title={room.summaryLabel}
+              >
+                {room.summaryLabel}
+              </p>
+              {!compactSingle && room.codesLabel ? (
+                <p className="doc-latin truncate text-[10px] leading-tight text-doc-muted/80 tabular-nums">
+                  {room.codesLabel}
+                </p>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -365,8 +615,6 @@ export function OwnerSubsystemPlanPage({
       'water-sensor',
     ].includes(p.deviceType),
   )
-  const visibleRows = s.deviceRows.slice(0, 8)
-  const hiddenRows = s.deviceRows.length - visibleRows.length
 
   return (
     <Slide ctx={ctx} no={no} total={total} name={`${section.title}${floorSuffix}`}>
@@ -390,6 +638,7 @@ export function OwnerSubsystemPlanPage({
               allPointsForCrop={allFloorPoints}
               width={870}
               height={604}
+              markerSizePx={s.points.length > 32 ? 26 : 30}
               idPrefix={`owner-sub-${section.key}-${s.sheet.id}`}
               showCodes
               showEffects
@@ -397,9 +646,9 @@ export function OwnerSubsystemPlanPage({
             />
           </div>
           <div className="flex items-center justify-between gap-[16px]">
-            <PlanLegend
+            <OwnerPlanLegend
               points={s.points}
-              variant="inline"
+              imageByType={s.deviceImageByType}
               className="doc-body max-h-[30px] overflow-hidden text-[11px] text-doc-ink"
             />
             <span className="doc-latin shrink-0 text-[11px] text-doc-muted tabular-nums">
@@ -408,10 +657,10 @@ export function OwnerSubsystemPlanPage({
           </div>
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-col gap-[14px] overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col gap-[12px] overflow-hidden">
           <div
             className={cn(
-              'grid shrink-0 divide-x divide-doc-rule/75 rounded-[8px] border border-doc-rule/75 bg-(--deck-card) py-[12px]',
+              'grid shrink-0 divide-x divide-doc-rule/75 rounded-[8px] border border-doc-rule/75 bg-(--deck-card) py-[10px]',
               s.stats.length >= 3
                 ? 'grid-cols-3'
                 : s.stats.length === 2
@@ -422,58 +671,18 @@ export function OwnerSubsystemPlanPage({
             {s.stats.map((st, i) => (
               <div key={st.label} className={cn(i === 0 ? 'px-[16px]' : 'px-[14px]')}>
                 <p className="doc-body text-[11px] text-doc-muted">{st.label}</p>
-                <p className="doc-latin mt-[4px] text-[26px] leading-none text-doc-ink tabular-nums">
+                <p className="doc-latin mt-[4px] text-[24px] leading-none text-doc-ink tabular-nums">
                   {st.count}
                 </p>
               </div>
             ))}
           </div>
 
-          <div className="flex flex-1 flex-col overflow-hidden rounded-[8px] border border-doc-rule/75 bg-(--deck-card)">
-            <div className="flex items-center justify-between border-b border-doc-rule/65 px-[14px] py-[9px]">
-              <p className="doc-strong text-[12.5px] text-doc-ink">本页实有设备明细</p>
-              <p className="doc-latin text-[11px] text-doc-muted tabular-nums">
-                {s.deviceRows.length} 组型号
-              </p>
-            </div>
-            <div className="flex flex-1 flex-col divide-y divide-doc-rule/55 overflow-hidden px-[14px]">
-              {visibleRows.map((row) => (
-                <div key={row.key} className="flex items-start gap-[10px] py-[8.5px]">
-                  <PointMarker type={row.deviceType} className="mt-[2px] size-[20px] shrink-0" />
-                  <div className="min-w-0 flex-1 space-y-[2px]">
-                    <div className="flex items-baseline justify-between gap-[6px]">
-                      <span className="doc-strong truncate text-[12.5px] text-doc-ink">
-                        {row.typeName}
-                      </span>
-                      <span className="doc-latin shrink-0 text-[11.5px] font-semibold text-doc-accent tabular-nums">
-                        ×{row.count}
-                        {row.unit}
-                      </span>
-                    </div>
-                    <p
-                      className="doc-body truncate text-[11px] text-doc-muted"
-                      title={row.modelLabel}
-                    >
-                      {row.brand ? `${row.brand} · ` : ''}
-                      {row.modelLabel}
-                    </p>
-                    <p className="doc-latin truncate text-[10px] text-doc-muted/80 tabular-nums">
-                      {row.codesLabel} · {row.roomsLabel}
-                    </p>
-                  </div>
-                </div>
-              ))}
-              {hiddenRows > 0 ? (
-                <p className="doc-body py-[8px] text-[11px] text-doc-muted">
-                  另 {hiddenRows} 组型号，详见后页透明设备预算清单。
-                </p>
-              ) : null}
-            </div>
-          </div>
+          <SubsystemRoomDistributionCard roomGroups={s.roomGroups} totalPoints={s.points.length} />
 
-          <div className="shrink-0 rounded-[8px] border-l-2 border-doc-accent/65 bg-(--deck-panel)/55 px-[14px] py-[11px]">
-            <p className="doc-strong mb-[5px] text-[11.5px] text-doc-ink">本系统核心注意点</p>
-            <ul className="doc-body space-y-[3px] text-[11px] leading-[1.55] text-doc-muted">
+          <div className="shrink-0 rounded-[8px] border-l-2 border-doc-accent/65 bg-(--deck-panel)/55 px-[14px] py-[10px]">
+            <p className="doc-strong mb-[4px] text-[11.5px] text-doc-ink">本系统核心注意点</p>
+            <ul className="doc-body space-y-[2.5px] text-[10.5px] leading-[1.5] text-doc-muted">
               {section.tips.map((tip) => (
                 <li key={tip}>· {tip}</li>
               ))}
