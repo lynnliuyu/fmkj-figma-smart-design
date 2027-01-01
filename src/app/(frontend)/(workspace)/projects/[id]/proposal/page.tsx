@@ -1,7 +1,7 @@
 import { A4LandscapeStyle } from '@/app/(frontend)/print/_components/project-print-shell'
 import { relId } from '@/lib/access'
 import { resolveFinalQuote } from '@/lib/deliverables'
-import { inferScopeFromTitle } from '@/lib/point-scopes'
+import { inferScopeFromTitle, POINT_SCOPES } from '@/lib/point-scopes'
 import { parseShareConfig, presentShareConfig } from '@/lib/project-access'
 import { loadProjectDocs } from '@/lib/project-docs'
 import { projectDisplayName } from '@/lib/project-name'
@@ -94,7 +94,9 @@ export default async function ProjectProposalPage({ params }: { params: Promise<
 
   const hasPoints = Boolean(docs && docs.points.length > 0)
   const deckPages = hasPoints && docs ? ownerDeckPages(docs, theme) : []
-  const exportName = `${displayName}-${tpl?.label ?? '素白极简'}`
+  const scopeLabel =
+    scope === 'all' ? null : (POINT_SCOPES.find((x) => x.value === scope)?.label ?? null)
+  const exportName = `${displayName}-${tpl?.label ?? '素白极简'}${scopeLabel ? `-${scopeLabel}` : ''}`
 
   return (
     <ProposalWorkspace

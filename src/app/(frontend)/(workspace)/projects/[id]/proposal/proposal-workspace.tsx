@@ -192,7 +192,7 @@ export function ProposalWorkspace({
       {/* 吸顶极简操作条：左标题 + 页数标；右「打印 / 导出 PDF / 分享」 */}
       <div
         data-slot="proposal-toolbar"
-        className="sticky -top-6 z-20 -mx-6 -mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-6 py-3 backdrop-blur-xs md:-mx-8 md:-mt-7 md:px-8 print:hidden"
+        className="sticky top-19.5 z-20 -mx-6 -mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-6 py-3 backdrop-blur-xs md:top-0 md:-mx-8 md:-mt-7 md:px-8 print:hidden"
       >
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm font-medium tracking-[-0.01em] text-foreground">

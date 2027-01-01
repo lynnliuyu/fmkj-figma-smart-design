@@ -296,7 +296,7 @@ function WorkspaceShellInner({
         data-immersive={immersiveFullscreen ? 'true' : 'false'}
         className="openui-shell flex h-dvh w-full overflow-hidden print:block print:h-auto print:overflow-visible print:bg-white"
       >
-        <a href="#astryx-app-shell-main" className="figma-bypass-link">
+        <a href="#astryx-app-shell-main" className="figma-bypass-link print:hidden">
           跳到正文
         </a>
 
@@ -526,7 +526,7 @@ function WorkspaceShellInner({
                 ref={mainScrollRef}
                 data-slot="workspace-body"
                 className={cn(
-                  'min-h-0 min-w-0 flex-1 bg-background print:overflow-visible print:bg-white',
+                  'min-h-0 min-w-0 flex-1 bg-background print:h-auto print:overflow-visible print:bg-white',
                   immersiveFullscreen
                     ? 'h-dvh overflow-hidden'
                     : 'tick-scroll-native-hidden overflow-x-hidden overflow-y-auto',
@@ -535,7 +535,7 @@ function WorkspaceShellInner({
                 <div
                   data-slot="workspace-page"
                   className={cn(
-                    'flex min-w-0 flex-col print:m-0 print:max-w-none print:p-0',
+                    'flex min-w-0 flex-col print:m-0 print:block print:min-h-0 print:max-w-none print:gap-0 print:p-0',
                     immersiveFullscreen
                       ? 'h-full w-full overflow-hidden p-0'
                       : 'mx-auto min-h-full w-full max-w-[1360px] gap-6 px-6 pt-6 pb-20 md:px-8 md:pt-7 md:pb-20',
