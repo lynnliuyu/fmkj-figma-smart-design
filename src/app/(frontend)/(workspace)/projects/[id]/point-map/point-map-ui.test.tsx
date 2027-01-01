@@ -223,6 +223,45 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
     expect(statusText()).toContain('仅开关 · 1/2 点位')
   })
 
+  it('顶栏 + / - 按钮按 10% 整档细腻缩放（100% → 110% → 120% → 100% → 90%），且默认隐藏外置重复「添加楼层」(#872)', async () => {
+    await mountEditor()
+
+    const canvasProps = boardCanvasSpy.mock.calls.at(-1)?.[0] as {
+      onSize?: (s: { w: number; h: number }) => void
+    }
+    await act(async () => {
+      canvasProps.onSize?.({ w: 1200, h: 800 })
+    })
+
+    const leftGroup = dom.slot<HTMLElement>('canvas-tools')!
+    expect(leftGroup.querySelector('[data-slot="point-map-add-floor"]')).toBeNull()
+
+    const zoomOutBtn = dom.findButton(leftGroup, '缩小')!
+    const zoomInBtn = dom.findButton(leftGroup, '放大')!
+    const pctBtn = () =>
+      Array.from(leftGroup.querySelectorAll('button')).find((b) =>
+        /^\d+%$/.test(b.textContent?.trim() ?? ''),
+      )
+
+    expect(pctBtn()?.textContent?.trim()).toBe('100%')
+    expect(zoomOutBtn.disabled).toBe(false)
+
+    await dom.click(zoomInBtn)
+    expect(pctBtn()?.textContent?.trim()).toBe('110%')
+
+    await dom.click(zoomInBtn)
+    expect(pctBtn()?.textContent?.trim()).toBe('120%')
+
+    await dom.click(zoomOutBtn)
+    expect(pctBtn()?.textContent?.trim()).toBe('110%')
+
+    await dom.click(zoomOutBtn)
+    expect(pctBtn()?.textContent?.trim()).toBe('100%')
+
+    await dom.click(zoomOutBtn)
+    expect(pctBtn()?.textContent?.trim()).toBe('90%')
+  })
+
   it('隐藏的 dialog/menu 不应拦截 H/V/G 快捷键，真实可见浮层打开时应拦截', async () => {
     const hiddenDialog = document.createElement('div')
     hiddenDialog.setAttribute('role', 'dialog')

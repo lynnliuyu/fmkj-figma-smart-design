@@ -4,10 +4,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isTyping } from '@/board/canvas/light-strip-interaction'
 import { unionBox } from '@/board/core/geometry'
 import type { useBoardHistory } from '@/board/core/history'
-import { polylineBounds, stripPathOf } from '@/board/core/light-strip-path'
-import { moveObjects, rawBox, sheetsOf } from '@/board/core/ops'
+import { moveObjects, sheetsOf } from '@/board/core/ops'
+import {
+  boardObjBox,
+  detectSheetImageContentBox,
+  SHEET_TOP_PAD,
+  sheetContentBox,
+  sheetContentFrame,
+  sheetFrame,
+} from '@/board/core/sheet-content-bounds'
 import type {
   BoardDoc,
+  BoardFile,
   BoardObj,
   BoardTool,
   Box,
@@ -24,7 +32,10 @@ import {
   FIT_ZOOM_MIN_RATIO,
   fitBox,
   lerpViewport,
+  stepZoomRatio,
   toScene,
+  ZOOM_MAX,
+  ZOOM_MIN,
   zoomAt,
   type Insets,
   type Size,
@@ -32,32 +43,33 @@ import {
 } from '@/board/core/viewport'
 import { hasVisibleOverlay } from '@/board/core/visible-overlay'
 import { cloneObjects } from '@/board/packs/smart-home/ops'
+import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import type { PointScope } from '@/lib/point-scopes'
 import type { usePointMapToast } from './point-map-toast'
 
-/** 图纸尽量铺满画布，四周仅留 1% 呼吸边：这个状态显示为 100% */
-const FIT = 0.99
-/** 仅给 18px 图纸标题留出紧凑上沿（原 50px 浪费过多顶部留白） */
-const SHEET_TOP_PAD = 24
-
-const sheetFrame = (s: { x: number; y: number; w: number; h: number }): Box => ({
-  x: s.x,
-  y: s.y - SHEET_TOP_PAD,
-  w: s.w,
-  h: s.h + SHEET_TOP_PAD,
-})
+/** 图纸真实内容最大化铺满视口并保留 1.5% 紧凑四边呼吸：这个状态显示为 100% */
+export const POINT_MAP_FIT_FACTOR = 0.97
+const FIT = POINT_MAP_FIT_FACTOR
 
 function buildViewportBounds(
   sheets: SheetObj[],
+  doc: BoardDoc,
+  imageContentBoxes: Readonly<Record<string, Box | null>>,
   union: Box | null,
   s: Size,
   insets: Insets,
 ): ViewportBounds | null {
   if (!s.w || !s.h || !union) return null
-  const minZoom = fitBox(union, s, FIT, insets).zoom * FIT_ZOOM_MIN_RATIO
+  const unionFitZoom = fitBox(union, s, FIT, insets).zoom
+  const minZoom = unionFitZoom * FIT_ZOOM_MIN_RATIO
   const maxSheetFitZoom = sheets.reduce(
-    (max, sheet) => Math.max(max, fitBox(sheetFrame(sheet), s, FIT, insets).zoom),
-    minZoom,
+    (max, sheet) =>
+      Math.max(
+        max,
+        fitBox(sheetContentFrame(sheet, doc, imageContentBoxes[sheet.sheetId]), s, FIT, insets)
+          .zoom,
+      ),
+    unionFitZoom,
   )
   return {
     box: union,
@@ -76,17 +88,12 @@ export type InitialFocus = {
   action?: string | null
 }
 
-export const boxOf = (o: BoardObj): Box | null => {
-  if (o.kind === 'symbol') {
-    const sp = stripPathOf(o)
-    return sp ? polylineBounds(sp, 8) : { x: o.x - 14, y: o.y - 14, w: 28, h: 28 }
-  }
-  return o.kind === 'raw' ? rawBox(o.el) : { x: o.x, y: o.y, w: o.w, h: o.h }
-}
+export const boxOf = boardObjBox
 
 export function usePointMapViewport({
   board,
   sheetObjs,
+  files,
   rulers,
   initialFocus,
   selection,
@@ -95,6 +102,7 @@ export function usePointMapViewport({
 }: {
   board: ReturnType<typeof useBoardHistory>
   sheetObjs: SheetObj[]
+  files?: Record<string, BoardFile>
   rulers: boolean
   initialFocus?: InitialFocus
   selection: Set<string>
@@ -107,17 +115,21 @@ export function usePointMapViewport({
   const sizeRef = useRef(size)
   const [ready, setReady] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [imageContentBoxes, setImageContentBoxes] = useState<Record<string, Box | null>>({})
+  const imageContentBoxesRef = useRef(imageContentBoxes)
+  imageContentBoxesRef.current = imageContentBoxes
+  const probedImagesRef = useRef<Set<string>>(new Set())
   const fitState = useRef<{ sheetId: string | null } | null>(null)
   const anim = useRef<number | null>(null)
   const viewBeforeFocus = useRef<Viewport | null>(null)
 
-  // 画布极简内边距：压紧留白让户型图打开即最大化铺满视口（有标尺时仅避让 22px 标尺）
+  // 校准画布呼吸内边距：避让 20px 标尺并给「一层平面图」标题与底边留出舒适空间，绝不挤标尺或底边裁切
   const insets = useMemo(
     () => ({
-      top: rulers ? 22 : 2,
-      left: rulers ? 22 : 2,
-      right: 2,
-      bottom: 4,
+      top: rulers ? 30 : 12,
+      left: rulers ? 28 : 12,
+      right: 12,
+      bottom: 14,
     }),
     [rulers],
   )
@@ -130,17 +142,29 @@ export function usePointMapViewport({
       const union = unionBox(
         sheets.length ? sheets.map(sheetFrame) : d.objects.map(boxOf).filter((b): b is Box => !!b),
       )
-      return buildViewportBounds(sheets, union, s, insets)
+      return buildViewportBounds(sheets, d, imageContentBoxesRef.current, union, s, insets)
     },
     [board, insets],
   )
 
   const boundsRef = useRef<ViewportBounds | null>(null)
   const viewportBounds = useMemo(() => {
-    const union = unionBox(sheetObjs.map(sheetFrame))
-    return buildViewportBounds(sheetObjs, union, size, insets)
-  }, [sheetObjs, size, insets])
+    const union = unionBox(
+      sheetObjs.length
+        ? sheetObjs.map(sheetFrame)
+        : board.doc.objects.map(boxOf).filter((b): b is Box => !!b),
+    )
+    return buildViewportBounds(sheetObjs, board.doc, imageContentBoxes, union, size, insets)
+  }, [sheetObjs, board.doc, imageContentBoxes, size, insets])
   boundsRef.current = viewportBounds
+
+  const sheetContentBoxes = useMemo(() => {
+    const map: Record<string, Box | null> = {}
+    for (const sheet of sheetObjs) {
+      map[sheet.sheetId] = sheetContentBox(sheet, board.doc, imageContentBoxes[sheet.sheetId])
+    }
+    return map
+  }, [sheetObjs, board.doc, imageContentBoxes])
 
   const setViewport = useCallback(
     (v: Viewport, user = true) => {
@@ -178,9 +202,13 @@ export function usePointMapViewport({
     (sheetId: string | null, animate = true) => {
       const d = board.current.current.doc
       const sheets = sheetsOf(d)
-      const s = sheetId ? sheets.find((x) => x.sheetId === sheetId) : null
+      const s = sheetId
+        ? sheets.find((x) => x.sheetId === sheetId)
+        : sheets.length === 1
+          ? sheets[0]
+          : null
       const box = s
-        ? sheetFrame(s)
+        ? sheetContentFrame(s, d, imageContentBoxesRef.current[s.sheetId])
         : unionBox(
             sheets.length
               ? sheets.map(sheetFrame)
@@ -192,6 +220,60 @@ export function usePointMapViewport({
     },
     [animateTo, board, insets],
   )
+
+  // 轻量异步探测图纸位图非白内容框：既覆盖尚无区域/点位的新图，也与局部标注并集防误裁未标注房间实墙
+  useEffect(() => {
+    if (!files || typeof Image === 'undefined') return
+    let cancelled = false
+    const pendingImgs: HTMLImageElement[] = []
+    for (const sheet of sheetObjs) {
+      if (!sheet.fileId || sheet.fileId === BLANK_SHEET_FILE_ID) continue
+      const url = files[sheet.fileId]?.dataURL
+      if (!url || url === BLANK_SHEET_URL) continue
+      const key = `${sheet.sheetId}:${sheet.w}x${sheet.h}:${url}`
+      if (probedImagesRef.current.has(key)) continue
+      const img = new Image()
+      pendingImgs.push(img)
+      img.crossOrigin = 'anonymous'
+      img.onload = () => {
+        if (cancelled) return
+        probedImagesRef.current.add(key)
+        const detected = detectSheetImageContentBox(img, sheet)
+        const prev = imageContentBoxesRef.current[sheet.sheetId] ?? null
+        if (
+          prev === detected ||
+          (prev &&
+            detected &&
+            prev.x === detected.x &&
+            prev.y === detected.y &&
+            prev.w === detected.w &&
+            prev.h === detected.h)
+        ) {
+          return
+        }
+        imageContentBoxesRef.current = {
+          ...imageContentBoxesRef.current,
+          [sheet.sheetId]: detected,
+        }
+        setImageContentBoxes((cur) => ({ ...cur, [sheet.sheetId]: detected }))
+        if (fitState.current?.sheetId === sheet.sheetId && sizeRef.current.w) {
+          fitSheet(sheet.sheetId, false)
+        }
+      }
+      img.onerror = () => {
+        if (cancelled) return
+        probedImagesRef.current.add(key)
+      }
+      img.src = url
+    }
+    return () => {
+      cancelled = true
+      for (const img of pendingImgs) {
+        img.onload = null
+        img.onerror = null
+      }
+    }
+  }, [sheetObjs, files, fitSheet])
 
   const focusBox = useCallback(
     (box: Box, factor: number) => {
@@ -239,11 +321,30 @@ export function usePointMapViewport({
   }, [cx, cy, sheetObjs])
 
   const activeSheetId = activeSheet?.sheetId ?? null
-  const zoomPct = useMemo(() => {
-    if (!activeSheet || !size.w) return Math.round(viewport.zoom * 100)
-    const fit = fitBox(sheetFrame(activeSheet), size, FIT, insets).zoom
-    return Math.round((viewport.zoom / fit) * 100)
-  }, [activeSheet, size, viewport.zoom, insets])
+  const activeSheetIdRef = useRef(activeSheetId)
+  activeSheetIdRef.current = activeSheetId
+
+  const activeFitZoom = useMemo(() => {
+    if (!activeSheet || !size.w) return 1
+    return fitBox(
+      sheetContentFrame(activeSheet, board.doc, imageContentBoxes[activeSheet.sheetId]),
+      size,
+      FIT,
+      insets,
+    ).zoom
+  }, [activeSheet, board.doc, imageContentBoxes, size, insets])
+
+  const zoomPct = useMemo(
+    () => Math.round((viewport.zoom / activeFitZoom) * 100),
+    [viewport.zoom, activeFitZoom],
+  )
+
+  const canZoomOut = viewportBounds
+    ? viewport.zoom > viewportBounds.minZoom * (1 + 1e-3)
+    : viewport.zoom > ZOOM_MIN + 1e-3
+  const canZoomIn = viewportBounds
+    ? viewport.zoom < viewportBounds.maxZoom * (1 - 1e-3)
+    : viewport.zoom < ZOOM_MAX - 1e-3
 
   const zoomBy = useCallback(
     (factor: number) => {
@@ -253,6 +354,35 @@ export function usePointMapViewport({
       setViewport(zoomAt(v, s.w / 2, s.h / 2, v.zoom * factor, bounds, s))
     },
     [computeBounds, setViewport],
+  )
+
+  /** 按 10% 整档步长细腻缩放（如 100% → 110% → 120% / 100% → 90% → 80%） */
+  const zoomStep = useCallback(
+    (direction: 1 | -1) => {
+      const v = viewportRef.current
+      const s = sizeRef.current
+      const d = board.current.current.doc
+      const sheets = sheetsOf(d)
+      const sheet =
+        (activeSheetIdRef.current
+          ? sheets.find((x) => x.sheetId === activeSheetIdRef.current)
+          : null) ??
+        sheets[0] ??
+        null
+      const baseZoom =
+        sheet && s.w
+          ? fitBox(
+              sheetContentFrame(sheet, d, imageContentBoxesRef.current[sheet.sheetId]),
+              s,
+              FIT,
+              insets,
+            ).zoom
+          : 1
+      const nextRatio = stepZoomRatio(v.zoom / baseZoom, direction)
+      const bounds = computeBounds(s)
+      setViewport(zoomAt(v, s.w / 2, s.h / 2, baseZoom * nextRatio, bounds, s))
+    },
+    [board, computeBounds, insets, setViewport],
   )
 
   const toggleFullscreen = useCallback(async () => {
@@ -381,8 +511,12 @@ export function usePointMapViewport({
     onSize,
     activeSheet,
     activeSheetId,
+    sheetContentBoxes,
     zoomPct,
+    canZoomOut,
+    canZoomIn,
     zoomBy,
+    zoomStep,
     toggleFullscreen,
     focusArea,
     closeSelectedArea,
@@ -407,6 +541,7 @@ export function usePointMapShortcuts(input: {
   fitSheet: (sheetId: string | null, animate?: boolean) => void
   activeSheetId: string | null
   zoomBy: (factor: number) => void
+  zoomStep?: (direction: 1 | -1) => void
   armed: SymbolTemplate | null
   setArmed: React.Dispatch<React.SetStateAction<SymbolTemplate | null>>
   tool: BoardTool
@@ -483,11 +618,11 @@ export function usePointMapShortcuts(input: {
       }
       if (mod && (key === '=' || key === '+')) {
         e.preventDefault()
-        return s.zoomBy(1.2)
+        return s.zoomStep ? s.zoomStep(1) : s.zoomBy(1.1)
       }
       if (mod && key === '-') {
         e.preventDefault()
-        return s.zoomBy(1 / 1.2)
+        return s.zoomStep ? s.zoomStep(-1) : s.zoomBy(1 / 1.1)
       }
       if (key === 'escape') {
         if (s.armed) s.setArmed(null)

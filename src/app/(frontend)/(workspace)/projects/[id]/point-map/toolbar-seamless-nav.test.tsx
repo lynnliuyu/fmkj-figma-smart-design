@@ -85,7 +85,7 @@ describe('点位图工具栏极简升级与无缝切页 (#572)', () => {
     }
   })
 
-  it('有图纸时「添加楼层」与 CAD 导入下拉位于左侧楼层名紧邻，楼层菜单底部含「添加楼层」且彻底移除「清除比例标定」', async () => {
+  it('有图纸时顶栏隐藏重复的外置「添加楼层」按钮，楼层下拉菜单底部保留「添加楼层」与 CAD 导入入口且移除「清除比例标定」(#872)', async () => {
     await mountEditor(CALIBRATED_SCENE, {
       quotes: [QUOTE],
       plugins: { smartSelect: false, dwg: true, roomInsights: false, proposal: true },
@@ -96,17 +96,11 @@ describe('点位图工具栏极简升级与无缝切页 (#572)', () => {
     const floorTrigger = leftGroup.querySelector<HTMLButtonElement>(
       '[data-slot="point-map-floor-trigger"]',
     )
-    const addFloorWrap = leftGroup.querySelector('[data-slot="point-map-add-floor"]')
 
     expect(floorTrigger).not.toBeNull()
-    expect(addFloorWrap).not.toBeNull()
-    expect(dom.findButton(addFloorWrap, '添加楼层')).not.toBeNull()
-    expect(dom.findButton(addFloorWrap, '更多图纸导入方式')).not.toBeNull()
-    expect(
-      Boolean(
-        floorTrigger!.compareDocumentPosition(addFloorWrap!) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ),
-    ).toBe(true)
+    // #872：有图纸时不再在楼层下拉旁重复摆放独立「添加楼层」外置按钮
+    expect(leftGroup.querySelector('[data-slot="point-map-add-floor"]')).toBeNull()
+    expect(dom.findButton(leftGroup, '添加楼层')).toBeNull()
 
     for (const removed of ['添加楼层', '上传户型图', '打开报价']) {
       expect(rightGroup.textContent).not.toContain(removed)
@@ -117,7 +111,7 @@ describe('点位图工具栏极简升级与无缝切页 (#572)', () => {
     await dom.click(floorTrigger!)
     const menu = dom.qBody('[role="menu"]')
     expect(menu).not.toBeNull()
-    for (const label of ['重命名', '删除图纸', '添加楼层'])
+    for (const label of ['重命名', '删除图纸', '添加楼层', '导入 CAD 图纸（.dwg）'])
       expect(menu?.textContent).toContain(label)
     expect(menu?.textContent).not.toContain('清除比例标定')
 
@@ -130,8 +124,17 @@ describe('点位图工具栏极简升级与无缝切页 (#572)', () => {
     await dom.click(addFloorMenuItem!)
     expect(inputClickSpy).toHaveBeenCalledTimes(1)
 
-    await dom.click(dom.findButton(addFloorWrap, '添加楼层')!)
-    expect(inputClickSpy).toHaveBeenCalledTimes(2)
+    // 再次打开楼层菜单验证 CAD 导入入口可达
+    await dom.click(floorTrigger!)
+    const menu2 = dom.qBody('[role="menu"]')!
+    const dwgInput = dom.q<HTMLInputElement>('input[type="file"][accept=".dwg"]')!
+    const dwgClickSpy = vi.spyOn(dwgInput, 'click').mockImplementation(() => {})
+    const dwgMenuItem = Array.from(menu2.querySelectorAll('[role="menuitem"]')).find((el) =>
+      el.textContent?.includes('导入 CAD 图纸'),
+    )
+    expect(dwgMenuItem).toBeTruthy()
+    await dom.click(dwgMenuItem!)
+    expect(dwgClickSpy).toHaveBeenCalledTimes(1)
   })
 
   it('3 层及以上楼层切换下拉抬高 menuMaxHeight（>= 384px），底部「添加楼层」无需滚动完整露出 (#600)', async () => {

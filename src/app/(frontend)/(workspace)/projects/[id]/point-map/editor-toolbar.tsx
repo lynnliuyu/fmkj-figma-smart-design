@@ -215,6 +215,9 @@ type Props = {
   setTool: Dispatch<SetStateAction<BoardTool>>
   board: Pick<ReturnType<typeof useBoardHistory>, 'canUndo' | 'canRedo' | 'undo' | 'redo'>
   zoomBy: (factor: number) => void
+  zoomStep?: (direction: 1 | -1) => void
+  canZoomOut?: boolean
+  canZoomIn?: boolean
   zoomPct: number
   view: ViewSettings
   setView: (patch: Partial<ViewSettings>) => void
@@ -283,6 +286,9 @@ export const PointMapToolbar = memo(function PointMapToolbar({
   setTool,
   board,
   zoomBy,
+  zoomStep,
+  canZoomOut,
+  canZoomIn,
   zoomPct,
   view,
   setView,
@@ -473,21 +479,23 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                     ),
                     onClick: () => fileInput.current?.click(),
                   })
+                  if (dwgEnabled) {
+                    items.push({
+                      id: 'import-dwg',
+                      isDisabled: converting || !!cropFile,
+                      label: (
+                        <span className="flex items-center gap-2">
+                          <FileUp className="size-4" />
+                          导入 CAD 图纸（.dwg）
+                        </span>
+                      ),
+                      onClick: () => dwgInput.current?.click(),
+                    })
+                  }
                 }
                 return items
               })()}
             />
-            {!readOnly ? (
-              <SheetUploadButton
-                mode="add-floor"
-                cropFile={cropFile}
-                fileInput={fileInput}
-                uploadMenuEnabled={uploadMenuEnabled}
-                converting={converting}
-                dwgEnabled={dwgEnabled}
-                dwgInput={dwgInput}
-              />
-            ) : null}
             <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-border" />
           </>
         ) : null}
@@ -516,8 +524,8 @@ export const PointMapToolbar = memo(function PointMapToolbar({
             variant="ghost"
             className="size-7 text-muted-foreground hover:bg-background"
             aria-label="缩小"
-            isDisabled={zoomPct <= 100 && snap.sheets.length <= 1}
-            onClick={() => zoomBy(1 / 1.2)}
+            isDisabled={canZoomOut !== undefined ? !canZoomOut : zoomPct <= 85}
+            onClick={() => (zoomStep ? zoomStep(-1) : zoomBy(1 / 1.1))}
             label="缩小"
             icon={<Minus />}
             size="sm"
@@ -535,8 +543,8 @@ export const PointMapToolbar = memo(function PointMapToolbar({
             variant="ghost"
             className="size-7 text-muted-foreground hover:bg-background"
             aria-label="放大"
-            isDisabled={zoomPct >= 300}
-            onClick={() => zoomBy(1.2)}
+            isDisabled={canZoomIn !== undefined ? !canZoomIn : zoomPct >= 350}
+            onClick={() => (zoomStep ? zoomStep(1) : zoomBy(1.1))}
             label="放大"
             icon={<Plus />}
             size="sm"
@@ -909,8 +917,9 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => zoomBy(1 / 1.2)}
-                      className="rounded border border-border px-2 py-0.5"
+                      disabled={canZoomOut !== undefined ? !canZoomOut : zoomPct <= 85}
+                      onClick={() => (zoomStep ? zoomStep(-1) : zoomBy(1 / 1.1))}
+                      className="rounded border border-border px-2 py-0.5 disabled:opacity-40"
                     >
                       -
                     </button>
@@ -923,8 +932,9 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                     </button>
                     <button
                       type="button"
-                      onClick={() => zoomBy(1.2)}
-                      className="rounded border border-border px-2 py-0.5"
+                      disabled={canZoomIn !== undefined ? !canZoomIn : zoomPct >= 350}
+                      onClick={() => (zoomStep ? zoomStep(1) : zoomBy(1.1))}
+                      className="rounded border border-border px-2 py-0.5 disabled:opacity-40"
                     >
                       +
                     </button>
