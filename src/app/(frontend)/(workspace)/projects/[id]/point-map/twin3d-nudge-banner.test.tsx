@@ -20,9 +20,6 @@ vi.mock('@/components/workspace-chrome', () => ({
 vi.mock('@/board/canvas/board-canvas', () => ({
   BoardCanvas: () => <div data-testid="mock-board-canvas" />,
 }))
-vi.mock('./display-profile-action', () => ({
-  setDisplayProfile: vi.fn(async () => ({ ok: true as const })),
-}))
 vi.mock('../quotes/actions', () => ({
   createQuoteFromProject: vi.fn(),
   syncQuoteFromPointMap: vi.fn(async () => mockSyncQuoteOk()),

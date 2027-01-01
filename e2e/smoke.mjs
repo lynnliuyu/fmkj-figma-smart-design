@@ -990,12 +990,19 @@ async function main() {
       problems.push(`方案页「导出 PDF」未使用默认 mono 模板（当前 ${exportHref}）`)
     }
 
-    const shareTrigger = desktopPage.getByRole('button', { name: '分享给家人 / 电工' }).first()
+    const shareTrigger = desktopPage.getByRole('button', { name: '分享', exact: true }).first()
     if (!(await shareTrigger.count())) {
-      problems.push('找不到「分享给家人 / 电工」按钮')
+      problems.push('找不到「分享」按钮')
     } else {
       await shareTrigger.click()
       await sleep(800)
+      const securityToggle = desktopPage
+        .locator('[data-slot="share-security-toggle"], button:has-text("安全设置")')
+        .first()
+      if (await securityToggle.count()) {
+        await securityToggle.click()
+        await sleep(300)
+      }
       const geo = await desktopPage.evaluate(() => {
         const d = document.querySelector('dialog[open]')
         if (!d) return { found: false }

@@ -35,12 +35,18 @@ describe('PrintToolbar & PdfExportResultDialog (#528 D6)', () => {
     container.remove()
   })
 
-  it('PrintToolbar 外层挂载 desktop-drag-region 与 desktop-print-toolbar 避让类', async () => {
+  it('PrintToolbar 极简顶栏（#870）：仅留返回、打印与一键导出 PDF，无版式与选项及下拉菜单', async () => {
     await act(async () => {
       root.render(
         <PrintToolbar
           back={{ href: '/projects', label: '返回项目' }}
-          groups={[]}
+          groups={[
+            {
+              label: '点位',
+              value: 'symbol',
+              options: [{ value: 'symbol', label: '设备图标', href: '/print' }],
+            },
+          ]}
           exportName="报价单"
         />,
       )
@@ -50,6 +56,15 @@ describe('PrintToolbar & PdfExportResultDialog (#528 D6)', () => {
     expect(bar).not.toBeNull()
     expect(bar?.classList.contains('desktop-drag-region')).toBe(true)
     expect(bar?.classList.contains('desktop-print-toolbar')).toBe(true)
+    expect(bar?.textContent).not.toContain('版式与选项')
+    expect(bar?.textContent).not.toContain('直接打印')
+    expect(bar?.textContent).not.toContain('保存矢量 PDF')
+    expect(bar?.querySelector('[data-slot="print-toolbar-print-btn"]')?.textContent).toContain(
+      '打印',
+    )
+    expect(bar?.querySelector('[data-slot="print-toolbar-export-btn"]')?.textContent).toContain(
+      '导出 PDF',
+    )
   })
 
   it('PdfExportResultDialog「新窗口打开 PDF」携带 target="_blank" 与 rel="noopener noreferrer"', async () => {

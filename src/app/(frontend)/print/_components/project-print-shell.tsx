@@ -127,7 +127,6 @@ export function ProjectArticlePrintShell({
   back,
   exportName,
   groups,
-  toolbarExtra,
   style,
   company,
   headerMeta,
@@ -151,7 +150,6 @@ export function ProjectArticlePrintShell({
   back?: { href: string; label: string }
   exportName: string
   groups: PrintToolbarGroup[]
-  toolbarExtra?: ReactNode
   style: DocStyle
   company: CompanyInfo
   headerMeta: ReactNode
@@ -177,12 +175,7 @@ export function ProjectArticlePrintShell({
   })
   return (
     <div className="min-h-screen bg-muted/40 pb-8 print:bg-white print:pb-0">
-      <PrintToolbar
-        back={resolvedBack}
-        exportName={exportName}
-        groups={groups}
-        extra={toolbarExtra}
-      />
+      <PrintToolbar back={resolvedBack} exportName={exportName} groups={groups} />
 
       {empty && emptyMessage ? (
         <DocEmpty projectId={projectId}>{emptyMessage}</DocEmpty>

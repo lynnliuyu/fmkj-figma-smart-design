@@ -95,8 +95,60 @@ export function ShareSettings({
     })
   }
 
-  const formBody = (
-    <div className={cn('flex flex-col gap-4', embedded ? 'pt-4' : 'px-5 py-4')}>
+  const formBody = embedded ? (
+    <div className="flex flex-col gap-3 pt-3">
+      <Field label="有效期" inputID="share-expires">
+        <DateTimeInput
+          id="share-expires"
+          label="有效期"
+          isLabelHidden
+          value={(expiresAt || undefined) as ISODateTimeString | undefined}
+          onChange={(value) => setExpiresAt(value ?? '')}
+          width="100%"
+        />
+      </Field>
+
+      <Field label="访问密码" inputID="share-password">
+        <TextInput
+          label="访问密码"
+          isLabelHidden
+          id="share-password"
+          type="text"
+          value={password}
+          isDisabled={clearPassword}
+          placeholder={hasPassword ? '已设置；留空保持不变' : '留空则无需密码'}
+          onChange={(v) => setPassword(v)}
+          controlClassName="w-full"
+          autoComplete="new-password"
+        />
+        {hasPassword ? (
+          <CheckboxInput
+            label="清除访问密码"
+            value={clearPassword}
+            onChange={(checked) => {
+              setClearPassword(checked)
+              if (checked) setPassword('')
+            }}
+          />
+        ) : null}
+      </Field>
+
+      <div className="flex items-center justify-between gap-2 pt-0.5">
+        <span className="text-[11px] text-muted-foreground">留空为永久有效 / 无需密码</span>
+        <Button
+          type="button"
+          variant="primary"
+          size="sm"
+          className="shrink-0"
+          isDisabled={saving}
+          isLoading={saving}
+          onClick={save}
+          label="保存设置"
+        />
+      </div>
+    </div>
+  ) : (
+    <div className="flex flex-col gap-4 px-5 py-4">
       <Field label="有效期" inputID="share-expires">
         <DateTimeInput
           id="share-expires"
@@ -161,9 +213,9 @@ export function ShareSettings({
 
   if (embedded) {
     return (
-      <div data-slot="archive-share-security" className="pt-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+      <div data-slot="archive-share-security" className="pt-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <KeyRound className="size-3.5 shrink-0" />
             <span className="truncate tabular-nums">{statusSummary}</span>
             {expired ? <Badge variant="warning" label="已过期" /> : null}
@@ -171,10 +223,11 @@ export function ShareSettings({
           <button
             type="button"
             aria-expanded={expanded}
+            data-slot="share-security-toggle"
             onClick={() => setExpanded((v) => !v)}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
           >
-            <span>{expanded ? '收起安全设置' : '密码与有效期'}</span>
+            <span>安全设置</span>
             <ChevronDown
               className={cn('size-3.5 transition-transform', expanded && 'rotate-180')}
             />

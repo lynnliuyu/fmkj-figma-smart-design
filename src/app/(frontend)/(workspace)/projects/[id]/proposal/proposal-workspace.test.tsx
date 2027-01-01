@@ -39,7 +39,11 @@ vi.mock('../archive/actions', () => ({
 }))
 
 vi.mock('../archive/share-settings', () => ({
-  ShareSettings: () => <div data-testid="share-settings-mock">ShareSettings</div>,
+  ShareSettings: ({ defaultExpanded }: { defaultExpanded?: boolean }) => (
+    <div data-testid="share-settings-mock" data-default-expanded={String(defaultExpanded)}>
+      ShareSettings
+    </div>
+  ),
 }))
 
 import ProjectArchiveRedirectPage from '../archive/page'
@@ -92,7 +96,8 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
     expect(text).not.toContain('施工交付包')
     expect(text).not.toContain('CAD')
     expect(text).toContain('导出 PDF')
-    expect(text).toContain('分享给家人 / 电工')
+    expect(text).toContain('分享')
+    expect(text).not.toContain('分享给家人 / 电工')
     expect(text).toContain('¥20 找专属顾问 1 对 1 审方案改报价')
 
     // #861：无多余风格切换圆点条
@@ -110,15 +115,20 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
       '/print/projects/p1/proposal?template=mono&embed=1',
     )
 
-    // 点击「分享给家人 / 电工」打开轻弹窗
-    const shareBtn = dom
-      .qa<HTMLButtonElement>('button')
-      .find((b) => b.textContent?.includes('分享给家人 / 电工'))
+    // #870：点击「分享」打开极简轻弹窗，安全设置默认折叠
+    const shareBtn = dom.q<HTMLButtonElement>('[data-slot="proposal-share-trigger"]')
     await act(async () => {
       shareBtn?.click()
     })
-    expect(document.body.textContent).toContain('免登录只读分享链接')
+    expect(document.body.textContent).toContain('公开只读链接')
+    expect(document.body.textContent).toContain('持链接可免登录查看方案与清单')
     expect(document.body.textContent).toContain('复制链接')
+    expect(document.body.textContent).not.toContain('分享给家人 / 电工')
+    expect(
+      document.body
+        .querySelector('[data-testid="share-settings-mock"]')
+        ?.getAttribute('data-default-expanded'),
+    ).toBe('false')
 
     dom.unmount()
   })
