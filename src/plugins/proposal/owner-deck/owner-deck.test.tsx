@@ -135,21 +135,27 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
     expect(pages).toHaveLength(8)
     const fullHtml = pages.join('\n')
 
-    // 杂志封面实景大图 + 2D 浮窗 + 归家印象 + 灯光日夜对比 + Wi-Fi 无摄像机诚实说明
-    expect(fullHtml).toContain('繁梦空间 · EEVEE')
+    // 方向 C 16:9 画廊封面 + 全屋总图展板 + 灯光日夜对比 + Wi-Fi 无摄像机诚实说明
+    expect(fullHtml).toContain('EEVEE · 繁梦全屋智能')
+    expect(fullHtml).toContain('data-export-page="slide"')
+    expect(fullHtml).toContain('data-export-height="810"')
+    expect(fullHtml).toContain('h-[810px]')
     expect(fullHtml).toContain(PROPOSAL_SCENES.livingDay)
     expect(fullHtml).toContain(PROPOSAL_SCENES.movieNight)
     expect(fullHtml).toContain(PROPOSAL_SCENES.entry)
     expect(fullHtml).toContain(PROPOSAL_SCENES.corridor)
     expect(fullHtml).toContain('本方案未配摄像机')
     expect(fullHtml).toContain('data-slot="owner-cover-bleed-photo"')
-    expect(fullHtml).toContain('bg-[#fdfcfa]')
+    expect(fullHtml).toContain('bg-[#ffffff]')
+    expect(fullHtml).toContain('bg-[#f6f7f8]')
+    expect(fullHtml).not.toContain('bg-[#fdfcfa]')
+    expect(fullHtml).not.toContain('#8f744b')
     expect(fullHtml).toContain('data-slot="owner-overview-all-categories"')
     expect(fullHtml).toContain('data-slot="owner-subsystem-switch-lighting"')
     expect(fullHtml).toContain('data-slot="owner-subsystem-wifi-security"')
     expect(fullHtml).toContain('data-slot="owner-subsystem-sensor-lock-curtain"')
     expect(fullHtml).toContain('data-slot="owner-subsystem-gateway-climate-other"')
-    expect(fullHtml).toContain('data-slot="owner-principles-grid"')
+    expect(fullHtml).toContain('data-slot="owner-top-four-checklist"')
     expect(fullHtml).toContain('href="/projects/p1/quotes/q-real-1?view=document"')
     expect(fullHtml).toContain('查看完整 A4 纸面报价单')
     expect(fullHtml).toContain('print:hidden')
@@ -174,21 +180,7 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
       expect(fullHtml).not.toContain(forbidden)
     }
 
-    // 封面目录 href 与吸顶章节 id 1:1 唯一且精准命中正文唯一 section id
-    const tocMatch = /data-slot="owner-cover-toc"[\s\S]*?<\/nav>/.exec(fullHtml)?.[0] ?? ''
-    const hrefs = [...tocMatch.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]!)
-    expect(hrefs).toEqual([
-      'owner-page-overview',
-      'owner-page-sub-switch-lighting',
-      'owner-page-sub-wifi-security',
-      'owner-page-sub-sensor-lock-curtain',
-      'owner-page-sub-gateway-climate-other',
-      'owner-page-rooms',
-      'owner-page-summary',
-    ])
-    for (const id of hrefs) {
-      expect((fullHtml.match(new RegExp(`id="${id}"`, 'g')) ?? []).length).toBe(1)
-    }
+    // 吸顶章节 id 与 rendered slide section id 1:1 唯一匹配
     for (const ch of chapters) {
       expect((fullHtml.match(new RegExp(`id="${ch.id}"`, 'g')) ?? []).length).toBe(1)
     }
@@ -707,8 +699,8 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
       ],
     })
     const mfHtml = renderOwnerDeck(twoFloorDoc).join('\n')
-    expect(mfHtml).toContain('>1F<')
-    expect(mfHtml).toContain('>2F<')
+    expect(mfHtml).toContain('· 1F')
+    expect(mfHtml).toContain('· 2F')
 
     // 0 条必盯提醒时整段清单隐藏且副标题不出现「4 件事」
     const zeroRemHtml = renderOwnerDeck(docs({ points: [] })).join('\n')
@@ -790,12 +782,13 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
       ).length,
     ).toBeGreaterThan(0)
 
-    // 5) 封面 16:9 原生零裁切出血大图（零框、零贴片、零叠字）+ 零解释性废话
+    // 5) 封面 16:9 上 70% 全出血实景（零框、零贴片、零叠字）+ 无门锁时诚实展示项目名
     const coverHtml = renderOwnerDeck(gwOnlyDoc)[0]!
     expect(coverHtml).toContain('data-slot="owner-cover-bleed-photo"')
-    expect(coverHtml).toContain('w-[924px]')
-    expect(coverHtml).toContain('h-[520px]')
+    expect(coverHtml).toContain('h-[567px]')
+    expect(coverHtml).toContain('h-[243px]')
     expect(coverHtml).not.toContain('bg-gradient-to-t')
+    expect(coverHtml).not.toContain('推门那一秒')
 
     const fullGwHtml = renderOwnerDeck(gwOnlyDoc).join('\n')
     for (const bloat of [

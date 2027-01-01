@@ -14,7 +14,7 @@ import {
   DeckRoot,
   isDeckTheme,
 } from '@/plugins/proposal/deck'
-import { ownerDeckPages } from '@/plugins/proposal/owner-deck'
+import { DeckWidescreenPrintStyle, ownerDeckPages } from '@/plugins/proposal/owner-deck'
 import { loadProposalTemplates } from '@/plugins/proposal/registry'
 import {
   DEFAULT_PROPOSAL_TEMPLATE,
@@ -134,7 +134,7 @@ export default async function ProposalPage({
           : 'min-h-screen bg-neutral-100/90 print:min-h-0 print:bg-white'
       }
     >
-      <A4LandscapeStyle />
+      {deck ? <DeckWidescreenPrintStyle /> : <A4LandscapeStyle />}
       {!embed ? (
         <PrintToolbar
           back={resolvedBack}

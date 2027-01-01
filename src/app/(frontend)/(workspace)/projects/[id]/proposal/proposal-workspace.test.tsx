@@ -173,6 +173,64 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
     dom.unmount()
   })
 
+  it('点击「幻灯片演示」打开全屏 16:9 翻页叠加层，支持 ←/→ 翻页与 ESC 退出 (#898)', async () => {
+    const dom = createDomHarness()
+    dom.render(
+      <ProposalWorkspace
+        projectId="p1"
+        projectName="观云府"
+        hasPoints={true}
+        pageCount={2}
+        slideshowSlides={[
+          <div key="s1" data-testid="slide-one">
+            第一页内容
+          </div>,
+          <div key="s2" data-testid="slide-two">
+            第二页内容
+          </div>,
+        ]}
+        editable={true}
+        shareToken="tok-123"
+        shareConfig={SHARE_CONFIG}
+      >
+        <div data-testid="native-deck">滚动主画册</div>
+      </ProposalWorkspace>,
+    )
+
+    expect(dom.q('[data-slot="proposal-slideshow-overlay"]')).toBeNull()
+    const trigger = dom.q<HTMLButtonElement>('[data-slot="proposal-slideshow-btn"]')
+    expect(trigger?.textContent).toContain('幻灯片演示')
+
+    await act(async () => {
+      trigger?.click()
+    })
+    expect(dom.q('[data-slot="proposal-slideshow-overlay"]')).not.toBeNull()
+    expect(dom.q('[data-testid="slide-one"]')?.textContent).toContain('第一页内容')
+    expect(dom.q('[data-slot="proposal-slideshow-pager"]')?.textContent).toContain('01')
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    })
+    expect(dom.q('[data-testid="slide-two"]')?.textContent).toContain('第二页内容')
+    expect(dom.q('[data-slot="proposal-slideshow-pager"]')?.textContent).toContain('02')
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
+    })
+    expect(dom.q('[data-testid="slide-one"]')?.textContent).toContain('第一页内容')
+
+    await act(async () => {
+      dom.q<HTMLButtonElement>('[data-slot="proposal-slideshow-next"]')?.click()
+    })
+    expect(dom.q('[data-testid="slide-two"]')?.textContent).toContain('第二页内容')
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    })
+    expect(dom.q('[data-slot="proposal-slideshow-overlay"]')).toBeNull()
+    dom.unmount()
+  })
+
   it('/projects/[id]/archive 平滑重定向至 /projects/[id]/proposal', async () => {
     await expect(
       ProjectArchiveRedirectPage({ params: Promise.resolve({ id: 'proj-42' }) }),

@@ -16,6 +16,7 @@ import type { ProjectDocsData } from '@/lib/project-docs'
 import { chunk } from '../deck/model'
 import type { DeckCtx } from '../deck/parts'
 import type { DeckTheme } from '../deck/themes'
+import { DeckWidescreenPrintStyle } from './chrome'
 import { OWNER_ANCHORS, OWNER_ROOMS_PER_PAGE, ownerSubsystemAnchor } from './label-utils'
 import { buildOwnerDeckModel, type OwnerChapterJump } from './model'
 import {
@@ -27,7 +28,7 @@ import {
   OwnerSummaryBudgetPage,
 } from './pages'
 
-export { OWNER_ROOMS_PER_PAGE }
+export { DeckWidescreenPrintStyle, OWNER_ROOMS_PER_PAGE }
 
 export type { OwnerChapterJump }
 

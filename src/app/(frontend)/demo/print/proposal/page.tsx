@@ -24,7 +24,7 @@ import {
 } from '@/lib/demo-project-overview'
 import { constructionDeckPages } from '@/plugins/proposal/construction-deck'
 import { DeckRoot, DECK_THEMES } from '@/plugins/proposal/deck'
-import { ownerDeckPages } from '@/plugins/proposal/owner-deck'
+import { DeckWidescreenPrintStyle, ownerDeckPages } from '@/plugins/proposal/owner-deck'
 import { BUILTIN_PROPOSAL_TEMPLATES, resolveProposalTemplate } from '@/plugins/proposal/templates'
 
 export const dynamic = 'force-dynamic'
@@ -73,7 +73,11 @@ export default async function DemoPrintProposalPage({
 
   return (
     <main className="min-h-screen bg-neutral-200/70 print:min-h-0 print:bg-white [print-color-adjust:exact]">
-      <style>{'@media print { @page { size: A4 landscape; margin: 0; } }'}</style>
+      {construction ? (
+        <style>{'@media print { @page { size: A4 landscape; margin: 0; } }'}</style>
+      ) : (
+        <DeckWidescreenPrintStyle />
+      )}
       {!embed && (
         <PrintToolbar
           back={back}

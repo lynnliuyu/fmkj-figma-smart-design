@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { BookOpen, Check, Copy, FileDown, Link2, Printer, Share2, X } from 'lucide-react'
+import { BookOpen, Check, Copy, FileDown, Link2, Play, Printer, Share2, X } from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils'
 
 import { setShareSettings } from '../archive/actions'
 import { ShareSettings } from '../archive/share-settings'
+import { ProposalSlideshowOverlay } from './proposal-slideshow'
 
 /**
  * 原生全屏「方案」页工作台（Issue #783 / #861 / #871 / #876）：
@@ -38,6 +39,7 @@ export function ProposalWorkspace({
   hasPoints,
   pageCount = 0,
   chapters = [],
+  slideshowSlides,
   exportName,
   editable,
   shareToken,
@@ -49,6 +51,7 @@ export function ProposalWorkspace({
   hasPoints: boolean
   pageCount?: number
   chapters?: readonly { id: string; label: string }[]
+  slideshowSlides?: readonly React.ReactNode[]
   exportName?: string
   editable: boolean
   shareToken: string
@@ -58,6 +61,7 @@ export function ProposalWorkspace({
   const router = useRouter()
   const showToast = useToast()
   const desktopBridge = useDesktopBridge()
+  const [slideshowOpen, setSlideshowOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [shareEnabled, setShareEnabled] = useState(shareConfig.enabled)
   const [togglingShare, startToggleShare] = useTransition()
@@ -245,6 +249,17 @@ export function ProposalWorkspace({
         >
           {hasPoints ? (
             <>
+              {slideshowSlides && slideshowSlides.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setSlideshowOpen(true)}
+                  icon={<Play className="size-3.5" />}
+                  label="幻灯片演示"
+                  data-slot="proposal-slideshow-btn"
+                />
+              ) : null}
               <Button
                 type="button"
                 variant="secondary"
@@ -336,6 +351,15 @@ export function ProposalWorkspace({
         onSaveWithPicker={() => void handleSavePdfWithPicker()}
         onCopyLink={() => void handleCopyDownloadUrl()}
       />
+
+      {/* 全屏 16:9 幻灯片演示模式 */}
+      {slideshowSlides && slideshowSlides.length > 0 ? (
+        <ProposalSlideshowOverlay
+          isOpen={slideshowOpen}
+          slides={slideshowSlides}
+          onClose={() => setSlideshowOpen(false)}
+        />
+      ) : null}
 
       {/* 「分享」轻弹窗（#870：极简白底编辑风，安全设置默认折叠） */}
       {shareOpen ? (

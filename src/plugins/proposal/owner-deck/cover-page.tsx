@@ -1,17 +1,48 @@
 /* eslint-disable @next/next/no-img-element -- 方案书导出 PDF 与打印须使用同源 <img> 确保完整内嵌 */
 /**
- * P01 · 画廊级横幅出血精装封面（Issue #894 r2）：
- * - 上半：左留白标题/一句短语/参考预算 + 右 924×520（16:9 原生零裁切！）全幅出血客厅实景大图（无框、无圆角、无贴片、零叠字，沙发/电视/中控屏与开关 100% 完整入画）；
- * - 下半：细横线分隔，左 4 项极简编号亮点，右动态目录（>=14 项自动切 3 列防溢出 960px）。
+ * Slide 01 · 现代画廊 × Apple Keynote 16:9 封面（Issue #898，对齐 direction-c c-01-cover）：
+ * - 上 70%（567px）全出血入户实景大图 + 极轻白字眉标（无遮挡贴片、无边框）；
+ * - 下 30%（243px）纯白画廊底栏：左轻字重金句标题 + 项目副注，右覆盖空间点位与透明参考预算。
  */
 import { cn } from '@/lib/utils'
 
-import { pad, yuanShort } from '../deck/model'
+import { yuanShort } from '../deck/model'
 import { amountFont, type DeckCtx } from '../deck/parts'
-import { OwnerPageNumber, OwnerSlide } from './chrome'
+import { OwnerSlide } from './chrome'
 import { OWNER_ANCHORS } from './label-utils'
 import type { OwnerDeckModel } from './model'
 import { PROPOSAL_SCENES } from './scene-assets'
+
+const MAIN_LIGHT_TYPES = new Set([
+  'downlight',
+  'spotlight',
+  'ceiling-light',
+  'pendant-light',
+  'track-light',
+  'wall-light',
+  'panel-light',
+  'light-strip',
+])
+
+function extractAreaLabel(model: OwnerDeckModel): string | null {
+  for (const text of [model.layoutSummary, model.projectName]) {
+    const m = text?.match(/(\d+(?:\.\d+)?)\s*(?:㎡|m²|平)/i)
+    if (m) return `${m[1]}㎡`
+  }
+  return null
+}
+
+function buildCoverHeadline(model: OwnerDeckModel): { headline: string; usedProjectName: boolean } {
+  const allPts = [
+    ...model.overviewSheets.flatMap((s) => s.points),
+    ...model.subsystems.flatMap((sub) => sub.unmappedPoints),
+  ]
+  const hasLock = allPts.some((p) => p.deviceType === 'smart-lock')
+  const hasLight = allPts.some((p) => MAIN_LIGHT_TYPES.has(p.deviceType))
+  if (hasLock) return { headline: '推门那一秒，家先一步亮起。', usedProjectName: false }
+  if (hasLight) return { headline: '光与空间，恰好在懂你的时候亮起。', usedProjectName: false }
+  return { headline: model.projectName, usedProjectName: true }
+}
 
 export function OwnerCoverPage({
   ctx,
@@ -26,9 +57,16 @@ export function OwnerCoverPage({
 }) {
   const { deck } = model
   const totalBudgetLabel = model.allPendingZero ? '待定价' : yuanShort(deck.finalAmount)
-  const coverMeta = [model.layoutSummary, model.platformText].filter(Boolean).join(' · ')
-  const tocThreeCol = model.tocEntries.length >= 14
-  const tocTwoCol = model.tocEntries.length >= 5 && !tocThreeCol
+  const areaLabel = extractAreaLabel(model)
+  const { headline, usedProjectName } = buildCoverHeadline(model)
+  const subtitleParts = [
+    usedProjectName ? null : model.projectName,
+    model.layoutSummary,
+    model.platformText,
+  ].filter(Boolean)
+  const subtitle = subtitleParts.join(' · ')
+  const rightEditionLabel = areaLabel ? `${areaLabel} 业主定制生活画册` : '业主定制生活画册'
+  const roomCount = model.roomStories.length
 
   return (
     <OwnerSlide
@@ -39,144 +77,71 @@ export function OwnerCoverPage({
       name="01 封面与方案总览"
       cover
     >
-      <div className="flex size-full flex-col justify-between px-[64px] pt-[36px] pb-[28px]">
-        {/* 极简眉标 */}
-        <header className="flex shrink-0 items-center justify-between border-b border-[#e4e2dc] pb-[12px]">
-          <p className="doc-latin text-[10px] font-medium tracking-[0.3em] text-[#6b6b68]">
-            繁梦空间 · EEVEE
-          </p>
-          <p className="doc-latin text-[10.5px] tracking-[0.1em] text-[#9a9892] tabular-nums">
-            {deck.date}
-          </p>
-        </header>
+      {/* 上 70%（567px）：全出血实景主视觉 */}
+      <div
+        data-slot="owner-cover-bleed-photo"
+        className="relative h-[567px] w-full shrink-0 overflow-hidden bg-[#e8eaec]"
+      >
+        <img
+          src={PROPOSAL_SCENES.entry}
+          alt="推门入户玄关实景"
+          loading="eager"
+          decoding="sync"
+          className="size-full object-cover object-[center_46%]"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-[100px] bg-gradient-to-b from-black/26 to-transparent"
+        />
+        <div className="pointer-events-none absolute inset-x-[64px] top-[34px] flex items-center justify-between gap-[24px] text-[11.5px] font-normal tracking-[0.22em] text-white/95 drop-shadow-[0_2px_12px_rgba(0,0,0,0.32)]">
+          <span className="doc-latin">EEVEE · 繁梦全屋智能</span>
+          <span className="truncate">{rightEditionLabel}</span>
+        </div>
+      </div>
 
-        {/* 上半跨页：左标题与总价 + 右 16:9 零裁切出血客厅实景大图 */}
-        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_924px] items-stretch gap-[44px] py-[22px]">
-          <div className="flex min-w-0 flex-col justify-between py-[8px]">
-            <div className="space-y-[16px]">
-              <p className="text-[11px] font-medium tracking-[0.18em] text-[#8f744b]">
-                全屋智能提案
-              </p>
-              <h1 className="doc-display text-[46px] leading-[1.1] font-medium tracking-[-0.03em] text-[#18181b] wrap-anywhere">
-                {model.projectName}
-              </h1>
-              {coverMeta ? (
-                <p className="text-[12px] tracking-[0.06em] text-[#9a9892]">{coverMeta}</p>
-              ) : null}
-              <p className="pt-[4px] text-[13.5px] leading-[1.6] text-[#6b6b68]">
-                {model.oneLiner}
-              </p>
-            </div>
+      {/* 下 30%（243px）：纯白极简金句 + 空间点位 + 参考预算 */}
+      <div className="flex h-[243px] w-full shrink-0 items-end justify-between gap-[40px] bg-[#ffffff] px-[64px] pt-[38px] pb-[48px]">
+        <div className="min-w-0 flex-1 space-y-[14px]">
+          <h1 className="doc-display truncate text-[48px] leading-[1.12] font-light tracking-[-0.025em] text-[#141414]">
+            {headline}
+          </h1>
+          {subtitle ? (
+            <p className="truncate text-[15.5px] font-light tracking-[0.02em] text-[#5a5f66]">
+              {subtitle}
+            </p>
+          ) : null}
+        </div>
 
-            <div className="border-t border-[#e4e2dc] pt-[16px]">
-              <p className="text-[10.5px] font-medium tracking-[0.14em] text-[#6b6b68]">
-                全案参考预算
-              </p>
+        <div className="mr-[112px] flex shrink-0 items-end gap-[54px] pb-[4px]">
+          <div className="space-y-[8px]">
+            <p className="text-[11px] font-normal tracking-[0.12em] text-[#8c929a]">
+              覆盖空间与点位
+            </p>
+            <p className="doc-latin text-[24px] leading-none font-light tracking-[-0.01em] text-[#141414] tabular-nums">
+              {roomCount} 间 · {model.pointCount} 处
+            </p>
+          </div>
+          <div className="space-y-[8px]">
+            <p className="text-[11px] font-normal tracking-[0.12em] text-[#8c929a]">
+              全案透明参考预算
+            </p>
+            <div className="flex items-baseline gap-[8px]">
               <p
                 className={cn(
                   amountFont(ctx),
-                  'mt-[6px] text-[42px] leading-none font-light tracking-[-0.02em] text-[#18181b] tabular-nums',
+                  'text-[24px] leading-none font-light tracking-[-0.01em] text-[#141414] tabular-nums',
                 )}
               >
                 {totalBudgetLabel}
               </p>
               {model.pendingLineCount > 0 && !model.allPendingZero ? (
-                <p className="mt-[6px] text-[10.5px] text-[#9a9892]">
-                  另含 {model.pendingLineCount} 项待定价
-                </p>
+                <span className="text-[10.5px] font-light text-[#8c929a]">
+                  +{model.pendingLineCount} 项待价
+                </span>
               ) : null}
             </div>
           </div>
-
-          {/* 右侧 924×520（16:9 原生零裁切！），与页面 64px 边距利落对齐 */}
-          <div
-            data-slot="owner-cover-bleed-photo"
-            className="h-[520px] w-[924px] shrink-0 overflow-hidden bg-[#ebe7df]"
-          >
-            <img
-              src={PROPOSAL_SCENES.livingDay}
-              alt="现代客厅居家实景"
-              loading="eager"
-              decoding="sync"
-              className="size-full object-cover object-center"
-            />
-          </div>
         </div>
-
-        {/* 下半跨页：细横线 + 左 4 项极简亮点 + 竖线 + 右动态目录 */}
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,52fr)_1px_minmax(0,48fr)] items-start gap-[40px] border-t border-[#e4e2dc] pt-[24px]">
-          <div
-            data-slot="owner-value-pillars"
-            className="grid grid-cols-2 gap-x-[36px] gap-y-[18px]"
-          >
-            {model.valuePillars.map((p, idx) => (
-              <article
-                key={p.key}
-                data-value-pillar={p.key}
-                className="flex flex-col gap-[4px] border-b border-[#eceae4] pb-[12px]"
-              >
-                <div className="flex items-baseline justify-between gap-[8px]">
-                  <div className="flex items-baseline gap-[8px]">
-                    <span className="doc-numeral text-[11px] font-medium text-[#8f744b] tabular-nums">
-                      {pad(idx + 1)}
-                    </span>
-                    <h2 className="text-[13px] font-semibold tracking-[0.02em] text-[#18181b]">
-                      {p.title}
-                    </h2>
-                  </div>
-                  <span className="doc-latin shrink-0 text-[10px] text-[#9a9892] tabular-nums">
-                    {p.footprint}
-                  </span>
-                </div>
-                <p className="text-[12.5px] font-medium text-[#18181b]">{p.headline}</p>
-                <p className="truncate text-[11px] text-[#6b6b68]">{p.detail}</p>
-              </article>
-            ))}
-          </div>
-
-          <div className="h-full w-px bg-[#e4e2dc]" aria-hidden />
-
-          {model.tocEntries.length > 0 ? (
-            <nav aria-label="方案目录" data-slot="owner-cover-toc" className="space-y-[10px]">
-              <p className="doc-latin text-[9.5px] font-medium tracking-[0.26em] text-[#9a9892]">
-                目录 · 共 {total} 页
-              </p>
-              <div
-                className={cn(
-                  'grid gap-x-[24px]',
-                  tocThreeCol
-                    ? 'grid-cols-3 gap-y-[2px]'
-                    : tocTwoCol
-                      ? 'grid-cols-2 gap-y-[3px]'
-                      : 'grid-cols-1 gap-y-[3px]',
-                )}
-              >
-                {model.tocEntries.map((entry) => (
-                  <a
-                    key={`${entry.pageNo}-${entry.anchorId}`}
-                    href={`#${entry.anchorId}`}
-                    className={cn(
-                      'group flex min-w-0 items-baseline justify-between gap-[8px] border-b border-[#eceae4] hover:border-[#8f744b] print:pointer-events-none',
-                      tocThreeCol ? 'py-[2.5px] text-[10px]' : 'py-[4.5px] text-[11px]',
-                    )}
-                  >
-                    <span className="truncate text-[#18181b] group-hover:text-[#8f744b]">
-                      {entry.label}
-                    </span>
-                    <span className="doc-latin shrink-0 text-[9.5px] tracking-[0.06em] text-[#9a9892] tabular-nums group-hover:text-[#8f744b]">
-                      P{pad(entry.pageNo)}
-                    </span>
-                  </a>
-                ))}
-              </div>
-            </nav>
-          ) : null}
-        </div>
-
-        {/* 极简页码 */}
-        <footer className="flex shrink-0 items-center justify-end pt-[8px]">
-          <OwnerPageNumber no={no} total={total} />
-        </footer>
       </div>
     </OwnerSlide>
   )
