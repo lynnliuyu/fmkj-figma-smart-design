@@ -70,7 +70,7 @@ export function ProposalSlideshowOverlay({
     return () => {
       window.removeEventListener('resize', updateScale)
       document.body.style.overflow = prevOverflow
-      prevActiveElRef.current?.focus?.()
+      prevActiveElRef.current?.focus?.({ preventScroll: true })
       prevActiveElRef.current = null
     }
   }, [isOpen])
@@ -79,7 +79,8 @@ export function ProposalSlideshowOverlay({
     if (!isOpen) return
     const onKeyDown = (e: KeyboardEvent) => {
       const isInteractiveTarget =
-        e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement
+        e.target instanceof Element &&
+        Boolean(e.target.closest('button, a, input, textarea, select'))
       if (e.key === 'Escape') {
         e.preventDefault()
         onClose()

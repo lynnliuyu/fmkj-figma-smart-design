@@ -249,6 +249,23 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
     expect(dom.q('[data-slot="proposal-slideshow-overlay"]')).toBeNull()
     expect(dom.q('[data-testid="native-deck"]')).not.toBeNull()
     expect(document.activeElement).toBe(trigger)
+
+    // r3：演示态打开时触发 beforeprint，必须同步关闭演示并立刻重挂底层方案画册（防 Cmd+P 打出白页）
+    expect(dom.q('[data-slot="proposal-native-deck"]')?.className).toContain('print:!min-h-0')
+    await act(async () => {
+      trigger?.click()
+    })
+    expect(dom.q('[data-slot="proposal-slideshow-overlay"]')).not.toBeNull()
+    expect(dom.q('[data-testid="native-deck"]')).toBeNull()
+    let mountedSync = false
+    await act(async () => {
+      window.dispatchEvent(new Event('beforeprint'))
+      mountedSync =
+        dom.q('[data-slot="proposal-slideshow-overlay"]') === null &&
+        dom.q('[data-testid="native-deck"]') !== null
+    })
+    expect(mountedSync).toBe(true)
+    expect(dom.q<HTMLElement>('[data-slot="proposal-native-deck"]')?.style.minHeight).toBe('')
     dom.unmount()
   })
 

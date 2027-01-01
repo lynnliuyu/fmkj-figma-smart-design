@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
+import { flushSync } from 'react-dom'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { BookOpen, Check, Copy, FileDown, Link2, Play, Printer, Share2, X } from 'lucide-react'
@@ -145,6 +146,15 @@ export function ProposalWorkspace({
   const closeSlideshow = useCallback(() => {
     setSlideshowOpen(false)
   }, [])
+
+  useEffect(() => {
+    if (!slideshowOpen) return
+    const onBeforePrint = () => {
+      flushSync(() => setSlideshowOpen(false))
+    }
+    window.addEventListener('beforeprint', onBeforePrint)
+    return () => window.removeEventListener('beforeprint', onBeforePrint)
+  }, [slideshowOpen])
 
   useEffect(() => {
     if (slideshowOpen) return
@@ -325,7 +335,7 @@ export function ProposalWorkspace({
       <div
         ref={deckWrapperRef}
         data-slot="proposal-native-deck"
-        className="w-full pt-4 print:pt-0"
+        className="w-full pt-4 print:!min-h-0 print:pt-0"
         style={
           slideshowOpen && savedDeckHeightRef.current > 0
             ? { minHeight: savedDeckHeightRef.current }
