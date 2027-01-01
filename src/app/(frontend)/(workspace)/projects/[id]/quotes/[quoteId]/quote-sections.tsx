@@ -389,7 +389,7 @@ export const QuoteFloorsView = memo(function QuoteFloorsView({
               </span>
             </div>
             <div className="text-sm font-semibold tabular-nums">
-              楼层小计 {yuan(floor.subtotal)}
+              楼层小计 {formatYuanCompact(floor.subtotal)}
             </div>
           </div>
           {floor.sheetUrl ? (
@@ -539,7 +539,7 @@ export const QuoteFloorsView = memo(function QuoteFloorsView({
                                 line.productId && manualPriceIds.has(line.productId),
                               )}
                               className={cn(
-                                'h-5.5 w-14 px-0.5 text-center text-[11.5px]',
+                                'h-5.5 w-16 px-0.5 text-center text-[11.5px]',
                                 INLINE_NUM,
                               )}
                               onChange={(n) =>
