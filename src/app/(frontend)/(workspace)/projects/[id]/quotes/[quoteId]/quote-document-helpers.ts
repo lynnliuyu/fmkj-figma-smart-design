@@ -65,12 +65,33 @@ const SAME_ORIGIN_MEDIA_PREFIXES = ['/api/media/', '/media/', '/demo-', '/propos
 const round2 = (n: number) => (Number.isFinite(n) && n > 0 ? Math.round(n * 100 + 1e-9) / 100 : 0)
 const safeNonNeg = (n: number) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0)
 
-/** 仅放行同源相对路径或安全栅格 data URL，杜绝跨域外链污染导出 PDF 的 canvas */
+/** 规范化件数/米数显示，避免 JS 浮点尾数（如 1.1 + 2.2 → 3.3000000000000003） */
+export function formatQuoteDocQtyNumber(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return '0'
+  const rounded = Math.round(n * 100 + 1e-9) / 100
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded)
+}
+
+function hasUnsafeRelativePathChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f || code === 0x5c) return true
+  }
+  return false
+}
+
+/** 仅放行同源相对路径或安全栅格 data URL，杜绝跨域外链与反斜杠/控制符绕过污染导出 PDF 的 canvas */
 export function safeQuoteDocImageUrl(rawUrl: string | null | undefined): string | null {
   if (typeof rawUrl !== 'string') return null
   const trimmed = rawUrl.trim()
   if (!trimmed) return null
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed
+  if (
+    trimmed.startsWith('/') &&
+    !trimmed.startsWith('//') &&
+    !hasUnsafeRelativePathChars(trimmed)
+  ) {
+    return trimmed
+  }
   if (SAFE_DATA_IMAGE_RE.test(trimmed)) return trimmed
   if (/^https?:\/\//i.test(trimmed)) {
     try {
@@ -246,19 +267,22 @@ export function buildQuoteDocumentRoomGroups({
             imageUrl: safeQuoteDocImageUrl(line.image ?? prod?.image ?? null),
             locationLabel: summarizePointCodes(line.codes),
             quantity: line.quantity,
-            unit: line.unit || '个',
+            unit: line.unit?.trim() || prod?.unit?.trim() || '个',
             unitPrice: line.price,
             subtotal: line.subtotal,
             pendingPrice: false,
           }
         })
         if (!rows.length) continue
+        const groupQty = round2(room.pointCount)
         groups.push({
           key: room.id,
           title,
-          badge: isExtra ? `${room.pointCount} 件` : `${room.pointCount} 处`,
+          badge: isExtra
+            ? `${formatQuoteDocQtyNumber(groupQty)} 件`
+            : `${formatQuoteDocQtyNumber(groupQty)} 处`,
           rows,
-          quantity: room.pointCount,
+          quantity: groupQty,
           subtotal: room.subtotal,
         })
       }
@@ -287,19 +311,20 @@ export function buildQuoteDocumentRoomGroups({
       imageUrl: safeQuoteDocImageUrl(line.image ?? prod?.image ?? null),
       locationLabel: '全屋通用',
       quantity: qty,
-      unit: line.unit || '个',
+      unit: line.unit?.trim() || prod?.unit?.trim() || '个',
       unitPrice: price,
       subtotal: round2(price * qty),
       pendingPrice: false,
     }
   })
+  const totalQty = round2(rows.reduce((s, r) => s + r.quantity, 0))
   return [
     {
       key: 'all-items',
       title: '全屋设备明细',
-      badge: `${rows.reduce((s, r) => s + r.quantity, 0)} 件`,
+      badge: `${formatQuoteDocQtyNumber(totalQty)} 件`,
       rows,
-      quantity: rows.reduce((s, r) => s + r.quantity, 0),
+      quantity: totalQty,
       subtotal: round2(rows.reduce((s, r) => s + r.subtotal, 0)),
     },
   ]
@@ -382,18 +407,18 @@ export function buildQuoteDocumentSystemGroups({
         imageUrl: safeQuoteDocImageUrl(line.image ?? prod?.image ?? null),
         locationLabel: rooms?.length ? summarizeRoomNames(rooms) : '全屋通用',
         quantity: qty,
-        unit: line.unit || '个',
+        unit: line.unit?.trim() || prod?.unit?.trim() || '个',
         unitPrice: price,
         subtotal: round2(price * qty),
         pendingPrice: false,
       }
     })
-    const quantity = rows.reduce((s, r) => s + r.quantity, 0)
+    const quantity = round2(rows.reduce((s, r) => s + r.quantity, 0))
     const subtotal = round2(rows.reduce((s, r) => s + r.subtotal, 0))
     groups.push({
       key: def.slug,
       title: def.name,
-      badge: `${quantity} 件`,
+      badge: `${formatQuoteDocQtyNumber(quantity)} 件`,
       accentColor: def.color,
       rows,
       quantity,
@@ -423,7 +448,7 @@ export function buildQuoteDocumentPendingRows(
       imageUrl: safeQuoteDocImageUrl(line.image ?? prod?.image ?? null),
       locationLabel: '待选型确认',
       quantity: safeNonNeg(line.quantity),
-      unit: line.unit || '个',
+      unit: line.unit?.trim() || prod?.unit?.trim() || '个',
       unitPrice: 0,
       subtotal: 0,
       pendingPrice: true,

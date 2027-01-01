@@ -73,6 +73,7 @@ import {
   buildQuoteDocumentRoomGroups,
   buildQuoteDocumentSystemGroups,
   cleanQuoteDocumentProductName,
+  formatQuoteDocQtyNumber,
   safeQuoteDocImageUrl,
 } from './quote-document-helpers'
 import { QuoteEditor, type ProductOption } from './quote-editor'
@@ -271,14 +272,58 @@ describe('Issue #886 · 报价单纸面视图清洗与分组纯函数', () => {
     ).toBe('米家零火双键开关 Pro')
   })
 
-  it('safeQuoteDocImageUrl 仅放行同源与安全栅格 data URL，阻断跨域图床防 PDF 污染', () => {
+  it('safeQuoteDocImageUrl 仅放行同源与安全栅格 data URL，阻断跨域图床、反斜杠绕过与控制字符防 PDF 污染', () => {
     expect(safeQuoteDocImageUrl('/api/media/file/aq-h1.png')).toBe('/api/media/file/aq-h1.png')
     expect(safeQuoteDocImageUrl('data:image/png;base64,iVBORw0KGgo=')).toBe(
       'data:image/png;base64,iVBORw0KGgo=',
     )
     expect(safeQuoteDocImageUrl('https://img14.360buyimg.com/n1/prod.jpg')).toBeNull()
     expect(safeQuoteDocImageUrl('//cdn.evil.test/x.png')).toBeNull()
+    expect(safeQuoteDocImageUrl('/\\evil.com/x.png')).toBeNull()
+    expect(safeQuoteDocImageUrl('/api/media/file/a\nb.png')).toBeNull()
+    expect(safeQuoteDocImageUrl('/api/media/file/a\u0000b.png')).toBeNull()
     expect(safeQuoteDocImageUrl('data:image/svg+xml,<svg/>')).toBeNull()
+  })
+
+  it('浮点件数格式化规避 JS 尾数且历史空 unit 回退产品目录 unit', () => {
+    expect(formatQuoteDocQtyNumber(1.1 + 2.2)).toBe('3.3')
+    const stripProd: ProductOption = {
+      ...prodDl,
+      id: 'p-strip-meter',
+      deviceType: 'light-strip',
+      unit: '米',
+    }
+    const items = [
+      makeQuoteLine({
+        key: 'l-s1',
+        product: stripProd.id,
+        deviceType: 'light-strip',
+        name: '易来低压灯带',
+        shortName: '',
+        sku: 'LS-M',
+        unit: '',
+        price: 50,
+        quantity: 1.1,
+      }),
+      makeQuoteLine({
+        key: 'l-s2',
+        product: stripProd.id,
+        deviceType: 'light-strip',
+        name: '易来低压灯带',
+        shortName: '',
+        sku: 'LS-M',
+        unit: '',
+        price: 50,
+        quantity: 2.2,
+      }),
+    ]
+    const sysGroups = buildQuoteDocumentSystemGroups({
+      floorGroups: [],
+      pricedItems: items,
+      productById: new Map([[stripProd.id, stripProd]]),
+    })
+    expect(sysGroups[0]?.badge).toBe('3.3 件')
+    expect(sysGroups[0]?.rows[0]?.unit).toBe('米')
   })
 
   it('按房间与按系统分组小计之和均严格等于整单设备产品小计（含增项）', () => {
@@ -435,6 +480,17 @@ describe('Issue #886 · 报价页「编辑视图 ⇄ 报价单视图」实时切
 
     const paper = dom.slot('quote-document-paper')!
     expect(paper).not.toBeNull()
+    expect(paper.getAttribute('data-export-page')).toBe('flow')
+    expect(paper.className).toContain('print:overflow-visible')
+    expect(dom.slot('quote-doc-table-wrap')?.className).toContain('print:overflow-visible')
+    const firstGroup = paper.querySelector('[data-slot="quote-doc-group"]')!
+    expect(firstGroup.className).not.toContain('break-inside-avoid-page')
+    expect(firstGroup.querySelector('[data-pdf-keep-next]')?.className).toContain(
+      'break-after-avoid',
+    )
+    expect(firstGroup.querySelector('[data-slot="quote-doc-row"]')?.className).toContain(
+      'break-inside-avoid',
+    )
     expect(paper.getAttribute('data-group-mode')).toBe('room')
     expect(dom.slotText('quote-doc-title')).toBe('云境华府 110㎡')
     expect(dom.slotText('quote-doc-header-total')).toBe('¥901.00')

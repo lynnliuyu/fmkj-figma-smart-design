@@ -20,6 +20,7 @@ import {
   buildQuoteDocumentPendingRows,
   buildQuoteDocumentRoomGroups,
   buildQuoteDocumentSystemGroups,
+  formatQuoteDocQtyNumber,
   formatQuoteDocumentDate,
   type QuoteDocumentGroup,
   type QuoteDocumentGroupMode,
@@ -30,10 +31,8 @@ import type { QuoteFloorView } from './quote-plan-helpers'
 import type { QuoteFee, QuoteSummaryMeta } from './quote-sections'
 
 const formatSeq = (n: number) => String(n).padStart(2, '0')
-const formatQty = (qty: number, unit: string) => {
-  const num = Number.isInteger(qty) ? String(qty) : String(Math.round(qty * 100) / 100)
-  return `${num} ${unit || '个'}`
-}
+const formatQty = (qty: number, unit: string) =>
+  `${formatQuoteDocQtyNumber(qty)} ${unit.trim() || '个'}`
 
 /** 纸面报价单原地打印与 PDF 导出控制器（桌面端优先原生矢量 PDF，网页端走 exportPagesAsPdfBundle + 结果弹窗） */
 export function useQuoteDocumentExport(exportName: string) {
@@ -115,7 +114,7 @@ export function useQuoteDocumentExport(exportName: string) {
     try {
       await navigator.clipboard.writeText(exportResult.downloadUrl)
       setCopiedLink(true)
-      showToast({ body: '已复制 PDF 下载链接，可直接发给客户微信打开保存' })
+      showToast({ body: '已复制 PDF 下载链接，可直接发到微信打开保存' })
     } catch {
       showToast({ body: '复制失败，请手动复制链接', type: 'error' })
     }
@@ -177,8 +176,11 @@ function DocumentGroupDesktopSection({
   locationHeader: string
 }) {
   return (
-    <div data-slot="quote-doc-group" data-group-key={group.key} className="break-inside-avoid-page">
-      <div className="flex items-center justify-between border-y border-neutral-200/90 bg-neutral-50/95 px-3 py-2">
+    <div data-slot="quote-doc-group" data-group-key={group.key}>
+      <div
+        data-pdf-keep-next
+        className="flex break-after-avoid items-center justify-between border-y border-neutral-200/90 bg-neutral-50/95 px-3 py-2"
+      >
         <div className="flex min-w-0 items-center gap-2">
           {group.accentColor ? (
             <span
@@ -224,7 +226,7 @@ function DocumentGroupDesktopSection({
         </thead>
         <tbody className="divide-y divide-neutral-100">
           {group.rows.map((row) => (
-            <tr key={row.key} data-slot="quote-doc-row" className="align-middle">
+            <tr key={row.key} data-slot="quote-doc-row" className="break-inside-avoid align-middle">
               <td className="py-2.5 pl-3 font-mono text-[11px] text-neutral-400 tabular-nums">
                 {formatSeq(row.index)}
               </td>
@@ -392,10 +394,11 @@ export const QuoteDocumentView = memo(function QuoteDocumentView({
     trimmedQuoteTitle && trimmedProjectName && trimmedQuoteTitle !== trimmedProjectName,
   )
   const hasRealRooms = floorGroups.length > 0
+  const formattedTotalQty = formatQuoteDocQtyNumber(totalQuantity)
   const metaFacts = [
     platform ? `${platform}生态` : null,
     roomCount > 0 ? `${roomCount} 个空间` : null,
-    `${totalQuantity} 件设备 · ${itemCount} 项型号`,
+    `${formattedTotalQty} 件设备 · ${itemCount} 项型号`,
     scopeLabel && scopeLabel !== '全部' ? `范围：${scopeLabel}` : null,
   ].filter((v): v is string => Boolean(v))
 
@@ -451,11 +454,11 @@ export const QuoteDocumentView = memo(function QuoteDocumentView({
         {/* 高定 A4 白纸面报价单卡片（纯白纸面，深色模式下亦保持真实纸张观感） */}
         <article
           ref={paperRef}
-          data-export-page
+          data-export-page="flow"
           data-quote-document-paper
           data-slot="quote-document-paper"
           data-group-mode={groupMode}
-          className="mx-auto w-full max-w-[840px] overflow-hidden rounded-[6px] bg-white text-neutral-900 shadow-[0_1px_2px_rgba(15,23,42,0.06),0_18px_46px_-18px_rgba(15,23,42,0.18)] ring-1 ring-neutral-200/95 [print-color-adjust:exact] print:max-w-none print:rounded-none print:shadow-none print:ring-0"
+          className="mx-auto w-full max-w-[840px] overflow-hidden rounded-[6px] bg-white text-neutral-900 shadow-[0_1px_2px_rgba(15,23,42,0.06),0_18px_46px_-18px_rgba(15,23,42,0.18)] ring-1 ring-neutral-200/95 [print-color-adjust:exact] print:max-w-none print:overflow-visible print:rounded-none print:shadow-none print:ring-0"
         >
           {/* 顶沿极细墨线 */}
           <div className="h-[3px] w-full bg-neutral-900" aria-hidden />
@@ -526,7 +529,10 @@ export const QuoteDocumentView = memo(function QuoteDocumentView({
               ) : (
                 <>
                   {/* 桌面端与打印态：正式 7 列 A4 表格 */}
-                  <div className="hidden overflow-hidden rounded-[6px] border border-neutral-200/90 sm:block print:block">
+                  <div
+                    data-slot="quote-doc-table-wrap"
+                    className="hidden overflow-hidden rounded-[6px] border border-neutral-200/90 sm:block print:block print:overflow-visible"
+                  >
                     <div className="flex items-center bg-neutral-900 py-2 text-[11px] font-medium tracking-[0.04em] text-white">
                       <span className="w-[46px] shrink-0 pl-3">序号</span>
                       <span className="w-[82px] shrink-0 pr-2">品类</span>
@@ -693,7 +699,7 @@ export const QuoteDocumentView = memo(function QuoteDocumentView({
             <footer className="mt-7 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3 text-[11px] text-neutral-400">
               <span>由真实 2D 点位与在售产品库实时生成 · 仅供业主预算核对，不含内部底价</span>
               <span className="font-mono tabular-nums">
-                {itemCount} 项型号 · 共 {totalQuantity} 件
+                {itemCount} 项型号 · 共 {formattedTotalQty} 件
               </span>
             </footer>
           </div>
