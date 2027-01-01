@@ -45,20 +45,38 @@ export function snapToNeighbors(q: Vec, neighbors: readonly Vec[], tol: number):
   return { x, y }
 }
 
-export function Grid({ sheet, vis, zoom }: { sheet: SheetObj; vis: Box; zoom: number }) {
+export function Grid({
+  sheet,
+  vis,
+  zoom,
+  dark = false,
+  fullBleed = true,
+}: {
+  sheet: SheetObj
+  vis: Box
+  zoom: number
+  dark?: boolean
+  fullBleed?: boolean
+}) {
   const spec = gridSpec(sheet.mmPerUnit, zoom)
-  const x0 = Math.max(sheet.x, vis.x)
-  const y0 = Math.max(sheet.y, vis.y)
-  const x1 = Math.min(sheet.x + sheet.w, vis.x + vis.w)
-  const y1 = Math.min(sheet.y + sheet.h, vis.y + vis.h)
+  const x0 = fullBleed ? vis.x : Math.max(sheet.x, vis.x)
+  const y0 = fullBleed ? vis.y : Math.max(sheet.y, vis.y)
+  const x1 = fullBleed ? vis.x + vis.w : Math.min(sheet.x + sheet.w, vis.x + vis.w)
+  const y1 = fullBleed ? vis.y + vis.h : Math.min(sheet.y + sheet.h, vis.y + vis.h)
   if (x1 <= x0 || y1 <= y0) return null
-  const color = spec.calibrated ? '#0ea5e9' : '#64748b'
+  const color = spec.calibrated ? (dark ? '#38bdf8' : '#0ea5e9') : dark ? '#94a3b8' : '#64748b'
+  const minorOpacity = dark ? 0.09 : 0.085
+  const majorOpacity = dark ? 0.18 : 0.165
   return (
-    <g pointerEvents="none">
+    <g
+      data-slot="board-canvas-grid"
+      data-full-bleed={fullBleed ? 'true' : 'false'}
+      pointerEvents="none"
+    >
       {(
         [
-          [spec.minor, 0.14, 0.6],
-          [spec.major, 0.28, 0.8],
+          [spec.minor, minorOpacity, 0.55],
+          [spec.major, majorOpacity, 0.75],
         ] as const
       ).map(([step, strokeOpacity, strokeWidth], i) => (
         <path

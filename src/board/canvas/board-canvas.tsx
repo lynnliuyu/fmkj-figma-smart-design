@@ -39,12 +39,14 @@ import {
   panBy,
   toScene,
   visibleBox,
+  wheelZoomFactor,
   ZOOM_MAX,
   ZOOM_MIN,
   zoomAt,
   type Size,
   type ViewportBounds,
 } from '../core/viewport'
+import { sheetContentBox } from '../core/sheet-content-bounds'
 import { hasVisibleOverlay } from '../core/visible-overlay'
 import {
   AreaDraft,
@@ -63,7 +65,15 @@ import {
 } from './canvas-overlays'
 import { coverageHandles, coveragePath } from './coverage-geometry'
 import { hitTest, type Hit } from './hit'
-import { AreaView, OverlayView, RawView, SheetView, SymbolLabel, SymbolView } from './layers'
+import {
+  AreaView,
+  OverlayView,
+  RawView,
+  SHEET_STYLE_META,
+  SheetView,
+  SymbolLabel,
+  SymbolView,
+} from './layers'
 import { isTyping, snapAxis } from './light-strip-interaction'
 import { LightStripDraft } from './light-strip-render'
 import {
@@ -95,6 +105,8 @@ export type BoardCanvasProps = {
   dark?: boolean
   ready?: boolean
   activeSheetId?: string | null
+  /** 可选：每张图纸的轻量内容框覆盖（由外层视口 hook 传入，含图片非白探测结果） */
+  sheetContentBoxes?: Readonly<Record<string, Box | null>>
   onCommit: (doc: BoardDoc) => void
   onPlace: (at: Vec) => void
   /** 完成折线灯带绘制（直线 / L / U 型路径） */
@@ -350,7 +362,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
             c.viewport,
             l.x,
             l.y,
-            c.viewport.zoom * Math.exp(-e.deltaY * unit * 0.0022),
+            c.viewport.zoom * wheelZoomFactor(e.deltaY, e.deltaMode),
             c.viewportBounds,
             sizeRef.current,
           ),
@@ -828,21 +840,40 @@ export function BoardCanvas(props: BoardCanvasProps) {
         aria-hidden
       >
         <BoardSvgDefs effectsClipId={effectsClipId} sheets={sheets} dark={dark} />
+        {!dark && sheets.length > 0 ? (
+          <rect
+            data-slot="board-canvas-backdrop"
+            width="100%"
+            height="100%"
+            fill={(SHEET_STYLE_META[sheetStyle] ?? SHEET_STYLE_META.cad).paperFill}
+          />
+        ) : null}
         <g transform={`scale(${z}) translate(${viewport.scrollX} ${viewport.scrollY})`}>
           {view.layers.sheet
-            ? sheets.map((s, idx) => (
-                <SheetView
-                  key={s.id}
-                  s={s}
-                  sheetIndex={idx}
-                  href={s.fileId ? (files[s.fileId]?.dataURL ?? null) : null}
-                  opacity={view.sheetOpacity}
-                  titleColor={dark ? '#d4d4d8' : '#3f3f46'}
-                  sheetStyle={sheetStyle}
-                />
-              ))
+            ? sheets.map((s, idx) => {
+                const content =
+                  props.sheetContentBoxes !== undefined
+                    ? (props.sheetContentBoxes[s.sheetId] ?? null)
+                    : sheetContentBox(s, doc)
+                return (
+                  <SheetView
+                    key={s.id}
+                    s={s}
+                    sheetIndex={idx}
+                    href={s.fileId ? (files[s.fileId]?.dataURL ?? null) : null}
+                    opacity={view.sheetOpacity}
+                    titleColor={dark ? '#d4d4d8' : '#3f3f46'}
+                    sheetStyle={sheetStyle}
+                    framed={dark || sheets.length > 1}
+                    dark={dark}
+                    titleAnchor={content ? { x: content.x, y: content.y - 8 } : null}
+                  />
+                )
+              })
             : null}
-          {view.grid ? sheets.map((s) => <Grid key={s.id} sheet={s} vis={vis} zoom={z} />) : null}
+          {view.grid && activeSheet ? (
+            <Grid sheet={activeSheet} vis={vis} zoom={z} dark={dark} fullBleed />
+          ) : null}
           {view.layers.area
             ? objs.map((o) =>
                 o.kind === 'area' ? (

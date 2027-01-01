@@ -6,16 +6,18 @@ import {
   FIT_ZOOM_MIN_RATIO,
   fitBox,
   panBy,
+  stepZoomRatio,
+  wheelZoomFactor,
   zoomAt,
   type ViewportBounds,
 } from './viewport'
 
 const SIZE = { w: 1200, h: 800 }
-const INSETS = { top: 2, right: 2, bottom: 4, left: 2 }
+const INSETS = { top: 12, right: 12, bottom: 14, left: 12 }
 const SHEET = { x: 0, y: -24, w: 1200, h: 924 }
 
 function sheetBounds(box = SHEET): ViewportBounds {
-  const fit = fitBox(box, SIZE, 0.99, INSETS).zoom
+  const fit = fitBox(box, SIZE, 0.97, INSETS).zoom
   return {
     box,
     minZoom: fit * FIT_ZOOM_MIN_RATIO,
@@ -24,10 +26,12 @@ function sheetBounds(box = SHEET): ViewportBounds {
   }
 }
 
-describe('bounded viewport (#861)', () => {
-  it('zoomAt 将缩放严格锁定在适配缩放的 100% ~ 300% 区间', () => {
+describe('bounded viewport (#861 / #872)', () => {
+  it('zoomAt 将缩放严格锁定在适配缩放的 85% ~ 350% 区间', () => {
     const bounds = sheetBounds()
-    const base = fitBox(SHEET, SIZE, 0.99, INSETS)
+    const base = fitBox(SHEET, SIZE, 0.97, INSETS)
+    expect(FIT_ZOOM_MIN_RATIO).toBe(0.85)
+    expect(FIT_ZOOM_MAX_RATIO).toBe(3.5)
     expect(zoomAt(base, 600, 400, base.zoom * 0.1, bounds, SIZE).zoom).toBeCloseTo(bounds.minZoom)
     expect(zoomAt(base, 600, 400, base.zoom * 10, bounds, SIZE).zoom).toBeCloseTo(bounds.maxZoom)
   })
@@ -111,5 +115,40 @@ describe('bounded viewport (#861)', () => {
     expect(Number.isFinite(badBounds.zoom)).toBe(true)
     expect(Number.isFinite(badBounds.scrollX)).toBe(true)
     expect(Number.isFinite(badBounds.scrollY)).toBe(true)
+  })
+
+  it('wheelZoomFactor 对离散鼠标滚轮（deltaY=±120 及行/页模式）限幅微调 ≤ 8%，触控板捏合连续细腻 (#872)', () => {
+    const notchIn = wheelZoomFactor(-120, 0)
+    const notchOut = wheelZoomFactor(120, 0)
+    expect(notchIn).toBeGreaterThan(1.04)
+    expect(notchIn - 1).toBeLessThanOrEqual(0.08)
+    expect(1 - notchOut).toBeGreaterThan(0.04)
+    expect(1 - notchOut).toBeLessThanOrEqual(0.08)
+
+    // 行模式（deltaMode=1）与页模式（deltaMode=2）同样被平稳限幅，不飙升 +50%
+    expect(wheelZoomFactor(-3, 1)).toBeCloseTo(notchIn, 6)
+    expect(wheelZoomFactor(-1, 2)).toBeCloseTo(notchIn, 6)
+
+    // 触控板双指捏合小步长保持细腻连续
+    const pinchMicro = wheelZoomFactor(-6, 0)
+    expect(pinchMicro).toBeGreaterThan(1.004)
+    expect(pinchMicro).toBeLessThan(1.015)
+    expect(wheelZoomFactor(0, 0)).toBe(1)
+    expect(wheelZoomFactor(Number.NaN, 0)).toBe(1)
+  })
+
+  it('stepZoomRatio 按 10% 整档步进（100% → 110% → 120% / 100% → 90% → 80%），微距处自动跨入下一档 (#872)', () => {
+    expect(stepZoomRatio(1, 1)).toBe(1.1)
+    expect(stepZoomRatio(1.1, 1)).toBe(1.2)
+    expect(stepZoomRatio(1.2, 1)).toBe(1.3)
+    expect(stepZoomRatio(1, -1)).toBe(0.9)
+    expect(stepZoomRatio(0.9, -1)).toBe(0.8)
+
+    // 滚轮停在 105.5% 时，点 + 对齐到 110%，点 - 对齐到 100%
+    expect(stepZoomRatio(1.055, 1)).toBe(1.1)
+    expect(stepZoomRatio(1.055, -1)).toBe(1.0)
+    // 滚轮停在 109.6%（距离 110% 不足 2.5%）时，点 + 直接进 120%，避免“点不动”
+    expect(stepZoomRatio(1.096, 1)).toBe(1.2)
+    expect(stepZoomRatio(1.004, -1)).toBe(0.9)
   })
 })

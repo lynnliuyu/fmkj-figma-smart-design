@@ -3,9 +3,43 @@ import type { Box, Vec, Viewport } from './types'
 
 export const ZOOM_MIN = 0.05
 export const ZOOM_MAX = 16
-/** 相对适配缩放（fitZoom）的缩放区间：100% 完整铺满 ～ 300% 精调点位 */
-export const FIT_ZOOM_MIN_RATIO = 1
-export const FIT_ZOOM_MAX_RATIO = 3
+/** 相对整图适配缩放（fullSheetFitZoom）的最小缩放比例：允许平滑缩至 85% 整图查看完整四边与留白 */
+export const FIT_ZOOM_MIN_RATIO = 0.85
+/** 相对内容适配缩放（contentFitZoom）的最大缩放比例：封顶 350% 精细布点 */
+export const FIT_ZOOM_MAX_RATIO = 3.5
+/** 离散鼠标滚轮单次归一化 deltaY 限幅：避免普通滚轮（常见 ±100~±120）一格猛跳 +30% */
+export const WHEEL_ZOOM_MAX_DELTA = 45
+/** 滚轮缩放灵敏度：限幅 ±45 下单格平稳微调约 ±5.5%（≤ 8%），触控板双指捏合连续顺滑 */
+export const WHEEL_ZOOM_SENSITIVITY = 0.0012
+/** 按钮与快捷键缩放整档步长（10%：100% → 110% → 120%） */
+export const ZOOM_STEP_PCT = 10
+export const ZOOM_STEP_RATIO = ZOOM_STEP_PCT / 100
+
+/** 根据 WheelEvent 的 deltaY / deltaMode 计算细腻平滑的单次缩放倍率 */
+export function wheelZoomFactor(deltaY: number, deltaMode = 0): number {
+  if (!Number.isFinite(deltaY) || deltaY === 0) return 1
+  const unit = deltaMode === 1 ? 16 : deltaMode === 2 ? 400 : 1
+  const normalized = clamp(deltaY * unit, -WHEEL_ZOOM_MAX_DELTA, WHEEL_ZOOM_MAX_DELTA)
+  return Math.exp(-normalized * WHEEL_ZOOM_SENSITIVITY)
+}
+
+/** 按 10% 整档步进计算下一个缩放比例（如 1.0 → 1.1 → 1.2，靠近边界微距时直接迈入下一整档防“点不动”） */
+export function stepZoomRatio(
+  currentRatio: number,
+  direction: 1 | -1,
+  step = ZOOM_STEP_RATIO,
+): number {
+  const safe = Number.isFinite(currentRatio) && currentRatio > 0 ? currentRatio : 1
+  const minDelta = step * 0.25
+  if (direction > 0) {
+    const snapped = Math.ceil((safe + 1e-6) / step) * step
+    const target = snapped - safe < minDelta ? snapped + step : snapped
+    return Math.round(target * 1000) / 1000
+  }
+  const snapped = Math.floor((safe - 1e-6) / step) * step
+  const target = safe - snapped < minDelta ? snapped - step : snapped
+  return Math.max(step, Math.round(target * 1000) / 1000)
+}
 
 export type Size = { w: number; h: number }
 export type Insets = { top: number; right: number; bottom: number; left: number }

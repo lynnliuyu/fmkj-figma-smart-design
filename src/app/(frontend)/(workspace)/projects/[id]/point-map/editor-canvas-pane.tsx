@@ -53,6 +53,7 @@ type Props = {
   resolvedTheme: string | undefined
   ready: boolean
   activeSheetId: string | null
+  sheetContentBoxes?: Readonly<Record<string, Box | null>>
   commit: ReturnType<typeof useBoardHistory>['commit']
   placePoint: (tpl: SymbolTemplate, at: Vec) => void
   placeStripPath?: (tpl: SymbolTemplate, path: Vec[]) => void
@@ -122,6 +123,7 @@ export function PointMapCanvasPane({
   resolvedTheme,
   ready,
   activeSheetId,
+  sheetContentBoxes,
   commit,
   placePoint,
   placeStripPath,
@@ -208,6 +210,7 @@ export function PointMapCanvasPane({
             dark={mounted && resolvedTheme === 'dark'}
             ready={ready}
             activeSheetId={activeSheetId}
+            sheetContentBoxes={sheetContentBoxes}
             onCommit={commit}
             onPlace={(at) => !isOriginalReferenceView && armed && placePoint(armed, at)}
             onPlaceStrip={(path) =>

@@ -15,7 +15,7 @@ import { areaPoly } from '../core/ops'
 import type { OverlayShapes } from '../core/pack'
 import { effectiveStripWidthScale } from '../core/scale'
 import { artAspectRatio, LABEL_SIZE, type SymbolGeom, type SymbolLook } from '../core/symbols'
-import type { AreaObj, IconStyle, RawEl, SheetObj, SheetStyle, SymbolObj } from '../core/types'
+import type { AreaObj, IconStyle, RawEl, SheetObj, SheetStyle, SymbolObj, Vec } from '../core/types'
 import { formatReadableSheetName } from '@/lib/point-scene'
 import { AREA_LABEL, areaLabelAnchor } from './hit'
 import { LightStripView } from './light-strip-render'
@@ -95,6 +95,9 @@ export const SheetView = memo(function SheetView({
   opacity,
   titleColor,
   sheetStyle = 'cad',
+  framed = true,
+  dark = false,
+  titleAnchor = null,
 }: {
   s: SheetObj
   sheetIndex?: number
@@ -102,9 +105,16 @@ export const SheetView = memo(function SheetView({
   opacity: number
   titleColor: string
   sheetStyle?: SheetStyle
+  /** 单图纸浅色满屏连续画布时为 false，消除孤岛阴影；多楼层或深色模式保留清晰纸框边界 */
+  framed?: boolean
+  dark?: boolean
+  /** 标题锚点（默认落在内容框左上角上方，避免裁切白边后标题跑出视口或紧贴标尺） */
+  titleAnchor?: Vec | null
 }) {
   const meta = SHEET_STYLE_META[sheetStyle] ?? SHEET_STYLE_META.cad
   const displayName = formatReadableSheetName(s.name, sheetIndex)
+  const titleX = titleAnchor ? titleAnchor.x : s.x
+  const titleY = titleAnchor ? titleAnchor.y : s.y - 8
   return (
     <g>
       <rect
@@ -113,7 +123,10 @@ export const SheetView = memo(function SheetView({
         width={s.w}
         height={s.h}
         fill={meta.paperFill}
-        filter="url(#board-paper-shadow)"
+        stroke={framed ? (dark ? 'rgba(148,163,184,0.28)' : 'rgba(148,163,184,0.24)') : undefined}
+        strokeWidth={framed ? 1 : undefined}
+        vectorEffect={framed ? 'non-scaling-stroke' : undefined}
+        filter={framed ? 'url(#board-paper-shadow)' : undefined}
       />
       {href ? (
         <image
@@ -131,7 +144,17 @@ export const SheetView = memo(function SheetView({
           图纸图片已丢失，请删除后重新添加
         </text>
       )}
-      <text x={s.x} y={s.y - 8} fontSize={18} fontWeight={600} fill={titleColor}>
+      <text
+        x={titleX}
+        y={titleY}
+        fontSize={16}
+        fontWeight={600}
+        fill={titleColor}
+        stroke={dark ? undefined : meta.paperFill}
+        strokeWidth={dark ? undefined : 3}
+        paintOrder={dark ? undefined : 'stroke'}
+        strokeLinejoin="round"
+      >
         {displayName}
       </text>
     </g>

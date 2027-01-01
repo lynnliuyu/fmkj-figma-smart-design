@@ -212,6 +212,7 @@ function PointMapEditorInner({
   const vp = usePointMapViewport({
     board,
     sheetObjs,
+    files,
     rulers: view.rulers,
     initialFocus,
     selection,
@@ -679,6 +680,7 @@ function PointMapEditorInner({
     fitSheet: vp.fitSheet,
     activeSheetId: vp.activeSheetId,
     zoomBy: vp.zoomBy,
+    zoomStep: vp.zoomStep,
     armed,
     setArmed,
     tool,
@@ -786,6 +788,9 @@ function PointMapEditorInner({
         setTool={setTool}
         board={board}
         zoomBy={vp.zoomBy}
+        zoomStep={vp.zoomStep}
+        canZoomOut={vp.canZoomOut}
+        canZoomIn={vp.canZoomIn}
         zoomPct={vp.zoomPct}
         view={view}
         setView={handleViewChange}
@@ -847,6 +852,7 @@ function PointMapEditorInner({
           resolvedTheme={resolvedTheme}
           ready={vp.ready}
           activeSheetId={vp.activeSheetId}
+          sheetContentBoxes={vp.sheetContentBoxes}
           commit={commit}
           placePoint={placePoint}
           placeStripPath={placeStripPath}
