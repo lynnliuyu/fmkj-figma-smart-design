@@ -85,8 +85,8 @@ export type PlanDimensionsHint = {
 
 /**
  * 从项目名 / 图纸名 / 备注文本中提取显式平面总长宽线索：
- * - 米制：`7.2×11m`、`7.2x11米`、`7.186*10.975m`、`7.2m×11m`；
- * - 毫米制：`7186×10975mm`、`7200×11000`（自动排除 `px` 像素尺寸与非建筑尺度）。
+ * - 米制：`7.2×11m`、`7.2x11米`、`7.186*10.975m`、`7.2m×11m`（严格排除 `4x5MP` / `10x12MB` 等后缀词）；
+ * - 毫米制：`7186×10975mm`、`7200×11000毫米`（必须带显式 `mm`/`毫米` 单位，严禁误把 `villa_5120x3840.jpg` 等像素文件名当毫米尺寸）。
  */
 export function parsePlanDimensionsHint(
   text: string | null | undefined,
@@ -94,7 +94,7 @@ export function parsePlanDimensionsHint(
   if (!text || typeof text !== 'string') return null
 
   const meterMatch = text.match(
-    /(?<![\d.])(\d{1,2}(?:\.\d{1,3})?)\s*(?:m|米)?\s*[×xX*]\s*(\d{1,2}(?:\.\d{1,3})?)\s*(?:m(?![m²2])|米)/i,
+    /(?<![\d.])(\d{1,2}(?:\.\d{1,3})?)\s*(?:m(?![a-zA-Z²2])|米)?\s*[×xX*]\s*(\d{1,2}(?:\.\d{1,3})?)\s*(?:m(?![a-zA-Z²2])|米)/i,
   )
   if (meterMatch) {
     const a = Number(meterMatch[1])
@@ -110,14 +110,9 @@ export function parsePlanDimensionsHint(
   }
 
   const mmMatch = text.match(
-    /(?<![\d.])(\d{4,5})\s*(?:mm)?\s*[×xX*]\s*(\d{4,5})\s*(mm)?(?![a-zA-Z])/i,
+    /(?<![\d.])(\d{4,5})\s*(?:mm(?![a-zA-Z])|毫米)?\s*[×xX*]\s*(\d{4,5})\s*(?:mm(?![a-zA-Z])|毫米)/i,
   )
   if (mmMatch) {
-    const tail = text.slice(
-      (mmMatch.index ?? 0) + mmMatch[0].length,
-      (mmMatch.index ?? 0) + mmMatch[0].length + 4,
-    )
-    if (/^\s*px/i.test(tail)) return null
     const a = Number(mmMatch[1])
     const b = Number(mmMatch[2])
     if (
@@ -602,6 +597,8 @@ export function computePhysicalScaleCorrection(opts: {
 
   // I1: 室内门洞异常膨胀（中位数 > 1050mm）
   const medInteriorDoor = validDoors.length >= 2 ? median(validDoors) : null
+  const interiorDoorsConfirmedNormal =
+    validDoors.length >= 2 && medInteriorDoor !== null && medInteriorDoor <= 1050
   if (medInteriorDoor !== null && medInteriorDoor > 1050) {
     const oversizedCount = validDoors.filter((w) => w > 1100).length
     inflation.push({
@@ -613,14 +610,15 @@ export function computePhysicalScaleCorrection(opts: {
     })
   }
 
-  // I2: 入户门异常膨胀（> 1250mm；大宅双开入户门单独出现且室内门正常时不触发回缩）
+  // I2: 入户门异常膨胀（当室内门已确认处于正常区间 <= 1050mm 时，严禁凭双开入户门触发回缩，避免误伤 1400mm 子母门/双开门豪宅）
   const validEntryDoors = (opts.entryDoorWidthsMm ?? []).filter(
     (w) => Number.isFinite(w) && w > 300 && w <= 2600,
   )
   if (validEntryDoors.length > 0) {
     anchorsChecked++
     const maxEntry = Math.max(...validEntryDoors)
-    if (maxEntry > 1250) {
+    const entryThreshold = validDoors.length >= 2 ? 1250 : 1450
+    if (!interiorDoorsConfirmedNormal && maxEntry > entryThreshold) {
       inflation.push({
         label: '入户门过宽',
         refMult: 980 / maxEntry,
@@ -699,6 +697,19 @@ export function computePhysicalScaleCorrection(opts: {
     }
     if (regBedMedShort !== null) {
       minSafeK = Math.max(minSafeK, 2300 / regBedMedShort)
+    }
+    if (fullBaths.length >= 2) {
+      const medBathShort = median(fullBaths.map((r) => Math.min(r.widthMm, r.heightMm)))
+      const medBathAreaM2 = median(fullBaths.map((r) => r.areaMm2 / 1_000_000))
+      if (medBathShort > 0) minSafeK = Math.max(minSafeK, 1300 / medBathShort)
+      if (medBathAreaM2 > 0) minSafeK = Math.max(minSafeK, Math.sqrt(2.2 / medBathAreaM2))
+    }
+    if (validGarageDoors.length > 0) {
+      minSafeK = Math.max(minSafeK, 4600 / Math.max(...validGarageDoors))
+    }
+    if (indoorRooms.length >= 9 && habitableCount >= 7 && totalIndoorM2 > 0) {
+      const minPerRoom = indoorRooms.length >= 16 ? 15.0 : 10.0
+      minSafeK = Math.max(minSafeK, Math.sqrt((indoorRooms.length * minPerRoom) / totalIndoorM2))
     }
     for (const room of indoorRooms) {
       if (!isGarageScaleRoom(room)) continue

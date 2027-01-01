@@ -129,6 +129,7 @@ export default async function ProjectQuotesPage({
           product: relId(row.product),
           deviceType: row.deviceType ?? null,
           name: row.name,
+          unit: row.unit ?? null,
           quantity: row.quantity,
         }))
         quoteDriftById.set(

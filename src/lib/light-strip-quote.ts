@@ -25,13 +25,10 @@ export type QuoteMeterPointInput = {
 }
 
 /**
- * 计算按米计价灯带产品的真实工程米数（零假数据，100% 由真实折线路径或已标定房墙几何推导）：
- * 1. 点位含真实折线 `path` 且所在图纸有 `mmPerUnit > 0` → `polylineLength(path) * mmPerUnit / 1000`；
- * 2. 点位含真实折线 `path` 但未标定比例尺且折线有效长度 >= 20u → 按基准 14mm/u 保守换算；
- * 3. 历史/无 `path` 单点灯带，且所在图纸已标定 `mmPerUnit > 0` 且落在真实房间内 → 按该房间主墙跨度 `× 0.72` 推导单面墙灯带长度；
- * 4. 既无折线又无已标定房间信息（如极简单测点位）→ 回退 1 米/点，保持向后兼容。
+ * 按产品汇总所有 `light-strip` 点位的真实工程米数（**不依赖默认商品当前单位**），
+ * 供同步换型（如默认「套」换为按「米」商品）与漂移检测复用同一份真实几何长度。
  */
-export function computeLightStripMetersByProduct(opts: {
+export function computeLightStripRawMetersByProduct(opts: {
   points: ReadonlyArray<QuoteMeterPointInput>
   byId: Map<string, ResolvableProduct & { unit?: string | null }>
   defaults: ProjectDefaults
@@ -41,8 +38,6 @@ export function computeLightStripMetersByProduct(opts: {
   for (const entry of opts.points) {
     const resolved = resolvePoint(entry.customData, opts.byId, opts.defaults)
     if (resolved.deviceType !== 'light-strip' || !resolved.productId) continue
-    const product = opts.byId.get(resolved.productId)
-    if (!product || !isMeterUnit(product.unit)) continue
 
     const rawPath = (entry.customData as Record<string, unknown>).path
     const path = parseStripPath(rawPath)
@@ -77,6 +72,42 @@ export function computeLightStripMetersByProduct(opts: {
     result.set(productId, Math.max(points, Math.round(meters)))
   }
   return result
+}
+
+/**
+ * 仅返回默认目录商品本身按「米」计价的灯带产品工程米数（向后兼容调用方）。
+ */
+export function computeLightStripMetersByProduct(opts: {
+  points: ReadonlyArray<QuoteMeterPointInput>
+  byId: Map<string, ResolvableProduct & { unit?: string | null }>
+  defaults: ProjectDefaults
+}): Map<string, number> {
+  const raw = computeLightStripRawMetersByProduct(opts)
+  const result = new Map<string, number>()
+  for (const [productId, meters] of raw) {
+    const product = opts.byId.get(productId)
+    if (product && isMeterUnit(product.unit)) {
+      result.set(productId, meters)
+    }
+  }
+  return result
+}
+
+/**
+ * 按当前报价行**实际生效的商品单位**决定应落单数量：
+ * - `light-strip` 且生效单位为按米（`米`/`m`）→ 取几何米数 `meters`；
+ * - `light-strip` 且生效单位为按套/条/个（如用户把默认米制灯带换为套装）→ 严格取点位数 `count`，杜绝套↔米错价；
+ * - 其他设备类型 → 取 `quantity ?? count`。
+ */
+export function resolveSyncedEntryQuantity(
+  row: { count: number; quantity?: number; meters?: number; deviceType: string },
+  effectiveUnit: string | null | undefined,
+): number {
+  if (row.deviceType !== 'light-strip') return row.quantity ?? row.count
+  if (isMeterUnit(effectiveUnit)) {
+    return row.meters ?? row.quantity ?? row.count
+  }
+  return row.count
 }
 
 /** 从原始 pointMap 提取每个点位 ID 对应的图纸标尺与所属房间几何（供报价服务与极速报价共用）。 */

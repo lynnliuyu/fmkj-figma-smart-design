@@ -20,11 +20,11 @@ export function isLightStripSymbol(
   return isLightStripDevice(o.data)
 }
 
-/** 解析并清洗折线灯带场景坐标路径（兼容 {x, y} 与 [x, y] 两种形态），不足 2 点返回 null。 */
+/** 解析并清洗折线灯带场景坐标路径（兼容 {x, y} 与 [x, y] 两种形态），不足 2 点返回 null，最多保留前 64 个顶点防异常畸形载荷。 */
 export function parseStripPath(raw: unknown): Vec[] | null {
   if (!Array.isArray(raw) || raw.length < 2) return null
   const pts: Vec[] = []
-  for (const item of raw) {
+  for (const item of raw.slice(0, 64)) {
     let x = Number.NaN
     let y = Number.NaN
     if (Array.isArray(item) && item.length >= 2) {

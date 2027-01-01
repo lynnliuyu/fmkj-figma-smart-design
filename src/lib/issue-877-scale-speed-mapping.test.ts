@@ -3,7 +3,14 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/payload', () => ({ getPayloadClient: vi.fn() }))
 
 import {
+  analyzeQuotePointDrift,
+  formatCategoryDriftSummary,
+  type DriftProductLike,
+} from '@/app/(frontend)/(workspace)/projects/[id]/quotes/quote-drift'
+import { parseStripPath } from '@/board/core/light-strip-path'
+import {
   computeAutoSheetScale,
+  computePhysicalScaleCorrection,
   orientPlanDimensions,
   parsePlanDimensionsHint,
 } from '@/board/core/scale'
@@ -11,7 +18,8 @@ import type { CatalogProduct } from '@/lib/cached-data'
 import { buildExpressQuoteDraft } from '@/lib/express-plan'
 import { STANDARDIZE_FLOORPLAN_PROMPT } from '@/lib/floorplan-standardize'
 import { computeLightStripMetersByProduct, isMeterUnit } from '@/lib/light-strip-quote'
-import { summarizePointMapForQuote } from '@/lib/services/quote-service'
+import { buildQuoteItemsFromSummary, summarizePointMapForQuote } from '@/lib/services/quote-service'
+import { buildMergedSyncQuoteItems } from '@/lib/services/quote-sync-merge'
 import { resolveTwin3dFurnitureAssetId } from '@/lib/twin3d-assets'
 import { fitAndClampVisionFurniture, isObbClearInRoom } from '@/lib/twin3d-furniture-fit'
 import {
@@ -555,5 +563,355 @@ describe('Issue #877 · 终结 3D 比例尺 1.7× 暴涨、识图加速、GLB �
       defaults: {},
     })
     expect(kitMeters.size).toBe(0)
+  })
+
+  it('r2 R1–R3: 灯带套↔米换型同步精确按生效单位计价、漂移检测零误报、AI 副驾驶建单一致与极速脏元素过滤', () => {
+    const stripMeter = {
+      id: 'prod-strip-m',
+      name: 'COB 线性灯带（按米）',
+      shortName: '线性灯带',
+      sku: 'LED-M',
+      unit: '米',
+      price: 23.3,
+      marketPrice: 23.3,
+      stock: 999,
+      description: null,
+      platforms: ['米家', '通用'],
+      status: 'active',
+      deviceType: 'light-strip',
+      jdPriceSyncedAt: null,
+      jdSkuId: null,
+      jdUrl: null,
+      hasJdLink: false,
+      brand: null,
+      category: null,
+      image: null,
+      attributes: null,
+    } as unknown as CatalogProduct
+
+    const stripKit = {
+      ...stripMeter,
+      id: 'prod-strip-kit',
+      name: '灯带 5m 套装',
+      shortName: '灯带套装',
+      sku: 'LED-KIT',
+      unit: '套',
+      price: 299,
+      marketPrice: 299,
+    } as unknown as CatalogProduct
+
+    const sw2 = {
+      ...stripMeter,
+      id: 'prod-sw2',
+      name: '领普双开开关',
+      shortName: '双开',
+      sku: 'SW-2',
+      unit: '个',
+      price: 169,
+      marketPrice: 169,
+      deviceType: 'switch-2',
+    } as unknown as CatalogProduct
+
+    const makeSceneWithStripLen = (segUnits: number) => ({
+      elements: [
+        {
+          id: 'sh-1',
+          type: 'image',
+          x: 0,
+          y: 0,
+          width: 896,
+          height: 1200,
+          fileId: 'f-1',
+          customData: { kind: 'sheet', sheetId: 'sheet-1', name: '一层平面图', mmPerUnit: 11.3 },
+        },
+        ...[0, 1, 2, 3].map((i) => ({
+          id: `strip-${i}`,
+          type: 'image',
+          x: 100 + i * 50,
+          y: 200,
+          width: 24,
+          height: 24,
+          customData: {
+            deviceType: 'light-strip',
+            path: [
+              { x: 100, y: 200 + i * 80 },
+              { x: 100 + segUnits, y: 200 + i * 80 },
+            ],
+          },
+        })),
+        {
+          id: 'sw-1',
+          type: 'image',
+          x: 200,
+          y: 500,
+          width: 24,
+          height: 24,
+          customData: { deviceType: 'switch-2' },
+        },
+        // 脏元素（text 误带 deviceType + 重复 ID）：Express 报价与 quote-service 必须一致剔除
+        {
+          id: 'dirty-label',
+          type: 'text',
+          x: 200,
+          y: 520,
+          width: 24,
+          height: 14,
+          text: 'K1',
+          customData: { kind: 'label', deviceType: 'switch-2' },
+        },
+        {
+          id: 'sw-1',
+          type: 'image',
+          x: 200,
+          y: 500,
+          width: 24,
+          height: 24,
+          customData: { deviceType: 'switch-2' },
+        },
+      ],
+      files: { 'f-1': { dataURL: '/api/media/file/std.png', mimeType: 'image/png' } },
+    })
+
+    const scene14m = makeSceneWithStripLen(300) // 4 × 300 × 11.3 / 1000 = 13.56 → 14m
+    const catalog = [stripMeter, stripKit, sw2]
+
+    // R3: buildQuoteItemsFromSummary（createQuoteForProject 与 AI 副驾驶 create_quote 共用）输出 14 米
+    const sumDefaultMeter = summarizePointMapForQuote(
+      scene14m,
+      { 'light-strip': stripMeter.id, 'switch-2': sw2.id },
+      '米家',
+      catalog,
+      'all',
+    )
+    const builtItems = buildQuoteItemsFromSummary(sumDefaultMeter.entries)
+    expect(builtItems.find((i) => i.deviceType === 'light-strip')?.quantity).toBe(14)
+
+    // R1-a: 默认按「米」（14m），用户报价单换成「套」（¥299）→ 同步严格取点位数 4 套，而非 14 套！
+    const syncedMeterToKit = buildMergedSyncQuoteItems({
+      storedItems: [
+        {
+          id: 'row-sw',
+          product: sw2.id,
+          deviceType: 'switch-2',
+          name: sw2.name,
+          shortName: sw2.shortName,
+          sku: sw2.sku,
+          unit: '个',
+          price: 169,
+          pricePending: false,
+          quantity: 1,
+        },
+        {
+          id: 'row-strip',
+          product: stripKit.id,
+          deviceType: 'light-strip',
+          name: stripKit.name,
+          shortName: stripKit.shortName,
+          sku: stripKit.sku,
+          unit: '套',
+          price: 299,
+          pricePending: false,
+          quantity: 4,
+        },
+      ],
+      entries: sumDefaultMeter.entries,
+      summaryProducts: sumDefaultMeter.summary.products,
+      byId: sumDefaultMeter.byId,
+      scope: 'all',
+    })
+    expect(syncedMeterToKit.items.find((i) => i.deviceType === 'light-strip')?.quantity).toBe(4)
+    expect(syncedMeterToKit.changed).toBe(false)
+
+    // R1-b: 反向 —— 默认按「套」（4 套），用户报价单换成按「米」（¥23.3）→ 同步重算为 14 米，而非 4 米！
+    const sumDefaultKit = summarizePointMapForQuote(
+      scene14m,
+      { 'light-strip': stripKit.id, 'switch-2': sw2.id },
+      '米家',
+      catalog,
+      'all',
+    )
+    const syncedKitToMeter = buildMergedSyncQuoteItems({
+      storedItems: [
+        {
+          id: 'row-strip',
+          product: stripMeter.id,
+          deviceType: 'light-strip',
+          name: stripMeter.name,
+          unit: '米',
+          price: 23.3,
+          quantity: 10,
+        },
+      ],
+      entries: sumDefaultKit.entries,
+      summaryProducts: sumDefaultKit.summary.products,
+      byId: sumDefaultKit.byId,
+      scope: 'all',
+    })
+    expect(syncedKitToMeter.items.find((i) => i.deviceType === 'light-strip')?.quantity).toBe(14)
+
+    // R1-c: 切范围后通过 preservedRows 恢复换型行（套 / 米均按生效 unit 取数）
+    const restoredKit = buildMergedSyncQuoteItems({
+      storedItems: [],
+      entries: sumDefaultMeter.entries,
+      summaryProducts: sumDefaultMeter.summary.products,
+      byId: sumDefaultMeter.byId,
+      scope: 'all',
+      preservedRows: [
+        {
+          product: stripKit.id,
+          deviceType: 'light-strip',
+          name: stripKit.name,
+          shortName: stripKit.shortName ?? null,
+          sku: stripKit.sku,
+          unit: '套',
+          price: 299,
+          pricePending: false,
+        },
+      ],
+    })
+    expect(restoredKit.items.find((i) => i.deviceType === 'light-strip')?.quantity).toBe(4)
+
+    // R2-a: 已同步含按米灯带报价单（14m）→ analyzeQuotePointDrift 零假漂移、不触发重复自动同步
+    const driftCatalog = catalog as unknown as DriftProductLike[]
+    const syncedDrift = analyzeQuotePointDrift({
+      scene: scene14m as never,
+      defaults: { 'light-strip': stripMeter.id, 'switch-2': sw2.id },
+      platform: '米家',
+      products: driftCatalog,
+      items: [
+        {
+          product: stripMeter.id,
+          deviceType: 'light-strip',
+          name: stripMeter.name,
+          unit: '米',
+          quantity: 14,
+        },
+        { product: sw2.id, deviceType: 'switch-2', name: sw2.name, unit: '个', quantity: 1 },
+      ],
+      scope: 'all',
+    })
+    expect(syncedDrift.needsSync).toBe(false)
+    expect(syncedDrift.hasDrift).toBe(false)
+    expect(syncedDrift.categoryDiffs).toEqual([])
+    expect(syncedDrift.delta).toBe(0)
+
+    // R2-b: 报价单已换为按「套」且数量 4 套 → 同样零漂移
+    const syncedKitDrift = analyzeQuotePointDrift({
+      scene: scene14m as never,
+      defaults: { 'light-strip': stripMeter.id, 'switch-2': sw2.id },
+      platform: '米家',
+      products: driftCatalog,
+      items: [
+        {
+          product: stripKit.id,
+          deviceType: 'light-strip',
+          name: stripKit.name,
+          unit: '套',
+          quantity: 4,
+        },
+        { product: sw2.id, deviceType: 'switch-2', name: sw2.name, unit: '个', quantity: 1 },
+      ],
+      scope: 'all',
+    })
+    expect(syncedKitDrift.needsSync).toBe(false)
+    expect(syncedKitDrift.hasDrift).toBe(false)
+
+    // R2-c: 2D 灯带长度拉长（14m → 18m）→ 签名变化、准确检出差 4 米
+    const scene18m = makeSceneWithStripLen(400) // 4 × 400 × 11.3 / 1000 = 18.08 → 18m
+    const grewDrift = analyzeQuotePointDrift({
+      scene: scene18m as never,
+      defaults: { 'light-strip': stripMeter.id, 'switch-2': sw2.id },
+      platform: '米家',
+      products: driftCatalog,
+      items: [
+        {
+          product: stripMeter.id,
+          deviceType: 'light-strip',
+          name: stripMeter.name,
+          unit: '米',
+          quantity: 14,
+        },
+        { product: sw2.id, deviceType: 'switch-2', name: sw2.name, unit: '个', quantity: 1 },
+      ],
+      scope: 'all',
+    })
+    expect(grewDrift.needsSync).toBe(true)
+    expect(grewDrift.pointMapSignature).not.toBe(syncedDrift.pointMapSignature)
+    expect(formatCategoryDriftSummary(grewDrift.categoryDiffs)).toContain('4 米')
+
+    // Polish: parseStripPath 顶点数上限 64 & Express 剔除脏标签和重复 ID
+    const hugePath = Array.from({ length: 120 }, (_, i) => ({ x: i * 10, y: i * 5 }))
+    expect(parseStripPath(hugePath)?.length).toBeLessThanOrEqual(64)
+
+    const { draft } = buildExpressQuoteDraft({
+      role: 'owner',
+      projectName: '测试脏元素清洗',
+      pointMap: scene14m,
+      defaultProducts: { 'light-strip': stripMeter.id, 'switch-2': sw2.id },
+      platform: '米家',
+      catalog,
+      selectionTier: 'standard',
+    })
+    expect(draft.items.find((i) => i.deviceType === 'switch-2')?.quantity).toBe(1)
+    expect(draft.items.find((i) => i.deviceType === 'light-strip')?.quantity).toBe(14)
+  })
+
+  it('r2 R4–R6: 1400mm 双开入户门豪宅零误缩、像素文件名/单位前缀不误解析、planDimensionsHint 二次调用严格幂等不跌落启发式', () => {
+    // R4: 无车库大平层豪宅（6 主要居室、主卧 30㎡、双大床 + 1400mm 双开入户门 + 正常 850mm 室内门）严禁被误缩 0.871×
+    const luxuryPenthouseCorrection = computePhysicalScaleCorrection({
+      rooms: [
+        { name: '客厅', areaType: 'living', widthMm: 6200, heightMm: 7000, areaMm2: 43.4e6 },
+        { name: '餐厅', areaType: 'dining', widthMm: 4500, heightMm: 5000, areaMm2: 22.5e6 },
+        { name: '厨房', areaType: 'kitchen', widthMm: 3400, heightMm: 4200, areaMm2: 14.3e6 },
+        { name: '主卧', areaType: 'master_bedroom', widthMm: 5000, heightMm: 6000, areaMm2: 30e6 },
+        { name: '次卧', areaType: 'bedroom', widthMm: 4200, heightMm: 4600, areaMm2: 19.3e6 },
+        { name: '书房', areaType: 'study', widthMm: 3600, heightMm: 4000, areaMm2: 14.4e6 },
+      ],
+      interiorDoorWidthsMm: [850, 860, 840],
+      entryDoorWidthsMm: [1400],
+      oversizedFurnitureRatios: [0.83, 0.84],
+    })
+    expect(luxuryPenthouseCorrection.triggered).toBe(false)
+    expect(luxuryPenthouseCorrection.multiplier).toBe(1)
+
+    // R5: 像素文件名与单位前缀（MP / MB / 无 mm 的 4 位数宽高）严禁误解析成建筑尺寸
+    expect(parsePlanDimensionsHint('villa_5120x3840.jpg')).toBeNull()
+    expect(parsePlanDimensionsHint('CAD_6000x4500.png')).toBeNull()
+    expect(parsePlanDimensionsHint('户型图 4x5MP')).toBeNull()
+    expect(parsePlanDimensionsHint('图纸导出 10x12MB')).toBeNull()
+    expect(parsePlanDimensionsHint('精装 7186×10975mm')).toEqual({
+      widthMm: 7186,
+      heightMm: 10_975,
+      areaM2: 78.9,
+    })
+    expect(parsePlanDimensionsHint('精装 7200×11000毫米')).toEqual({
+      widthMm: 7200,
+      heightMm: 11_000,
+      areaM2: 79.2,
+    })
+
+    // R6: 命中 planDimensionsHint 后，即使壳体门洞在目标尺度下仍偏宽，二次调用仍直接命中 matched:true/multiplier:1 不跌落启发式震荡
+    const conflictingDoorShell: Twin3dShell = {
+      ...makeForensicInflated79m2Shell(),
+      openings: openingRows(`
+        OP_3 W1 entry_door 6000 2200
+        OP_6 W2 interior_door 3000 2100
+        OP_7 W2 interior_door 6000 2050
+        OP_8 W3 interior_door 3000 2000
+      `) as Twin3dOpeningSpec[],
+    }
+    const p1 = calibrateTwin3dShellOnRead(conflictingDoorShell, {
+      scaleSource: 'auto',
+      projectName: '两室两厅 7.2×11m',
+    })
+    expect(p1.adjusted).toBe(true)
+    const wb1 = p1.shell.backdrop2d!.wallBoundsMm!
+    const p2 = calibrateTwin3dShellOnRead(p1.shell, {
+      scaleSource: 'auto',
+      projectName: '两室两厅 7.2×11m',
+    })
+    expect(p2.adjusted).toBe(false)
+    expect(p2.multiplier).toBe(1)
+    expect(p2.shell.backdrop2d!.wallBoundsMm).toEqual(wb1)
   })
 })

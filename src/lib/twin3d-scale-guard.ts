@@ -82,6 +82,10 @@ function collectOversizedFurnitureRatios(furniture: readonly Twin3dFurnitureSpec
   return ratios
 }
 
+type ExplicitScaleResolution =
+  | { matched: true; multiplier: number }
+  | { matched: false; multiplier: null }
+
 function resolveMultiplierFromSheetScaleOrHint(opts: {
   curSpanX: number
   curSpanY: number
@@ -93,11 +97,11 @@ function resolveMultiplierFromSheetScaleOrHint(opts: {
   planDimensionsHint?: PlanDimensionsHint | null
   /** 仅在 parse 阶段由调用方显式启用对手动 mmPerUnit 的强制对齐；读时永远尊重已存手动壳体 */
   enforceManualMmPerUnit?: boolean
-}): number | null {
+}): ExplicitScaleResolution {
   const { curSpanX, curSpanY, backdrop2d } = opts
-  if (!(curSpanX > 100) || !(curSpanY > 100)) return null
+  if (!(curSpanX > 100) || !(curSpanY > 100)) return { matched: false, multiplier: null }
 
-  // 1. 优先使用图纸已标定 mmPerUnit（手动标定在解析阶段强制对齐；自动标定仅当与当前壳体偏差显著且来自明确尺寸时参考）
+  // 1. 优先使用图纸已标定 mmPerUnit（手动标定在解析阶段强制对齐，已对齐返回 matched:true, multiplier:1 不跌落启发式）
   if (
     opts.enforceManualMmPerUnit &&
     opts.scaleSource === 'manual' &&
@@ -120,13 +124,17 @@ function resolveMultiplierFromSheetScaleOrHint(opts: {
       const ky = expectedH / curSpanY
       const ratio = kx / Math.max(1e-6, ky)
       const k = ratio >= 0.72 && ratio <= 1.38 ? Math.sqrt(kx * ky) : null
-      if (k && Number.isFinite(k) && (k < 0.92 || k > 1.08)) {
-        return Math.max(0.35, Math.min(3.0, k))
+      if (k && Number.isFinite(k)) {
+        return {
+          matched: true,
+          multiplier: k < 0.92 || k > 1.08 ? Math.max(0.35, Math.min(3.0, k)) : 1,
+        }
       }
     }
   }
 
-  // 2. 显式平面总长宽线索（如项目名「两室两厅 7.2×11m」）：宽高比一致（误差 <= 35%）且当前壳体偏离超过 ±4% 时直接精确对齐
+  // 2. 显式平面总长宽线索（如项目名「两室两厅 7.2×11m」）：宽高比一致即视为已命中；
+  // 偏差在 ±4% 内返回 matched:true, multiplier:1，彻底阻断二次调用跌落启发式引起震荡
   if (opts.scaleSource !== 'manual' && opts.planDimensionsHint) {
     const shellAspect = curSpanX / Math.max(1, curSpanY)
     const oriented = orientPlanDimensions(opts.planDimensionsHint, shellAspect)
@@ -134,13 +142,16 @@ function resolveMultiplierFromSheetScaleOrHint(opts: {
     const aspectRatioDiff = Math.max(shellAspect / hintAspect, hintAspect / shellAspect)
     if (aspectRatioDiff <= 1.35) {
       const k = Math.sqrt((oriented.widthMm / curSpanX) * (oriented.heightMm / curSpanY))
-      if (Number.isFinite(k) && (k < 0.96 || k > 1.04)) {
-        return Math.max(0.4, Math.min(2.5, k))
+      if (Number.isFinite(k)) {
+        return {
+          matched: true,
+          multiplier: k < 0.96 || k > 1.04 ? Math.max(0.4, Math.min(2.5, k)) : 1,
+        }
       }
     }
   }
 
-  return null
+  return { matched: false, multiplier: null }
 }
 
 function polygonAreaMm2(polygon: readonly Twin3dVec2Mm[]): number {
@@ -281,7 +292,7 @@ export function calibrateTwin3dGeometryByPhysicalAnchors<
     input.planDimensionsHint ??
     (input.projectName ? parsePlanDimensionsHint(input.projectName) : null)
 
-  let rawMultiplier = resolveMultiplierFromSheetScaleOrHint({
+  const explicit = resolveMultiplierFromSheetScaleOrHint({
     curSpanX,
     curSpanY,
     backdrop2d: input.backdrop2d,
@@ -293,7 +304,13 @@ export function calibrateTwin3dGeometryByPhysicalAnchors<
     enforceManualMmPerUnit: input.enforceManualMmPerUnit,
   })
 
-  if (rawMultiplier === null && input.scaleSource !== 'manual') {
+  let rawMultiplier: number | null = null
+  if (explicit.matched) {
+    if (explicit.multiplier === 1) {
+      return { ...input, multiplier: 1, adjusted: false }
+    }
+    rawMultiplier = explicit.multiplier
+  } else if (input.scaleSource !== 'manual') {
     const carCountByRoom = new Map<string, number>()
     let hasDoubleGarageAsset = false
     for (const item of input.furniture) {

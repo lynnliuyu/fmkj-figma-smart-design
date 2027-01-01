@@ -16,6 +16,7 @@ import {
   type NeedTier,
 } from '@/lib/need-flow'
 import { buildPointGeometryLookup, computeLightStripMetersByProduct } from '@/lib/light-strip-quote'
+import { iterateValidPointElements } from '@/lib/point-filter'
 import {
   fillDefaultProducts,
   isPointData,
@@ -397,20 +398,22 @@ export function buildExpressQuoteDraft(opts: {
     opts.platform,
     opts.selectionTier,
   )
-  const elements = ((opts.pointMap as { elements?: unknown[] } | null)?.elements ?? []) as {
-    id?: string
-    isDeleted?: boolean
-    customData?: PointCustomData
-  }[]
-  const validElements = elements.filter((el) => !el?.isDeleted && isPointData(el?.customData))
-  const points = validElements.map((el) => el.customData!)
+  const validElements = iterateValidPointElements(opts.pointMap)
   const { mmPerUnitByPointId, areaByPointId } = buildPointGeometryLookup(opts.pointMap)
-  const meterInputs = validElements.map((el) => ({
-    id: el.id,
-    customData: el.customData!,
-    mmPerUnit: el.id ? (mmPerUnitByPointId.get(el.id) ?? null) : null,
-    area: el.id ? (areaByPointId.get(el.id) ?? null) : null,
-  }))
+  const points: PointCustomData[] = []
+  const meterInputs = validElements.map(({ id, customData }) => {
+    const area = id ? areaByPointId.get(id) : undefined
+    const pointData: PointCustomData = area
+      ? { ...customData, room: { areaType: area.areaType, name: area.name } }
+      : customData
+    points.push(pointData)
+    return {
+      id,
+      customData: pointData,
+      mmPerUnit: id ? (mmPerUnitByPointId.get(id) ?? null) : null,
+      area: area ?? null,
+    }
+  })
 
   const summary = summarizePoints(points, byId, defaults)
   const stripMetersByProduct = computeLightStripMetersByProduct({

@@ -1,5 +1,12 @@
 import { DEVICE_TYPE_ORDER, deviceTypeLabel, deviceTypeOf } from '@/lib/device-types'
 import {
+  buildPointGeometryLookup,
+  computeLightStripRawMetersByProduct,
+  isMeterUnit,
+  resolveSyncedEntryQuantity,
+  type QuoteMeterPointInput,
+} from '@/lib/light-strip-quote'
+import {
   fillDefaultProducts,
   parseDefaults,
   pointDeviceType,
@@ -18,6 +25,7 @@ import {
 } from '@/plugins/smart-select/auto-select'
 
 export type DriftProductLike = SelectableProduct & {
+  unit?: string | null
   tags?: string[] | null
 }
 
@@ -25,6 +33,7 @@ export type DriftQuoteItemLike = {
   product?: string | null
   deviceType?: string | null
   name?: string | null
+  unit?: string | null
   quantity: number
 }
 
@@ -37,6 +46,8 @@ export type QuoteCategoryDrift = {
   delta: number
   /** 该品类中因产品库暂缺匹配在售型号而无法自动入单的点位数 */
   pendingCount: number
+  /** 可选计量单位（如按米计价灯带为「米」，默认为「个」） */
+  unit?: string
   outOfScope?: boolean
 }
 
@@ -120,7 +131,24 @@ export function analyzeQuotePointDrift({
   items: readonly DriftQuoteItemLike[]
   scope: PointScope
 }): QuotePointDriftReport {
-  const allLivePoints = extractValidPointMapPoints(scene)
+  const allEntries = iterateValidPointElements(scene)
+  const { mmPerUnitByPointId, areaByPointId } = buildPointGeometryLookup(scene)
+  const allLiveWithMeta = allEntries.map(({ id, customData }) => {
+    const area = id ? areaByPointId.get(id) : undefined
+    const room: RoomContext | undefined = area
+      ? { areaType: area.areaType, name: area.name }
+      : undefined
+    const pointData: PointCustomData = room ? { ...customData, room } : customData
+    return {
+      pointData,
+      meterInput: {
+        id,
+        customData: pointData,
+        mmPerUnit: id ? (mmPerUnitByPointId.get(id) ?? null) : null,
+        area: area ?? null,
+      } satisfies QuoteMeterPointInput,
+    }
+  })
   const byId = new Map(products.map((p) => [p.id, p]))
 
   const currentNonManual: { row: DriftQuoteItemLike; qty: number; type: string | null }[] = []
@@ -135,7 +163,7 @@ export function analyzeQuotePointDrift({
     quoteDeviceCount += qty
   }
 
-  if (allLivePoints.length === 0) {
+  if (allLiveWithMeta.length === 0) {
     return {
       hasPoints: false,
       scope,
@@ -156,12 +184,14 @@ export function analyzeQuotePointDrift({
 
   const enabledCategories = readEnabledCategoriesFromPointMap(scene)
   const enabledSet = enabledCategories ? new Set(enabledCategories) : null
-  const scoped = allLivePoints.filter((cd) => {
-    const dt = pointDeviceType(cd, byId)
+  const scopedWithMeta = allLiveWithMeta.filter(({ pointData }) => {
+    const dt = pointDeviceType(pointData, byId)
     if (!inPointScope(dt, scope)) return false
     if (enabledSet && !enabledSet.has(moduleKeyOfDeviceType(dt))) return false
     return true
   })
+  const scoped = scopedWithMeta.map((item) => item.pointData)
+  const meterInputs = scopedWithMeta.map((item) => item.meterInput)
   const roomContextsByType: Partial<Record<string, RoomContext[]>> = {}
   for (const pt of scoped) {
     if (!pt.room) continue
@@ -177,8 +207,18 @@ export function analyzeQuotePointDrift({
     { roomContextsByType },
   )
   const summary = summarizePoints(scoped, byId, resolvedDefaults)
+  const stripRawMetersByProduct = computeLightStripRawMetersByProduct({
+    points: meterInputs,
+    byId,
+    defaults: resolvedDefaults,
+  })
   const entries = [...summary.products.entries()]
-    .map(([id, row]) => ({ p: byId.get(id)!, row }))
+    .map(([id, row]) => {
+      const p = byId.get(id)!
+      const rawMeters = stripRawMetersByProduct.get(id)
+      const enrichedRow = rawMeters !== undefined ? { ...row, meters: rawMeters } : row
+      return { p, row: enrichedRow }
+    })
     .filter((entry) => Boolean(entry.p))
     .sort(
       (a, b) =>
@@ -187,10 +227,13 @@ export function analyzeQuotePointDrift({
     )
 
   const pointMapSignature = entries
-    .map(({ p, row }) => `${p.id}:${p.deviceType ?? row.deviceType}:${row.count}`)
+    .map(
+      ({ p, row }) =>
+        `${p.id}:${p.deviceType ?? row.deviceType}:${resolveSyncedEntryQuantity(row, p.unit)}`,
+    )
     .join('|')
 
-  // 与 buildMergedSyncQuoteItems 保持一致的 1:1 行匹配，准确检测是否存在同步差量
+  // 与 buildMergedSyncQuoteItems 保持一致的 1:1 行匹配，准确检测是否存在同步差量（含灯带套↔米按生效单位对比）
   const byProductId = new Map<string, (typeof currentNonManual)[number]>()
   const unmatchedByType = new Map<string, (typeof currentNonManual)[number] | null>()
   for (const entry of currentNonManual) {
@@ -212,6 +255,9 @@ export function analyzeQuotePointDrift({
 
   const consumed = new Set<(typeof currentNonManual)[number]>()
   const matchedQuoteQtyByPointType = new Map<string, number>()
+  const expectedQtyByPointType = new Map<string, number>()
+  const meteredPointTypes = new Set<string>()
+  let expectedTotalQuoteQty = 0
   let needsSync = false
 
   for (const { p, row } of entries) {
@@ -225,6 +271,19 @@ export function analyzeQuotePointDrift({
         ? (unmatchedByType.get(row.deviceType) ??
           (compatibleAltType !== row.deviceType ? unmatchedByType.get(compatibleAltType) : null))
         : null)
+    const keepProd = keep?.row.product ? byId.get(keep.row.product) : undefined
+    const effectiveUnit = keep
+      ? (keep.row.unit ?? keepProd?.unit ?? p.unit ?? null)
+      : (p.unit ?? null)
+    const expectedQty = resolveSyncedEntryQuantity(row, effectiveUnit)
+    expectedTotalQuoteQty += expectedQty
+    expectedQtyByPointType.set(
+      row.deviceType,
+      (expectedQtyByPointType.get(row.deviceType) ?? 0) + expectedQty,
+    )
+    if (row.deviceType === 'light-strip' && isMeterUnit(effectiveUnit)) {
+      meteredPointTypes.add(row.deviceType)
+    }
     if (!keep) {
       needsSync = true
       continue
@@ -234,7 +293,7 @@ export function analyzeQuotePointDrift({
       row.deviceType,
       (matchedQuoteQtyByPointType.get(row.deviceType) ?? 0) + keep.qty,
     )
-    if (keep.qty !== row.count) {
+    if (keep.qty !== expectedQty) {
       needsSync = true
     }
   }
@@ -274,9 +333,12 @@ export function analyzeQuotePointDrift({
     (a, b) => DEVICE_TYPE_ORDER.indexOf(a) - DEVICE_TYPE_ORDER.indexOf(b),
   )
   for (const dt of sortedPointTypes) {
-    const pCount = summary.byType.get(dt) ?? 0
-    const qCount = matchedQuoteQtyByPointType.get(dt) ?? 0
     const pendingCount = summary.pending.get(dt) ?? 0
+    const isMetered = meteredPointTypes.has(dt)
+    const pCount = isMetered
+      ? (expectedQtyByPointType.get(dt) ?? 0) + pendingCount
+      : (summary.byType.get(dt) ?? 0)
+    const qCount = matchedQuoteQtyByPointType.get(dt) ?? 0
     if (pCount !== qCount || pendingCount > 0) {
       categoryDiffs.push({
         deviceType: dt,
@@ -285,6 +347,7 @@ export function analyzeQuotePointDrift({
         quoteCount: qCount,
         delta: pCount - qCount,
         pendingCount,
+        ...(isMetered ? { unit: '米' } : {}),
       })
     }
   }
@@ -309,14 +372,15 @@ export function analyzeQuotePointDrift({
   const pointCount = scoped.length
   const pendingPointCount = summary.pendingTotal
   const resolvablePointCount = pointCount - pendingPointCount
-  const delta = pointCount - quoteDeviceCount
+  const expectedQuoteTotal = expectedTotalQuoteQty + pendingPointCount
+  const delta = expectedQuoteTotal - quoteDeviceCount
   const diffCount = Math.abs(delta)
   const hasDrift = needsSync || pendingPointCount > 0
 
   return {
     hasPoints: true,
     scope,
-    allValidPointCount: allLivePoints.length,
+    allValidPointCount: allLiveWithMeta.length,
     pointCount,
     resolvablePointCount,
     pendingPointCount,
@@ -339,8 +403,11 @@ export function formatCategoryDriftSummary(
   const active = diffs.filter((d) => d.delta !== 0)
   if (!active.length) return ''
   const shown = active.slice(0, maxItems).map((d) => {
-    if (d.outOfScope) return `${d.label}范围外 ${d.quoteCount} 个`
-    return d.delta > 0 ? `${d.label}少 ${d.delta} 个` : `${d.label}多 ${Math.abs(d.delta)} 个`
+    const unit = d.unit ?? '个'
+    if (d.outOfScope) return `${d.label}范围外 ${d.quoteCount} ${unit}`
+    return d.delta > 0
+      ? `${d.label}少 ${d.delta} ${unit}`
+      : `${d.label}多 ${Math.abs(d.delta)} ${unit}`
   })
   const rest = active.length - shown.length
   return rest > 0 ? `${shown.join('、')}等 ${active.length} 类` : shown.join('、')

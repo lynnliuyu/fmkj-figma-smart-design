@@ -6,7 +6,9 @@ import { moduleKeyOfDeviceType, readEnabledCategoriesFromPointMap } from '@/lib/
 import { iterateValidPointElements } from '@/lib/point-filter'
 import {
   buildPointGeometryLookup,
-  computeLightStripMetersByProduct,
+  computeLightStripRawMetersByProduct,
+  isMeterUnit,
+  resolveSyncedEntryQuantity,
   type QuoteMeterPointInput,
 } from '@/lib/light-strip-quote'
 import {
@@ -127,17 +129,27 @@ export function summarizePointMapForQuote(
     },
   )
   const summary = summarizePoints(points, byId, defaults)
-  const stripMetersByProduct = computeLightStripMetersByProduct({
+  const stripRawMetersByProduct = computeLightStripRawMetersByProduct({
     points: meterInputs,
     byId,
     defaults,
   })
   const entries = [...summary.products.entries()]
     .map(([id, row]) => {
-      const meteredQty = stripMetersByProduct.get(id)
+      const product = byId.get(id)!
+      const rawMeters = stripRawMetersByProduct.get(id)
+      const meteredQty =
+        rawMeters !== undefined && isMeterUnit(product.unit) ? rawMeters : undefined
       return {
-        p: byId.get(id)!,
-        row: meteredQty !== undefined ? { ...row, quantity: meteredQty } : row,
+        p: product,
+        row:
+          rawMeters !== undefined
+            ? {
+                ...row,
+                meters: rawMeters,
+                ...(meteredQty !== undefined ? { quantity: meteredQty } : {}),
+              }
+            : row,
       }
     })
     .sort(
@@ -146,6 +158,18 @@ export function summarizePointMapForQuote(
         DEVICE_TYPE_ORDER.indexOf(b.p.deviceType ?? b.row.deviceType),
     )
   return { byId, summary, entries }
+}
+
+/** 将 `summarizePointMapForQuote` 产出的汇总条目统一转为报价明细行（含按米灯带工程米数，网页/小程序/AI 副驾驶共用）。 */
+export function buildQuoteItemsFromSummary(
+  entries: ReadonlyArray<{
+    p: CatalogProduct
+    row: { count: number; quantity?: number; meters?: number; deviceType: string }
+  }>,
+) {
+  return entries.map(({ p, row }) =>
+    toQuoteItem(p, row.deviceType, resolveSyncedEntryQuantity(row, p.unit)),
+  )
 }
 
 export const toQuoteItem = (p: CatalogProduct, deviceType: string, quantity: number) => {
@@ -196,13 +220,7 @@ export async function createQuoteForProject(
     await getCatalog(),
     scope,
   )
-  const items = entries.map(({ p, row }) =>
-    toQuoteItem(
-      p,
-      row.deviceType,
-      'quantity' in row && row.quantity !== undefined ? row.quantity : row.count,
-    ),
-  )
+  const items = buildQuoteItemsFromSummary(entries)
 
   const company = await getCompanyInfo(relId(project.owner) || user.id)
   const existing = await payload.count({
