@@ -150,15 +150,10 @@ export function ExpertReviewEntry({
               <Sparkles className="size-4" aria-hidden />
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-medium text-foreground sm:text-[13px]">
-                拿不准适不适合我家？
-                <span className="ml-1 font-semibold text-primary">
-                  ¥20 找专属顾问 1 对 1 审方案改报价
-                </span>
+              <p className="text-xs font-semibold text-primary sm:text-[13px]">
+                ¥20 专家 1 对 1 审方案改报价
               </p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                逐间核对点位避坑、优化设备选型与预算，微调至你满意确认
-              </p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">核对点位、选型与预算</p>
             </div>
           </div>
           <Button
@@ -168,7 +163,7 @@ export function ExpertReviewEntry({
             data-slot="expert-review-trigger"
             onClick={() => setOpen(true)}
             icon={<MessageCircle className="size-3.5" />}
-            label="预约 1 对 1 审方案"
+            label="预约审方案"
           />
         </div>
       )}
@@ -196,19 +191,15 @@ export function ExpertReviewEntry({
             </div>
 
             <div className="space-y-4 p-5 text-xs">
-              <div className="space-y-1.5 rounded-xl bg-subtle/55 p-3.5 leading-relaxed ring-1 ring-border/70">
-                <p className="font-medium text-foreground">
-                  {projectName ? `针对「${projectName}」提供 1 对 1 专属审核：` : '服务内容说明：'}
-                </p>
-                <p className="text-muted-foreground">
-                  ¥20 / 次 ·
-                  专属审核你的点位布局、避坑隐患与设备预算报价，并协助微调方案与设备选型，直到你本人满意确认。
-                </p>
-              </div>
+              <p className="rounded-xl bg-subtle/55 px-3.5 py-2.5 text-muted-foreground ring-1 ring-border/70">
+                {projectName
+                  ? `针对「${projectName}」核对点位、选型与预算，微调至确认。`
+                  : '1 对 1 核对点位、选型与预算，微调至确认。'}
+              </p>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="flex flex-col items-center gap-2 rounded-xl bg-muted/35 p-3.5 text-center ring-1 ring-border/70">
-                  <p className="text-xs font-medium text-foreground">加微信：智能玩家-L宇</p>
+                  <p className="text-xs font-medium text-foreground">微信：智能玩家-L宇</p>
                   <div className="flex size-36 items-center justify-center overflow-hidden rounded-lg bg-white p-1.5 ring-1 ring-border/60">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -217,9 +208,7 @@ export function ExpertReviewEntry({
                       className="size-full object-contain"
                     />
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    扫码添加并发送下方方案链接，1 对 1 审方案
-                  </p>
+                  <p className="text-[11px] text-muted-foreground">扫码添加并发送方案链接</p>
                 </div>
 
                 <div className="flex flex-col items-center gap-2 rounded-xl bg-muted/35 p-3.5 text-center ring-1 ring-border/70">
@@ -232,24 +221,22 @@ export function ExpertReviewEntry({
                       className="size-full object-contain"
                     />
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    微信扫码打开小程序，手机随时转发当前方案
-                  </p>
+                  <p className="text-[11px] text-muted-foreground">扫码打开小程序转发方案</p>
                 </div>
               </div>
 
               <div className="space-y-2 rounded-xl bg-muted/40 p-3.5 ring-1 ring-border/70">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-foreground">当前项目只读分享链接</span>
+                  <span className="font-medium text-foreground">只读分享链接</span>
                   <span className="text-[11px] text-muted-foreground">
-                    {token && enabled ? '已开启 · 可直接转发' : '点击下方按钮自动开启并复制'}
+                    {token && enabled ? '已开启' : '未开启'}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg bg-card px-2.5 py-1.5 ring-1 ring-border/70">
                     <Link2 className="size-3.5 shrink-0 text-muted-foreground" />
                     <span className="truncate font-mono text-[11px] text-foreground">
-                      {sharePath && enabled ? sharePath : '暂未生成只读分享链接（点击一键生成）'}
+                      {sharePath && enabled ? sharePath : '暂未生成分享链接'}
                     </span>
                   </div>
                   <Button
@@ -261,18 +248,12 @@ export function ExpertReviewEntry({
                     isLoading={enabling}
                     onClick={() => void handleCopyOrEnableLink()}
                     icon={copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                    label={
-                      copied
-                        ? '已复制链接'
-                        : token && enabled
-                          ? '一键复制方案链接'
-                          : '生成并复制分享链接'
-                    }
+                    label={copied ? '已复制' : token && enabled ? '复制链接' : '生成并复制'}
                   />
                 </div>
                 <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
                   <ShieldCheck className="size-3.5 shrink-0 text-success" />
-                  <span>分享链接仅展示公开参考价与点位方案，严守隐私脱敏规则，可随时关闭。</span>
+                  <span>仅含公开参考价与点位，可随时关闭</span>
                 </p>
               </div>
             </div>

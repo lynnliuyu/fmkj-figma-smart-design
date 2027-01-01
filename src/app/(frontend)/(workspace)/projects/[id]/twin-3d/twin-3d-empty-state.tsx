@@ -81,61 +81,43 @@ export function Twin3dEmptyState({
           <div className="space-y-4">
             <div className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/40 px-3 py-1 text-xs font-medium text-muted-foreground">
               <Box className="size-3.5 text-primary" />
-              <span>
-                2D 手动布点、避坑体检与预算永久免费 · 首单规范复刻 + 首次 3D 免费体验（
-                {generateCost} 积分）· 第 2 次 3D 起 ¥9.9 / 次
-              </span>
+              <span>首单 3D 免费体验（{generateCost} 积分）· 第 2 次起 ¥9.9 / 次</span>
             </div>
             <h2 className="text-lg font-semibold tracking-tight sm:text-xl">
               {needsStandardize
-                ? `${projectName} · 请先完成底图「规范复刻」再生成 3D`
+                ? `${projectName} · 请先规范复刻底图`
                 : preview.hasSheet
-                  ? `${projectName} · 准备就绪，点击生成真实 3D 空间`
+                  ? `${projectName} · 准备生成 3D 空间`
                   : '请先在 2D 点位图上传户型图'}
             </h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
               {needsStandardize
-                ? `当前图纸「${preview.sheetName || '户型平面图'}」尚未经过繁梦建筑白底「规范复刻」。需先消除拍照畸变、水印与杂乱标尺，再执行 3D 识图建模，确保墙体准确且避免误扣 ${generateCost} 积分。`
+                ? `「${preview.sheetName || '户型平面图'}」需先转为标准白底图再建 3D，确保墙体准确。`
                 : preview.hasSheet
-                  ? `系统将依据当前项目已规范复刻的「${preview.sheetName || '户型平面图'}」及 ${preview.areaCount} 个房间区域，识别真实墙体、门窗洞口与纯白模家具。3D 空间仅用于呈现户型立体结构，${preview.pointCount} 个智能设备点位与报价继续由 2D 点位图和产品库单源实时驱动。`
-                  : '当前项目尚未上传真实户型底图（未上传时不会消耗积分）。请先前往 2D 点位图上传户型图并完成「规范复刻」，再回到此处点击生成本项目 3D 空间。'}
+                  ? `基于「${preview.sheetName || '户型平面图'}」重建 3D 户型结构，${preview.pointCount} 个设备点位与报价由 2D 实时同步。`
+                  : '请先到 2D 点位图上传户型图，未上传不会扣费。'}
             </p>
 
             {needsStandardize ? (
               <div
                 data-slot="twin3d-standardize-required-banner"
-                className="space-y-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3.5 text-xs text-foreground"
+                className="space-y-1 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-foreground"
               >
                 <p className="flex items-center gap-1.5 font-semibold">
                   <AlertTriangle className="size-3.5 shrink-0 text-warning" />
-                  <span>
-                    生成 3D 前置要求：必须先完成底图「规范复刻（
-                    {formatStandardizeCostLabel(standardizeCost)}）」
-                  </span>
+                  <span>需先完成「规范复刻（{formatStandardizeCostLabel(standardizeCost)}）」</span>
                 </p>
-                <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
-                  <li>
-                    {standardizeCost <= 0
-                      ? '前往 2D 点位图（或点击下方「就地一键规范复刻」）免费体验首单规范复刻（0 积分，不消耗你的 30 积分 3D 额度），将原始图纸洗净为标准建筑白底图；'
-                      : `前往 2D 点位图（或点击下方「就地一键规范复刻」）消耗 ${standardizeCost} 积分，将原始图纸洗净为标准建筑白底图；`}
-                  </li>
-                  <li>
-                    复刻通过后本页立即解锁「生成本项目 3D 空间（{generateCost}{' '}
-                    积分）」，未复刻前绝不会扣 {generateCost} 积分。
-                  </li>
-                </ol>
+                <p className="text-muted-foreground">
+                  {standardizeCost <= 0
+                    ? `首单免费（0 积分），完成后解锁 3D 生成（${generateCost} 积分）。`
+                    : `消耗 ${standardizeCost} 积分，完成后解锁 3D 生成（${generateCost} 积分）。`}
+                </p>
               </div>
             ) : (
-              <div className="space-y-1 rounded-xl border border-border/80 bg-muted/25 px-4 py-3 text-xs text-muted-foreground">
-                <p className="font-medium text-foreground">
-                  生成本项目 3D 空间（消耗 {generateCost} 积分 · 首单新用户免费体验，第 2 次起 ¥9.9
-                  / 次）
-                </p>
-                <p>
-                  失败或校验未通过自动全额退还 {generateCost} 积分；生成成功后再次查看、2D⇄3D
-                  切换、保存 2K 图与分享给家人/电工均 0 扣费。
-                </p>
-              </div>
+              <p className="rounded-xl border border-border/80 bg-muted/25 px-4 py-2.5 text-xs text-muted-foreground">
+                消耗 <strong className="text-foreground tabular-nums">{generateCost} 积分</strong> ·
+                失败自动全额退还 · 生成后查看与分享 0 扣费
+              </p>
             )}
 
             {preview.areaNames.length > 0 ? (
@@ -235,10 +217,10 @@ export function Twin3dEmptyState({
               </div>
             ) : (
               <div className="grid aspect-3/2 place-items-center rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   <Box className="mx-auto size-8 text-muted-foreground/60" />
-                  <p className="font-medium text-foreground">尚未上传真实户型图</p>
-                  <p>请先到 2D 点位图上传平面图，此按钮未启用且不会扣费</p>
+                  <p className="font-medium text-foreground">尚未上传户型图</p>
+                  <p>上传户型图后即可生成 3D</p>
                 </div>
               </div>
             )}

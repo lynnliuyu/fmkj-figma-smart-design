@@ -256,7 +256,7 @@ export function AreasPanel({
           data-slot="areas-panel-hidden-notice"
           className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground"
         >
-          <span>画布区域框已隐藏（不影响归属与报价）</span>
+          <span>区域框已隐藏</span>
           {onShowAreas ? (
             <Button
               variant="ghost"
@@ -301,9 +301,7 @@ export function AreasPanel({
       >
         <div className="space-y-3.5 p-3.5">
           {groups.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              添加区域并拖动顶点框选房间轮廓，点位将自动归类。
-            </p>
+            <p className="text-xs text-muted-foreground">添加区域框选房间，点位自动归类</p>
           ) : null}
           {groups.map((g) => (
             <section key={g.key} className="space-y-1.5">
@@ -463,11 +461,6 @@ export function SelectedArea({
           controlClassName="h-8 border-border bg-background text-xs"
         />
       </div>
-      {readOnly ? null : (
-        <p className="text-xs text-muted-foreground">
-          拖动顶点改形状 · 拖动边中点加顶点 · 双击顶点删除
-        </p>
-      )}
       {analysis ? (
         <div className="space-y-1.5 text-xs">
           {analysis.devices.length ? (

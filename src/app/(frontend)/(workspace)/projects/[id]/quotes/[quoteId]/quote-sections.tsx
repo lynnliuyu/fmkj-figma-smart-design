@@ -433,7 +433,7 @@ export const QuoteOverviewCard = memo(function QuoteOverviewCard({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2.5 text-sm">
           <span className="flex items-center gap-2">
             <AlertTriangle className="size-4 shrink-0 text-warning" />
-            <span>点位图中有 {pendingPoints} 个点位尚未匹配型号，未计入本报价</span>
+            <span>有 {pendingPoints} 个点位未匹配型号，未计入报价</span>
           </span>
           <Link type="inherit" hasUnderline onClick={onSwitchToPointMap}>
             去点位图查看
@@ -734,9 +734,7 @@ export const QuoteSettlementPanels = memo(function QuoteSettlementPanels({
           </div>
           <div className="space-y-2.5 px-5 pt-1.5 pb-5">
             {fees.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                点击「+ 添加费用」默认填入安装调试费，如需改名可直接删除填写
-              </p>
+              <p className="text-sm text-muted-foreground">暂无附加费用</p>
             ) : null}
             {fees.map((f) => (
               <div key={f.key} className="flex items-center gap-2">
@@ -855,7 +853,7 @@ export const QuoteSettlementPanels = memo(function QuoteSettlementPanels({
               rows={3}
               value={notes}
               isDisabled={readOnly}
-              placeholder="例如：报价有效期 30 天；含一年免费上门维护"
+              placeholder="备注（如有效期、质保说明）"
               onChange={onNotesChange}
             />
           </Field>

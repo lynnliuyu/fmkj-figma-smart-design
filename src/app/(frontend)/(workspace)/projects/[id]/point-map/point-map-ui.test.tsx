@@ -374,7 +374,7 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
 
     const origBanner = dom.slot('original-backdrop-banner')
     expect(origBanner).not.toBeNull()
-    expect(origBanner?.textContent).toContain('当前为原始底图对照视图（点位已按规范图隐藏）')
+    expect(origBanner?.textContent).toContain('原始底图对照视图，点位已隐藏')
 
     const origBannerCloseBtn = dom.slot('original-backdrop-banner-close')
     expect(origBannerCloseBtn).not.toBeNull()
@@ -500,9 +500,7 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
       },
     })
     expect(dom.bodySlot('confirm-standardize')).not.toBeNull()
-    expect(document.body.textContent).toContain(
-      '原图会完整留存，后续智能布点会自动对照原图保留现有点位',
-    )
+    expect(document.body.textContent).toContain('原图保留可随时 0 扣费 切换')
   })
 
   it('智能生成点位弹窗支持双模式切换（preserve_and_supplement 默认 / preserve_only），提交对应参数并展示原图复刻统计提示 (#461)', async () => {

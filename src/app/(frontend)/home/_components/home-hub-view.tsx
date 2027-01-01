@@ -38,37 +38,37 @@ const LIVING_SCENES = [
     src: '/editorial/photos/eco-harmony-hero.webp',
     eyebrow: 'LIGHTING ARCHITECTURE',
     title: '无主灯层次光影',
-    caption: '昼夜色温随自然光呼吸过渡，归家一瞬从玄关缓缓点亮至客厅幕墙。',
+    caption: '昼夜色温随自然光呼吸，归家逐区点亮。',
     span: 'md:col-span-7',
   },
   {
     src: '/editorial/photos/eco-harmony-facade.webp',
     eyebrow: 'ARRIVAL & SECURITY',
     title: '归家迎宾与安防',
-    caption: '门锁、庭院照明与离家布防联动，每一道入户光瀑都在替你守家。',
+    caption: '门锁、庭院光与安防联动。',
     span: 'md:col-span-5',
   },
   {
     src: '/editorial/photos/eco-mijia-kitchen.webp',
     eyebrow: 'KITCHEN & SENSING',
     title: '餐厨与无感传感',
-    caption: '隐形灯带、吸顶音箱与水浸烟雾哨兵各就其位，不用拿起手机也被照顾。',
+    caption: '隐形灯带、吸顶音箱与传感器各就其位。',
     span: 'md:col-span-5',
   },
   {
     src: '/editorial/photos/scene-tea-lighting.webp',
     eyebrow: 'QUIET RITUALS',
     title: '静谧茶室与场景联动',
-    caption: '一键切换会客、阅读与茶歇光氛，让好材质与好灯光一起静下来。',
+    caption: '一键切换会客、阅读与茶歇光氛。',
     span: 'md:col-span-7',
   },
 ] as const
 
 const GUIDE_HIGHLIGHTS = [
-  '五大主流生态对比（米家 / Aqara / Apple Home / 鸿蒙智家 / KNX）',
-  '七大核心品类选型参数与真库在售参考价直连',
-  '木工吊顶 · 设备安装 · 调试收尾多阶段避坑清单',
-  '10 大业主高频决策 FAQ，免登录随时查阅',
+  '五大主流生态对比（米家 / Aqara / Apple Home / 鸿蒙 / KNX）',
+  '七大核心品类选型与在售参考价',
+  '吊顶、安装与调试避坑清单',
+  '10 大高频决策 FAQ，免登录查阅',
 ] as const
 
 /**
@@ -140,8 +140,7 @@ export function HomeHubView({
                 </h1>
 
                 <p className="max-w-xl text-sm leading-relaxed text-white/80 sm:text-base">
-                  上传开发商户型图或手机拍图，免费生成全屋 2D 点位图与真实在售商品报价；支持 1:1 3D
-                  实景预览、自购比价与自主出价找装调。
+                  上传户型图，免费生成 2D 点位与真实报价，支持 3D 实景预览与自购装调。
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -353,10 +352,6 @@ export function HomeHubView({
               >
                 3D 实景、2D 图纸与实时报价，一张图说清
               </h2>
-              <p className="text-sm text-[#6B6E75]">
-                免登录切换 3D 实景与 2D
-                建筑图纸；总额直读真实在售产品库，与上传自家户型后的体验一致。
-              </p>
             </div>
             <Link
               href="/catalog"
@@ -444,9 +439,7 @@ export function HomeHubView({
             >
               清晰四步，从户型图到落地入住
             </h2>
-            <p className="text-sm text-[#6B6E75]">
-              每一步费用透明、随时退出，不绑套餐、不强制代购。
-            </p>
+            <p className="text-sm text-[#6B6E75]">费用透明，不绑套餐。</p>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -456,7 +449,7 @@ export function HomeHubView({
                 免费 2D 点位图与实时报价
               </h3>
               <p className="text-xs leading-relaxed text-[#6B6E75]">
-                上传开发商户型图或手机拍图，自动生成常见品类点位并直连真实在售产品库汇总报价。
+                上传户型图，自动生成点位并直连在售产品库报价。
               </p>
               <div className="mt-auto pt-3">
                 <Link
@@ -475,7 +468,7 @@ export function HomeHubView({
                 ¥9.9 看自家 3D 实景
               </h3>
               <p className="text-xs leading-relaxed text-[#6B6E75]">
-                新用户首单免费体验 1 次，第 2 次起 ¥9.9 / 次。白天日照与夜间暖光实景先看再装。
+                首单免费体验，第 2 次起 ¥9.9 / 次，日夜光影先看再装。
               </p>
               <div className="mt-auto pt-3">
                 <Link
@@ -494,7 +487,7 @@ export function HomeHubView({
                 ¥20 专家审方案 & 微信同步
               </h3>
               <p className="text-xs leading-relaxed text-[#6B6E75]">
-                预约顾问 1 对 1 复核梁位、吊顶与动线，或在微信小程序随时同步看图改单。
+                1 对 1 复核吊顶与点位，小程序随时同步看图。
               </p>
               <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-3">
                 <button
@@ -523,7 +516,7 @@ export function HomeHubView({
                 自购比价 + 自主出价找装调
               </h3>
               <p className="text-xs leading-relaxed text-[#6B6E75]">
-                京东 / 淘宝透明比价自购设备，脱敏发单并由你填写心理出价挑选合适装调师傅。
+                京东 / 淘宝透明自购，脱敏出价挑师傅装调。
               </p>
               <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-3">
                 <Link
@@ -551,9 +544,6 @@ export function HomeHubView({
               <h3 className="mt-4 text-lg font-semibold tracking-[-0.015em] text-[#14151A]">
                 我应该如何制作我的智能家居方案
               </h3>
-              <p className="mt-2 text-xs leading-relaxed text-[#6B6E75]">
-                按真实装修时间线整理的公开实战手册，免登录随时查阅并与在售产品库实时联动。
-              </p>
               <ul className="mt-4 space-y-2 text-xs text-[#6B6E75]">
                 {GUIDE_HIGHLIGHTS.map((line) => (
                   <li key={line} className="flex items-start gap-2">
@@ -593,8 +583,7 @@ export function HomeHubView({
                 专业版桌面客户端 & 我的工作台
               </h3>
               <p className="mt-2 text-xs leading-relaxed text-[#6B6E75]">
-                日常业主直接在浏览器或微信小程序即可完成全流程规划；如需高频编辑多套户型、使用全局快捷键与离线高稳打印导出，可选装
-                Windows / macOS 桌面客户端。
+                适合多户型高频编辑、全局快捷键与原生 PDF 导出，账号全端同步。
               </p>
               <dl className="mt-4 grid grid-cols-2 gap-3 rounded-2xl bg-[#F6F5F2] p-4 text-xs">
                 <div>
@@ -645,7 +634,7 @@ export function HomeHubView({
           <EditorialCtaBand
             eyebrow="START YOUR HOME"
             title="把你家的户型图放上来，几分钟看见全屋光影与真实预算。"
-            description="免费生成 2D 点位图与真实在售商品报价清单，新用户首单免费体验 3D 实景；不确定选哪套生态，随时预约顾问把关。"
+            description="免费生成 2D 点位与真实报价，首单免费体验 3D 实景。"
             onExpertClick={() => openWechatModal('expert')}
           />
         </div>

@@ -121,7 +121,7 @@ describe('PointMapEditor 一键区域框显隐与绘制自动展开 (#616)', () 
     await dom.click(areasTab!)
     const notice = dom.q('[data-slot="areas-panel-hidden-notice"]')
     expect(notice).not.toBeNull()
-    expect(notice?.textContent).toContain('画布区域框已隐藏')
+    expect(notice?.textContent).toContain('区域框已隐藏')
 
     await dom.remount(renderEditor())
     expect(latestCanvas().view.layers.area).toBe(false)

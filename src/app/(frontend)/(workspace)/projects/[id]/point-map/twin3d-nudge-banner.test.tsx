@@ -103,7 +103,7 @@ describe('Issue #758 · 2D 布点完成后顺手引导一键升 3D（克制不�
     const nudge = dom.q('[data-slot="point-map-twin3d-nudge"]')
     expect(nudge).not.toBeNull()
     expect(nudge?.textContent).toContain('已布好 3 个点位')
-    expect(nudge?.textContent).toContain('一键升级可交互 3D 智控空间，支持录 10 秒视频发业主')
+    expect(nudge?.textContent).toContain('一键生成 3D 空间')
 
     const cta = dom.q<HTMLButtonElement>('[data-slot="point-map-twin3d-nudge-cta"]')!
     expect(cta.textContent).toContain('立即生成 3D')

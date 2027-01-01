@@ -60,8 +60,8 @@ describe('Issue #758 · /projects 新用户首图引导卡（绝不打扰老用�
 
     const html = renderToStaticMarkup(await ProjectsPage({ searchParams: Promise.resolve({}) }))
     expect(html).toContain('data-slot="projects-first-plan-onboarding"')
-    expect(html).toContain('上传你的第一张户型图，3 分钟出 2D 点位图 + 自动报价 + 3D 实景展厅')
-    expect(html).toContain('也可先点下方示例项目体验效果')
+    expect(html).toContain('上传户型图，生成 2D 点位、报价与 3D 展厅')
+    expect(html).toContain('或先点下方示例项目体验')
     expect(html).toContain('新建项目并上传户型图')
     expect(html).toContain('href="/projects/new"')
   })

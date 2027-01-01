@@ -114,7 +114,7 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
     expect(text).toContain('导出 PDF')
     expect(text).toContain('分享')
     expect(text).not.toContain('分享给家人 / 电工')
-    expect(text).toContain('¥20 找专属顾问 1 对 1 审方案改报价')
+    expect(text).toContain('¥20 专家 1 对 1 审方案改报价')
 
     // #861：无多余风格切换圆点条
     expect(dom.q('[data-slot="proposal-style-dots"]')).toBeNull()

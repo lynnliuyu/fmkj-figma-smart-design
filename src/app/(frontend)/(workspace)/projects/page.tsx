@@ -275,12 +275,10 @@ export default async function ProjectsPage({
               </span>
               <div className="min-w-0">
                 <p className="text-sm font-semibold tracking-[-0.01em] text-foreground">
-                  上传你的第一张户型图，3 分钟出 2D 点位图 + 自动报价 + 3D 实景展厅
+                  上传户型图，生成 2D 点位、报价与 3D 展厅
                 </p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {projects.length > 0
-                    ? '也可先点下方示例项目体验效果'
-                    : '支持 PNG / JPG 户型图，上传后即可体验智能布点与 3D 实景展厅'}
+                  {projects.length > 0 ? '或先点下方示例项目体验' : '支持 PNG / JPG 户型图'}
                 </p>
               </div>
             </div>
@@ -309,10 +307,10 @@ export default async function ProjectsPage({
           }
           description={
             keyword
-              ? '请尝试其他关键词'
+              ? '换个关键词试试'
               : archived
-                ? '已归档的历史项目会集中保存在这里'
-                : '点击「新建项目」即可直接进入点位图画布'
+                ? '归档后的项目显示在这里'
+                : '点击「新建项目」开始布点'
           }
           action={
             showEmptyActions ? (

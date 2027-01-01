@@ -453,7 +453,7 @@ describe('Issue #619 项目总览页极简三块布局（overview-summary & Proj
     await dom.clickAsync(dom.qa('[data-slot="overview-stage-mode-switcher"] [role="radio"]')[1]!)
     fx.expectTexts(
       dom.slot('overview-3d-empty')?.textContent,
-      '自动继承当前 12 个 2D 点位与户型|录 10 秒 3D 视频给业主看|去生成 3D 视图',
+      '自动继承当前 12 个 2D 点位，一键生成 3D 展厅|去生成 3D 视图',
     )
   })
 

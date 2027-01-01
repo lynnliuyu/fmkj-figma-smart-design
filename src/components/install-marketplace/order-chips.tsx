@@ -127,12 +127,9 @@ export function InstallOrderEntry({
           <Wrench className="size-4" aria-hidden />
         </span>
         <div className="min-w-0">
-          <p className="text-xs font-medium text-foreground sm:text-[13px]">
-            方案定好，想找靠谱师傅落地安装调试？
-            <span className="ml-1 font-semibold text-primary">自主出价发安装调试单</span>
-          </p>
+          <p className="text-xs font-semibold text-primary sm:text-[13px]">自主出价找师傅装调</p>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
-            自动带入点位与品类 · 手机号/微信仅平台撮合可见，对服务商严格隐藏防骚扰
+            自动带入点位与品类 · 联系方式隐藏防骚扰
           </p>
         </div>
       </div>
@@ -150,7 +147,7 @@ export function InstallOrderEntry({
           variant="primary"
           size="sm"
           data-slot="install-order-entry-btn"
-          label="发布安装调试单"
+          label="发布需求"
         />
       </div>
     </div>

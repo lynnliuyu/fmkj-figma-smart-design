@@ -35,55 +35,55 @@ const SHORTCUTS = [
 const FEATURES = [
   {
     icon: AppWindow,
-    title: '独立窗口，专注工作',
-    text: '记住窗口尺寸与上次打开的页面，支持多窗口并排对照方案。',
+    title: '独立窗口，专注设计',
+    text: '记住窗口与上次页面，支持多窗口对照。',
   },
   {
     icon: Keyboard,
     title: '全局快捷键',
-    text: '快速切换项目与产品库、一键唤起打印（macOS 使用 ⌘）。',
+    text: '快速切换项目、产品库与打印（macOS 用 ⌘）。',
   },
   {
     icon: Printer,
-    title: '顺手打印与导出',
-    text: '直接调用系统打印；导出 PDF 时自选路径，完成后一键打开目录。',
+    title: '原生打印与导出',
+    text: '直连系统打印，导出高清矢量 PDF。',
   },
   {
     icon: RefreshCw,
-    title: '自动更新与断网重连',
-    text: '后台静默更新版本，网络波动自动重连并恢复当前工作页。',
+    title: '自动更新与重连',
+    text: '后台静默更新，断网自动重连恢复。',
   },
   {
     icon: ShieldCheck,
     title: '安全隔离',
-    text: '仅加载工作台安全域名，公用电脑支持一键退出并清理本地缓存。',
+    text: '纯净独立运行，一键退出清理缓存。',
   },
-  { icon: Server, title: '支持私有部署', text: '在「帮助 → 服务器设置」配置团队自建服务器地址。' },
+  { icon: Server, title: '全端实时同步', text: '桌面端、网页版与小程序同一账号互通。' },
 ]
 
 const INSTALL_STEPS = [
   {
     title: 'Windows',
     steps: [
-      '双击安装程序，按提示选择安装位置。',
-      '如果出现「Windows 已保护你的电脑」，点「更多信息」→「仍要运行」。',
-      '安装完成后，从桌面或开始菜单打开「Eevee」。',
+      '双击安装包并按提示完成安装。',
+      '若提示「Windows 已保护你的电脑」，点「更多信息」→「仍要运行」。',
+      '从桌面或开始菜单打开「Eevee」。',
     ],
   },
   {
     title: 'macOS',
     steps: [
-      '打开下载的 DMG（或解压 ZIP），把「Eevee」拖进「应用程序」。',
-      '首次打开如提示无法验证开发者：前往「系统设置 → 隐私与安全性」，点「仍要打开」。',
-      '之后从启动台或程序坞直接打开即可。',
+      '打开 DMG，将「Eevee」拖入「应用程序」。',
+      '首次如提示无法验证，前往「系统设置 → 隐私与安全性」点「仍要打开」。',
+      '之后直接从程序坞打开。',
     ],
   },
   {
-    title: '业主免下载看方案',
+    title: '分享免下载看方案',
     steps: [
-      '在桌面端完成户型编辑与方案规划体验更流畅；网页版同样可随时使用。',
-      '客户打开您发送的 /share/... 专属分享链接，手机或电脑浏览器即可直接浏览。',
-      '支持查看点位平面图、3D 智控空间漫游、方案报价与在线确认。',
+      '网页版与桌面端体验互通，随时使用。',
+      '发送 /share/... 只读链接，手机或电脑浏览器直接查看。',
+      '支持查看 2D 点位图、3D 空间与实时报价。',
     ],
   },
 ]
@@ -144,8 +144,7 @@ export default function DownloadPage() {
                 <span className="inline-block">装进你的电脑</span>
               </h1>
               <p className="mt-6 max-w-2xl text-lead text-balance text-[#57534E]">
-                独立窗口打开工作台，点位设计、3D
-                智控空间、报价与合同一气呵成。登录一次长期有效，新版本自动送达。
+                独立窗口专注规划户型点位、3D 空间与报价，登录一次长期有效，自动更新。
               </p>
               <DesktopHeroActions />
             </div>
@@ -203,7 +202,7 @@ export default function DownloadPage() {
               eyebrow="选择你的平台"
               id="platforms-title"
               title="一个账号，所有电脑通用"
-              description="一个账号，多台电脑的桌面客户端与手机小程序项目数据实时同步。"
+              description="桌面端、网页版与小程序实时同步。"
             />
             <DesktopPlatformCards />
           </div>
@@ -252,7 +251,7 @@ export default function DownloadPage() {
               eyebrow="安装说明"
               id="install-title"
               title="三步装好，马上开工"
-              description="客户端暂未购买代码签名证书，首次安装可能提示风险，按下面步骤确认即可。"
+              description="首次安装如遇系统安全提示，按下方步骤放行即可。"
             />
             <div className="mt-12 grid gap-4 md:grid-cols-3">
               {INSTALL_STEPS.map((group) => (
@@ -311,7 +310,7 @@ export default function DownloadPage() {
               eyebrow="微信扫码咨询"
               id="contact-title"
               title="微信联系 · 智能玩家-L宇"
-              description="安装协助、HomeAssistant 局域网接入、私有化部署或商务合作，欢迎扫码添加微信直接沟通。"
+              description="安装协助、设备接入或方案咨询，扫码直接沟通。"
             />
             <div
               data-slot="download-wechat-card"
@@ -341,24 +340,24 @@ export default function DownloadPage() {
                       aria-hidden
                       className="mt-2 size-1.5 shrink-0 rounded-full bg-[#9E3820]"
                     />
-                    <span>Windows / macOS 安装引导、签名确认与自动更新技术支持。</span>
+                    <span>Windows / macOS 安装与自动更新协助</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <span
                       aria-hidden
                       className="mt-2 size-1.5 shrink-0 rounded-full bg-[#9E3820]"
                     />
-                    <span>点位图设计、3D 智控空间展示与 HomeAssistant 本地直连答疑。</span>
+                    <span>2D 点位、3D 空间与本地设备接入答疑</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <span
                       aria-hidden
                       className="mt-2 size-1.5 shrink-0 rounded-full bg-[#9E3820]"
                     />
-                    <span>全屋智能方案咨询、设备选型建议与个性化定制交流。</span>
+                    <span>全屋智能选型与方案咨询</span>
                   </li>
                 </ul>
-                <p className="text-xs text-[#57534E]">打开微信扫一扫，即可添加「智能玩家-L宇」</p>
+                <p className="text-xs text-[#57534E]">微信扫一扫添加「智能玩家-L宇」</p>
               </div>
             </div>
           </div>
