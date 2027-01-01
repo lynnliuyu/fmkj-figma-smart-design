@@ -81,7 +81,10 @@ import {
   QuoteOverviewCard,
   QuoteSettlementPanels,
   type QuoteFee as Fee,
+  type QuoteViewMode,
 } from './quote-sections'
+import type { QuoteDocumentGroupMode } from './quote-document-helpers'
+import { QuoteDocumentView, useQuoteDocumentExport } from './quote-document-view'
 import { SwapProductDialog, type SwapScope } from './swap-product-dialog'
 
 export { newQuoteLine, QuoteItemName, quoteItemLabel, swapQuoteLine, type ProductOption }
@@ -91,6 +94,7 @@ type QuoteState = {
   id: string
   title: string
   status: string
+  updatedAt?: string | null
   discount: number
   notes: string
   items: Line[]
@@ -110,6 +114,7 @@ export function QuoteEditor({
   contract = null,
   ownerShareToken = null,
   pendingPoints = 0,
+  initialViewMode = 'edit',
 }: {
   quote: QuoteState
   project: { id: string; name: string; customerName: string }
@@ -127,10 +132,16 @@ export function QuoteEditor({
   ownerShareToken?: string | null
   /** 从点位图生成时未能确定型号的点位数 */
   pendingPoints?: number
+  /** 初始视角：edit（编辑视图）或 document（真实纸面报价单视图） */
+  initialViewMode?: QuoteViewMode
 }) {
   const router = useRouter()
   const showToast = useToast()
   const [quote, setQuote] = useState(initial)
+  const [viewMode, setViewMode] = useState<QuoteViewMode>(initialViewMode)
+  const [docGroupMode, setDocGroupMode] = useState<QuoteDocumentGroupMode>(() =>
+    projectScene?.elements?.length ? 'room' : 'system',
+  )
   const [dirty, setDirty] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [productQuery, setProductQuery] = useState('')
@@ -681,17 +692,51 @@ export function QuoteEditor({
     () => ({ dirty, saving, syncing, readOnly }),
     [dirty, saving, syncing, readOnly],
   )
+  const handleViewModeChange = useCallback((next: QuoteViewMode) => {
+    setViewMode(next)
+    try {
+      const url = new URL(window.location.href)
+      if (next === 'document') url.searchParams.set('view', 'document')
+      else url.searchParams.delete('view')
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${url.pathname}${url.search}${url.hash}`,
+      )
+    } catch {
+      // ignore in restricted environments
+    }
+  }, [])
+
+  const docExportName = `${project.name || quote.title || '全屋智能报价单'}-报价单`
+  const docExport = useQuoteDocumentExport(docExportName)
+  const { handlePrint: handleDocPrint, handleExportPdf: handleDocExportPdf } = docExport
+
   const overviewActions = useMemo(
     () => ({
       onTitleChange: (title: string) => update({ title }),
       onStatusChange: (status: string) => update({ status }),
       onSelectQuote: (id: string) => navigateOrSave(`/projects/${project.id}/quotes/${id}`),
+      onViewModeChange: handleViewModeChange,
       onPrint: () => navigateOrSave(`/print/quotes/${quote.id}`),
+      onDocPrint: handleDocPrint,
+      onDocExportPdf: () => void handleDocExportPdf(),
       onCopyOwnerShare: () => void copyOwnerShareLink(),
       onSwitchToPointMap: switchToPointMap,
       onSave: () => save(),
     }),
-    [update, navigateOrSave, project.id, quote.id, copyOwnerShareLink, switchToPointMap, save],
+    [
+      update,
+      navigateOrSave,
+      project.id,
+      quote.id,
+      handleViewModeChange,
+      handleDocPrint,
+      handleDocExportPdf,
+      copyOwnerShareLink,
+      switchToPointMap,
+      save,
+    ],
   )
   const onDiscountChange = useCallback((discount: number) => update({ discount }), [update])
   const onNotesChange = useCallback((notes: string) => update({ notes }), [update])
@@ -700,7 +745,7 @@ export function QuoteEditor({
     'h-7 gap-1 bg-primary-foreground/15 px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary-foreground/25'
 
   return (
-    <section className={cn(WORKBENCH_PAGE_CLASS, 'pb-6')}>
+    <section className={cn(WORKBENCH_PAGE_CLASS, 'pb-6 print:block print:p-0')}>
       <SwapProductDialog
         open={Boolean(swapLine)}
         onOpenChange={(o) => !o && setSwapKey(null)}
@@ -720,6 +765,8 @@ export function QuoteEditor({
         totalQuantity={totalQuantity}
         summary={summary}
         statusFlags={overviewStatus}
+        viewMode={viewMode}
+        exportingPdf={docExport.exporting}
         lockReason={lockReason}
         contract={contract}
         projectId={project.id}
@@ -730,294 +777,325 @@ export function QuoteEditor({
         actions={overviewActions}
       />
 
-      {liveDrift.hasDrift ? (
-        <QuotePointDriftBanner
-          report={liveDrift}
-          projectId={project.id}
-          quoteId={quote.id}
-          readOnly={readOnly}
-          syncing={syncing}
-          disabled={saving}
-          onSync={() => syncFromPointMap(currentScope)}
-          onOpenPointMap={() => switchToPointMap()}
+      {viewMode === 'document' ? (
+        <QuoteDocumentView
+          paperRef={docExport.paperRef}
+          projectName={project.name}
+          quoteTitle={quote.title}
+          updatedAt={quote.updatedAt}
+          platform={projectPlatform}
+          scopeLabel={currentScopeMeta.label}
+          dirty={dirty}
+          itemCount={quote.items.length}
+          totalQuantity={totalQuantity}
+          roomCount={roomCount}
+          pricedItems={pricedItems}
+          pendingPriceItems={pendingPriceItems}
+          floorGroups={floorGroups}
+          products={products}
+          fees={quote.fees}
+          notes={quote.notes}
+          summary={summary}
+          groupMode={docGroupMode}
+          onGroupModeChange={setDocGroupMode}
+          dialogProps={docExport.dialogProps}
         />
-      ) : null}
+      ) : (
+        <>
+          {liveDrift.hasDrift ? (
+            <QuotePointDriftBanner
+              report={liveDrift}
+              projectId={project.id}
+              quoteId={quote.id}
+              readOnly={readOnly}
+              syncing={syncing}
+              disabled={saving}
+              onSync={() => syncFromPointMap(currentScope)}
+              onOpenPointMap={() => switchToPointMap()}
+            />
+          ) : null}
 
-      <AstryxCard
-        padding={0}
-        className="gap-0 overflow-hidden border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
-      >
-        {activeSelectedKeys.size > 0 && !showFloorsView && !readOnly ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary bg-primary px-4 py-2.5 text-primary-foreground sm:px-5">
-            <div className="flex items-center gap-3 text-xs font-medium">
-              <span className="inline-flex items-center gap-1.5 font-semibold">
-                <CheckSquare className="size-4" />
-                已选 {activeSelectedKeys.size} 项设备
-              </span>
-              <span className="h-3.5 w-px bg-primary-foreground/30" />
-              <span className="text-primary-foreground/90 tabular-nums">
-                选中行小计 {yuan(selectedSubtotal)}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <DropdownMenu
-                alignment="end"
-                renderTrigger={(props) => (
+          <AstryxCard
+            padding={0}
+            className="gap-0 overflow-hidden border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
+          >
+            {activeSelectedKeys.size > 0 && !showFloorsView && !readOnly ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary bg-primary px-4 py-2.5 text-primary-foreground sm:px-5">
+                <div className="flex items-center gap-3 text-xs font-medium">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <CheckSquare className="size-4" />
+                    已选 {activeSelectedKeys.size} 项设备
+                  </span>
+                  <span className="h-3.5 w-px bg-primary-foreground/30" />
+                  <span className="text-primary-foreground/90 tabular-nums">
+                    选中行小计 {yuan(selectedSubtotal)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <DropdownMenu
+                    alignment="end"
+                    renderTrigger={(props) => (
+                      <Button
+                        {...props}
+                        size="sm"
+                        variant="secondary"
+                        className={batchBtnClass}
+                        icon={<Percent />}
+                        label="批量折扣"
+                      />
+                    )}
+                    items={[0.95, 0.9, 0.85, 0.8].map((rate) => ({
+                      label: `按目录价 ${(rate * 10).toFixed(1)} 折计算`,
+                      onClick: () => applyBatchDiscount(rate),
+                    }))}
+                  />
                   <Button
-                    {...props}
                     size="sm"
                     variant="secondary"
+                    onClick={restoreBatchOriginPrice}
                     className={batchBtnClass}
-                    icon={<Percent />}
-                    label="批量折扣"
+                    icon={<RotateCcw />}
+                    label="恢复原价"
                   />
-                )}
-                items={[0.95, 0.9, 0.85, 0.8].map((rate) => ({
-                  label: `按目录价 ${(rate * 10).toFixed(1)} 折计算`,
-                  onClick: () => applyBatchDiscount(rate),
-                }))}
-              />
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={restoreBatchOriginPrice}
-                className={batchBtnClass}
-                icon={<RotateCcw />}
-                label="恢复原价"
-              />
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={deleteBatchSelected}
-                className={cn(batchBtnClass, 'hover:bg-red-500/80')}
-                icon={<Trash2 />}
-                label="批量删除"
-              />
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setSelectedKeys(new Set())}
-                className="h-7 px-2 text-xs text-primary-foreground/85 hover:bg-primary-foreground/15 hover:text-primary-foreground"
-                icon={<X />}
-                label="取消选择"
-              />
-            </div>
-          </div>
-        ) : null}
-
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border bg-subtle/40 px-4 py-3 sm:px-5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="shrink-0 font-heading text-sm font-semibold whitespace-nowrap text-foreground">
-              设备明细清单
-            </div>
-            {showFloorsView ? (
-              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Layers className="size-3.5" />
-                <span>按房间</span>
-                <span className="tabular-nums">· {roomCount} 个区域</span>
-              </span>
-            ) : null}
-            {!showFloorsView && pricedItems.length > 0 ? (
-              <div className="relative w-48 sm:w-56">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                <TextInput
-                  label={'筛选报价明细'}
-                  isLabelHidden
-                  value={lineQuery}
-                  onChange={(v) => setLineQuery(v)}
-                  placeholder="筛选型号、SKU 或分类…"
-                  hasClear
-                  controlClassName="h-8 border-border bg-background pl-8 text-xs"
-                />
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={deleteBatchSelected}
+                    className={cn(batchBtnClass, 'hover:bg-red-500/80')}
+                    icon={<Trash2 />}
+                    label="批量删除"
+                  />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setSelectedKeys(new Set())}
+                    className="h-7 px-2 text-xs text-primary-foreground/85 hover:bg-primary-foreground/15 hover:text-primary-foreground"
+                    icon={<X />}
+                    label="取消选择"
+                  />
+                </div>
               </div>
             ) : null}
-          </div>
-          {readOnly ? null : (
-            <div className="flex flex-wrap items-center gap-2">
-              {project && (syncing || liveDrift.hasPoints) ? (
-                <span
-                  data-slot="quote-auto-sync-status"
-                  className={cn(
-                    'inline-flex items-center gap-1 text-xs',
-                    !syncing && liveDrift.hasDrift
-                      ? 'text-warning font-medium'
-                      : 'text-muted-foreground',
-                  )}
-                >
-                  {syncing ? (
-                    <>
-                      <Loader2 className="size-3 animate-spin" />
-                      <span>同步中…</span>
-                    </>
-                  ) : liveDrift.hasDrift ? (
-                    <span className="tabular-nums">
-                      {liveDrift.diffCount > 0
-                        ? `与点位图差 ${liveDrift.diffCount} 个`
-                        : '点位明细待同步'}
-                    </span>
-                  ) : (
-                    <>
-                      <Check className="size-3 text-success" />
-                      <span>已自动同步</span>
-                    </>
-                  )}
-                </span>
-              ) : null}
-              {project ? (
-                <DropdownMenu
-                  alignment="end"
-                  renderTrigger={(props) => (
-                    <Button
-                      {...props}
-                      variant="secondary"
-                      size="sm"
-                      data-slot="quote-sync-scope-trigger"
-                      isDisabled={syncing || saving}
-                      isLoading={syncing}
-                      label={`同步范围：${currentScopeMeta.label}`}
-                      icon={<ChevronDown />}
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border bg-subtle/40 px-4 py-3 sm:px-5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="shrink-0 font-heading text-sm font-semibold whitespace-nowrap text-foreground">
+                  设备明细清单
+                </div>
+                {showFloorsView ? (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Layers className="size-3.5" />
+                    <span>按房间</span>
+                    <span className="tabular-nums">· {roomCount} 个区域</span>
+                  </span>
+                ) : null}
+                {!showFloorsView && pricedItems.length > 0 ? (
+                  <div className="relative w-48 sm:w-56">
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <TextInput
+                      label={'筛选报价明细'}
+                      isLabelHidden
+                      value={lineQuery}
+                      onChange={(v) => setLineQuery(v)}
+                      placeholder="筛选型号、SKU 或分类…"
+                      hasClear
+                      controlClassName="h-8 border-border bg-background pl-8 text-xs"
                     />
-                  )}
-                  items={POINT_SCOPES.map((s) => ({
-                    id: s.value,
-                    label: (
-                      <span className={cn('flex-1', s.value === currentScope && 'font-semibold')}>
-                        {s.fullLabel}
-                      </span>
-                    ),
-                    endContent:
-                      s.value === currentScope ? <Check className="size-3.5 text-primary" /> : null,
-                    onClick: () => {
-                      if (s.value !== currentScope) void syncFromPointMap(s.value)
-                    },
-                  }))}
-                />
-              ) : null}
-              <DropdownMenu
-                alignment="end"
-                placement="below"
-                menuWidth={384}
-                menuMaxHeight={384}
-                isMenuOpen={pickerOpen}
-                onOpenChange={(o) => {
-                  setPickerOpen(o)
-                  if (!o) setProductQuery('')
-                }}
-                renderTrigger={(props) => (
-                  <Button
-                    {...props}
-                    variant="secondary"
-                    size="sm"
-                    icon={<Plus />}
-                    label="添加产品"
-                  />
-                )}
-                header={
-                  <TextInput
-                    label="搜索产品"
-                    isLabelHidden
-                    value={productQuery}
-                    onChange={(v) => setProductQuery(v)}
-                    placeholder="搜索产品名称、型号、品牌或设备类型"
-                    aria-label="搜索产品名称、型号、品牌或设备类型"
-                    controlClassName="h-8"
-                  />
-                }
-                items={productPickerItems}
-              />
-            </div>
-          )}
-        </div>
-        <div id="quote-lines-panel">
-          {quote.items.length === 0 ? (
-            <p className="px-6 py-10 text-center text-sm text-muted-foreground">
-              还没有产品。可以在点位图里放置设备后重新生成，或点击「添加产品」。
-            </p>
-          ) : !pricedItems.length ? null : showFloorsView ? (
-            <QuoteFloorsView
-              floorGroups={floorGroups}
-              hasProject={Boolean(project)}
-              readOnly={readOnly}
-              catalog={catalog}
-              onSwitchToPointMap={switchToPointMap}
-              onSwapLine={setSwapKey}
-              onUpdateLine={updateLine}
-            />
-          ) : (
-            <QuoteSummaryItemsView
-              pricedItems={pricedItems}
-              filteredItems={filteredItems}
-              productTotal={totals.productTotal}
-              readOnly={readOnly}
-              activeSelectedKeys={activeSelectedKeys}
-              allFilteredSelected={allFilteredSelected}
-              catalog={catalog}
-              onToggleSelectAll={toggleSelectAllFiltered}
-              onToggleSelectLine={toggleSelectLine}
-              onUpdateLine={updateLine}
-              onDeleteLine={deleteLine}
-              onSwapLine={setSwapKey}
-            />
-          )}
-          <PendingQuotePrices
-            className="border-t px-5 py-4 text-sm"
-            lines={pendingPriceItems.map((line) => ({
-              ...line,
-              controls: readOnly ? null : (
-                <>
-                  <EditableNumber
-                    value={0}
-                    onChange={(price) => {
-                      if (isPositiveQuotePrice(price))
-                        updateLine(line.key, { price, pendingPrice: false })
-                    }}
-                    label={`${line.name} 单价`}
-                    disabled={readOnly}
-                    manualPrice
-                    commitOnBlur
-                    className="h-8 w-24"
-                  />
-                  <EditableNumber
-                    value={line.quantity}
-                    onChange={(quantity) => updateLine(line.key, { quantity })}
-                    label={`${line.name} 数量`}
-                    disabled={readOnly}
-                    className="h-8 w-16"
-                  />
-                  {line.deviceType ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setSwapKey(line.key)}
-                      label="更换型号"
+                  </div>
+                ) : null}
+              </div>
+              {readOnly ? null : (
+                <div className="flex flex-wrap items-center gap-2">
+                  {project && (syncing || liveDrift.hasPoints) ? (
+                    <span
+                      data-slot="quote-auto-sync-status"
+                      className={cn(
+                        'inline-flex items-center gap-1 text-xs',
+                        !syncing && liveDrift.hasDrift
+                          ? 'text-warning font-medium'
+                          : 'text-muted-foreground',
+                      )}
+                    >
+                      {syncing ? (
+                        <>
+                          <Loader2 className="size-3 animate-spin" />
+                          <span>同步中…</span>
+                        </>
+                      ) : liveDrift.hasDrift ? (
+                        <span className="tabular-nums">
+                          {liveDrift.diffCount > 0
+                            ? `与点位图差 ${liveDrift.diffCount} 个`
+                            : '点位明细待同步'}
+                        </span>
+                      ) : (
+                        <>
+                          <Check className="size-3 text-success" />
+                          <span>已自动同步</span>
+                        </>
+                      )}
+                    </span>
+                  ) : null}
+                  {project ? (
+                    <DropdownMenu
+                      alignment="end"
+                      renderTrigger={(props) => (
+                        <Button
+                          {...props}
+                          variant="secondary"
+                          size="sm"
+                          data-slot="quote-sync-scope-trigger"
+                          isDisabled={syncing || saving}
+                          isLoading={syncing}
+                          label={`同步范围：${currentScopeMeta.label}`}
+                          icon={<ChevronDown />}
+                        />
+                      )}
+                      items={POINT_SCOPES.map((s) => ({
+                        id: s.value,
+                        label: (
+                          <span
+                            className={cn('flex-1', s.value === currentScope && 'font-semibold')}
+                          >
+                            {s.fullLabel}
+                          </span>
+                        ),
+                        endContent:
+                          s.value === currentScope ? (
+                            <Check className="size-3.5 text-primary" />
+                          ) : null,
+                        onClick: () => {
+                          if (s.value !== currentScope) void syncFromPointMap(s.value)
+                        },
+                      }))}
                     />
                   ) : null}
-                  <IconButton
-                    variant="ghost"
-                    size="sm"
-                    icon={<Trash2 />}
-                    label={`删除 ${line.name}`}
-                    onClick={() => deleteLine(line.key)}
+                  <DropdownMenu
+                    alignment="end"
+                    placement="below"
+                    menuWidth={384}
+                    menuMaxHeight={384}
+                    isMenuOpen={pickerOpen}
+                    onOpenChange={(o) => {
+                      setPickerOpen(o)
+                      if (!o) setProductQuery('')
+                    }}
+                    renderTrigger={(props) => (
+                      <Button
+                        {...props}
+                        variant="secondary"
+                        size="sm"
+                        icon={<Plus />}
+                        label="添加产品"
+                      />
+                    )}
+                    header={
+                      <TextInput
+                        label="搜索产品"
+                        isLabelHidden
+                        value={productQuery}
+                        onChange={(v) => setProductQuery(v)}
+                        placeholder="搜索产品名称、型号、品牌或设备类型"
+                        aria-label="搜索产品名称、型号、品牌或设备类型"
+                        controlClassName="h-8"
+                      />
+                    }
+                    items={productPickerItems}
                   />
-                </>
-              ),
-            }))}
-          />
-        </div>
-      </AstryxCard>
+                </div>
+              )}
+            </div>
+            <div id="quote-lines-panel">
+              {quote.items.length === 0 ? (
+                <p className="px-6 py-10 text-center text-sm text-muted-foreground">
+                  还没有产品。可以在点位图里放置设备后重新生成，或点击「添加产品」。
+                </p>
+              ) : !pricedItems.length ? null : showFloorsView ? (
+                <QuoteFloorsView
+                  floorGroups={floorGroups}
+                  hasProject={Boolean(project)}
+                  readOnly={readOnly}
+                  catalog={catalog}
+                  onSwitchToPointMap={switchToPointMap}
+                  onSwapLine={setSwapKey}
+                  onUpdateLine={updateLine}
+                />
+              ) : (
+                <QuoteSummaryItemsView
+                  pricedItems={pricedItems}
+                  filteredItems={filteredItems}
+                  productTotal={totals.productTotal}
+                  readOnly={readOnly}
+                  activeSelectedKeys={activeSelectedKeys}
+                  allFilteredSelected={allFilteredSelected}
+                  catalog={catalog}
+                  onToggleSelectAll={toggleSelectAllFiltered}
+                  onToggleSelectLine={toggleSelectLine}
+                  onUpdateLine={updateLine}
+                  onDeleteLine={deleteLine}
+                  onSwapLine={setSwapKey}
+                />
+              )}
+              <PendingQuotePrices
+                className="border-t px-5 py-4 text-sm"
+                lines={pendingPriceItems.map((line) => ({
+                  ...line,
+                  controls: readOnly ? null : (
+                    <>
+                      <EditableNumber
+                        value={0}
+                        onChange={(price) => {
+                          if (isPositiveQuotePrice(price))
+                            updateLine(line.key, { price, pendingPrice: false })
+                        }}
+                        label={`${line.name} 单价`}
+                        disabled={readOnly}
+                        manualPrice
+                        commitOnBlur
+                        className="h-8 w-24"
+                      />
+                      <EditableNumber
+                        value={line.quantity}
+                        onChange={(quantity) => updateLine(line.key, { quantity })}
+                        label={`${line.name} 数量`}
+                        disabled={readOnly}
+                        className="h-8 w-16"
+                      />
+                      {line.deviceType ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setSwapKey(line.key)}
+                          label="更换型号"
+                        />
+                      ) : null}
+                      <IconButton
+                        variant="ghost"
+                        size="sm"
+                        icon={<Trash2 />}
+                        label={`删除 ${line.name}`}
+                        onClick={() => deleteLine(line.key)}
+                      />
+                    </>
+                  ),
+                }))}
+              />
+            </div>
+          </AstryxCard>
 
-      <QuoteSettlementPanels
-        fees={quote.fees}
-        notes={quote.notes}
-        summary={summary}
-        readOnly={readOnly}
-        onAddFee={addFee}
-        onUpdateFee={updateFee}
-        onDeleteFee={deleteFee}
-        onDiscountChange={onDiscountChange}
-        onNotesChange={onNotesChange}
-        onRoundDownTotal={roundDownTotal}
-      />
+          <QuoteSettlementPanels
+            fees={quote.fees}
+            notes={quote.notes}
+            summary={summary}
+            readOnly={readOnly}
+            onAddFee={addFee}
+            onUpdateFee={updateFee}
+            onDeleteFee={deleteFee}
+            onDiscountChange={onDiscountChange}
+            onNotesChange={onNotesChange}
+            onRoundDownTotal={roundDownTotal}
+          />
+        </>
+      )}
     </section>
   )
 }

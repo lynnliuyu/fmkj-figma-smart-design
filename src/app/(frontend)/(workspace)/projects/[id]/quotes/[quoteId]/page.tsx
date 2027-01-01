@@ -15,10 +15,10 @@ export default async function QuotePage({
   searchParams,
 }: {
   params: Promise<{ id: string; quoteId: string }>
-  searchParams: Promise<{ pending?: string }>
+  searchParams: Promise<{ pending?: string; view?: string }>
 }) {
   const { id, quoteId } = await params
-  const { pending } = await searchParams
+  const { pending, view } = await searchParams
   const { user, payload, project, archived, role } = await getProject(id)
   const [quote, deals, catalog, shareDoc] = await Promise.all([
     payload
@@ -118,6 +118,7 @@ export default async function QuotePage({
         id: String(quote.id),
         title: quote.title,
         status: quote.status,
+        updatedAt: quote.updatedAt ?? null,
         discount: quote.discount ?? 0,
         notes: quote.notes ?? '',
         items: (quote.items ?? []).map((i) => {
@@ -169,6 +170,7 @@ export default async function QuotePage({
       }
       ownerShareToken={ownerShareToken}
       pendingPoints={Number.isInteger(pendingCount) && pendingCount > 0 ? pendingCount : 0}
+      initialViewMode={view === 'document' ? 'document' : 'edit'}
     />
   )
 }
