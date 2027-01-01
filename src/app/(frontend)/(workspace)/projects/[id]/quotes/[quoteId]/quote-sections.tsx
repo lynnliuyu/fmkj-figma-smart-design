@@ -8,12 +8,15 @@ import {
   ChevronDown,
   ChevronLeft,
   Crosshair,
+  FileDown,
+  FileText,
   Lock,
   MapPinned,
   Plus,
   Printer,
   Save,
   Share2,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
 } from 'lucide-react'
@@ -24,6 +27,7 @@ import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
 import { Field } from '@astryxdesign/core/Field'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { Link } from '@astryxdesign/core/Link'
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { Selector } from '@astryxdesign/core/Selector'
 import { TextArea } from '@astryxdesign/core/TextArea'
 import { TextInput } from '@astryxdesign/core/TextInput'
@@ -51,6 +55,7 @@ import { RoomIconBadge } from './room-badge'
 const formatYuanCompact = (n: number) => yuan(n).replace(/\.00$/, '')
 
 export type QuoteFee = { key: string; name: string; amount: number }
+export type QuoteViewMode = 'edit' | 'document'
 
 export type QuoteSummaryMeta = {
   totals: { productTotal: number; feeTotal: number; total: number }
@@ -74,6 +79,8 @@ export const QuoteOverviewCard = memo(function QuoteOverviewCard({
   totalQuantity,
   summary,
   statusFlags,
+  viewMode,
+  exportingPdf = false,
   lockReason,
   contract,
   projectId,
@@ -88,6 +95,8 @@ export const QuoteOverviewCard = memo(function QuoteOverviewCard({
   totalQuantity: number
   summary: QuoteSummaryMeta
   statusFlags: { dirty: boolean; saving: boolean; syncing: boolean; readOnly: boolean }
+  viewMode: QuoteViewMode
+  exportingPdf?: boolean
   lockReason: string | null
   contract: { number: string; status: string; usesThisQuote: boolean } | null
   projectId: string
@@ -99,7 +108,10 @@ export const QuoteOverviewCard = memo(function QuoteOverviewCard({
     onTitleChange: (title: string) => void
     onStatusChange: (status: string) => void
     onSelectQuote: (id: string) => void
+    onViewModeChange: (mode: QuoteViewMode) => void
     onPrint: () => void
+    onDocPrint: () => void
+    onDocExportPdf: () => void
     onCopyOwnerShare: () => void
     onSwitchToPointMap: () => void
     onSave: () => void
@@ -119,15 +131,19 @@ export const QuoteOverviewCard = memo(function QuoteOverviewCard({
     onTitleChange,
     onStatusChange,
     onSelectQuote,
+    onViewModeChange,
     onPrint,
+    onDocPrint,
+    onDocExportPdf,
     onCopyOwnerShare,
     onSwitchToPointMap,
     onSave,
   } = actions
+  const isDocView = viewMode === 'document'
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Button
             as={GuardedLink}
             href={`/projects/${projectId}/quotes`}
@@ -177,6 +193,25 @@ export const QuoteOverviewCard = memo(function QuoteOverviewCard({
               }))}
             />
           ) : null}
+          <SegmentedControl
+            label="切换报价视图"
+            size="sm"
+            layout="hug"
+            value={viewMode}
+            onChange={(v) => onViewModeChange(v as QuoteViewMode)}
+            data-slot="quote-view-mode-switch"
+          >
+            <SegmentedControlItem
+              value="edit"
+              label="编辑视图"
+              icon={<SlidersHorizontal className="size-3.5" />}
+            />
+            <SegmentedControlItem
+              value="document"
+              label="报价单视图"
+              icon={<FileText className="size-3.5" />}
+            />
+          </SegmentedControl>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {readOnly ? (
@@ -188,152 +223,213 @@ export const QuoteOverviewCard = memo(function QuoteOverviewCard({
               label={'未保存修改'}
             />
           ) : null}
-          <Button
-            variant="secondary"
-            size="sm"
-            data-slot="quote-print-button"
-            className={TOOLBAR_BTN_CLASS}
-            isDisabled={saving || syncing}
-            onClick={onPrint}
-            icon={<Printer />}
-            label="打印 / 导出 PDF"
-          />
-          {ownerShareToken ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              data-slot="quote-owner-share-button"
-              className={TOOLBAR_BTN_CLASS}
-              tooltip="复制只读分享链接"
-              onClick={onCopyOwnerShare}
-              icon={copiedOwnerShare ? <Check className="text-success" /> : <Share2 />}
-              label={copiedOwnerShare ? '已复制分享链接' : '分享'}
-            />
-          ) : null}
-          <ExpertReviewEntry
-            projectId={projectId}
-            projectName={quote.title}
-            shareToken={ownerShareToken}
-            shareEnabled={Boolean(ownerShareToken)}
-            editable={!readOnly}
-            variant="button"
-            className={TOOLBAR_BTN_CLASS}
-          />
-          {!readOnly ? (
-            <InstallOrderEntry
-              projectId={projectId}
-              variant="button"
-              className={TOOLBAR_BTN_CLASS}
-            />
-          ) : null}
-          <Button
-            variant="secondary"
-            size="sm"
-            className={TOOLBAR_BTN_CLASS}
-            isDisabled={saving || syncing}
-            onClick={onSwitchToPointMap}
-            icon={<MapPinned />}
-            label="调整点位图"
-          />
-          {readOnly ? null : (
-            <Button
-              variant="primary"
-              size="sm"
-              className="h-8 text-xs font-medium shadow-xs"
-              isDisabled={saving}
-              isLoading={saving}
-              onClick={onSave}
-              icon={<Save />}
-              label="保存报价"
-            />
+          {isDocView ? (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                data-slot="quote-doc-print-button"
+                className={TOOLBAR_BTN_CLASS}
+                isDisabled={exportingPdf}
+                onClick={onDocPrint}
+                icon={<Printer />}
+                label="打印"
+              />
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                data-slot="quote-doc-export-pdf-button"
+                className="h-8 text-xs font-medium shadow-xs"
+                isDisabled={exportingPdf}
+                isLoading={exportingPdf}
+                onClick={onDocExportPdf}
+                icon={<FileDown />}
+                label={exportingPdf ? '生成中…' : '导出 PDF'}
+              />
+              {ownerShareToken ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  data-slot="quote-owner-share-button"
+                  className={TOOLBAR_BTN_CLASS}
+                  tooltip="复制只读分享链接"
+                  onClick={onCopyOwnerShare}
+                  icon={copiedOwnerShare ? <Check className="text-success" /> : <Share2 />}
+                  label={copiedOwnerShare ? '已复制分享链接' : '分享'}
+                />
+              ) : null}
+              {!readOnly && dirty ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className={TOOLBAR_BTN_CLASS}
+                  isDisabled={saving}
+                  isLoading={saving}
+                  onClick={onSave}
+                  icon={<Save />}
+                  label="保存报价"
+                />
+              ) : null}
+            </>
+          ) : (
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                data-slot="quote-print-button"
+                className={TOOLBAR_BTN_CLASS}
+                isDisabled={saving || syncing}
+                onClick={onPrint}
+                icon={<Printer />}
+                label="打印 / 导出 PDF"
+              />
+              {ownerShareToken ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  data-slot="quote-owner-share-button"
+                  className={TOOLBAR_BTN_CLASS}
+                  tooltip="复制只读分享链接"
+                  onClick={onCopyOwnerShare}
+                  icon={copiedOwnerShare ? <Check className="text-success" /> : <Share2 />}
+                  label={copiedOwnerShare ? '已复制分享链接' : '分享'}
+                />
+              ) : null}
+              <ExpertReviewEntry
+                projectId={projectId}
+                projectName={quote.title}
+                shareToken={ownerShareToken}
+                shareEnabled={Boolean(ownerShareToken)}
+                editable={!readOnly}
+                variant="button"
+                className={TOOLBAR_BTN_CLASS}
+              />
+              {!readOnly ? (
+                <InstallOrderEntry
+                  projectId={projectId}
+                  variant="button"
+                  className={TOOLBAR_BTN_CLASS}
+                />
+              ) : null}
+              <Button
+                variant="secondary"
+                size="sm"
+                className={TOOLBAR_BTN_CLASS}
+                isDisabled={saving || syncing}
+                onClick={onSwitchToPointMap}
+                icon={<MapPinned />}
+                label="调整点位图"
+              />
+              {readOnly ? null : (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="h-8 text-xs font-medium shadow-xs"
+                  isDisabled={saving}
+                  isLoading={saving}
+                  onClick={onSave}
+                  icon={<Save />}
+                  label="保存报价"
+                />
+              )}
+            </>
           )}
         </div>
       </div>
       {lockReason ? (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-lg border bg-muted/50 px-4 py-3 text-sm"
+          className="flex items-start gap-2 rounded-lg border bg-muted/50 px-4 py-3 text-sm print:hidden"
         >
           <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <span>{lockReason}</span>
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-2xl border-0 bg-card shadow-xs ring-1 ring-border">
-        <div className="grid gap-4 border-b border-border/60 p-5 sm:p-6 md:grid-cols-[1fr_11rem]">
-          <Field label="报价方案名称" inputID="title">
-            <TextInput
-              label={'title'}
-              isLabelHidden
-              id="title"
-              value={title}
-              isDisabled={readOnly}
-              onChange={onTitleChange}
-              controlClassName="h-9 rounded-[10px] border-border bg-subtle/60 text-base font-semibold text-foreground focus-visible:bg-background"
-            />
-          </Field>
-          <Field label="报价状态" inputID="status">
-            <Selector
-              id="status"
-              label="报价状态"
-              isLabelHidden
-              size="sm"
-              width="100%"
-              value={status}
-              options={QUOTE_STATUS_OPTIONS}
-              isDisabled={readOnly}
-              onChange={onStatusChange}
-              controlClassName="h-9 rounded-[10px] border-border bg-subtle/60 text-xs font-medium"
-            />
-          </Field>
-        </div>
+      {isDocView ? null : (
+        <div className="overflow-hidden rounded-2xl border-0 bg-card shadow-xs ring-1 ring-border">
+          <div className="grid gap-4 border-b border-border/60 p-5 sm:p-6 md:grid-cols-[1fr_11rem]">
+            <Field label="报价方案名称" inputID="title">
+              <TextInput
+                label={'title'}
+                isLabelHidden
+                id="title"
+                value={title}
+                isDisabled={readOnly}
+                onChange={onTitleChange}
+                controlClassName="h-9 rounded-[10px] border-border bg-subtle/60 text-base font-semibold text-foreground focus-visible:bg-background"
+              />
+            </Field>
+            <Field label="报价状态" inputID="status">
+              <Selector
+                id="status"
+                label="报价状态"
+                isLabelHidden
+                size="sm"
+                width="100%"
+                value={status}
+                options={QUOTE_STATUS_OPTIONS}
+                isDisabled={readOnly}
+                onChange={onStatusChange}
+                controlClassName="h-9 rounded-[10px] border-border bg-subtle/60 text-xs font-medium"
+              />
+            </Field>
+          </div>
 
-        <div className="grid grid-cols-2 divide-x divide-y divide-border/60 bg-subtle/40 sm:grid-cols-4 sm:divide-y-0">
-          <div className="px-4 py-3 sm:px-5">
-            <div className="text-xs font-medium text-muted-foreground">设备总件数</div>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-lg font-semibold text-foreground tabular-nums">
-                {totalQuantity}
-              </span>
-              <span className="text-xs text-muted-foreground">件 · {itemCount} 项型号</span>
+          <div className="grid grid-cols-2 divide-x divide-y divide-border/60 bg-subtle/40 sm:grid-cols-4 sm:divide-y-0">
+            <div className="px-4 py-3 sm:px-5">
+              <div className="text-xs font-medium text-muted-foreground">设备总件数</div>
+              <div className="mt-1 flex items-baseline gap-1.5">
+                <span className="text-lg font-semibold text-foreground tabular-nums">
+                  {totalQuantity}
+                </span>
+                <span className="text-xs text-muted-foreground">件 · {itemCount} 项型号</span>
+              </div>
             </div>
-          </div>
-          <div className="px-4 py-3 sm:px-5">
-            <div className="text-xs font-medium text-muted-foreground">设备产品小计</div>
-            <div
-              data-slot="quote-overview-product-total"
-              className="mt-1 text-lg font-semibold text-foreground tabular-nums"
-            >
-              {emptyDraft ? '—' : allItemsPending ? PENDING_QUOTE_PRICE : yuan(totals.productTotal)}
+            <div className="px-4 py-3 sm:px-5">
+              <div className="text-xs font-medium text-muted-foreground">设备产品小计</div>
+              <div
+                data-slot="quote-overview-product-total"
+                className="mt-1 text-lg font-semibold text-foreground tabular-nums"
+              >
+                {emptyDraft
+                  ? '—'
+                  : allItemsPending
+                    ? PENDING_QUOTE_PRICE
+                    : yuan(totals.productTotal)}
+              </div>
             </div>
-          </div>
-          <div className="px-4 py-3 sm:px-5">
-            <div className="text-xs font-medium text-muted-foreground">附加费与优惠</div>
-            <div className="mt-1 flex items-baseline gap-2 text-sm font-medium tabular-nums">
-              {emptyDraft ? (
-                <span className="text-muted-foreground">—</span>
-              ) : (
-                <>
-                  <span className="text-fg-secondary">+{yuan(totals.feeTotal)}</span>
-                  {discount > 0 ? <span className="text-success">-{yuan(discount)}</span> : null}
-                </>
-              )}
+            <div className="px-4 py-3 sm:px-5">
+              <div className="text-xs font-medium text-muted-foreground">附加费与优惠</div>
+              <div className="mt-1 flex items-baseline gap-2 text-sm font-medium tabular-nums">
+                {emptyDraft ? (
+                  <span className="text-muted-foreground">—</span>
+                ) : (
+                  <>
+                    <span className="text-fg-secondary">+{yuan(totals.feeTotal)}</span>
+                    {discount > 0 ? <span className="text-success">-{yuan(discount)}</span> : null}
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-          <div className="bg-subtle px-4 py-3 sm:px-5">
-            <div className="text-xs font-medium text-muted-foreground">{totalLabel}</div>
-            <div
-              data-slot="quote-summary-total"
-              className="mt-0.5 text-xl font-semibold tracking-tight text-foreground tabular-nums"
-            >
-              {totalDisplay}
+            <div className="bg-subtle px-4 py-3 sm:px-5">
+              <div className="text-xs font-medium text-muted-foreground">{totalLabel}</div>
+              <div
+                data-slot="quote-summary-total"
+                className="mt-0.5 text-xl font-semibold tracking-tight text-foreground tabular-nums"
+              >
+                {totalDisplay}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {pendingPoints ? (
+      {!isDocView && pendingPoints ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2.5 text-sm">
           <span className="flex items-center gap-2">
             <AlertTriangle className="size-4 shrink-0 text-warning" />
