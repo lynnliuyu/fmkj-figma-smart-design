@@ -171,8 +171,9 @@ export function detectSheetImageContentBox(
   const scale = Math.min(1, IMAGE_DETECT_MAX_SIDE / Math.max(nw, nh))
   const cw = Math.max(1, Math.round(nw * scale))
   const ch = Math.max(1, Math.round(nh * scale))
+  let canvas: HTMLCanvasElement | null = null
   try {
-    const canvas = document.createElement('canvas')
+    canvas = document.createElement('canvas')
     canvas.width = cw
     canvas.height = ch
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
@@ -206,5 +207,10 @@ export function detectSheetImageContentBox(
     )
   } catch {
     return null
+  } finally {
+    if (canvas) {
+      canvas.width = 0
+      canvas.height = 0
+    }
   }
 }

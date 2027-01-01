@@ -225,32 +225,53 @@ export function usePointMapViewport({
   useEffect(() => {
     if (!files || typeof Image === 'undefined') return
     let cancelled = false
+    const pendingImgs: HTMLImageElement[] = []
     for (const sheet of sheetObjs) {
       if (!sheet.fileId || sheet.fileId === BLANK_SHEET_FILE_ID) continue
       const url = files[sheet.fileId]?.dataURL
       if (!url || url === BLANK_SHEET_URL) continue
-      const key = `${sheet.sheetId}:${url}`
+      const key = `${sheet.sheetId}:${sheet.w}x${sheet.h}:${url}`
       if (probedImagesRef.current.has(key)) continue
       const img = new Image()
+      pendingImgs.push(img)
       img.crossOrigin = 'anonymous'
       img.onload = () => {
         if (cancelled) return
         probedImagesRef.current.add(key)
         const detected = detectSheetImageContentBox(img, sheet)
-        if (!detected) return
+        const prev = imageContentBoxesRef.current[sheet.sheetId] ?? null
+        if (
+          prev === detected ||
+          (prev &&
+            detected &&
+            prev.x === detected.x &&
+            prev.y === detected.y &&
+            prev.w === detected.w &&
+            prev.h === detected.h)
+        ) {
+          return
+        }
         imageContentBoxesRef.current = {
           ...imageContentBoxesRef.current,
           [sheet.sheetId]: detected,
         }
-        setImageContentBoxes((prev) => ({ ...prev, [sheet.sheetId]: detected }))
+        setImageContentBoxes((cur) => ({ ...cur, [sheet.sheetId]: detected }))
         if (fitState.current?.sheetId === sheet.sheetId && sizeRef.current.w) {
           fitSheet(sheet.sheetId, false)
         }
+      }
+      img.onerror = () => {
+        if (cancelled) return
+        probedImagesRef.current.add(key)
       }
       img.src = url
     }
     return () => {
       cancelled = true
+      for (const img of pendingImgs) {
+        img.onload = null
+        img.onerror = null
+      }
     }
   }, [sheetObjs, files, fitSheet])
 

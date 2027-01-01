@@ -115,6 +115,10 @@ export const SheetView = memo(function SheetView({
   const displayName = formatReadableSheetName(s.name, sheetIndex)
   const titleX = titleAnchor ? titleAnchor.x : s.x
   const titleY = titleAnchor ? titleAnchor.y : s.y - 8
+  // 深色模式下若标题落在浅色纸面内，必须切回深色字并保留纸底描边光晕，防止浅灰字压白纸不可见
+  const onPaper = titleY > s.y && titleY <= s.y + s.h && titleX >= s.x && titleX < s.x + s.w
+  const effectiveTitleColor = onPaper ? '#3f3f46' : titleColor
+  const showTitleHalo = onPaper || !dark
   return (
     <g>
       <rect
@@ -149,11 +153,11 @@ export const SheetView = memo(function SheetView({
         y={titleY}
         fontSize={16}
         fontWeight={600}
-        fill={titleColor}
-        stroke={dark ? undefined : meta.paperFill}
-        strokeWidth={dark ? undefined : 3}
-        paintOrder={dark ? undefined : 'stroke'}
-        strokeLinejoin="round"
+        fill={effectiveTitleColor}
+        stroke={showTitleHalo ? meta.paperFill : undefined}
+        strokeWidth={showTitleHalo ? 3 : undefined}
+        paintOrder={showTitleHalo ? 'stroke' : undefined}
+        strokeLinejoin={showTitleHalo ? 'round' : undefined}
       >
         {displayName}
       </text>

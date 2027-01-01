@@ -196,4 +196,68 @@ describe('BoardCanvas 满屏连续网格与细腻滚轮缩放 (#872)', () => {
     expect(1 - zoomedOut.zoom).toBeGreaterThan(0.04)
     expect(1 - zoomedOut.zoom).toBeLessThanOrEqual(0.08)
   })
+
+  it('深色模式下标题落入白底图纸内部时自动切回深色字并保留白底光晕，标题在图纸上方时维持浅色字 (#872 r2)', async () => {
+    const viewport: Viewport = { zoom: 1, scrollX: 200, scrollY: 40 }
+    // 1) 带大白边的 doc：contentBox 落在图纸内部，标题落于白纸面内（onPaper=true）
+    await dom.mount(
+      <BoardCanvas
+        doc={doc}
+        files={{}}
+        pack={smartHomePack}
+        view={BASE_VIEW}
+        viewport={viewport}
+        dark={true}
+        onViewport={vi.fn()}
+        onSize={vi.fn()}
+        tool="select"
+        armed={null}
+        selection={new Set()}
+        onSelection={vi.fn()}
+        onCommit={vi.fn()}
+        onPlace={vi.fn()}
+        onCreateArea={vi.fn()}
+        onCalibrateLine={vi.fn()}
+        onContextMenu={vi.fn()}
+      />,
+    )
+
+    const onPaperTitle = Array.from(dom.container.querySelectorAll('svg text')).find(
+      (t) => t.textContent?.trim() === '一层平面图',
+    )
+    expect(onPaperTitle).not.toBeUndefined()
+    expect(onPaperTitle?.getAttribute('fill')).toBe('#3f3f46')
+    expect(onPaperTitle?.getAttribute('stroke')).toBe('#ffffff')
+    expect(onPaperTitle?.getAttribute('paint-order')).toBe('stroke')
+
+    // 2) 无裁白边的整图（仅 sheet，标题在 s.y - 8 处，位于深色画布背景上，onPaper=false）：保留浅色高对比度字
+    await dom.mount(
+      <BoardCanvas
+        doc={{ objects: [sheet] }}
+        files={{}}
+        pack={smartHomePack}
+        view={BASE_VIEW}
+        viewport={viewport}
+        dark={true}
+        onViewport={vi.fn()}
+        onSize={vi.fn()}
+        tool="select"
+        armed={null}
+        selection={new Set()}
+        onSelection={vi.fn()}
+        onCommit={vi.fn()}
+        onPlace={vi.fn()}
+        onCreateArea={vi.fn()}
+        onCalibrateLine={vi.fn()}
+        onContextMenu={vi.fn()}
+      />,
+    )
+
+    const offPaperTitle = Array.from(dom.container.querySelectorAll('svg text')).find(
+      (t) => t.textContent?.trim() === '一层平面图',
+    )
+    expect(offPaperTitle).not.toBeUndefined()
+    expect(offPaperTitle?.getAttribute('fill')).toBe('#d4d4d8')
+    expect(offPaperTitle?.getAttribute('stroke')).toBeNull()
+  })
 })
