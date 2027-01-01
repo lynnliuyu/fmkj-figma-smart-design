@@ -782,13 +782,60 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
       ).length,
     ).toBeGreaterThan(0)
 
-    // 5) 封面 16:9 上 70% 全出血实景（零框、零贴片、零叠字）+ 无门锁时诚实展示项目名
+    // 5) 封面 16:9 零裁切主图（1008×567，零框、零贴片、零叠字渐变）+ 无门锁时诚实展示项目名
     const coverHtml = renderOwnerDeck(gwOnlyDoc)[0]!
     expect(coverHtml).toContain('data-slot="owner-cover-bleed-photo"')
     expect(coverHtml).toContain('h-[567px]')
-    expect(coverHtml).toContain('h-[243px]')
+    expect(coverHtml).toContain('w-[1008px]')
     expect(coverHtml).not.toContain('bg-gradient-to-t')
+    expect(coverHtml).not.toContain('bg-gradient-to-b')
     expect(coverHtml).not.toContain('推门那一秒')
+
+    // 5b) PR #899 r2：折扣 > 0 且 0 待价时渲染 -¥500（绝无字面量 ¥$ 或冗余 .00）
+    const discountDoc = docs({
+      points: [pt('p1 switch-2 K1 10 10 a1', { productId: 'prod-disc' })],
+      productById: new Map([
+        [
+          'prod-disc',
+          {
+            id: 'prod-disc',
+            name: '双键开关',
+            sku: 'SW2',
+            deviceType: 'switch-2',
+            price: 1000,
+            unit: '个',
+            status: 'active',
+            platforms: ['米家'],
+          },
+        ],
+      ]) as never,
+      quote: fx.makeQuote({
+        id: 'q-disc-1',
+        status: 'draft',
+        total: 500,
+        discount: 500,
+        items: [
+          fx.makeQuoteItem({
+            id: 'i1',
+            product: 'prod-disc',
+            deviceType: 'switch-2',
+            name: '双键开关',
+            sku: 'SW2',
+            unit: '个',
+            price: 1000,
+            quantity: 1,
+          }),
+        ],
+      }),
+    })
+    const discountPages = renderOwnerDeck(discountDoc)
+    const discountSummary = discountPages[discountPages.length - 1]!
+    expect(discountSummary).toContain('另有方案优惠 -¥500')
+    expect(discountSummary).not.toContain('¥$')
+    expect(discountSummary).not.toContain('-¥500.00')
+
+    // 5c) 家政/鞋帽间优先命中设备间实景（避免与玄关重复）
+    expect(pickRoomScenePhoto('家政/鞋帽间', 'other', new Set())).toBe(PROPOSAL_SCENES.utility)
 
     const fullGwHtml = renderOwnerDeck(gwOnlyDoc).join('\n')
     for (const bloat of [

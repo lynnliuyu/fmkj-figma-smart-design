@@ -1,8 +1,9 @@
 /* eslint-disable @next/next/no-img-element -- 方案书导出 PDF 与打印须使用同源 <img> 确保完整内嵌 */
 /**
- * Slide 01 · 现代画廊 × Apple Keynote 16:9 封面（Issue #898，对齐 direction-c c-01-cover）：
- * - 上 70%（567px）全出血入户实景大图 + 极轻白字眉标（无遮挡贴片、无边框）；
- * - 下 30%（243px）纯白画廊底栏：左轻字重金句标题 + 项目副注，右覆盖空间点位与透明参考预算。
+ * Slide 01 · 现代画廊 × Apple Keynote 16:9 封面（Issue #898 r2）：
+ * - 纯白画廊纸面上方极轻眉标（零渐变遮罩、零贴片）；
+ * - 中央大画幅精确 16:9（1008×567，0.0% 裁损）入户玄关实景，吸顶传感器、筒灯、门锁与客厅 100% 完整入画；
+ * - 下方纯白极简金句（无门锁时诚实回退光环境/项目名）+ 覆盖空间点位与透明参考预算。
  */
 import { cn } from '@/lib/utils'
 
@@ -76,44 +77,43 @@ export function OwnerCoverPage({
       total={total}
       name="01 封面与方案总览"
       cover
+      className="justify-between px-[64px] pt-[30px] pb-[44px]"
     >
-      {/* 上 70%（567px）：全出血实景主视觉 */}
+      {/* 纯白顶部极轻眉标（零压图、零渐变遮罩） */}
+      <header className="flex h-[20px] w-full shrink-0 items-center justify-between gap-[24px] text-[11px] font-normal tracking-[0.22em] text-[#5a5f66]">
+        <span className="doc-latin">EEVEE · 繁梦全屋智能</span>
+        <span className="truncate text-[#8c929a]">{rightEditionLabel}</span>
+      </header>
+
+      {/* 中央大画幅精确 16:9（1008×567，0.0% 裁损）：冷雾雪花石膏满宽展带衬托 */}
       <div
         data-slot="owner-cover-bleed-photo"
-        className="relative h-[567px] w-full shrink-0 overflow-hidden bg-[#e8eaec]"
+        className="-mx-[64px] flex h-[567px] shrink-0 items-center justify-center bg-[#f6f7f8]"
       >
         <img
           src={PROPOSAL_SCENES.entry}
           alt="推门入户玄关实景"
           loading="eager"
           decoding="sync"
-          className="size-full object-cover object-[center_46%]"
+          className="aspect-[16/9] h-[567px] w-[1008px] object-cover object-center"
         />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-0 h-[100px] bg-gradient-to-b from-black/26 to-transparent"
-        />
-        <div className="pointer-events-none absolute inset-x-[64px] top-[34px] flex items-center justify-between gap-[24px] text-[11.5px] font-normal tracking-[0.22em] text-white/95 drop-shadow-[0_2px_12px_rgba(0,0,0,0.32)]">
-          <span className="doc-latin">EEVEE · 繁梦全屋智能</span>
-          <span className="truncate">{rightEditionLabel}</span>
-        </div>
       </div>
 
-      {/* 下 30%（243px）：纯白极简金句 + 空间点位 + 参考预算 */}
-      <div className="flex h-[243px] w-full shrink-0 items-end justify-between gap-[40px] bg-[#ffffff] px-[64px] pt-[38px] pb-[48px]">
-        <div className="min-w-0 flex-1 space-y-[14px]">
-          <h1 className="doc-display truncate text-[48px] leading-[1.12] font-light tracking-[-0.025em] text-[#141414]">
+      {/* 下方纯白极简金句 + 空间点位 + 参考预算 */}
+      <div className="flex h-[116px] w-full shrink-0 items-end justify-between gap-[40px] bg-[#ffffff] pt-[12px]">
+        <div className="min-w-0 flex-1 space-y-[12px]">
+          <h1 className="doc-display truncate text-[44px] leading-[1.1] font-light tracking-[-0.025em] text-[#141414]">
             {headline}
           </h1>
           {subtitle ? (
-            <p className="truncate text-[15.5px] font-light tracking-[0.02em] text-[#5a5f66]">
+            <p className="truncate text-[14.5px] font-light tracking-[0.02em] text-[#5a5f66]">
               {subtitle}
             </p>
           ) : null}
         </div>
 
-        <div className="mr-[112px] flex shrink-0 items-end gap-[54px] pb-[4px]">
-          <div className="space-y-[8px]">
+        <div className="mr-[112px] flex shrink-0 items-end gap-[52px] pb-[2px]">
+          <div className="space-y-[7px]">
             <p className="text-[11px] font-normal tracking-[0.12em] text-[#8c929a]">
               覆盖空间与点位
             </p>
@@ -121,7 +121,7 @@ export function OwnerCoverPage({
               {roomCount} 间 · {model.pointCount} 处
             </p>
           </div>
-          <div className="space-y-[8px]">
+          <div className="space-y-[7px]">
             <p className="text-[11px] font-normal tracking-[0.12em] text-[#8c929a]">
               全案透明参考预算
             </p>

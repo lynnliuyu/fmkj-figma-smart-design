@@ -29,6 +29,7 @@ export function ProposalSlideshowOverlay({
     ty: number
   } | null>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
+  const prevActiveElRef = useRef<HTMLElement | null>(null)
   const total = slides.length
 
   const goTo = useCallback(
@@ -43,6 +44,8 @@ export function ProposalSlideshowOverlay({
 
   useEffect(() => {
     if (!isOpen) return
+    prevActiveElRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
     setIndex(0)
     overlayRef.current?.focus()
     const prevOverflow = document.body.style.overflow
@@ -67,16 +70,24 @@ export function ProposalSlideshowOverlay({
     return () => {
       window.removeEventListener('resize', updateScale)
       document.body.style.overflow = prevOverflow
+      prevActiveElRef.current?.focus?.()
+      prevActiveElRef.current = null
     }
   }, [isOpen])
 
   useEffect(() => {
     if (!isOpen) return
     const onKeyDown = (e: KeyboardEvent) => {
+      const isInteractiveTarget =
+        e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement
       if (e.key === 'Escape') {
         e.preventDefault()
         onClose()
-      } else if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+      } else if (
+        e.key === 'ArrowRight' ||
+        e.key === 'PageDown' ||
+        (e.key === ' ' && !isInteractiveTarget)
+      ) {
         e.preventDefault()
         goTo(index + 1)
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {

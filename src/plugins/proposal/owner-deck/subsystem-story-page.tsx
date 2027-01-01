@@ -210,8 +210,8 @@ export function OwnerSubsystemStoryPage({
                 <figure key={`${photo.src}-${photo.badge}`} className="min-w-0 space-y-[8px]">
                   <div
                     className={cn(
-                      'w-full overflow-hidden bg-[#e8eaec]',
-                      dualPhotos ? 'aspect-[16/10]' : 'aspect-[16/9] max-h-[316px]',
+                      'overflow-hidden bg-[#e8eaec]',
+                      dualPhotos ? 'aspect-[16/10] w-full' : 'aspect-[16/9] w-full max-w-[562px]',
                     )}
                   >
                     <img

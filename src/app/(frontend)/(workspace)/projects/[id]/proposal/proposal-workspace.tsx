@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState, useTransition } from 'react'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { BookOpen, Check, Copy, FileDown, Link2, Play, Printer, Share2, X } from 'lucide-react'
@@ -62,6 +62,9 @@ export function ProposalWorkspace({
   const showToast = useToast()
   const desktopBridge = useDesktopBridge()
   const [slideshowOpen, setSlideshowOpen] = useState(false)
+  const deckWrapperRef = useRef<HTMLDivElement>(null)
+  const savedScrollRef = useRef<number>(0)
+  const savedDeckHeightRef = useRef<number>(0)
   const [shareOpen, setShareOpen] = useState(false)
   const [shareEnabled, setShareEnabled] = useState(shareConfig.enabled)
   const [togglingShare, startToggleShare] = useTransition()
@@ -131,6 +134,28 @@ export function ProposalWorkspace({
       setExporting(false)
     }
   }, [desktopBridge, exportPdf, resolvedExportName, showToast])
+
+  const openSlideshow = useCallback(() => {
+    const scroller = document.querySelector<HTMLElement>('[data-slot="workspace-body"]')
+    savedScrollRef.current = scroller ? scroller.scrollTop : window.scrollY
+    savedDeckHeightRef.current = deckWrapperRef.current?.offsetHeight ?? 0
+    setSlideshowOpen(true)
+  }, [])
+
+  const closeSlideshow = useCallback(() => {
+    setSlideshowOpen(false)
+  }, [])
+
+  useEffect(() => {
+    if (slideshowOpen) return
+    const targetScroll = savedScrollRef.current
+    if (targetScroll <= 0) return
+    const scroller = document.querySelector<HTMLElement>('[data-slot="workspace-body"]')
+    window.requestAnimationFrame(() => {
+      if (scroller) scroller.scrollTop = targetScroll
+      else window.scrollTo(0, targetScroll)
+    })
+  }, [slideshowOpen])
 
   function handleExportPdf() {
     if (desktopBridge?.printToPdf) {
@@ -254,7 +279,7 @@ export function ProposalWorkspace({
                   type="button"
                   variant="secondary"
                   size="sm"
-                  onClick={() => setSlideshowOpen(true)}
+                  onClick={openSlideshow}
                   icon={<Play className="size-3.5" />}
                   label="幻灯片演示"
                   data-slot="proposal-slideshow-btn"
@@ -296,10 +321,21 @@ export function ProposalWorkspace({
         </div>
       </div>
 
-      {/* 原生全屏方案画册主内容（零 iframe、零嵌套卡片、零双滚动条） */}
-      <div data-slot="proposal-native-deck" className="w-full pt-4 print:pt-0">
+      {/* 原生全屏方案画册主内容（零 iframe、零嵌套卡片、零双滚动条；演示态临时卸载消除重复 DOM ID 与 clipPath） */}
+      <div
+        ref={deckWrapperRef}
+        data-slot="proposal-native-deck"
+        className="w-full pt-4 print:pt-0"
+        style={
+          slideshowOpen && savedDeckHeightRef.current > 0
+            ? { minHeight: savedDeckHeightRef.current }
+            : undefined
+        }
+      >
         {hasPoints ? (
-          children
+          slideshowOpen ? null : (
+            children
+          )
         ) : (
           <div
             data-slot="proposal-empty-state"
@@ -357,7 +393,7 @@ export function ProposalWorkspace({
         <ProposalSlideshowOverlay
           isOpen={slideshowOpen}
           slides={slideshowSlides}
-          onClose={() => setSlideshowOpen(false)}
+          onClose={closeSlideshow}
         />
       ) : null}
 

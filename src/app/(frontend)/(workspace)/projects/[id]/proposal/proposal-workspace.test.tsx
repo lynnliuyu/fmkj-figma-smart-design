@@ -173,7 +173,7 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
     dom.unmount()
   })
 
-  it('点击「幻灯片演示」打开全屏 16:9 翻页叠加层，支持 ←/→ 翻页与 ESC 退出 (#898)', async () => {
+  it('点击「幻灯片演示」打开全屏 16:9 翻页叠加层，支持 ←/→ 翻页、ESC 退出、零重复 ID 与焦点恢复 (#898)', async () => {
     const dom = createDomHarness()
     dom.render(
       <ProposalWorkspace
@@ -182,31 +182,50 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
         hasPoints={true}
         pageCount={2}
         slideshowSlides={[
-          <div key="s1" data-testid="slide-one">
+          <section key="s1" id="owner-page-cover" data-export-page="slide" data-testid="slide-one">
             第一页内容
-          </div>,
-          <div key="s2" data-testid="slide-two">
+          </section>,
+          <section
+            key="s2"
+            id="owner-page-overview"
+            data-export-page="slide"
+            data-testid="slide-two"
+          >
             第二页内容
-          </div>,
+          </section>,
         ]}
         editable={true}
         shareToken="tok-123"
         shareConfig={SHARE_CONFIG}
       >
-        <div data-testid="native-deck">滚动主画册</div>
+        <section id="owner-page-cover" data-export-page="slide" data-testid="native-deck">
+          滚动主画册
+        </section>
       </ProposalWorkspace>,
     )
 
     expect(dom.q('[data-slot="proposal-slideshow-overlay"]')).toBeNull()
     const trigger = dom.q<HTMLButtonElement>('[data-slot="proposal-slideshow-btn"]')
     expect(trigger?.textContent).toContain('幻灯片演示')
+    trigger?.focus()
 
     await act(async () => {
       trigger?.click()
     })
     expect(dom.q('[data-slot="proposal-slideshow-overlay"]')).not.toBeNull()
+    // 演示态打开时底层滚动副本卸载，DOM 中只有一个 id="owner-page-cover" 与一个 data-export-page
+    expect(dom.q('[data-testid="native-deck"]')).toBeNull()
+    expect(dom.qa('#owner-page-cover')).toHaveLength(1)
+    expect(dom.qa('[data-export-page="slide"]')).toHaveLength(1)
     expect(dom.q('[data-testid="slide-one"]')?.textContent).toContain('第一页内容')
     expect(dom.q('[data-slot="proposal-slideshow-pager"]')?.textContent).toContain('01')
+
+    // 焦点在按钮上时按 Space 不应劫持翻页
+    const nextBtn = dom.q<HTMLButtonElement>('[data-slot="proposal-slideshow-next"]')!
+    await act(async () => {
+      nextBtn.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+    })
+    expect(dom.q('[data-testid="slide-one"]')?.textContent).toContain('第一页内容')
 
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
@@ -220,7 +239,7 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
     expect(dom.q('[data-testid="slide-one"]')?.textContent).toContain('第一页内容')
 
     await act(async () => {
-      dom.q<HTMLButtonElement>('[data-slot="proposal-slideshow-next"]')?.click()
+      nextBtn.click()
     })
     expect(dom.q('[data-testid="slide-two"]')?.textContent).toContain('第二页内容')
 
@@ -228,6 +247,8 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     })
     expect(dom.q('[data-slot="proposal-slideshow-overlay"]')).toBeNull()
+    expect(dom.q('[data-testid="native-deck"]')).not.toBeNull()
+    expect(document.activeElement).toBe(trigger)
     dom.unmount()
   })
 

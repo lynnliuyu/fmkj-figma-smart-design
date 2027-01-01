@@ -1,9 +1,8 @@
 /* eslint-disable @next/next/no-img-element -- 方案书导出 PDF 与打印须使用同源 <img> 确保完整内嵌 */
 /**
- * 空间实景画报页（Issue #898，对齐 direction-c c-03-living）：
+ * 空间实景画报页（Issue #898 r2）：
  * - 纯白画廊纸面零边框、零阴影、零机械编号 `01/02/03`、照片零压字；
- * - 4 间采用 Kinfolk 非对称画册版式（左大幅主角图 + 右上宽画幅 + 右下双图）；
- * - 1 / 2 / 3 间自适应均衡画廊版式，绝无空洞留白或同页撞图。
+ * - 1 / 2 / 3 / 4 间一律采用精确 `aspect-[16/9]`（0.0% 裁损！），吊顶传感器、墙面开关、床头灯与卫浴细节 100% 完整入画。
  */
 import { cn } from '@/lib/utils'
 
@@ -61,123 +60,48 @@ export function OwnerRoomDesignPage({
       no={no}
       total={total}
       name={`空间实景画报${partSuffix}`}
+      className={isQuad ? 'px-[64px] pt-[36px] pb-[52px]' : undefined}
     >
       {isQuad ? (
         <div
           data-slot="owner-room-design-page"
           data-room-cards={rooms.length}
-          className="grid min-h-0 flex-1 grid-cols-[640px_minmax(0,1fr)] gap-[48px] overflow-hidden"
+          className="mx-auto grid min-h-0 w-full max-w-[1064px] flex-1 grid-cols-2 grid-rows-2 content-center gap-x-[64px] gap-y-[26px] overflow-hidden"
         >
-          {/* 左：主角大画幅 */}
-          {(() => {
-            const lead = rooms[0]!
-            const src = pick(lead)
+          {rooms.map((room) => {
+            const src = pick(room)
             return (
               <figure
-                key={lead.key}
-                data-room-story={lead.roomName}
+                key={room.key}
+                data-room-story={room.roomName}
                 data-room-photo={src}
-                className="flex min-h-0 min-w-0 flex-col justify-between"
+                className="flex min-h-0 min-w-0 flex-col justify-center"
               >
-                <div className="min-h-0 flex-1 overflow-hidden bg-[#e8eaec]">
+                <div className="aspect-[16/9] w-full overflow-hidden bg-[#e8eaec]">
                   <img
                     src={src}
-                    alt={lead.roomName}
+                    alt={room.roomName}
                     loading="eager"
                     decoding="sync"
-                    className="size-full object-cover object-[center_48%]"
+                    className="size-full object-cover object-center"
                   />
                 </div>
-                <figcaption className="shrink-0 space-y-[6px] pt-[16px]">
-                  <div className="flex items-baseline justify-between gap-[20px]">
-                    <h3 className="shrink-0 text-[24px] leading-tight font-light tracking-[-0.015em] text-[#141414]">
-                      {roomTitle(lead)}
+                <figcaption className="shrink-0 space-y-[3px] pt-[10px]">
+                  <div className="flex items-baseline justify-between gap-[14px]">
+                    <h3 className="shrink-0 text-[18px] leading-tight font-light tracking-[-0.01em] text-[#141414]">
+                      {roomTitle(room)}
                     </h3>
-                    <p className="line-clamp-2 text-right text-[13.5px] leading-[1.52] font-light text-[#5a5f66]">
-                      {roomProse(lead)}
-                    </p>
+                    <span className="truncate text-right text-[12.5px] font-light text-[#5a5f66]">
+                      {roomProse(room)}
+                    </span>
                   </div>
                   <p className="truncate text-[10.5px] font-light text-[#8c929a]">
-                    {roomDeviceSummary(lead)}
+                    {roomDeviceSummary(room) || '—'}
                   </p>
                 </figcaption>
               </figure>
             )
-          })()}
-
-          {/* 右：上宽画幅 + 下双图 */}
-          <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1.22fr)_minmax(0,1fr)] gap-[26px]">
-            {(() => {
-              const top = rooms[1]!
-              const src = pick(top)
-              return (
-                <figure
-                  key={top.key}
-                  data-room-story={top.roomName}
-                  data-room-photo={src}
-                  className="flex min-h-0 min-w-0 flex-col"
-                >
-                  <div className="min-h-0 flex-1 overflow-hidden bg-[#e8eaec]">
-                    <img
-                      src={src}
-                      alt={top.roomName}
-                      loading="eager"
-                      decoding="sync"
-                      className="size-full object-cover object-center"
-                    />
-                  </div>
-                  <figcaption className="shrink-0 space-y-[4px] pt-[12px]">
-                    <div className="flex items-baseline justify-between gap-[16px]">
-                      <strong className="shrink-0 text-[18px] font-normal text-[#141414]">
-                        {roomTitle(top)}
-                      </strong>
-                      <span className="truncate text-[13px] font-light text-[#5a5f66]">
-                        {roomProse(top)}
-                      </span>
-                    </div>
-                    <p className="truncate text-[10.5px] font-light text-[#8c929a]">
-                      {roomDeviceSummary(top)}
-                    </p>
-                  </figcaption>
-                </figure>
-              )
-            })()}
-
-            <div className="grid min-h-0 min-w-0 grid-cols-2 gap-[24px]">
-              {rooms.slice(2, 4).map((room) => {
-                const src = pick(room)
-                return (
-                  <figure
-                    key={room.key}
-                    data-room-story={room.roomName}
-                    data-room-photo={src}
-                    className="flex min-h-0 min-w-0 flex-col"
-                  >
-                    <div className="min-h-0 flex-1 overflow-hidden bg-[#e8eaec]">
-                      <img
-                        src={src}
-                        alt={room.roomName}
-                        loading="eager"
-                        decoding="sync"
-                        className="size-full object-cover object-center"
-                      />
-                    </div>
-                    <figcaption className="shrink-0 space-y-[3px] pt-[10px]">
-                      <strong className="block truncate text-[15.5px] font-normal text-[#141414]">
-                        {roomTitle(room)}
-                      </strong>
-                      <span className="line-clamp-2 block text-[12px] leading-[1.45] font-light text-[#5a5f66]">
-                        {roomProse(room)}
-                      </span>
-                      <p className="truncate pt-[1px] text-[10px] font-light text-[#8c929a]">
-                        {roomDeviceSummary(room)}
-                      </p>
-                    </figcaption>
-                  </figure>
-                )
-              })}
-            </div>
-          </div>
+          })}
         </div>
       ) : (
         <div
@@ -201,12 +125,7 @@ export function OwnerRoomDesignPage({
                 data-room-photo={src}
                 className="flex min-w-0 flex-col"
               >
-                <div
-                  className={cn(
-                    'w-full overflow-hidden bg-[#e8eaec]',
-                    isTrio ? 'aspect-[16/10]' : 'aspect-[16/9]',
-                  )}
-                >
+                <div className="aspect-[16/9] w-full overflow-hidden bg-[#e8eaec]">
                   <img
                     src={src}
                     alt={room.roomName}

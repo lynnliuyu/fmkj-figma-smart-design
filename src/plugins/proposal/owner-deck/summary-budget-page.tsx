@@ -10,7 +10,7 @@ import { ArrowUpRight } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 
-import { money, yuanShort } from '../deck/model'
+import { yuanShort } from '../deck/model'
 import { amountFont, type DeckCtx } from '../deck/parts'
 import { OwnerSlide } from './chrome'
 import { OWNER_ANCHORS } from './label-utils'
@@ -92,12 +92,12 @@ export function OwnerSummaryBudgetPage({
               <>
                 <br />
                 另含 {model.pendingLineCount} 项待定价按现场选配未计入
-                {deck.discount > 0 ? `，另有方案优惠 -¥${money(deck.discount)}` : ''}。
+                {deck.discount > 0 ? `，另有方案优惠 -${yuanShort(deck.discount)}` : ''}。
               </>
             ) : deck.discount > 0 ? (
               <>
                 <br />
-                另有方案优惠 -¥${money(deck.discount)}，折后实付见封面与报价单。
+                另有方案优惠 -{yuanShort(deck.discount)}，折后实付见封面与报价单。
               </>
             ) : null}
           </p>

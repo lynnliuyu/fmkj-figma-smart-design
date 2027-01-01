@@ -6,6 +6,7 @@
  * - 专图 `showCodes=true` 使用确定性 8 方向碰撞检测与避让偏移，消除大户型编号糊成一团；
  * - 规范标准图（`sheet.hasStandardizedBackdrop === true`）默认不再重复叠加 SVG 房名压墙。
  */
+import { useId } from 'react'
 import { PointDisplayEffects } from '@/components/point-display-effects'
 import { categoryOfType } from '@/lib/device-types'
 import { buildPointDisplayEffects, type PointDisplayEffect } from '@/lib/point-display-effects'
@@ -255,10 +256,11 @@ export function OwnerPlanSvg({
   // 留白更紧凑 + mix-blend-multiply 让白底产品图自然融入浅灰底衬 #f1f5f9
   const innerR = Math.max(outerR * 0.72, outerR - ringStroke * 0.45 - u(0.35))
   const symSize = innerR * 1.62
-  const safePrefix = idPrefix.replace(
+  const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const safePrefix = `${idPrefix.replace(
     /[^a-zA-Z0-9_-]/g,
     (ch) => `u${ch.codePointAt(0)!.toString(16)}_`,
-  )
+  )}-${reactId}`
 
   // 规范标准图（底图自身已清晰印有中文房名）默认不再重复叠加 SVG 房名压墙
   const effectiveShowRoomLabels =
@@ -376,7 +378,7 @@ export function OwnerPlanSvg({
         ) : null}
 
         {showEffects && effects.length > 0 ? (
-          <PointDisplayEffects effects={effects} idPrefix={idPrefix} />
+          <PointDisplayEffects effects={effects} idPrefix={safePrefix} />
         ) : null}
 
         {placedPoints.map(({ p, cx, cy, productImage, catColor, clipId, gang }) => (
