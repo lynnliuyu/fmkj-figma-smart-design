@@ -1,19 +1,25 @@
 'use client'
 
-import { useEffect, useState, useTransition } from 'react'
+import { useCallback, useEffect, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { BookOpen, Check, Copy, FileDown, Link2, Share2, X } from 'lucide-react'
+import { BookOpen, Check, Copy, FileDown, Link2, Printer, Share2, X } from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
-import { Card } from '@astryxdesign/core/Card'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { useToast } from '@astryxdesign/core/Toast'
+import { useDesktopBridge } from '@/components/desktop-chrome'
 import { ExpertReviewEntry } from '@/components/expert-review-dialog'
 import { InstallOrderEntry } from '@/components/install-marketplace/order-chips'
-import { ScaledDeckIframe } from '@/components/scaled-deck-iframe'
+import {
+  PdfExportResultDialog,
+  savePdfBlobWithPicker,
+  uploadExportedPdf,
+  type PdfExportResultState,
+} from '@/components/pdf-export-dialog'
+import { exportPagesAsPdfBundle, waitForPageAssets } from '@/lib/export-pdf'
 import type { presentShareConfig } from '@/lib/project-access'
 import { cn } from '@/lib/utils'
 
@@ -21,40 +27,128 @@ import { setShareSettings } from '../archive/actions'
 import { ShareSettings } from '../archive/share-settings'
 
 /**
- * 极简「方案」页工作台（Issue #783 / #845 / #861）：
- * - 全站收口为唯一默认极简模板（`mono` 素白极简），去掉多余风格切换圆点条；
- * - 首屏 80%+ 面积沉浸直出「我的智能家方案」实时画册；
- * - 顶部仅收敛 2 个高频动作：①「导出 PDF」、②「分享」（轻弹窗）。
+ * 原生全屏「方案」页工作台（Issue #783 / #861 / #871 / #876）：
+ * - 拆除 `<iframe>` 套娃与外层嵌套卡片，服务端直出 `DeckRoot` 画册并由 `ScaledStack` 响应式等比缩放；
+ * - 吸顶极简顶栏：左 `我的智能家方案`（+ 页数标），右「打印 / 导出 PDF（原地直出）/ 分享」；
+ * - 底部服务横幅排在末页画册之后并带 `print:hidden`，绝不打进 PDF。
  */
 export function ProposalWorkspace({
   projectId,
   projectName,
   hasPoints,
+  pageCount = 0,
+  exportName,
   editable,
-  embedUrl,
-  fullUrl,
   shareToken,
   shareConfig,
+  children,
 }: {
   projectId: string
   projectName: string
   hasPoints: boolean
+  pageCount?: number
+  exportName?: string
   editable: boolean
-  embedUrl: string | null
-  fullUrl: string | null
   shareToken: string
   shareConfig: ReturnType<typeof presentShareConfig>
+  children?: React.ReactNode
 }) {
   const router = useRouter()
   const showToast = useToast()
+  const desktopBridge = useDesktopBridge()
   const [shareOpen, setShareOpen] = useState(false)
   const [shareEnabled, setShareEnabled] = useState(shareConfig.enabled)
   const [togglingShare, startToggleShare] = useTransition()
   const [copiedLink, setCopiedLink] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [exportResult, setExportResult] = useState<PdfExportResultState | null>(null)
+  const [copiedDownloadUrl, setCopiedDownloadUrl] = useState(false)
+
+  const resolvedExportName = exportName || `${projectName}-素白极简`
 
   useEffect(() => {
     setShareEnabled(shareConfig.enabled)
   }, [shareConfig.enabled])
+
+  const exportPdf = useCallback(async () => {
+    setExporting(true)
+    try {
+      const pages = [...document.querySelectorAll<HTMLElement>('[data-export-page]')]
+      if (!pages.length) {
+        showToast({ body: '当前没有可导出的方案页面', type: 'error' })
+        return
+      }
+      const bundle = await exportPagesAsPdfBundle(pages, resolvedExportName)
+      const fullFileName = `${resolvedExportName}.pdf`
+      const { downloadUrl, previewUrl } = await uploadExportedPdf(bundle.blob, fullFileName)
+      setCopiedDownloadUrl(false)
+      setExportResult({
+        kind: 'pdf',
+        fileName: fullFileName,
+        pageCount: bundle.pageCount,
+        sizeKb: Math.max(1, Math.round(bundle.blob.size / 1024)),
+        blob: bundle.blob,
+        downloadUrl,
+        previewUrl,
+        previewImages: bundle.previewDataUrls,
+      })
+      showToast({ body: `已生成 PDF（共 ${bundle.pageCount} 页）` })
+    } catch {
+      showToast({ body: 'PDF 导出失败，请稍后重试', type: 'error' })
+    } finally {
+      setExporting(false)
+    }
+  }, [resolvedExportName, showToast])
+
+  const exportNativePdf = useCallback(async () => {
+    if (!desktopBridge?.printToPdf) {
+      await exportPdf()
+      return
+    }
+    setExporting(true)
+    try {
+      await waitForPageAssets()
+      const res = await desktopBridge.printToPdf({
+        fileName: `${resolvedExportName}.pdf`,
+        landscape: true,
+        printBackground: true,
+      })
+      if (res?.canceled) return
+      if (res?.ok) {
+        showToast({ body: '已保存原生矢量 PDF' })
+        return
+      }
+      showToast({ body: res?.error || '矢量 PDF 保存失败，请重试', type: 'error' })
+    } catch {
+      showToast({ body: '矢量 PDF 保存失败，请重试', type: 'error' })
+    } finally {
+      setExporting(false)
+    }
+  }, [desktopBridge, exportPdf, resolvedExportName, showToast])
+
+  function handleExportPdf() {
+    if (desktopBridge?.printToPdf) {
+      void exportNativePdf()
+    } else {
+      void exportPdf()
+    }
+  }
+
+  async function handleSavePdfWithPicker() {
+    if (!exportResult?.blob) return
+    await savePdfBlobWithPicker(exportResult, () => showToast({ body: '已保存到您选择的文件夹' }))
+  }
+
+  async function handleCopyDownloadUrl() {
+    if (!exportResult?.downloadUrl) return
+    try {
+      await navigator.clipboard.writeText(exportResult.downloadUrl)
+      setCopiedDownloadUrl(true)
+      showToast({ body: '已复制 PDF 下载链接，可粘贴到微信或手机浏览器打开保存' })
+    } catch {
+      showToast({ body: '复制失败，请手动长按链接复制', type: 'error' })
+    }
+  }
 
   function handleToggleShareEnabled() {
     if (!editable || togglingShare) return
@@ -93,89 +187,99 @@ export function ProposalWorkspace({
     <section
       data-slot="proposal-page-root"
       aria-label="项目方案画册"
-      className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-3 px-4 pt-2 pb-6 sm:px-6"
+      className="flex w-full flex-1 flex-col print:block print:p-0"
     >
-      <Card
-        padding={0}
-        data-slot="proposal-minimal-stage"
-        className="overflow-hidden rounded-2xl border-0 bg-card text-card-foreground shadow-2xs ring-1 ring-border/80"
+      {/* 吸顶极简操作条：左标题 + 页数标；右「打印 / 导出 PDF / 分享」 */}
+      <div
+        data-slot="proposal-toolbar"
+        className="sticky -top-6 z-20 -mx-6 -mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-6 py-3 backdrop-blur-xs md:-mx-8 md:-mt-7 md:px-8 print:hidden"
       >
-        {/* 单行极简顶栏：左侧标题；右侧 2 个高频动作（已移除多余风格切换圆点条） */}
-        <div
-          data-slot="proposal-toolbar"
-          className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-4 py-3 sm:px-5"
-        >
-          <span className="text-sm font-medium tracking-[-0.01em] text-foreground">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-sm font-medium tracking-[-0.01em] text-foreground">
             我的智能家方案
           </span>
+          {hasPoints && pageCount > 0 ? (
+            <Badge variant="neutral" label={`共 ${pageCount} 页`} data-slot="proposal-page-count" />
+          ) : null}
+        </div>
 
+        <div
+          data-slot="proposal-top-actions"
+          className="flex shrink-0 flex-wrap items-center gap-2"
+        >
+          {hasPoints ? (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                isDisabled={exporting}
+                onClick={() => window.setTimeout(() => window.print(), 0)}
+                icon={<Printer className="size-3.5" />}
+                label="打印"
+                data-slot="proposal-print-btn"
+              />
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                isDisabled={exporting}
+                isLoading={exporting}
+                onClick={handleExportPdf}
+                icon={<FileDown className="size-3.5" />}
+                label={exporting ? '生成中…' : '导出 PDF'}
+                data-slot="proposal-export-pdf-btn"
+              />
+            </>
+          ) : null}
+
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => setShareOpen(true)}
+            icon={<Share2 className="size-3.5" />}
+            label="分享"
+            data-slot="proposal-share-trigger"
+          />
+        </div>
+      </div>
+
+      {/* 原生全屏方案画册主内容（零 iframe、零嵌套卡片、零双滚动条） */}
+      <div data-slot="proposal-native-deck" className="w-full pt-4 print:pt-0">
+        {hasPoints ? (
+          children
+        ) : (
           <div
-            data-slot="proposal-top-actions"
-            className="flex shrink-0 flex-wrap items-center gap-2"
+            data-slot="proposal-empty-state"
+            className="flex min-h-[460px] flex-col items-center justify-center rounded-2xl border border-dashed border-border/80 bg-card/85 px-6 py-14 text-center"
           >
-            {hasPoints && fullUrl ? (
+            <span className="flex size-12 items-center justify-center rounded-2xl bg-subtle text-muted-foreground ring-1 ring-border/70">
+              <BookOpen className="size-5" />
+            </span>
+            <p className="mt-4 text-base font-medium text-foreground">尚未布置设备点位</p>
+            <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
+              完成户型底图上传与点位布置后，这里将实时生成高清「我的智能家方案」，支持一键导出 PDF
+              与免登录分享。
+            </p>
+            <div className="mt-6">
               <Button
                 variant="primary"
                 size="sm"
                 as={Link}
-                href={fullUrl}
-                icon={<FileDown className="size-3.5" />}
-                label="导出 PDF"
-                data-slot="proposal-export-pdf-btn"
+                href={`/projects/${projectId}/point-map`}
+                label="去布置点位"
               />
-            ) : null}
-
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setShareOpen(true)}
-              icon={<Share2 className="size-3.5" />}
-              label="分享"
-              data-slot="proposal-share-trigger"
-            />
-          </div>
-        </div>
-
-        {/* 首屏 80%+ 沉浸实时方案书画册主视口 */}
-        <div className="bg-subtle/40 p-3 sm:p-4 dark:bg-subtle/30">
-          {hasPoints && embedUrl ? (
-            <ScaledDeckIframe
-              src={embedUrl}
-              nativeWidth={1480}
-              title={`${projectName} · 我的智能家方案`}
-              dataSlot="proposal-deck-iframe-host"
-              className="h-[calc(100svh-11.5rem)] min-h-[540px] max-h-[860px] rounded-xl"
-              loadingText="正在加载本项目实时方案书画册…"
-            />
-          ) : (
-            <div
-              data-slot="proposal-empty-state"
-              className="flex min-h-[460px] flex-col items-center justify-center rounded-xl border border-dashed border-border/80 bg-card/85 px-6 py-14 text-center"
-            >
-              <span className="flex size-12 items-center justify-center rounded-2xl bg-subtle text-muted-foreground ring-1 ring-border/70">
-                <BookOpen className="size-5" />
-              </span>
-              <p className="mt-4 text-base font-medium text-foreground">尚未布置设备点位</p>
-              <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                完成户型底图上传与点位布置后，这里将实时生成高清「我的智能家方案」，支持一键导出 PDF
-                与免登录分享。
-              </p>
-              <div className="mt-6">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  as={Link}
-                  href={`/projects/${projectId}/point-map`}
-                  label="去布置点位"
-                />
-              </div>
             </div>
-          )}
-        </div>
-      </Card>
+          </div>
+        )}
+      </div>
 
-      {/* 底部服务横幅组：内容少时沉稳贴底，内容多时自然跟在最下方滚动 */}
-      <div data-slot="page-bottom-service-banners" className="mt-auto flex flex-col gap-3 pt-8">
+      {/* 底部服务横幅组：自然跟在末页画册之后，打印与导出 PDF 时隐藏 */}
+      <div
+        data-slot="page-bottom-service-banners"
+        className="mt-auto flex flex-col gap-3 pt-10 print:hidden"
+      >
         <ExpertReviewEntry
           projectId={projectId}
           projectName={projectName}
@@ -187,6 +291,15 @@ export function ProposalWorkspace({
 
         {editable ? <InstallOrderEntry projectId={projectId} variant="banner" /> : null}
       </div>
+
+      {/* PDF 导出结果弹窗 */}
+      <PdfExportResultDialog
+        result={exportResult}
+        onClose={() => setExportResult(null)}
+        copied={copiedDownloadUrl}
+        onSaveWithPicker={() => void handleSavePdfWithPicker()}
+        onCopyLink={() => void handleCopyDownloadUrl()}
+      />
 
       {/* 「分享」轻弹窗（#870：极简白底编辑风，安全设置默认折叠） */}
       {shareOpen ? (

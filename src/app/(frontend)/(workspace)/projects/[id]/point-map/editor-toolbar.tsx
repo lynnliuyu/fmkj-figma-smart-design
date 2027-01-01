@@ -1,7 +1,6 @@
 import { memo, useState, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import {
   AlertTriangle,
-  AlignCenter,
   Box as BoxIcon,
   Check,
   ChevronDown,
@@ -201,8 +200,6 @@ type Props = {
   switchSheetBackdrop: (mode: SheetBackdropMode) => void
   standardizeCost: number
   standardizing: boolean
-  realigningWall?: boolean
-  onRealignWall?: () => void
   openStandardizeConfirm: (sheetId: string) => void
   openAutoGeneratePoints: () => void
   tool: BoardTool
@@ -254,7 +251,7 @@ type Props = {
 /**
  * 极简点位图顶栏（#861）：
  * - 顶栏仅保留 6 组核心操作：楼层切换/上传加图 · 撤销/重做 · 适配/轻缩放 · 保存 · 生成报价 · 3D 空间；
- * - 其余低频能力统一收进「更多 ⋯」浮层（对齐墙体、规范复刻、底图版本、智能生成点位、
+ * - 其余低频能力统一收进「更多 ⋯」浮层（规范复刻、底图版本、智能生成点位、
  *   画区域/标比例、区域框开关、视图设置、导出/导入、全屏），全部真实功能 100% 可达。
  */
 export const PointMapToolbar = memo(function PointMapToolbar({
@@ -272,8 +269,6 @@ export const PointMapToolbar = memo(function PointMapToolbar({
   switchSheetBackdrop,
   standardizeCost,
   standardizing,
-  realigningWall = false,
-  onRealignWall,
   openStandardizeConfirm,
   openAutoGeneratePoints,
   tool,
@@ -716,22 +711,6 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                         </button>
                       ))}
                     </div>
-                  ) : null}
-                  {activeSheet &&
-                  !activeSheetIsBlank &&
-                  activeBackdrop?.standardizedImageUrl &&
-                  activeBackdrop.wallAligned !== true &&
-                  onRealignWall ? (
-                    <button
-                      type="button"
-                      data-slot="point-map-realign-wall-button"
-                      disabled={realigningWall}
-                      onClick={onRealignWall}
-                      className={MENU_ROW_CLS}
-                    >
-                      <AlignCenter className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="flex-1">对齐墙体（免费）</span>
-                    </button>
                   ) : null}
                   {activeSheet && !activeSheetIsBlank ? (
                     <button

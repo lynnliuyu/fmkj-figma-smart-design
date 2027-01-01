@@ -75,26 +75,32 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
     ])
   })
 
-  it('ProposalWorkspace 仅保留单一素白极简模板（无风格圆点切换条）与 2 个顶栏动作', async () => {
+  it('ProposalWorkspace 原生全屏直出画册（无 iframe / 无外层卡片）并原地提供打印、导出 PDF 与分享 (#876)', async () => {
     const dom = createDomHarness()
     dom.render(
       <ProposalWorkspace
         projectId="p1"
         projectName="观云府全屋智能"
         hasPoints={true}
+        pageCount={5}
+        exportName="观云府全屋智能-素白极简"
         editable={true}
-        embedUrl="/print/projects/p1/proposal?template=mono&embed=1"
-        fullUrl="/print/projects/p1/proposal?template=mono&from=%2Fprojects%2Fp1%2Fproposal"
         shareToken="tok-123"
         shareConfig={SHARE_CONFIG}
-      />,
+      >
+        <div data-testid="native-deck" data-export-page="sheet">
+          原生方案画册内容
+        </div>
+      </ProposalWorkspace>,
     )
 
     const text = dom.el.textContent ?? ''
     expect(text).toContain('我的智能家方案')
+    expect(text).toContain('共 5 页')
     expect(text).not.toContain('水电施工交底版')
     expect(text).not.toContain('施工交付包')
     expect(text).not.toContain('CAD')
+    expect(text).toContain('打印')
     expect(text).toContain('导出 PDF')
     expect(text).toContain('分享')
     expect(text).not.toContain('分享给家人 / 电工')
@@ -104,16 +110,19 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
     expect(dom.q('[data-slot="proposal-style-dots"]')).toBeNull()
     expect(dom.qa('button[data-proposal-style]')).toHaveLength(0)
 
-    // 导出 PDF 与 iframe 均直指 mono 单模板
-    const exportLink = dom
-      .qa<HTMLAnchorElement>('a')
-      .find((a) => a.textContent?.includes('导出 PDF'))
-    expect(exportLink?.getAttribute('href')).toBe(
-      '/print/projects/p1/proposal?template=mono&from=%2Fprojects%2Fp1%2Fproposal',
-    )
-    expect(dom.q('[data-iframe-src]')?.getAttribute('data-iframe-src')).toBe(
-      '/print/projects/p1/proposal?template=mono&embed=1',
-    )
+    // #876：零 iframe 套娃、直接渲染原生方案画册子节点
+    expect(dom.q('iframe')).toBeNull()
+    expect(dom.q('[data-iframe-src]')).toBeNull()
+    expect(dom.q('[data-testid="native-deck"]')?.textContent).toContain('原生方案画册内容')
+
+    // 导出 PDF 为原地按钮（不再跳去 /print/projects/...），底部服务横幅带 print:hidden
+    const exportBtn = dom.q<HTMLButtonElement>('[data-slot="proposal-export-pdf-btn"]')
+    expect(exportBtn?.tagName).toBe('BUTTON')
+    const printBtn = dom.q<HTMLButtonElement>('[data-slot="proposal-print-btn"]')
+    expect(printBtn?.tagName).toBe('BUTTON')
+    expect(
+      dom.q('[data-slot="page-bottom-service-banners"]')?.className.includes('print:hidden'),
+    ).toBe(true)
 
     // #870：点击「分享」打开极简轻弹窗，安全设置默认折叠
     const shareBtn = dom.q<HTMLButtonElement>('[data-slot="proposal-share-trigger"]')
@@ -141,8 +150,6 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
         projectName="空项目"
         hasPoints={false}
         editable={true}
-        embedUrl={null}
-        fullUrl={null}
         shareToken="tok-123"
         shareConfig={SHARE_CONFIG}
       />,

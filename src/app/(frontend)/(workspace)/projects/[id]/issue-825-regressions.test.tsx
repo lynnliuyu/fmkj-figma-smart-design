@@ -169,7 +169,7 @@ describe('Issue #825 项目总览三项修复回归门禁', () => {
     expect(Number(imgEl?.getAttribute('opacity'))).toBeGreaterThanOrEqual(0.9)
   })
 
-  it('3) 存量未配准标准图暴露 wallAligned=null 并显示免费「对齐墙体」入口；已配准图隐藏该按钮', async () => {
+  it('3) 存量未配准标准图保留 wallAligned=null 数据字段，但前端不再暴露「对齐墙体」按钮 (#876)', async () => {
     const legacyOverview = buildProjectVisualOverview({
       projectId: 'p-825',
       projectName: '测试项目',
@@ -215,22 +215,7 @@ describe('Issue #825 项目总览三项修复回归门禁', () => {
         />,
       )
     })
-    expect(container.querySelector('[data-slot="overview-realign-wall-btn"]')).toBeTruthy()
-
-    const alignedOverview = {
-      ...legacyOverview,
-      floors: [{ ...legacyOverview.floors[0]!, wallAligned: true }],
-    }
-    await act(async () => {
-      root.render(
-        <OverviewVisualBoard
-          projectId="p-825"
-          projectName="测试项目"
-          summary={alignedOverview}
-          readOnly={false}
-        />,
-      )
-    })
     expect(container.querySelector('[data-slot="overview-realign-wall-btn"]')).toBeNull()
+    expect(container.textContent).not.toContain('对齐墙体')
   })
 })

@@ -60,7 +60,7 @@ export function ProjectHeader({
   }, [setProjectChrome])
 
   return (
-    <header className="project-header sticky top-0 z-30 -mx-5 -mt-5 border-b border-border bg-background md:hidden">
+    <header className="project-header sticky top-0 z-30 -mx-5 -mt-5 border-b border-border bg-background md:hidden print:hidden">
       <div className="flex h-10 items-center justify-between gap-2 px-3">
         <div className="flex min-w-0 items-center gap-1.5">
           <h1 className="truncate text-sm font-medium text-foreground" title={name}>
