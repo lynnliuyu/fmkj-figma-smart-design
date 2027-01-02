@@ -61,8 +61,14 @@ class Eevee3dPanelElement extends HTMLElement {
     if (!this._card) {
       const card = document.createElement('eevee-3d-card');
       card.setAttribute('data-panel-mode', 'true');
+      // 注入 hass 在 appendChild / setConfig 之前，确保首次快照请求直接走 hass.fetchWithAuth（零首屏 401 竞态）
+      if (this._hass) {
+        card.hass = this._hass;
+      }
       this.shadowRoot.appendChild(card);
       this._card = card;
+    } else if (this._hass && !this._card.hass) {
+      this._card.hass = this._hass;
     }
     const cfg = (this._panel && this._panel.config) || {};
     const cardConfig = {

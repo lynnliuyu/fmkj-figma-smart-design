@@ -7,6 +7,7 @@ import {
   buildBoundEntityLiveViews,
   buildHaBindingIndex,
   buildHaServiceCallForBinding,
+  fetchSnapshotPayloadWithAuthRetry,
   haDeltaToDeviceCommands,
   HaHassDeltaTracker,
   isSafeSnapshotUrl,
@@ -233,5 +234,70 @@ describe('haCardBridge (Issue #903 r2 · 跨 PR #905 契约、多点共享实体
       index,
     });
     expect(clickedLock?.entityId).toBe('lock.entry_door');
+  });
+
+  it('handles 401 auth race without fallback or infinite loop when hass.fetchWithAuth arrives mid-flight', async () => {
+    const validPayload = {
+      version: 1,
+      projectId: 'proj_race_r3',
+      projectName: '首屏鉴权竞态验证',
+      updatedAt: '2027-01-02T14:40:00Z',
+      floorplan: null,
+      bindings: [{ pointId: 'p1', entityId: 'light.living_main', domain: 'light' }],
+    };
+
+    // Case 1: unauthenticated fetch launched BEFORE hass.fetchWithAuth arrives; hass arrives BEFORE 401 resolves
+    let authFetch: ((path: string, init?: RequestInit) => Promise<Response>) | undefined;
+    let authCalls = 0;
+    let unauthCalls = 0;
+
+    let resolveUnauth!: (resp: Response) => void;
+    const baseFetch = (() => {
+      unauthCalls += 1;
+      return new Promise<Response>((r) => {
+        resolveUnauth = r;
+      });
+    }) as unknown as typeof fetch;
+
+    const pending = fetchSnapshotPayloadWithAuthRetry({
+      url: '/api/eevee_3d/snapshot?project_id=proj_race_r3',
+      getFetchWithAuth: () => authFetch,
+      baseFetch,
+    });
+
+    // Synchronously set hass.fetchWithAuth while unauth fetch is still in flight (exact appendChild -> setConfig -> card.hass race)
+    authFetch = async () => {
+      authCalls += 1;
+      return new Response(JSON.stringify(validPayload), { status: 200 });
+    };
+    resolveUnauth(new Response('unauthorized', { status: 401 }));
+
+    const res = await pending;
+    expect(res.kind).toBe('ok');
+    if (res.kind === 'ok') expect(res.snapshot.projectId).toBe('proj_race_r3');
+    expect(unauthCalls).toBe(1);
+    expect(authCalls).toBe(1);
+
+    // Case 2: if hass.fetchWithAuth itself returns 401, throw immediately with strictly 1 auth call (never loop)
+    let badAuthCalls = 0;
+    await expect(
+      fetchSnapshotPayloadWithAuthRetry({
+        url: '/api/eevee_3d/snapshot',
+        getFetchWithAuth: () => async () => {
+          badAuthCalls += 1;
+          return new Response('unauthorized', { status: 401 });
+        },
+        baseFetch,
+      }),
+    ).rejects.toThrow('HTTP 401');
+    expect(badAuthCalls).toBe(1);
+
+    // Case 3: if hass.fetchWithAuth has still not arrived when 401 returns, defer cleanly for set hass retry
+    const deferred = await fetchSnapshotPayloadWithAuthRetry({
+      url: '/api/eevee_3d/snapshot',
+      getFetchWithAuth: () => undefined,
+      baseFetch: (async () => new Response('unauthorized', { status: 401 })) as unknown as typeof fetch,
+    });
+    expect(deferred).toEqual({ kind: 'needs_auth_retry' });
   });
 });

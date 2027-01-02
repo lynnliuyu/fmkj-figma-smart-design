@@ -10,6 +10,7 @@ import {
   buildHaBindingIndex,
   buildHaServiceCallForBinding,
   DEFAULT_AUTHENTICATED_SNAPSHOT_URL,
+  fetchSnapshotPayloadWithAuthRetry,
   haDeltaToDeviceCommands,
   HaBindingIndex,
   HaHassDeltaTracker,
@@ -100,6 +101,7 @@ export class Eevee3dCardElement extends HTMLElement {
   private _statusMessage: string | null = null;
   private _loadedSnapshotUrl: string | null = null;
   private _needsAuthRetryUrl: string | null = null;
+  private _inFlightUnauthUrl: string | null = null;
   private _shadow: ShadowRoot;
   private _mountEl: HTMLDivElement;
   private _reactRoot: Root | null = null;
@@ -226,11 +228,14 @@ export class Eevee3dCardElement extends HTMLElement {
     this._hassUpdateCount += 1;
     if (!this._engine) return;
 
-    // 若 connectedCallback 先于 set hass 触发且受鉴权接口返回 401，收到 hass.fetchWithAuth 后立即自动重试
-    if (!prevHasAuth && hass?.fetchWithAuth && this._needsAuthRetryUrl && this.isConnected) {
-      const retryUrl = this._needsAuthRetryUrl;
-      this._needsAuthRetryUrl = null;
-      void this.fetchSnapshotFromUrl(retryUrl);
+    // 若 connectedCallback/setConfig 先于 set hass 触发（已 401 或正在无鉴权请求中），收到 hass.fetchWithAuth 后立即带鉴权重试
+    if (!prevHasAuth && hass?.fetchWithAuth && this.isConnected) {
+      const retryUrl = this._needsAuthRetryUrl ?? this._inFlightUnauthUrl;
+      if (retryUrl && retryUrl !== this._loadedSnapshotUrl) {
+        this._needsAuthRetryUrl = null;
+        this._inFlightUnauthUrl = null;
+        void this.fetchSnapshotFromUrl(retryUrl);
+      }
     }
 
     const changed = this._deltaTracker.diff(hass?.states);
@@ -383,29 +388,27 @@ export class Eevee3dCardElement extends HTMLElement {
     this._fetchController?.abort();
     const controller = new AbortController();
     this._fetchController = controller;
+    const isRelativePath = url.startsWith('/') && !url.startsWith('//');
+    this._inFlightUnauthUrl = isRelativePath && !this._hass?.fetchWithAuth ? url : null;
     this._syncing = true;
     this.renderApp();
 
     try {
-      const fetchUrl = forceBust ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}` : url;
-      const isRelativePath = fetchUrl.startsWith('/') && !fetchUrl.startsWith('//');
-      const resp =
-        isRelativePath && this._hass?.fetchWithAuth
-          ? await this._hass.fetchWithAuth(fetchUrl, { signal: controller.signal, cache: 'no-store' })
-          : await fetch(fetchUrl, { signal: controller.signal, cache: 'no-store' });
-
-      if (resp.status === 401 && isRelativePath && !this._hass?.fetchWithAuth) {
+      const result = await fetchSnapshotPayloadWithAuthRetry({
+        url,
+        forceBust,
+        signal: controller.signal,
+        getFetchWithAuth: () => this._hass?.fetchWithAuth,
+      });
+      if (controller.signal.aborted) return;
+      if (result.kind === 'needs_auth_retry') {
         this._needsAuthRetryUrl = url;
         return;
       }
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const json: unknown = await resp.json();
-      const parsed = parseEeveeHaSnapshot(json);
-      if (!parsed.ok) throw new Error(parsed.error);
       this._loadedSnapshotUrl = url;
       this._needsAuthRetryUrl = null;
-      writeCachedSnapshot(CACHE_KEY_PREFIX + url, parsed.snapshot);
-      this.applySnapshot(parsed.snapshot);
+      writeCachedSnapshot(CACHE_KEY_PREFIX + url, result.snapshot);
+      this.applySnapshot(result.snapshot);
     } catch (err) {
       if (controller.signal.aborted) return;
       if (!this._snapshot) {
@@ -414,9 +417,12 @@ export class Eevee3dCardElement extends HTMLElement {
         this._statusMessage = `刷新失败，继续使用本地缓存（${err instanceof Error ? err.message : '网络异常'}）`;
       }
     } finally {
-      if (!controller.signal.aborted) {
-        this._syncing = false;
-        this.renderApp();
+      if (this._fetchController === controller) {
+        this._inFlightUnauthUrl = null;
+        if (!controller.signal.aborted) {
+          this._syncing = false;
+          this.renderApp();
+        }
       }
     }
   }

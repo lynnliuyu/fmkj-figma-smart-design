@@ -165,6 +165,12 @@ def test_read_safe_cache_bytes_blocks_symlink_and_oversized_files(tmp_path: Path
     with pytest.raises(InvalidSnapshotError):
         read_safe_cache_bytes(cache_dir, "huge.json", max_bytes=1024)
 
+    if hasattr(os, "mkfifo"):
+        fifo = cache_dir / "pipe.json"
+        os.mkfifo(fifo)
+        with pytest.raises(UnsafePathError):
+            read_safe_cache_bytes(cache_dir, "pipe.json")
+
 
 def test_atomic_write_json_concurrent_same_pid_is_race_free(tmp_path: Path) -> None:
     cache_dir = tmp_path / "eevee_3d_cache"

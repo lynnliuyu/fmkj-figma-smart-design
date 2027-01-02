@@ -143,6 +143,48 @@ export function resolveCardSnapshotUrl(config: EeveeHaCardConfig): string {
   return DEFAULT_AUTHENTICATED_SNAPSHOT_URL;
 }
 
+export type SnapshotFetchResult =
+  | { kind: 'ok'; snapshot: EeveeHaSnapshot }
+  | { kind: 'needs_auth_retry' };
+
+/**
+ * 带单次鉴权重试的快照拉取器：
+ * - 发起前记录 `usedAuth`，避免「先发起无鉴权 fetch → 同步收到 `card.hass` → 401 返回时误判已有鉴权而直接抛错」竞态；
+ * - 若无鉴权请求返回 401 且此刻 `getFetchWithAuth()` 已就绪，立即带鉴权重试一次（仅一次，绝不死循环）；
+ * - 若此时仍未收到 `hass.fetchWithAuth`，返回 `needs_auth_retry` 待 `set hass` 到位后补拉。
+ */
+export async function fetchSnapshotPayloadWithAuthRetry(params: {
+  url: string;
+  forceBust?: boolean;
+  signal?: AbortSignal;
+  getFetchWithAuth: () => ((path: string, init?: RequestInit) => Promise<Response>) | undefined;
+  baseFetch?: typeof fetch;
+}): Promise<SnapshotFetchResult> {
+  const { url, forceBust = false, signal, getFetchWithAuth, baseFetch = fetch } = params;
+  const fetchUrl = forceBust ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}` : url;
+  const isRelativePath = fetchUrl.startsWith('/') && !fetchUrl.startsWith('//');
+  const initialAuthFetch = isRelativePath ? getFetchWithAuth() : undefined;
+  const usedAuth = Boolean(initialAuthFetch);
+
+  let resp = usedAuth
+    ? await initialAuthFetch!(fetchUrl, { signal, cache: 'no-store' })
+    : await baseFetch(fetchUrl, { signal, cache: 'no-store' });
+
+  if (resp.status === 401 && isRelativePath && !usedAuth) {
+    const lateAuthFetch = getFetchWithAuth();
+    if (!lateAuthFetch) {
+      return { kind: 'needs_auth_retry' };
+    }
+    resp = await lateAuthFetch(fetchUrl, { signal, cache: 'no-store' });
+  }
+
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  const json: unknown = await resp.json();
+  const parsed = parseEeveeHaSnapshot(json);
+  if (!parsed.ok) throw new Error(parsed.error);
+  return { kind: 'ok', snapshot: parsed.snapshot };
+}
+
 /** 轻量纯 TS 解析并校验与 Lane 1 (#902 / #905) 对齐的同步快照 JSON（不引入 zod；按 pointId 去重）。 */
 export function parseEeveeHaSnapshot(raw: unknown): { ok: true; snapshot: EeveeHaSnapshot } | { ok: false; error: string } {
   if (!isRecord(raw)) return { ok: false, error: '快照格式无效：根对象必须为 JSON Object' };

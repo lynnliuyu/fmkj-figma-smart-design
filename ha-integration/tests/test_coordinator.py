@@ -30,8 +30,8 @@ from custom_components.eevee_3d.security import InvalidSnapshotError, UnsafeUrlE
 
 
 @pytest.mark.asyncio
-async def test_pinned_ip_resolver_returns_validated_ip_and_blocks_other_hosts() -> None:
-    resolver = PinnedIpResolver("eevee.example.com", ["93.184.216.34"])
+async def test_pinned_ip_resolver_returns_validated_ip_and_blocks_other_hosts_and_ports() -> None:
+    resolver = PinnedIpResolver("eevee.example.com", ["93.184.216.34"], expected_port=443)
     records = await resolver.resolve("eevee.example.com", 443)
     assert len(records) == 1
     assert records[0]["host"] == "93.184.216.34"
@@ -40,6 +40,9 @@ async def test_pinned_ip_resolver_returns_validated_ip_and_blocks_other_hosts() 
 
     with pytest.raises(UnsafeUrlError):
         await resolver.resolve("evil.rebind.example.com", 443)
+
+    with pytest.raises(UnsafeUrlError):
+        await resolver.resolve("eevee.example.com", 8443)
 
 
 @pytest.mark.asyncio

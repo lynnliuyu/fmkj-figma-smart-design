@@ -104,14 +104,18 @@ class Eevee3DSnapshotView(HomeAssistantView):
         dirs: list[Path] = []
         seen: set[str] = set()
         domain_data = self._hass.data.get(DOMAIN, {}) if self._hass is not None else {}
-        coordinators = domain_data.get(DATA_COORDINATORS, {})
-        for coord in coordinators.values():
-            cdir = getattr(coord, "cache_dir", None)
-            if cdir is not None:
-                key = str(cdir)
-                if key not in seen:
-                    seen.add(key)
-                    dirs.append(Path(cdir))
+        if DATA_COORDINATORS in domain_data:
+            coordinators = domain_data[DATA_COORDINATORS]
+            # Once all config entries are unloaded, refuse to serve stale cached snapshots (return 404).
+            if not coordinators:
+                return []
+            for coord in coordinators.values():
+                cdir = getattr(coord, "cache_dir", None)
+                if cdir is not None:
+                    key = str(cdir)
+                    if key not in seen:
+                        seen.add(key)
+                        dirs.append(Path(cdir))
         if self._default_cache_dir is not None:
             key = str(self._default_cache_dir)
             if key not in seen:

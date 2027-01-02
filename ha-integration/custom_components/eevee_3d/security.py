@@ -297,7 +297,7 @@ def read_safe_cache_bytes(
 ) -> bytes | None:
     """Read a cache file safely using O_NOFOLLOW and a strict bounded read (anti-symlink TOCTOU & anti-OOM)."""
     target = resolve_safe_cache_file(base_dir, filename)
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(target, flags)
     except FileNotFoundError:

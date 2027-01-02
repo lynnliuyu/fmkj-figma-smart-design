@@ -98,11 +98,18 @@ class EeveeSyncConnectionError(Exception):
 
 
 class PinnedIpResolver(AbstractResolver):
-    """Per-request DNS resolver pinning validated IPs to prevent DNS rebinding TOCTOU while keeping TLS SNI."""
+    """Per-request DNS resolver pinning validated IPs and port to prevent DNS rebinding TOCTOU while keeping TLS SNI."""
 
-    def __init__(self, expected_host: str, pinned_ips: list[str]) -> None:
+    def __init__(
+        self,
+        expected_host: str,
+        pinned_ips: list[str],
+        *,
+        expected_port: int | None = None,
+    ) -> None:
         self._expected_host = expected_host.strip().lower().rstrip(".")
         self._pinned_ips = list(pinned_ips)
+        self._expected_port = expected_port
 
     async def resolve(
         self,
@@ -113,6 +120,8 @@ class PinnedIpResolver(AbstractResolver):
         normalized = host.strip().lower().rstrip(".")
         if normalized != self._expected_host:
             raise UnsafeUrlError(f"Unexpected host lookup during pinned request: {normalized}")
+        if self._expected_port is not None and port not in (0, self._expected_port):
+            raise UnsafeUrlError(f"Unexpected port lookup during pinned request: {port}")
 
         records: list[dict[str, Any]] = []
         for ip in self._pinned_ips:
@@ -171,6 +180,7 @@ async def _async_perform_hop(
     session: Any | None,
     url: str,
     host: str,
+    port: int,
     pinned_ips: list[str],
     headers: dict[str, str],
 ) -> tuple[int, dict[str, str], bytes | None]:
@@ -193,7 +203,7 @@ async def _async_perform_hop(
         raise EeveeSyncConnectionError("HTTP client library (aiohttp) unavailable")
 
     connector = aiohttp.TCPConnector(
-        resolver=PinnedIpResolver(host, pinned_ips) if pinned_ips else None,
+        resolver=PinnedIpResolver(host, pinned_ips, expected_port=port) if pinned_ips else None,
         limit=2,
         force_close=True,
     )
@@ -246,12 +256,15 @@ async def async_fetch_eevee_snapshot(
     )
 
     for hop in range(MAX_REDIRECT_HOPS + 1):
-        cur_host = (urlsplit(current_url).hostname or "").lower()
+        cur_parts = urlsplit(current_url)
+        cur_host = (cur_parts.hostname or "").lower()
+        cur_port = cur_parts.port or (443 if cur_parts.scheme.lower() == "https" else 80)
         try:
             status, resp_headers, raw_bytes = await _async_perform_hop(
                 session=session,
                 url=current_url,
                 host=cur_host,
+                port=cur_port,
                 pinned_ips=pinned_ips,
                 headers=headers,
             )

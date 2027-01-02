@@ -145,10 +145,12 @@ async def test_full_entry_setup_auth_view_admin_service_diagnostics_and_unload(f
     assert diag["entry"]["data"][CONF_SYNC_CODE] == "**REDACTED**"
     assert diag["coordinator"]["project_id"] == "proj_life_1"
 
-    # 7. Clean unload removes sidebar panel & service
+    # 7. Clean unload removes sidebar panel, service, and snapshot view returns 404 (no stale serving)
     assert await async_unload_entry(fake_hass, entry) is True
     assert DEFAULT_PANEL_URL_PATH in frontend.removed
     assert not fake_hass.services.has_service(DOMAIN, SERVICE_SYNC_NOW)
+    after_unload = await view.get(SimpleNamespace(query={"project_id": "proj_life_1"}))
+    assert after_unload.status == 404
 
 
 @pytest.mark.asyncio
