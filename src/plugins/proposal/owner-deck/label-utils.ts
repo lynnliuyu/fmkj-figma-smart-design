@@ -22,12 +22,21 @@ function tidyPunctuation(input: string): string {
     .trim()
 }
 
-/** 去掉常见爬虫/电商营销【...】括号标签，但绝不把名称洗空。 */
+const INTERNAL_SKU_TOKEN_RE =
+  /\b(?:XLSX-CLEAN|YEELIGHT-SCRAPED|SCRAPED|MI-SWITCH|IMPORT-TMP|AUTO-SKU|REF)-[A-Z0-9_-]*\b/gi
+
+/** 剥离内部导入/爬虫占位 SKU 编码（如 YEELIGHT-SCRAPED-007 / XLSX-CLEAN-108 / REF-01）。 */
+export function stripInternalSkuTokens(raw: string): string {
+  return tidyPunctuation(raw.replace(INTERNAL_SKU_TOKEN_RE, ' '))
+}
+
+/** 去掉常见爬虫/电商营销【...】括号标签与内部 SKU 编码，但绝不把名称洗空。 */
 function stripScraperBrackets(raw: string): string {
-  const withoutFullwidth = tidyPunctuation(raw.replace(/【[^】]*】/g, ' '))
+  const withoutSku = stripInternalSkuTokens(raw)
+  const withoutFullwidth = tidyPunctuation(withoutSku.replace(/【[^】]*】/g, ' '))
   if (withoutFullwidth.length >= 2) return withoutFullwidth
-  const unwrapped = tidyPunctuation(raw.replace(/[【】]/g, ' '))
-  return unwrapped || tidyPunctuation(raw)
+  const unwrapped = tidyPunctuation(withoutSku.replace(/[【】]/g, ' '))
+  return unwrapped || withoutSku || tidyPunctuation(raw)
 }
 
 function escapeRegExp(s: string): string {
@@ -73,9 +82,10 @@ export function cleanOwnerProductName({
     return { displayName: '待选型', rawTitle }
   }
   const preferred = shortName?.trim() || ''
+  const cleanedRaw = stripInternalSkuTokens(rawTitle)
   const base = preferred ? stripScraperBrackets(preferred) : stripScraperBrackets(rawTitle)
   const displayName = dedupeLeadingBrandText(base, brand)
-  return { displayName: displayName || rawTitle, rawTitle }
+  return { displayName: displayName || cleanedRaw || rawTitle, rawTitle }
 }
 
 export const OWNER_ROOMS_PER_PAGE = 4

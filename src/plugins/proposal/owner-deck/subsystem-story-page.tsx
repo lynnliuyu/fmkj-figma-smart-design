@@ -1,14 +1,21 @@
 /* eslint-disable @next/next/no-img-element -- 方案书导出 PDF 与打印须使用同源 <img> 确保完整内嵌 */
 /**
- * 动态 2D 系统专图 + 画廊双联对比实景（Issue #898，对齐 direction-c c-02-lighting）：
- * - 左 48% 冷调雪花石膏 `#f6f7f8` 展板装裱降饱和 2D 专业布局图（8 方向避让编号 + 覆盖波纹）+ 底部铭牌图例；
- * - 右 52% 顶部锐角日夜对比/单幅实景（零压字，图下 1 行轻注）+ 矿石松绿眉标 + 轻字重大标题 + 简练大白话解读 + 底部大号静谧数字与 1 行工长注脚。
+ * 动态 2D 分系统专图 + 画廊极简左右正交外引线商品实图图注（Issue #898 / #904）：
+ * - 顶部精炼编辑栏（矿石松绿眉标 + 大标题 + 1 行大白话 + 锐角实景对照图，零压字）；
+ * - 中央冷调雪花石膏 `#f6f7f8` 展板：居中 2D 分系统专图（620×488）+ 纯数学确定性 SVG 正交折线 + 左右极简三要素图注（商品实图 + 清洗商品名 + ×N）；
+ * - 严禁出现「去京东买」网页按钮、「展开其余 X 项」折叠按钮、内部 SKU 编号与厚重圆角阴影卡片；
+ * - 底部静谧大号数量 + 1 行轻注，严守 1440×810（16:9）画册比例与横版 PDF 零溢出。
  */
 import { cn } from '@/lib/utils'
 
 import type { DeckPoint } from '../deck/model'
 import { DeckTable, type DeckCtx } from '../deck/parts'
-import { OwnerChapterHeader, OwnerPlanLegend, OwnerSlide } from './chrome'
+import {
+  computeSubsystemCalloutLayout,
+  DEFAULT_CALLOUT_STAGE,
+  type PlacedCalloutItem,
+} from './callout-layout'
+import { OwnerChapterHeader, OwnerProductBadge, OwnerSlide } from './chrome'
 import { cleanOwnerProductName, ownerSubsystemAnchor } from './label-utils'
 import type {
   OwnerDeckModel,
@@ -55,8 +62,8 @@ function buildSubsystemEditorial(
       eyebrow: '光环境与墙面交互',
       headline: hasStrip ? '白天自然通透，夜晚柔光不刺眼。' : '分区清晰布光，按墙切换同样顺手。',
       body: hasSwitch
-        ? `将本层 ${sheetPoints.length} 处照明与开关精准落在 ${roomCount} 个空间的动线之上。${bullets.join('')}`
-        : `将本层 ${sheetPoints.length} 处照明点位分布在 ${roomCount} 个空间里。${bullets.join('')}`,
+        ? `本层 ${sheetPoints.length} 处照明与开关精准落在 ${roomCount} 个空间。${bullets.join('')}`
+        : `本层 ${sheetPoints.length} 处照明点位分布于 ${roomCount} 个空间。${bullets.join('')}`,
     }
   }
 
@@ -65,20 +72,20 @@ function buildSubsystemEditorial(
       return {
         eyebrow: '隐形组网与安防看护',
         headline: '信号藏进吊顶，动线随时看得见。',
-        body: `本层共 ${sheetPoints.length} 处网络与看护点位，覆盖 ${roomCount} 个空间。${bullets.join('')}`,
+        body: `本层 ${sheetPoints.length} 处网络与看护点位覆盖 ${roomCount} 个空间。${bullets.join('')}`,
       }
     }
     if (hasNet) {
       return {
         eyebrow: '全屋无线网络覆盖',
         headline: '信号藏进吊顶，每个角落满格漫游。',
-        body: `本层共 ${sheetPoints.length} 处网络点位，覆盖 ${roomCount} 个空间。${bullets.join('')}`,
+        body: `本层 ${sheetPoints.length} 处网络点位覆盖 ${roomCount} 个空间。${bullets.join('')}`,
       }
     }
     return {
       eyebrow: '安防看护视角',
       headline: '关键动线安静守护，居家随时可遮挡。',
-      body: `本层共 ${sheetPoints.length} 处看护点位，覆盖 ${roomCount} 个空间。${bullets.join('')}`,
+      body: `本层 ${sheetPoints.length} 处看护点位覆盖 ${roomCount} 个空间。${bullets.join('')}`,
     }
   }
 
@@ -93,7 +100,7 @@ function buildSubsystemEditorial(
     return {
       eyebrow,
       headline,
-      body: `本层共 ${sheetPoints.length} 处传感与执行点位，分布于 ${roomCount} 个空间。${bullets.join('')}`,
+      body: `本层 ${sheetPoints.length} 处传感与执行点位分布于 ${roomCount} 个空间。${bullets.join('')}`,
     }
   }
 
@@ -108,8 +115,63 @@ function buildSubsystemEditorial(
   return {
     eyebrow: section.shortTitle,
     headline,
-    body: `本层共 ${sheetPoints.length} 处中枢与拓展点位，统筹 ${roomCount} 个空间协作。${bullets.join('')}`,
+    body: `本层 ${sheetPoints.length} 处中枢与拓展点位统筹 ${roomCount} 个空间协作。${bullets.join('')}`,
   }
+}
+
+/** 画廊极简外引线图注：严格仅三要素（商品实图 + 清洗商品名 + ×N），零网页按钮、零厚框阴影。 */
+function GalleryCalloutEntry({ item }: { item: PlacedCalloutItem }) {
+  const isLeft = item.side === 'left'
+  return (
+    <div
+      data-slot="owner-callout-item"
+      data-callout-side={item.side}
+      data-callout-key={item.key}
+      className={cn(
+        'absolute flex items-center gap-[10px] border-b border-[#e2e5e9] px-[18px]',
+        isLeft
+          ? 'flex-row justify-between text-left'
+          : 'flex-row-reverse justify-between text-right',
+      )}
+      style={{
+        left: item.boxLeft,
+        top: item.boxTop,
+        width: item.boxWidth,
+        height: item.boxHeight,
+      }}
+    >
+      <div
+        className={cn(
+          'flex min-w-0 flex-1 items-center gap-[10px]',
+          isLeft ? 'flex-row' : 'flex-row-reverse',
+        )}
+      >
+        {item.isOverflowSummary ? (
+          <span
+            aria-hidden
+            className="flex size-[38px] shrink-0 items-center justify-center rounded-full bg-[#eaedf0] text-[12px] font-medium text-[#5a5f66]"
+          >
+            +
+          </span>
+        ) : (
+          <OwnerProductBadge
+            imageUrl={item.imageUrl}
+            deviceType={item.deviceType}
+            alt={item.displayName}
+            sizeClass="size-[40px]"
+            markerClass="size-[22px]"
+            showGang
+          />
+        )}
+        <span className="line-clamp-2 min-w-0 text-[12px] font-normal leading-[1.35] text-[#141414]">
+          {item.displayName}
+        </span>
+      </div>
+      <span className="doc-latin shrink-0 text-[12.5px] font-normal text-[#5a5f66] tabular-nums">
+        ×{item.count}
+      </span>
+    </div>
+  )
 }
 
 export function OwnerSubsystemStoryPage({
@@ -145,6 +207,16 @@ export function OwnerSubsystemStoryPage({
   const compactTip = buildSubsystemCompactTip(section.key, s.points)
   const dualPhotos = photos.length >= 2
 
+  const layout = computeSubsystemCalloutLayout({
+    sheet: s.sheet,
+    points: s.points,
+    areas: s.areas,
+    allPointsForCrop: allFloorPoints,
+    deviceRows: s.deviceRows,
+    geometry: DEFAULT_CALLOUT_STAGE,
+  })
+  const { geometry } = layout
+
   return (
     <OwnerSlide
       anchorId={anchorId ?? ownerSubsystemAnchor(section.key, sheetIdx)}
@@ -156,62 +228,44 @@ export function OwnerSubsystemStoryPage({
     >
       <div
         data-slot={`owner-subsystem-${section.key}`}
-        className="grid min-h-0 flex-1 grid-cols-[610px_minmax(0,1fr)] gap-[54px] overflow-hidden"
+        className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-hidden"
       >
-        {/* 左 48%：冷调雪花石膏 `#f6f7f8` 画廊展板 + 降饱和 2D 专图 + 极简铭牌 */}
-        <div className="flex min-h-0 min-w-0 flex-col">
-          <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#f6f7f8] p-[18px]">
-            <OwnerPlanSvg
-              sheet={s.sheet}
-              points={s.points}
-              areas={s.areas}
-              allPointsForCrop={allFloorPoints}
-              width={574}
-              height={594}
-              markerSizePx={s.points.length > 36 ? 22 : 26}
-              idPrefix={`owner-sub-${section.key}-${s.sheet.id}`}
-              showCodes
-              showEffects
-              galleryTone
-            />
+        {/* 顶部精炼编辑栏：矿石松绿眉标 + 大标题 + 1 行大白话 + 右侧锐角实景对照（零压字） */}
+        <div className="flex h-[112px] shrink-0 items-center justify-between gap-[36px] border-b border-[#e6e8eb] pb-[14px]">
+          <div className="flex min-w-0 flex-1 flex-col justify-center space-y-[6px]">
+            <p className="text-[11px] font-normal tracking-[0.16em] text-[#2c3d39]">
+              {editorial.eyebrow}
+              {floorSuffix}
+            </p>
+            <h2 className="doc-display truncate text-[28px] leading-[1.14] font-light tracking-[-0.02em] text-[#141414]">
+              {editorial.headline}
+            </h2>
+            <p className="line-clamp-2 max-w-[820px] text-[12px] font-light leading-[1.45] text-[#5a5f66]">
+              {editorial.body}
+            </p>
           </div>
-          <div className="shrink-0 space-y-[7px] pt-[12px]">
-            <div className="flex items-baseline justify-between gap-[14px]">
-              <span className="truncate text-[12px] font-normal text-[#141414]">
-                图版 · {section.shortTitle}
-                {floorSuffix}（{s.points.length} 处）
-              </span>
-              <span className="doc-latin shrink-0 text-[10.5px] font-light text-[#8c929a] tabular-nums">
-                {s.roomGroups.length} 个空间
-              </span>
-            </div>
-            <OwnerPlanLegend
-              points={s.points}
-              imageByType={s.deviceImageByType}
-              className="max-h-[36px] overflow-hidden"
-            />
-          </div>
-        </div>
 
-        {/* 右 52%：锐角实景双联/单图（零压字）+ 矿石松绿眉标 + 轻字重大标题 + 简练大白话 + 底部大号静谧数字 */}
-        <div className="flex min-h-0 min-w-0 flex-col justify-between gap-[18px] overflow-hidden">
           <div
             data-slot="owner-subsystem-photos"
-            className={cn('shrink-0', dualPhotos ? 'grid grid-cols-2 gap-[14px]' : 'block')}
+            className={cn('flex shrink-0 items-start', dualPhotos ? 'gap-[10px]' : 'gap-0')}
           >
-            {photos.map((photo, idx) => {
-              const lightingTemp =
+            {photos.slice(0, 2).map((photo, idx) => {
+              const lightingTag =
                 section.key === 'switch-lighting' && idx === 0
-                  ? '4000K'
+                  ? '4000K 日间'
                   : section.key === 'switch-lighting' && idx === 1
-                    ? '2700K'
+                    ? '2700K 夜间'
                     : null
+              const captionText = lightingTag ?? (dualPhotos ? photo.badge : photo.caption)
               return (
-                <figure key={`${photo.src}-${photo.badge}`} className="min-w-0 space-y-[8px]">
+                <figure
+                  key={`${photo.src}-${photo.badge}`}
+                  className="flex shrink-0 flex-col items-end space-y-[4px]"
+                >
                   <div
                     className={cn(
                       'overflow-hidden bg-[#e8eaec]',
-                      dualPhotos ? 'aspect-[16/10] w-full' : 'aspect-[16/9] w-full max-w-[562px]',
+                      dualPhotos ? 'h-[76px] w-[132px]' : 'h-[80px] w-[152px]',
                     )}
                   >
                     <img
@@ -222,58 +276,114 @@ export function OwnerSubsystemStoryPage({
                       className="size-full object-cover object-center"
                     />
                   </div>
-                  <figcaption className="flex items-baseline justify-between gap-[8px] text-[11px] font-light text-[#5a5f66]">
-                    <span className="truncate">
-                      {!photo.caption.startsWith(photo.badge.slice(0, 2)) ? (
-                        <span className="mr-[6px] font-normal text-[#141414]">{photo.badge}</span>
-                      ) : null}
-                      {photo.caption}
-                    </span>
-                    {lightingTemp ? (
-                      <em className="doc-latin shrink-0 text-[10px] not-italic text-[#8c929a]">
-                        {lightingTemp}
-                      </em>
-                    ) : null}
+                  <figcaption
+                    className={cn(
+                      'truncate text-[10px] font-light leading-none text-[#8c929a]',
+                      dualPhotos ? 'w-[132px] text-center' : 'max-w-[260px] text-right',
+                    )}
+                    title={photo.caption}
+                  >
+                    {captionText}
                   </figcaption>
                 </figure>
               )
             })}
           </div>
+        </div>
 
-          <div className="flex min-h-0 flex-col justify-end space-y-[16px]">
-            <div className="space-y-[12px]">
-              <p className="text-[11.5px] font-normal tracking-[0.16em] text-[#2c3d39]">
-                {editorial.eyebrow}
-              </p>
-              <h2 className="doc-display text-[36px] leading-[1.18] font-light tracking-[-0.02em] text-[#141414]">
-                {editorial.headline}
-              </h2>
-              <p className="line-clamp-3 max-w-[600px] text-[14.5px] font-light leading-[1.7] text-[#5a5f66]">
-                {editorial.body}
-              </p>
-            </div>
-
-            <div className="flex items-end justify-between gap-[24px] border-t border-[#e6e8eb] pt-[18px]">
-              <div className="flex shrink-0 items-end gap-[42px]">
-                {s.stats.slice(0, 3).map((st) => (
-                  <div key={st.label} className="space-y-[4px]">
-                    <strong className="doc-latin block text-[28px] leading-none font-light text-[#141414] tabular-nums">
-                      {st.count} 处
-                    </strong>
-                    <span className="block text-[11.5px] font-light text-[#5a5f66]">
-                      {st.label}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <p
-                data-slot="owner-subsystem-tips"
-                className="line-clamp-2 max-w-[270px] text-right text-[10.5px] font-light leading-[1.45] text-[#8c929a]"
-              >
-                {compactTip}
-              </p>
-            </div>
+        {/* 中央画廊展板：居中 2D 分系统平面图 + 纯数学确定性 SVG 正交折线 + 左右三要素图注 */}
+        <div
+          data-slot="owner-callout-stage"
+          className="relative mx-auto shrink-0 overflow-hidden bg-[#f6f7f8]"
+          style={{ width: geometry.stageW, height: geometry.stageH }}
+        >
+          {/* 居中 2D 平面图 */}
+          <div
+            className="absolute"
+            style={{
+              left: geometry.planLeft,
+              top: geometry.planTop,
+              width: geometry.planW,
+              height: geometry.planH,
+            }}
+          >
+            <OwnerPlanSvg
+              sheet={s.sheet}
+              points={s.points}
+              areas={s.areas}
+              allPointsForCrop={allFloorPoints}
+              width={geometry.planW}
+              height={geometry.planH}
+              markerSizePx={s.points.length > 36 ? 20 : 24}
+              idPrefix={`owner-sub-${section.key}-${s.sheet.id}`}
+              showCodes
+              showEffects
+              galleryTone
+            />
           </div>
+
+          {/* 确定性 SVG 正交细引线层（100% SSR 与横版 PDF 打印一致，零 JS 竞态） */}
+          <svg
+            aria-hidden
+            data-slot="owner-callout-lines"
+            viewBox={`0 0 ${geometry.stageW} ${geometry.stageH}`}
+            className="pointer-events-none absolute inset-0 size-full overflow-visible"
+          >
+            {layout.all.map((item) => (
+              <g key={`line-${item.key}`} data-callout-line={item.key}>
+                <path
+                  d={item.svgPath}
+                  fill="none"
+                  stroke="#cbd2d9"
+                  strokeWidth={1.15}
+                  strokeLinecap="square"
+                  strokeLinejoin="miter"
+                  strokeDasharray={item.isOverflowSummary ? '3 3' : undefined}
+                />
+                <circle
+                  cx={item.anchorX}
+                  cy={item.anchorY}
+                  r={3.2}
+                  fill={item.color}
+                  stroke="#ffffff"
+                  strokeWidth={1.4}
+                />
+                <circle cx={item.targetX} cy={item.targetY} r={2} fill="#cbd2d9" />
+              </g>
+            ))}
+          </svg>
+
+          {/* 左右三要素画廊图注（实图 + 清洗商品名 + ×N） */}
+          {layout.left.map((item) => (
+            <GalleryCalloutEntry key={item.key} item={item} />
+          ))}
+          {layout.right.map((item) => (
+            <GalleryCalloutEntry key={item.key} item={item} />
+          ))}
+        </div>
+
+        {/* 底部静谧数字统计栏 */}
+        <div className="flex h-[44px] shrink-0 items-center justify-between gap-[24px] border-t border-[#e6e8eb] pt-[12px]">
+          <div className="flex shrink-0 items-baseline gap-[34px]">
+            {s.stats.slice(0, 3).map((st) => (
+              <div key={st.label} className="flex items-baseline gap-[8px]">
+                <strong className="doc-latin text-[22px] leading-none font-light text-[#141414] tabular-nums">
+                  {st.count} 处
+                </strong>
+                <span className="text-[11.5px] font-light text-[#5a5f66]">{st.label}</span>
+              </div>
+            ))}
+            <span className="doc-latin text-[11px] font-light text-[#8c929a] tabular-nums">
+              {s.roomGroups.length} 个空间 · {s.points.length} 处点位
+            </span>
+          </div>
+          <p
+            data-slot="owner-subsystem-tips"
+            className="max-w-[580px] truncate text-right text-[10.5px] font-light text-[#8c929a]"
+            title={compactTip}
+          >
+            {compactTip}
+          </p>
         </div>
       </div>
     </OwnerSlide>
