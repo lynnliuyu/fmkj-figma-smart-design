@@ -3,7 +3,7 @@
  * - 画廊纯白纸面 + 16 张高定实景图 + 动态 2D 专图，按实有设备出页；
  * - 顺序：
  *   01 封面（右 16:9 完整实景出血 + 下方 4 亮点与目录）→
- *   02 全屋 2D 总图 →
+ *   02 全屋架构总览 →
  *   03.. 动态 2D 系统专图（0 点位不出页）→
  *   .. 2×2 大画幅空间实景画报（每页最多 4 间）→
  *   末页 底层保障、预算分布与工长备忘（直通「预算」页 A4 报价单）。
@@ -60,12 +60,12 @@ export function ownerDeckPages(d: ProjectDocsData, theme: DeckTheme) {
   // P01 · 杂志级实景封面
   renders.push((no, total) => <OwnerCoverPage ctx={ctx} model={model} no={no} total={total} />)
 
-  // P02+ · 全屋 2D 设备点位总图（多楼层每层一页）
+  // P02+ · 全屋架构总览（多楼层每层一页）
   model.overviewSheets.forEach((s, idx) => {
     const anchorId = idx === 0 ? OWNER_ANCHORS.overview : `${OWNER_ANCHORS.overview}-${idx + 1}`
     const floorSuffix = model.overviewSheets.length > 1 ? `（${s.floorName}）` : ''
     tocEntries.push({
-      label: `全屋 2D 点位总图${floorSuffix}`,
+      label: `全屋架构总览${floorSuffix}`,
       detail: `${s.points.length} 处`,
       pageNo: renders.length + 1,
       anchorId,

@@ -37,6 +37,7 @@ import { sheetCanvasSize } from '../deck/parts'
 import { OWNER_ROOMS_PER_PAGE, ownerDeckChapters, ownerDeckPages } from './index'
 import { cleanOwnerProductName, switchGangBadge } from './label-utils'
 import { buildOwnerDeckModel, safeOwnerProductImageUrl, type OwnerDeckPoint } from './model'
+import { buildOverviewSystems } from './overview-page'
 import { OwnerPlanSvg, placeCodeLabels } from './plan-svg'
 import {
   buildSubsystemCompactTip,
@@ -150,7 +151,15 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
     expect(fullHtml).toContain('bg-[#f6f7f8]')
     expect(fullHtml).not.toContain('bg-[#fdfcfa]')
     expect(fullHtml).not.toContain('#8f744b')
-    expect(fullHtml).toContain('data-slot="owner-overview-all-categories"')
+    expect(fullHtml).toContain('data-slot="owner-overview-architecture"')
+    expect(fullHtml).toContain('data-slot="owner-overview-systems"')
+    expect(fullHtml).toContain('data-slot="owner-overview-legend"')
+    expect(fullHtml).not.toContain('data-slot="owner-overview-all-categories"')
+    expect(fullHtml).not.toContain('全屋实有设备品类')
+    expect(pages[1]!).not.toContain(PROPOSAL_SCENES.livingDay)
+    expect(pages[1]!).not.toContain('Aqara 零火双键开关')
+    expect(pages[1]!).not.toContain('摄像机')
+    expect(pages[1]!).not.toContain('看护')
     expect(fullHtml).toContain('data-slot="owner-subsystem-switch-lighting"')
     expect(fullHtml).toContain('data-slot="owner-subsystem-wifi-security"')
     expect(fullHtml).toContain('data-slot="owner-subsystem-sensor-lock-curtain"')
@@ -876,5 +885,215 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
     expect(camOnlyModel.subsystems.find((s) => s.key === 'wifi-security')!.subtitle).not.toContain(
       '与门铃',
     )
+  })
+})
+
+describe('Issue #900 · P02 全屋架构总览「一页只说好一件事」', () => {
+  it('110㎡ / 180㎡ 均仅输出单行 4 大系统色标图例与叙事行，彻底去掉 22 行 SKU 流水账与无关客厅图', () => {
+    const emptyCatalog: PlannerCatalogItem[] = []
+    const state110 = computeDemoProjectState('110', emptyCatalog, 'mijia')
+    const docs110 = buildDemoProposalDocsDataFromState(
+      computeDemoProjectState(
+        '110',
+        emptyCatalog,
+        'mijia',
+        state110.presentCategories.filter((c) => c !== 'camera'),
+      ),
+    )
+    const p2_110 = renderOwnerDeck(docs110)[1]!
+    expect(p2_110).toContain('全屋架构总览')
+    expect(p2_110).toContain('四大系统协同')
+    expect(p2_110).toContain('data-slot="owner-overview-legend"')
+    expect((p2_110.match(/data-overview-system="/g) ?? []).length).toBe(4)
+    expect((p2_110.match(/data-overview-legend-item="/g) ?? []).length).toBe(4)
+    expect(p2_110).not.toContain('owner-overview-all-categories')
+    expect(p2_110).not.toContain('全屋实有设备品类')
+    expect(p2_110).not.toContain(PROPOSAL_SCENES.livingDay)
+    expect(p2_110).not.toContain('看护')
+    expect(p2_110).not.toContain('摄像机')
+
+    const docs180 = buildDemoProposalDocsDataFromState(
+      computeDemoProjectState('180', emptyCatalog, 'mijia'),
+    )
+    const p2_180 = renderOwnerDeck(docs180)[1]!
+    expect(p2_180).toContain('四大系统协同')
+    expect((p2_180.match(/data-overview-system="/g) ?? []).length).toBe(4)
+    expect((p2_180.match(/data-overview-legend-item="/g) ?? []).length).toBe(4)
+    expect(p2_180).toContain('全屋网络与看护')
+    expect(p2_180).not.toContain('owner-overview-all-categories')
+    expect(p2_180).not.toContain('待选型')
+  })
+
+  it('45 点 / 22 类高密度户型仍严格收敛为 4 条系统摘要且计数守恒、零型号泄露', () => {
+    const types22 = [
+      'switch-1',
+      'switch-2',
+      'switch-3',
+      'switch-4',
+      'downlight',
+      'spotlight',
+      'ceiling-light',
+      'pendant-light',
+      'light-strip',
+      'wall-light',
+      'ceiling-ap',
+      'ac-router',
+      'network-panel',
+      'camera',
+      'smart-lock',
+      'doorbell',
+      'motion-sensor',
+      'water-sensor',
+      'smoke-sensor',
+      'curtain-track',
+      'gateway',
+      'vrf-controller',
+    ]
+    const points = Array.from({ length: 45 }, (_, idx) => {
+      const t = types22[idx % types22.length]!
+      const x = 10 + (idx % 9) * 10
+      const y = 10 + Math.floor(idx / 9) * 16
+      return pt(`hp-${idx} ${t} P${idx + 1} ${x} ${y} a1`, {
+        productId: idx === 0 ? 'secret-sku-prod' : undefined,
+      })
+    })
+    const denseDoc = docs({
+      points,
+      productById: new Map([
+        [
+          'secret-sku-prod',
+          {
+            id: 'secret-sku-prod',
+            name: 'CANARY_SKU_MODEL_XYZ99',
+            sku: 'SKU-XYZ99',
+            deviceType: 'switch-1',
+            price: 99,
+            unit: '个',
+            status: 'active',
+            platforms: ['米家'],
+          },
+        ],
+      ]) as never,
+    })
+
+    const p2Html = renderOwnerDeck(denseDoc)[1]!
+    const systems = buildOverviewSystems(buildOwnerDeckModel(denseDoc).overviewSheets[0]!.points)
+    expect(systems).toHaveLength(4)
+    expect(systems.reduce((sum, s) => sum + s.count, 0)).toBe(45)
+    expect(new Set(systems.map((s) => s.color)).size).toBe(4)
+    expect(p2Html).toContain('本层规划 45 处真实点位')
+    expect((p2Html.match(/data-overview-system="/g) ?? []).length).toBe(4)
+    expect((p2Html.match(/data-overview-legend-item="/g) ?? []).length).toBe(4)
+    expect(p2Html).not.toContain('CANARY_SKU_MODEL_XYZ99')
+    expect(p2Html).not.toContain('SKU-XYZ99')
+  })
+
+  it('1 系统 / 2 系统极简户型诚实生成标题与说明，绝不虚报未配设备', () => {
+    const lightOnly = docs({
+      points: [pt('l1 downlight L1 20 20 a1'), pt('l2 downlight L2 40 20 a1')],
+    })
+    const p2Light = renderOwnerDeck(lightOnly)[1]!
+    expect(p2Light).toContain('专注一套核心系统')
+    expect((p2Light.match(/data-overview-system="/g) ?? []).length).toBe(1)
+    expect(p2Light).not.toContain('四大系统')
+    expect(p2Light).not.toContain('窗帘')
+    expect(p2Light).not.toContain('门锁')
+    expect(p2Light).not.toContain('Wi-Fi')
+
+    const netHubOnly = docs({
+      points: [pt('n1 ceiling-ap N1 20 20 a1'), pt('g1 gateway G1 40 40 a1')],
+    })
+    const p2NetHub = renderOwnerDeck(netHubOnly)[1]!
+    expect(p2NetHub).toContain('两大系统配合')
+    expect((p2NetHub.match(/data-overview-system="/g) ?? []).length).toBe(2)
+    expect(p2NetHub).not.toContain('摄像机')
+    expect(p2NetHub).not.toContain('看护')
+    expect(p2NetHub).not.toContain('音箱')
+    expect(p2NetHub).not.toContain('空调')
+    expect(p2NetHub).not.toContain('中控屏')
+  })
+
+  it('PR #901 r2 回归：4 处真数据边界分支 + 无灯光跨系统断言 + 0 点空层', () => {
+    // 1) 门锁 + 烟感（无水浸、无窗帘）：严禁虚报「漏水」
+    const lockSmoke = buildOverviewSystems([
+      asOwnerPt('lk1 smart-lock D1 10 10 a1', '玄关', '门锁', 1),
+      asOwnerPt('sm1 smoke-sensor S1 20 20 a1', '厨房', '烟感', 2),
+    ])[0]!
+    expect(lockSmoke.summary).toContain('烟雾')
+    expect(lockSmoke.summary).not.toContain('漏水')
+    expect(lockSmoke.summary).not.toContain('水浸')
+
+    // 1b) 门锁 + 门窗传感（无烟感、无水浸）
+    const lockContact = buildOverviewSystems([
+      asOwnerPt('lk1 smart-lock D1 10 10 a1', '玄关', '门锁', 1),
+      asOwnerPt('ct1 contact-sensor C1 20 20 a1', '阳台', '门窗', 2),
+    ])[0]!
+    expect(lockContact.summary).toContain('门窗开合')
+    expect(lockContact.summary).not.toContain('漏水')
+    expect(lockContact.summary).not.toContain('烟雾')
+
+    // 2) 仅灯带（无主灯、无开关）：严禁写「主灯与灯带」
+    const stripOnly = buildOverviewSystems([
+      asOwnerPt('ls1 light-strip LS1 10 10 a1', '客厅', '灯带', 1),
+    ])[0]!
+    expect(stripOnly.summary).not.toContain('主灯')
+    expect(stripOnly.summary).toContain('灯带')
+
+    // 3) 墙面中控 + 拓展 / 空调（无网关）：图例不得写「中枢」；3 项拼接用「 · 」
+    const panelOther = buildOverviewSystems([
+      asOwnerPt('tp1 touch-panel TP1 10 10 a1', '客厅', '中控屏', 1),
+      asOwnerPt('so1 socket SO1 20 20 a1', '书房', '插座', 2),
+    ])[0]!
+    expect(panelOther.legendLabel).toBe('中控拓展')
+    expect(panelOther.title).toBe('墙面中控与拓展')
+    const panelVrf = buildOverviewSystems([
+      asOwnerPt('tp1 touch-panel TP1 10 10 a1', '客厅', '中控屏', 1),
+      asOwnerPt('vr1 vrf-controller VR1 20 20 a1', '客厅', '空调', 2),
+    ])[0]!
+    expect(panelVrf.legendLabel).toBe('中控空调')
+    const panelAllThree = buildOverviewSystems([
+      asOwnerPt('tp1 touch-panel TP1 10 10 a1', '客厅', '中控屏', 1),
+      asOwnerPt('vr1 vrf-controller VR1 20 20 a1', '客厅', '空调', 2),
+      asOwnerPt('sk1 speaker SK1 30 30 a1', '客厅', '音箱', 3),
+    ])[0]!
+    expect(panelAllThree.title).toBe('墙面中控 · 空调 · 语音')
+
+    // 4) 仅网络面板（无无线 AP/AC）：严禁出「Wi-Fi」「满格漫游」
+    const wiredOnly = buildOverviewSystems([
+      asOwnerPt('np1 network-panel NP1 10 10 a1', '客厅', '网络面板', 1),
+    ])[0]!
+    expect(wiredOnly.title).toBe('全屋有线网络')
+    expect(wiredOnly.legendLabel).toBe('有线网络')
+    expect(wiredOnly.summary).not.toContain('Wi-Fi')
+    expect(wiredOnly.summary).not.toContain('漫游')
+    expect(wiredOnly.summary).not.toContain('吊顶')
+
+    const wiredAndCam = buildOverviewSystems([
+      asOwnerPt('np1 network-panel NP1 10 10 a1', '客厅', '网络面板', 1),
+      asOwnerPt('cm1 camera CM1 20 20 a1', '玄关', '摄像机', 2),
+    ])[0]!
+    expect(wiredAndCam.title).toBe('有线网络与看护')
+    expect(wiredAndCam.summary).not.toContain('漫游')
+
+    // 5) 无智能灯光时的跨系统断言（门锁+窗帘 / 人感 / 音箱）
+    const lockCurtainNoLight = buildOverviewSystems([
+      asOwnerPt('lk1 smart-lock D1 10 10 a1', '玄关', '门锁', 1),
+      asOwnerPt('cu1 curtain-track CU1 20 20 a1', '客厅', '窗帘', 2),
+    ])[0]!
+    expect(lockCurtainNoLight.summary).not.toContain('迎宾灯')
+    const motionNoLight = buildOverviewSystems([
+      asOwnerPt('mo1 motion-sensor M1 10 10 a1', '过道', '人感', 1),
+    ])[0]!
+    expect(motionNoLight.summary).not.toContain('灯亮')
+    const speakerNoLight = buildOverviewSystems([
+      asOwnerPt('sk1 speaker SK1 10 10 a1', '客厅', '音箱', 1),
+    ])[0]!
+    expect(speakerNoLight.summary).not.toContain('灯光')
+
+    // 6) 0 点空层
+    expect(buildOverviewSystems([])).toEqual([])
+    const emptyOverview = renderOwnerDeck(docs({ points: [] }))[1]!
+    expect(emptyOverview).toContain('本层尚未布置设备点位。')
+    expect(emptyOverview).not.toContain('data-overview-system=')
   })
 })
