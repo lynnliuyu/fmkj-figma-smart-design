@@ -54,17 +54,19 @@ export type PlacedCalloutItem = {
   /** 展板坐标系下的真实锚点（最左/最右点位中心） */
   anchorX: number
   anchorY: number
-  /** 正交折线拐点 X 坐标（落在左右留白通道内，按层错开避免叠线） */
+  /** 正交折线拐点 X 坐标（落在左右留白通道内，按层单调错开避免叠线/交叉） */
   elbowX: number
   /** 连接至图注内侧的终点 X / Y */
   targetX: number
   targetY: number
+  /** 折线圆角半径（<= 8px，近水平时为 0） */
+  cornerRadius: number
   /** 图注 HTML 盒位置（absolute 定位，像素精确对齐 leader 终点） */
   boxLeft: number
   boxTop: number
   boxWidth: number
   boxHeight: number
-  /** SVG `<path d="..." />` 严格正交折线（仅 H/V 线段） */
+  /** SVG `<path d="..." />` 优雅大圆角正交折线（R<=8px） */
   svgPath: string
 }
 
@@ -128,6 +130,37 @@ function buildDisplayLabel(row: OwnerDeviceSummaryRow): string {
   return cleaned || row.typeName
 }
 
+function buildRoundedOrthoPath(
+  ax: number,
+  ay: number,
+  ex: number,
+  ty: number,
+  tx: number,
+): { svgPath: string; cornerRadius: number } {
+  const dy = ty - ay
+  const absDy = Math.abs(dy)
+  if (absDy <= 2) {
+    return { svgPath: `M ${ax} ${ay} H ${tx}`, cornerRadius: 0 }
+  }
+  const dx1 = ex - ax
+  const dx2 = tx - ex
+  const r = round1(Math.min(8, absDy / 2, Math.abs(dx1), Math.abs(dx2)))
+  if (r < 1) {
+    return { svgPath: `M ${ax} ${ay} H ${ex} V ${ty} H ${tx}`, cornerRadius: 0 }
+  }
+  const sgnX1 = dx1 < 0 ? -1 : 1
+  const sgnX2 = dx2 < 0 ? -1 : 1
+  const sgnY = dy < 0 ? -1 : 1
+  const x1 = round1(ex - sgnX1 * r)
+  const y1 = round1(ay + sgnY * r)
+  const y2 = round1(ty - sgnY * r)
+  const x2 = round1(ex + sgnX2 * r)
+  return {
+    svgPath: `M ${ax} ${ay} H ${x1} Q ${ex} ${ay} ${ex} ${y1} V ${y2} Q ${ex} ${ty} ${x2} ${ty} H ${tx}`,
+    cornerRadius: r,
+  }
+}
+
 function computeSideSlots(
   items: GroupBucket[],
   side: 'left' | 'right',
@@ -151,7 +184,7 @@ function computeSideSlots(
     return { item, anchorX, anchorY }
   })
 
-  // 严格按锚点 Y 坐标单调升序排列，防止同侧引线交叉打架
+  // 严格按锚点 Y 坐标单调升序排列，数学保证同侧折线零交叉
   withAnchor.sort(
     (a, b) =>
       a.anchorY - b.anchorY || a.anchorX - b.anchorX || a.item.key.localeCompare(b.item.key),
@@ -180,9 +213,9 @@ function computeSideSlots(
   upEntries.forEach((e, i) => laneRankByIdx.set(e.idx, n - 1 - i))
 
   const edgeX = side === 'left' ? geom.colW : geom.stageW - geom.colW
-  const gutterPad = 8
+  const gutterPad = 10
   const minGutterOffset = gutterPad
-  const maxGutterOffset = Math.max(gutterPad + 6, geom.gutterW - gutterPad)
+  const maxGutterOffset = Math.max(gutterPad + 8, geom.gutterW - gutterPad)
 
   return entries.map(({ item, anchorX, anchorY, idx, boxTop, targetY }) => {
     const rank = laneRankByIdx.get(idx) ?? idx
@@ -197,8 +230,7 @@ function computeSideSlots(
     const tx = round1(targetX)
     const ty = round1(targetY)
 
-    // 严格正交（纯 H / V 线段）：锚点 -> 水平至通道 -> 垂直至图注中线 -> 水平贴靠图注
-    const svgPath = `M ${ax} ${ay} H ${ex} V ${ty} H ${tx}`
+    const { svgPath, cornerRadius } = buildRoundedOrthoPath(ax, ay, ex, ty, tx)
 
     return {
       key: item.key,
@@ -217,6 +249,7 @@ function computeSideSlots(
       elbowX: ex,
       targetX: tx,
       targetY: ty,
+      cornerRadius,
       boxLeft: side === 'left' ? 0 : geom.stageW - geom.colW,
       boxTop,
       boxWidth: geom.colW,
@@ -323,23 +356,50 @@ export function computeSubsystemCalloutLayout({
     finalBuckets = kept
   }
 
-  // 按平均 X 坐标初分左右，再做最小偏移均衡（保证 |left - right| <= 1 且各 ≤ 6）
+  // 左右半球就近分配：优先取组内离左右边缘最近的真实点位；
+  // 绝不把仅在左半边的点位硬拉横穿全屋到右列（仅当单侧 > 6 或跨区组可均衡时才迁移）。
   const leftBuckets: GroupBucket[] = []
   const rightBuckets: GroupBucket[] = []
+  const maxXOf = (b: GroupBucket) =>
+    b.coords.length > 0 ? Math.max(...b.coords.map((c) => c.x)) : centerX
+  const minXOf = (b: GroupBucket) =>
+    b.coords.length > 0 ? Math.min(...b.coords.map((c) => c.x)) : centerX
+
   for (const b of finalBuckets) {
     if (b.meanX <= centerX) leftBuckets.push(b)
     else rightBuckets.push(b)
   }
 
-  while (leftBuckets.length > rightBuckets.length + 1) {
-    leftBuckets.sort((a, b) => b.meanX - a.meanX)
+  // 仅当某侧超过 6 条上限，或另一侧显著空旷且该组最外缘点本来就靠近对侧半区时，才做就近迁移
+  while (leftBuckets.length > MAX_SUBSYSTEM_CALLOUTS_PER_SIDE) {
+    leftBuckets.sort((a, b) => maxXOf(b) - maxXOf(a))
     const moved = leftBuckets.shift()
     if (moved) rightBuckets.push(moved)
   }
-  while (rightBuckets.length > leftBuckets.length + 1) {
-    rightBuckets.sort((a, b) => a.meanX - b.meanX)
+  while (rightBuckets.length > MAX_SUBSYSTEM_CALLOUTS_PER_SIDE) {
+    rightBuckets.sort((a, b) => minXOf(a) - minXOf(b))
     const moved = rightBuckets.shift()
     if (moved) leftBuckets.push(moved)
+  }
+  while (leftBuckets.length > rightBuckets.length + 1) {
+    const candidateIdx = leftBuckets.reduce(
+      (best, cur, idx) => (maxXOf(cur) > maxXOf(leftBuckets[best]!) ? idx : best),
+      0,
+    )
+    const candidate = leftBuckets[candidateIdx]!
+    if (maxXOf(candidate) < centerX - geometry.planW * 0.08) break
+    leftBuckets.splice(candidateIdx, 1)
+    rightBuckets.push(candidate)
+  }
+  while (rightBuckets.length > leftBuckets.length + 1) {
+    const candidateIdx = rightBuckets.reduce(
+      (best, cur, idx) => (minXOf(cur) < minXOf(rightBuckets[best]!) ? idx : best),
+      0,
+    )
+    const candidate = rightBuckets[candidateIdx]!
+    if (minXOf(candidate) > centerX + geometry.planW * 0.08) break
+    rightBuckets.splice(candidateIdx, 1)
+    leftBuckets.push(candidate)
   }
 
   const left = computeSideSlots(leftBuckets, 'left', geometry)
