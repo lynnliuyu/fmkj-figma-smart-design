@@ -97,6 +97,8 @@ import {
   handleMpProductTaobaoTpwd,
   TB_CATALOG_SELECT_FIELDS,
 } from '@/lib/product-tb'
+import { buildHaSyncSnapshot, presentHaSyncConfig } from '@/lib/ha-dashboard'
+import { parseHaSyncConfig } from '@/lib/ha-sync-server'
 import { parseShareConfig, presentShareConfig } from '@/lib/project-access'
 import type { ProjectDocsData } from '@/lib/project-docs'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
@@ -632,5 +634,68 @@ describe('公开载荷默认拒绝键白名单 + 3 组差分无干涉（Non-Inte
       return out
     })
     checkGuard(outs, SHAPES.shareConfig, 'presentShareConfig')
+  })
+
+  it('presentHaSyncConfig 与 buildHaSyncSnapshot 剔除 tokenHash/敏感字段且默认拒绝未知键', () => {
+    const haBindingShape: ShapeSpec = sh('pointId entityId domain room label')
+    const haConfigShape: ShapeSpec = sh(
+      'enabled hasToken tokenPrefix rotatedAt updatedAt bindings',
+      {
+        each: { bindings: haBindingShape },
+      },
+    )
+    const haSnapshotShape: ShapeSpec = sh(
+      'version projectId projectName updatedAt floorplan bindings cardConfig',
+      {
+        each: { bindings: haBindingShape },
+        pick: { cardConfig: sh('type title demandRender') },
+      },
+    )
+    const rawCfgs = SECRET_PAIRS.map((s) => ({
+      enabled: true,
+      tokenPrefix: 'ees_guard123',
+      tokenHash: 'a'.repeat(64),
+      rotatedAt: '2027-01-02T00:00:00.000Z',
+      updatedAt: '2027-01-02T00:00:00.000Z',
+      bindings: [
+        {
+          pointId: 'pt-1',
+          entityId: 'light.living_main',
+          domain: 'light',
+          room: '客厅',
+          label: '客厅主灯',
+          cost: s.cost,
+          poisonKey: s.poisonStr,
+        },
+      ],
+      accessToken: s.poisonStr,
+      llat: s.poisonStr,
+    }))
+    const cfgOuts = rawCfgs.map((raw) => presentHaSyncConfig(parseHaSyncConfig(raw)))
+    assertNonInterference(cfgOuts)
+    for (const out of cfgOuts) {
+      assertAllowedShape(out, haConfigShape, 'presentHaSyncConfig')
+      assertZeroSecrets(out, ALL_SECRET_TOKENS, 'presentHaSyncConfig')
+      expect('tokenHash' in out).toBe(false)
+    }
+
+    const snapOuts = cfgOuts.map((cfg) =>
+      buildHaSyncSnapshot({
+        projectId: 'proj-guard',
+        projectName: '示例家',
+        updatedAt: '2027-01-02T00:00:00.000Z',
+        floorplan: {
+          projectId: 'proj-guard',
+          projectName: '示例家',
+          shell: { walls: [{ id: 'w1', start: [0, 0], end: [4000, 0] }], openings: [] },
+        },
+        bindings: cfg.bindings,
+      }),
+    )
+    assertNonInterference(snapOuts)
+    for (const snap of snapOuts) {
+      assertAllowedShape(snap, haSnapshotShape, 'buildHaSyncSnapshot')
+      assertZeroSecrets(snap, ALL_SECRET_TOKENS, 'buildHaSyncSnapshot')
+    }
   })
 })
