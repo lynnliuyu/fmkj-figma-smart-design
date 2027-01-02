@@ -30,6 +30,7 @@ import * as siteAnalyticsEvents from './20261212_180000_add_site_analytics_event
 import * as quotePricePendingAndProjectShareIndex from './20261213_103000_quote_price_pending_and_project_share_index'
 import * as seedMissingReferenceProducts from './20261213_235000_seed_missing_reference_products'
 import * as addInstallMarketplace from './20261221_003000_add_install_marketplace'
+import * as addProjectHaSyncConfig from './20270102_140000_add_project_ha_sync_config'
 
 export const migrations = [
   {
@@ -171,5 +172,9 @@ export const migrations = [
   {
     ...addInstallMarketplace,
     name: '20261221_003000_add_install_marketplace',
+  },
+  {
+    ...addProjectHaSyncConfig,
+    name: '20270102_140000_add_project_ha_sync_config',
   },
 ]

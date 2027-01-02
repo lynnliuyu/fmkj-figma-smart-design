@@ -432,5 +432,17 @@ export const Projects: CollectionConfig = {
         update: fieldCmsAdminOnly,
       },
     },
+    {
+      // Home Assistant 实体绑定与只读同步令牌摘要：{ enabled, tokenPrefix, tokenHash, rotatedAt, updatedAt, bindings }；严禁保存用户 HA 长期访问令牌
+      name: 'haSyncConfig',
+      label: 'Home Assistant 绑定与同步配置',
+      type: 'json',
+      admin: { hidden: true },
+      access: {
+        read: fieldCmsAdminOnly,
+        create: fieldCmsAdminOnly,
+        update: fieldCmsAdminOnly,
+      },
+    },
   ],
 }

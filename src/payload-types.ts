@@ -598,6 +598,15 @@ export interface Project {
     | number
     | boolean
     | null;
+  haSyncConfig?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   createdBy?:
     | ({
         relationTo: 'admins';
@@ -2241,6 +2250,7 @@ export interface ProjectsSelect<T extends boolean = true> {
   shareConfig?: T;
   shareToken?: T;
   inviteConfig?: T;
+  haSyncConfig?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
