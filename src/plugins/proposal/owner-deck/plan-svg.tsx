@@ -30,6 +30,20 @@ const COVERAGE_SCALE: Partial<Record<PointDisplayEffect['kind'], number>> = {
   water: 1.15,
 }
 
+const WET_AREA_TYPES = new Set(['kitchen', 'bathroom', 'balcony', 'laundry', 'utility', 'terrace'])
+
+/**
+ * 推导建筑图微标文本：仅当图纸已标定真实 `mmPerUnit` 时展示估算比例提示，绝不伪造固定 `1:100`。
+ */
+function buildEeveePlateMeta(sheet: SheetInfo, mmPerPx: number): string {
+  if (typeof sheet.mmPerUnit === 'number' && Number.isFinite(sheet.mmPerUnit) && mmPerPx > 0) {
+    // 96dpi 屏幕 1px ≈ 0.2646mm
+    const approxRatio = Math.max(20, Math.round(mmPerPx / 0.2646 / 10) * 10)
+    return `EEVEE PLAN · ≈1:${approxRatio}`
+  }
+  return 'EEVEE ARCH · PLAN'
+}
+
 const markerHrefCache = new Map<string, string>()
 function cachedMarkerHref(deviceType: string): string {
   let src = markerHrefCache.get(deviceType)
@@ -326,13 +340,25 @@ export function OwnerPlanSvg({
   const gangR = u(badgePx <= 22 ? 4.8 : 5.6)
   const gangFont = u(badgePx <= 22 ? 6.6 : 7.4)
 
-  const paperBg = galleryTone ? '#f6f7f8' : '#ffffff'
+  const paperBg = galleryTone ? '#ffffff' : '#ffffff'
+  const charcoalFilterId = `${safePrefix}-eevee-charcoal`
+  const wetAreas = galleryTone
+    ? areas.filter(
+        (a) =>
+          WET_AREA_TYPES.has(a.areaType) &&
+          ((a.poly && a.poly.length >= 3) || (a.width > 0 && a.height > 0)),
+      )
+    : []
+  const mmPerPx =
+    typeof sheet.mmPerUnit === 'number' && Number.isFinite(sheet.mmPerUnit) && k > 0
+      ? sheet.mmPerUnit / k
+      : 0
 
   return (
     <div
       className={
         galleryTone
-          ? 'relative isolate shrink-0 overflow-hidden bg-[#f6f7f8]'
+          ? 'relative isolate shrink-0 overflow-hidden rounded-[2px] bg-[#ffffff] ring-1 ring-[#dce1e7]'
           : 'relative isolate shrink-0 overflow-hidden bg-[#ffffff]'
       }
       style={{ width, height }}
@@ -340,7 +366,61 @@ export function OwnerPlanSvg({
       data-marker-px={badgePx}
       data-room-labels-visible={effectiveShowRoomLabels ? 'true' : 'false'}
       data-gallery-tone={galleryTone ? 'true' : undefined}
+      data-eevee-plan-style={galleryTone ? 'charcoal-v2' : undefined}
     >
+      {/* Eevee 专属画廊建筑炭墨色阶滤镜：实墙拉深为 #1F2328，家具清晰柔和 ~#7C848E，底纸净白 #FFFFFF */}
+      {galleryTone ? (
+        <svg
+          aria-hidden
+          width={0}
+          height={0}
+          className="pointer-events-none absolute size-0 overflow-hidden"
+        >
+          <defs>
+            <filter id={charcoalFilterId} colorInterpolationFilters="sRGB">
+              <feColorMatrix type="saturate" values="0" />
+              <feComponentTransfer>
+                <feFuncR type="table" tableValues="0.122 0.122 0.13 0.21 0.39 0.50 0.72 0.95 1" />
+                <feFuncG type="table" tableValues="0.137 0.137 0.15 0.23 0.42 0.52 0.74 0.96 1" />
+                <feFuncB type="table" tableValues="0.157 0.157 0.17 0.26 0.46 0.56 0.78 0.97 1" />
+              </feComponentTransfer>
+            </filter>
+          </defs>
+        </svg>
+      ) : null}
+
+      {/* 极克制湿区冷石膏灰微区分层（3–4% 灰度差 #EEF1F4，垫在炭墨底图下方） */}
+      {wetAreas.length > 0 ? (
+        <svg
+          aria-hidden
+          data-layer="wet-area-wash"
+          className="pointer-events-none absolute inset-0"
+          width={width}
+          height={height}
+          viewBox={`${vx} ${vy} ${vw} ${vh}`}
+        >
+          {wetAreas.map((a) => {
+            if (a.poly && a.poly.length >= 3) {
+              const pts = a.poly
+                .map(([lx, ly]) => {
+                  const px = ((lx - sheet.x) / sheet.width) * sw
+                  const py = ((ly - sheet.y) / sheet.height) * sh
+                  return `${px},${py}`
+                })
+                .join(' ')
+              return <polygon key={a.id} points={pts} fill="#eef1f4" fillOpacity={0.85} />
+            }
+            const x = ((a.x - sheet.x) / sheet.width) * sw
+            const y = ((a.y - sheet.y) / sheet.height) * sh
+            const w = (a.width / sheet.width) * sw
+            const h = (a.height / sheet.height) * sh
+            return (
+              <rect key={a.id} x={x} y={y} width={w} height={h} fill="#eef1f4" fillOpacity={0.85} />
+            )
+          })}
+        </svg>
+      ) : null}
+
       {sheet.url ? (
         <img
           src={sheet.url}
@@ -353,8 +433,8 @@ export function OwnerPlanSvg({
             top: -vy * k,
             width: sw * k,
             height: sh * k,
-            opacity: showEffects ? (galleryTone ? 0.78 : 0.66) : galleryTone ? 0.92 : 0.84,
-            filter: galleryTone ? 'saturate(0.12) contrast(1.06) brightness(1.03)' : undefined,
+            opacity: galleryTone ? (showEffects ? 0.94 : 1) : showEffects ? 0.66 : 0.84,
+            filter: galleryTone ? `url(#${charcoalFilterId})` : undefined,
           }}
         />
       ) : (
@@ -362,6 +442,17 @@ export function OwnerPlanSvg({
           当前楼层底图暂未上传，点位按坐标示意
         </div>
       )}
+
+      {/* 极轻画廊建筑图版角标微印（不遮挡平面主体） */}
+      {galleryTone ? (
+        <div
+          aria-hidden
+          data-slot="eevee-plan-plate-mark"
+          className="pointer-events-none absolute right-[8px] bottom-[6px] z-10 rounded-[2px] bg-[#ffffff]/88 px-[5px] py-[2px] font-mono text-[8.5px] leading-none tracking-[0.14em] text-[#8c929a]"
+        >
+          {buildEeveePlateMeta(sheet, mmPerPx)}
+        </div>
+      ) : null}
 
       <svg
         className="absolute inset-0"

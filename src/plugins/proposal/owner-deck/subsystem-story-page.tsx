@@ -120,8 +120,8 @@ function buildSubsystemEditorial(
   }
 }
 
-/** 画廊极简外引线图注：严格仅三要素（商品实图 + 清洗商品名 + ×N），零网页按钮、零厚框阴影。 */
-function GalleryCalloutEntry({ item }: { item: PlacedCalloutItem }) {
+/** 画廊极简外引线图注：严格仅三要素（商品实图 + 清洗商品名 + ×N），零网页按钮、零厚框阴影、零重压分割线。 */
+function GalleryCalloutEntry({ item, isLast }: { item: PlacedCalloutItem; isLast: boolean }) {
   const isLeft = item.side === 'left'
   return (
     <div
@@ -129,7 +129,8 @@ function GalleryCalloutEntry({ item }: { item: PlacedCalloutItem }) {
       data-callout-side={item.side}
       data-callout-key={item.key}
       className={cn(
-        'absolute flex items-center gap-[10px] border-b border-[#e2e5e9] px-[18px]',
+        'absolute flex items-center gap-[12px] px-[18px]',
+        !isLast && 'border-b border-[#edf0f3]',
         isLeft
           ? 'flex-row justify-between text-left'
           : 'flex-row-reverse justify-between text-right',
@@ -323,7 +324,7 @@ export function OwnerSubsystemStoryPage({
             />
           </div>
 
-          {/* 确定性 SVG 正交细引线层（100% SSR 与横版 PDF 打印一致，零 JS 竞态） */}
+          {/* 确定性大圆角 R=8px 建筑引线层（白光避让描边 halo + 中性建筑灰 #8E98A4 + 实心锚珠 r=2.5） */}
           <svg
             aria-hidden
             data-slot="owner-callout-lines"
@@ -332,34 +333,50 @@ export function OwnerSubsystemStoryPage({
           >
             {layout.all.map((item) => (
               <g key={`line-${item.key}`} data-callout-line={item.key}>
+                {/* 极细白光避让描边 halo：穿过墙线或图框边时依然干净利落 */}
                 <path
                   d={item.svgPath}
                   fill="none"
-                  stroke="#cbd2d9"
+                  stroke="#f6f7f8"
+                  strokeWidth={3.2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d={item.svgPath}
+                  fill="none"
+                  stroke="#8e98a4"
                   strokeWidth={1.15}
-                  strokeLinecap="square"
-                  strokeLinejoin="miter"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
                   strokeDasharray={item.isOverflowSummary ? '3 3' : undefined}
                 />
                 <circle
                   cx={item.anchorX}
                   cy={item.anchorY}
-                  r={3.2}
+                  r={2.5}
                   fill={item.color}
                   stroke="#ffffff"
-                  strokeWidth={1.4}
+                  strokeWidth={1.2}
                 />
-                <circle cx={item.targetX} cy={item.targetY} r={2} fill="#cbd2d9" />
               </g>
             ))}
           </svg>
 
           {/* 左右三要素画廊图注（实图 + 清洗商品名 + ×N） */}
-          {layout.left.map((item) => (
-            <GalleryCalloutEntry key={item.key} item={item} />
+          {layout.left.map((item, idx) => (
+            <GalleryCalloutEntry
+              key={item.key}
+              item={item}
+              isLast={idx === layout.left.length - 1}
+            />
           ))}
-          {layout.right.map((item) => (
-            <GalleryCalloutEntry key={item.key} item={item} />
+          {layout.right.map((item, idx) => (
+            <GalleryCalloutEntry
+              key={item.key}
+              item={item}
+              isLast={idx === layout.right.length - 1}
+            />
           ))}
         </div>
 

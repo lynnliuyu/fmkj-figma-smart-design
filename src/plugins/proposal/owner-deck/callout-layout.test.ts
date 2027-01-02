@@ -49,13 +49,72 @@ function boxesOverlap(a: PlacedCalloutItem, b: PlacedCalloutItem): boolean {
   )
 }
 
+type HSeg = { y: number; x0: number; x1: number }
+type VSeg = { x: number; y0: number; y1: number }
+
+function segmentsOf(item: PlacedCalloutItem): { h: HSeg[]; v: VSeg[] } {
+  const h: HSeg[] = [
+    {
+      y: item.anchorY,
+      x0: Math.min(item.anchorX, item.elbowX),
+      x1: Math.max(item.anchorX, item.elbowX),
+    },
+    {
+      y: item.targetY,
+      x0: Math.min(item.elbowX, item.targetX),
+      x1: Math.max(item.elbowX, item.targetX),
+    },
+  ]
+  const v: VSeg[] =
+    Math.abs(item.targetY - item.anchorY) > 2
+      ? [
+          {
+            x: item.elbowX,
+            y0: Math.min(item.anchorY, item.targetY),
+            y1: Math.max(item.anchorY, item.targetY),
+          },
+        ]
+      : []
+  return { h, v }
+}
+
+/** 严格 2D 正交线段零交叉与零 T 结校验（完全重合 anchorY 的起点共线除外）。 */
+function assertZeroSameSideCrossings(sideItems: readonly PlacedCalloutItem[]) {
+  const eps = 1e-6
+  const checkPairs = (hIdx: number, itemA: PlacedCalloutItem, itemB: PlacedCalloutItem) => {
+    const segA = segmentsOf(itemA)
+    const segB = segmentsOf(itemB)
+    const sameAnchorY = Math.abs(itemA.anchorY - itemB.anchorY) <= 0.5
+    const h = segA.h[hIdx]!
+    for (const v of segB.v) {
+      const interiorHit =
+        v.x >= h.x0 - eps && v.x <= h.x1 + eps && h.y > v.y0 + eps && h.y < v.y1 - eps
+      const endpointHit =
+        v.x >= h.x0 - eps && v.x <= h.x1 + eps && h.y >= v.y0 - eps && h.y <= v.y1 + eps
+      const hits = hIdx === 0 && sameAnchorY ? interiorHit : endpointHit
+      expect(hits, `线段交叉: ${itemA.key} H@${h.y} × ${itemB.key} V@${v.x}`).toBe(false)
+    }
+  }
+  for (let i = 0; i < sideItems.length; i += 1) {
+    for (let j = i + 1; j < sideItems.length; j += 1) {
+      checkPairs(0, sideItems[i]!, sideItems[j]!)
+      checkPairs(1, sideItems[i]!, sideItems[j]!)
+      checkPairs(0, sideItems[j]!, sideItems[i]!)
+      checkPairs(1, sideItems[j]!, sideItems[i]!)
+    }
+  }
+}
+
+const ROUNDED_ORTHO_PATH_RE =
+  /^M -?\d+(?:\.\d+)? -?\d+(?:\.\d+)? H -?\d+(?:\.\d+)?(?: Q -?\d+(?:\.\d+)? -?\d+(?:\.\d+)? -?\d+(?:\.\d+)? -?\d+(?:\.\d+)? V -?\d+(?:\.\d+)? Q -?\d+(?:\.\d+)? -?\d+(?:\.\d+)? -?\d+(?:\.\d+)? -?\d+(?:\.\d+)? H -?\d+(?:\.\d+)?)?$/
+
 function assertCleanCalloutLayout(items: readonly PlacedCalloutItem[]) {
   for (let i = 0; i < items.length; i += 1) {
     const a = items[i]!
-    // 严格正交折线（仅包含 M / H / V 命令）
-    expect(a.svgPath).toMatch(
-      /^M -?\d+(?:\.\d+)? -?\d+(?:\.\d+)? H -?\d+(?:\.\d+)? V -?\d+(?:\.\d+)? H -?\d+(?:\.\d+)?$/,
-    )
+    // 优雅大圆角正交折线（R<=8px，或近水平单直线）
+    expect(a.svgPath).toMatch(ROUNDED_ORTHO_PATH_RE)
+    expect(a.cornerRadius).toBeGreaterThanOrEqual(0)
+    expect(a.cornerRadius).toBeLessThanOrEqual(8)
     // 不越出展板垂直边界
     expect(a.boxTop).toBeGreaterThanOrEqual(0)
     expect(a.boxTop + a.boxHeight).toBeLessThanOrEqual(DEFAULT_CALLOUT_STAGE.stageH)
@@ -81,6 +140,7 @@ function assertCleanCalloutLayout(items: readonly PlacedCalloutItem[]) {
       expect(sideItems[i]!.anchorY).toBeGreaterThanOrEqual(sideItems[i - 1]!.anchorY)
       expect(sideItems[i]!.targetY).toBeGreaterThan(sideItems[i - 1]!.targetY)
     }
+    assertZeroSameSideCrossings(sideItems)
   }
   checkMonotonic(items.filter((x) => x.side === 'left'))
   checkMonotonic(items.filter((x) => x.side === 'right'))
@@ -107,7 +167,7 @@ describe('Issue #904 · 分系统 2D 专图画廊外引线', () => {
         name: 'REF-099 智能水浸传感器',
         brand: '小米',
       }).displayName,
-    ).toBe('小米 智能水浸传感器')
+    ).toBe('小米智能水浸传感器')
 
     // 纯 SKU 剥离后为空时严禁还原原 SKU
     expect(cleanOwnerProductName({ name: 'YEELIGHT-SCRAPED-007' }).displayName).toBe('待选型')
@@ -313,9 +373,68 @@ describe('Issue #904 · 分系统 2D 专图画廊外引线', () => {
     expect(html).toContain('data-slot="owner-callout-stage"')
     expect(html).toContain('data-slot="owner-callout-lines"')
     expect(html).toContain('data-slot="owner-callout-item"')
+    expect(html).toContain('data-eevee-plan-style="charcoal-v2"')
+    expect(html).toContain('data-slot="eevee-plan-plate-mark"')
     expect(html).not.toContain('YEELIGHT-SCRAPED')
     expect(html).not.toContain('XLSX-CLEAN')
     expect(html).not.toContain('去京东买')
     expect(html).not.toContain('展开其余')
+  })
+
+  it('双语斜杠品牌名去重清洗（易来/yeelight、苏米/SUMI、小米/xiaomi、绿米/Aqara）', () => {
+    expect(cleanOwnerProductName({ name: '易来/yeelight 易来T2智能开关单开' }).displayName).toBe(
+      'Yeelight T2 智能开关单开',
+    )
+    expect(cleanOwnerProductName({ name: '苏米/SUMI 苏米人存平板灯 Mesh 2.0' }).displayName).toBe(
+      '苏米 人存平板灯 Mesh 2.0',
+    )
+    expect(cleanOwnerProductName({ name: '小米/xiaomi 小米智能门锁 4 Pro' }).displayName).toBe(
+      '小米 智能门锁 4 Pro',
+    )
+    expect(cleanOwnerProductName({ name: '绿米/Aqara Aqara 智能窗帘电机 H1' }).displayName).toBe(
+      'Aqara 智能窗帘电机 H1',
+    )
+    expect(
+      cleanOwnerProductName({
+        name: '易来 T2 零火单开',
+        brand: '易来/yeelight',
+      }).displayName,
+    ).toBe('Yeelight T2 零火单开')
+    // 禁止把纯左边缘单点组拉横穿全屋到右列
+    const sheet = docs().sheets[0]!
+    const leftPts = [0, 1, 2].map((idx) => ({
+      ...pt(`lw${idx} switch-${idx + 1} K${idx + 1} ${12 + idx * 2} ${20 + idx * 25} a1`),
+      no: idx + 1,
+      room: '客厅',
+      typeName: `开关${idx + 1}`,
+      ref: `rl-${idx}`,
+      imageUrl: '/api/media/file/sw.png',
+    })) as unknown as OwnerDeckPoint[]
+    const leftRows: OwnerDeviceSummaryRow[] = leftPts.map((p, idx) => ({
+      key: `${p.deviceType}\0${p.ref}`,
+      deviceType: p.deviceType,
+      typeName: `开关${idx + 1}`,
+      modelLabel: `领普 零火${idx + 1}开`,
+      brand: '领普',
+      imageUrl: '/api/media/file/sw.png',
+      count: 1,
+      unit: '个',
+      codesLabel: p.code,
+      roomsLabel: '客厅',
+      pending: false,
+      productId: `pl-${idx}`,
+      hasJdLink: false,
+      hasTaobaoUrl: false,
+      hasTaobaoTpwd: false,
+      ref: p.ref,
+    }))
+    const leftLayout = computeSubsystemCalloutLayout({
+      sheet,
+      points: leftPts,
+      deviceRows: leftRows,
+    })
+    assertCleanCalloutLayout(leftLayout.all)
+    expect(leftLayout.left).toHaveLength(3)
+    expect(leftLayout.right).toHaveLength(0)
   })
 })
