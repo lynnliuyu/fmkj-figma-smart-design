@@ -437,6 +437,7 @@ function applyCategoryMaterialTheme(
 export interface BuildThreeFloorPlanOptions {
   skipEdges?: boolean;
   skipCutGroup?: boolean;
+  skipOpeningGlbs?: boolean;
   glbOverrides?: Record<string, GlbAssetMapping>;
   mepGlbOverrides?: Record<string, MepGlbAssetMapping>;
   onGlbProgress?: (snapshot: GlbLoadingProgressSnapshot) => void;
@@ -519,7 +520,10 @@ export function buildThreeFloorPlan(
   const root = new THREE.Group();
   root.name = `floorplan_${compiled.spec.meta.id}`;
 
-  const architecture = buildArchitecture(compiled.spec, compiled.standards, compiled.boundsMm, materials, { skipCutGroup: options?.skipCutGroup });
+  const architecture = buildArchitecture(compiled.spec, compiled.standards, compiled.boundsMm, materials, {
+    skipCutGroup: options?.skipCutGroup,
+    skipOpeningGlbs: options?.skipOpeningGlbs,
+  });
   root.add(architecture.group);
 
   const itemsRoot = new THREE.Group();

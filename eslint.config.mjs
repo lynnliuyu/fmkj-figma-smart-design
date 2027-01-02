@@ -23,6 +23,7 @@ export default tseslint.config(
       'desktop/**', // Electron 独立运行时，同上
       'twin-3d/**', // 3D 智控空间引擎独立子应用，自带 typecheck 与 vitest
       'public/twin-3d/**', // twin-3d Vite 构建产物（同源静态资源）
+      'ha-integration/custom_components/eevee_3d/www/eevee-3d-card.js', // twin-3d 构建的 HA 卡片单文件产物
       'src/app/(payload)/**', // Payload 生成文件，不要改
       'src/payload-types.ts', // Payload 生成
       'src/themes/**', // Astryx theme build 产物
@@ -86,6 +87,17 @@ export default tseslint.config(
       },
     },
     rules: { 'no-undef': 'off' },
+  },
+  {
+    // Home Assistant 侧边栏自定义面板宿主（纯浏览器 Web Component）
+    files: ['ha-integration/custom_components/eevee_3d/www/eevee-3d-panel.js'],
+    languageOptions: {
+      globals: {
+        HTMLElement: 'readonly',
+        document: 'readonly',
+        customElements: 'readonly',
+      },
+    },
   },
   {
     // 代码里现有 25 处 `// eslint-disable-next-line @next/next/no-img-element` 注释，

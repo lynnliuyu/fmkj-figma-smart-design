@@ -108,7 +108,7 @@ function parseInitialUrlConfig() {
       initialAcDesignMode: undefined as AcDesignMode | undefined, initialQuality: 'auto' as RenderQualityProfile,
       initialViewDimension: '3d' as ViewDimensionMode, autoPlayMorph: true, syncParam: null as string | null,
       syncMode: 'optimistic_confirmed' as EngineSyncMode, sandboxMode: false, rawSearch: '',
-      hudMode: 'default' as HudChromeMode, hideAllUi: false, fpClean: false, autoTour: false,
+      hudMode: 'default' as HudChromeMode, hideAllUi: false, fpClean: false, autoTour: false, demandRender: false,
       wsUrl: null as string | null, embed: null as string | null, embedMode: 'standalone' as EeveeEmbedMode,
       originParam: null as string | null, initialAssetLab: false,
     };
@@ -121,6 +121,7 @@ function parseInitialUrlConfig() {
   const hudMode: HudChromeMode = resolveHudChromeMode(p);
   const fpClean = p.get('fpClean') === '1' || p.get('fpClean') === 'true';
   const autoTour = p.get('autoTour') === '1' || p.get('autoTour') === 'true';
+  const demandRender = p.get('demandRender') === '1' || p.get('demandRender') === 'true';
   const hideAllUi = shouldHideAllUiControls(p) || (fpClean && autoTour);
   const initialAssetLab = p.get('mode') === 'asset-lab';
   const bootPlan = resolveInitialBootPlan(p, embedMode, DEMO_FLOOR_PLANS, initialAssetLab);
@@ -155,7 +156,7 @@ function parseInitialUrlConfig() {
     autoPlayMorph: !autoTour && initialViewDimension === '3d' && p.get('intro') !== '0' && p.get('intro') !== 'false',
     syncParam, syncMode: resolveEngineSyncMode({ syncParam, embedMode, wsUrl, shareMode }),
     sandboxMode: isSandboxZeroWritebackMode({ embedMode, shareMode, wsUrl }), rawSearch: window.location.search,
-    hudMode, hideAllUi, fpClean, autoTour, wsUrl, embed: embedRaw, embedMode, originParam: p.get('origin'), initialAssetLab,
+    hudMode, hideAllUi, fpClean, autoTour, demandRender, wsUrl, embed: embedRaw, embedMode, originParam: p.get('origin'), initialAssetLab,
   };
 }
 
@@ -921,6 +922,7 @@ export const App: React.FC = () => {
         onRegisterFirstPersonTour={handleRegisterFirstPersonTour} onFirstPersonTourHudChange={handleFirstPersonTourHudChange}
         onFirstPersonTourActTrigger={handleFirstPersonTourActTrigger} onFirstPersonTourModeChange={handleFirstPersonTourModeChange}
         fpClean={urlConfig.fpClean || isReelRecording}
+        demandRender={urlConfig.demandRender}
       />
       {mountBootCurtain && (
         <div className={`client-3d-boot-curtain${showBootCurtain ? ' is-visible' : ' is-hidden'}`} data-stage={isAwaitingHostPlan ? 'awaiting-project' : 'warming-up'} aria-live="polite">

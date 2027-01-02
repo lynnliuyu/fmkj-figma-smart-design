@@ -44,6 +44,7 @@ export interface ArchitectureBuildResult {
 
 export interface BuildArchitectureOptions {
   skipCutGroup?: boolean;
+  skipOpeningGlbs?: boolean;
 }
 
 const SLAB_THICKNESS_MM = 55;
@@ -185,6 +186,7 @@ export function buildArchitecture(
   options?: BuildArchitectureOptions
 ): ArchitectureBuildResult {
   const skipCutGroup = Boolean(options?.skipCutGroup);
+  const skipOpeningGlbs = Boolean(options?.skipOpeningGlbs);
   const root = new THREE.Group();
   root.name = 'architecture_root';
 
@@ -264,7 +266,7 @@ export function buildArchitecture(
     const handle = buildSingleSeamlessWall(
       wall, wallGeos.get(wall.id)!, profiles.get(wall.id)!, wallTrims.get(wall.id)!,
       wallOpenings, standards, boundsMm, plan.rooms, materials, skipCutGroup, wallLightmapAtlas,
-      cyclesAtlasTrims?.get(wall.id)
+      cyclesAtlasTrims?.get(wall.id), skipOpeningGlbs
     );
     wallsGroup.add(handle.fullGroup, handle.cutGroup);
     wallHandles.push(handle);
@@ -392,7 +394,8 @@ function buildSingleSeamlessWall(
   openings: OpeningSpec[], standards: ResidentialStandards, boundsMm: { centerX: number; centerY: number },
   rooms: RoomSpec[], materials: WhiteModelMaterials, skipCutGroup = false,
   wallLightmapAtlas: WallLightmapAtlas | null = null,
-  atlasTrim?: WallTrimInfo
+  atlasTrim?: WallTrimInfo,
+  skipOpeningGlbs = false
 ): WallRuntimeHandle {
   const fullHeight = wall.height ?? (wall.type === 'half' ? geo.height : Math.min(geo.height, RENDERED_FULL_WALL_MAX_HEIGHT_MM));
   const cutHeight = Math.min(fullHeight, standards.architecture.cutawayWallHeight);
@@ -445,7 +448,7 @@ function buildSingleSeamlessWall(
     mergeGroupMeshesByMaterial(g, { keepPredicate: (m) => hasFlag(m, g, 'openingsGroup') });
     for (const fixture of openingsGroup.children) mergeGroupMeshesByMaterial(fixture, { keepPredicate: (m) => hasFlag(m, openingsGroup, 'openingPivot') });
 
-    if (!isCutMode) {
+    if (!isCutMode && !skipOpeningGlbs) {
       for (const { item, fixture } of builtFixtures) {
         const op = item.opening;
         if (op.type !== 'entry_door' && op.type !== 'interior_door' && op.type !== 'sliding_door') continue;

@@ -58,6 +58,9 @@ import {
   resolveLiveHeroProgress, resolveRenderQuality, shouldEnableSettledBatch, stepAdaptiveDpr,
   type AdaptiveDprState, type ResolvedQualityConfig, type ShadowBakeThrottleState, type ViewportQualityProfile,
 } from './viewportPerfPolicy';
+import {
+  createDemandRenderLoop, createDemandRenderState, evaluateDemandRenderContinuation, resolveDemandBurstMs,
+} from './demandRenderScheduler';
 import { createViewportPerfProbe } from './viewportPerfProbe';
 
 export {
@@ -94,6 +97,12 @@ export interface FloorPlanViewportProps {
   onFirstPersonTourActTrigger?: (actKey: FirstPersonTourSmartCueKey, actIndex: number) => void;
   onFirstPersonTourModeChange?: (active: boolean) => void;
   fpClean?: boolean;
+  /** Issue #903: 高性能仪表盘按需渲染模式（静置 0 RAF / 0% Idle GPU，交互或状态变更零延迟唤醒）。默认 false 保持既有行为零回归。 */
+  demandRender?: boolean;
+  onDemandSleepChange?: (sleeping: boolean) => void;
+  /** 离线/HA 卡片独立嵌入时禁用远端 GLB 请求，直接使用内置程序化 PBR 精模零 404 渲染。 */
+  disableRemoteGlbs?: boolean;
+  onRegisterPerfProbe?: (probe: ReturnType<typeof createViewportPerfProbe> | null) => void;
 }
 
 export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
@@ -110,6 +119,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   onGarageDoorPhysicalOpenChange, onVehicleDoorwayStatusesChange,
   onRegisterFirstPersonTour, onFirstPersonTourHudChange, onFirstPersonTourActTrigger,
   onFirstPersonTourModeChange, fpClean = false,
+  demandRender = false, onDemandSleepChange, disableRemoteGlbs = false, onRegisterPerfProbe,
 }) => {
   const effectiveSolarHour = solarHour ?? defaultSolarHourForTheme(theme);
 
@@ -140,6 +150,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const containerIntersectingRef = useRef(true);
   const resumeRafRef = useRef<(() => void) | null>(null);
   const pauseRafRef = useRef<(() => void) | null>(null);
+  const wakeDemandRafRef = useRef<(() => void) | null>(null);
+  const demandRenderRef = useRef(demandRender); demandRenderRef.current = demandRender;
+  const onDemandSleepChangeRef = useRef(onDemandSleepChange); onDemandSleepChangeRef.current = onDemandSleepChange;
+  const disableRemoteGlbsRef = useRef(disableRemoteGlbs); disableRemoteGlbsRef.current = disableRemoteGlbs;
+  const onRegisterPerfProbeRef = useRef(onRegisterPerfProbe); onRegisterPerfProbeRef.current = onRegisterPerfProbe;
   const onLoadingProgressRef = useRef(onLoadingProgress); onLoadingProgressRef.current = onLoadingProgress;
   const onIntroCurtainChangeRef = useRef(onIntroCurtainChange); onIntroCurtainChangeRef.current = onIntroCurtainChange;
   const onMorphActiveChangeRef = useRef(onMorphActiveChange); onMorphActiveChangeRef.current = onMorphActiveChange;
@@ -228,13 +243,15 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const ensureDeferredReadyRef = useRef<(() => void) | null>(null);
   const deferredInitTimerRef = useRef(0);
   const compiledGenRef = useRef(0);
-  const activeBurstUntilRef = useRef(typeof performance !== 'undefined' ? performance.now() + (embedHero ? 450 : 2500) : 0);
+  const activeBurstUntilRef = useRef(typeof performance !== 'undefined' ? performance.now() + (demandRender ? 350 : embedHero ? 450 : 2500) : 0);
 
   const markNeedsRender = useCallback((burstMs = 0) => {
     needsRenderRef.current = true;
-    if (burstMs > 0 && typeof performance !== 'undefined') activeBurstUntilRef.current = Math.max(activeBurstUntilRef.current, performance.now() + burstMs);
+    const effectiveBurst = demandRenderRef.current && burstMs > 0 ? Math.min(burstMs, 750) : burstMs;
+    if (effectiveBurst > 0 && typeof performance !== 'undefined') activeBurstUntilRef.current = Math.max(activeBurstUntilRef.current, performance.now() + effectiveBurst);
+    wakeDemandRafRef.current?.();
   }, []);
-  const markShadowsDirty = useCallback(() => { shadowsDirtyRef.current = true; needsRenderRef.current = true; }, []);
+  const markShadowsDirty = useCallback(() => { shadowsDirtyRef.current = true; needsRenderRef.current = true; wakeDemandRafRef.current?.(); }, []);
   const heroBurstMs = useCallback((activeMs: number) => {
     const liveP = resolveLiveHeroProgress(heroExternalProgressRef.current?.current, stateRef.current.heroProgress) ?? 0;
     return stateRef.current.embedHero && liveP < 0.05 ? 350 : activeMs;
@@ -433,9 +450,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const onPointerDown = (e: PointerEvent) => {
       pointerDownPos.set(e.clientX, e.clientY);
       if (directorLockedRef.current) return;
-      isPointerDragging = true; yieldBreathingPermanently(); clearHover(); markNeedsRender(2000);
+      isPointerDragging = true; yieldBreathingPermanently(); clearHover(); markNeedsRender(resolveDemandBurstMs(demandRenderRef.current, 2000, 600));
     };
-    const onCanvasWheel = () => { if (!directorLockedRef.current && (!stateRef.current.embedHero || heroFreeExploreRef.current)) yieldBreathingPermanently(); };
+    const onCanvasWheel = () => {
+      if (!directorLockedRef.current && (!stateRef.current.embedHero || heroFreeExploreRef.current)) yieldBreathingPermanently();
+      markNeedsRender(resolveDemandBurstMs(demandRenderRef.current, 1400, 500));
+    };
     const onPointerLeave = () => clearHover(120);
     const onPointerMove = (e: PointerEvent) => {
       if (firstPersonActiveRef.current) {
@@ -486,7 +506,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     resizeObserver.observe(container);
 
     const annotationsOverlay = createAnnotationsOverlayController();
-    let rafId = 0, lastCutCamX = Number.NaN, lastCutCamZ = Number.NaN;
+    const demandState = createDemandRenderState();
+    let demandLoop: ReturnType<typeof createDemandRenderLoop> | null = null;
+    let lastCutCamX = Number.NaN, lastCutCamZ = Number.NaN;
     let frameCounter = 0, rafTickCount = 0, renderedFrames = 0, shadowBakes = 0, dprResizeCount = 0;
     let lastFrameShadowPasses = 0, ewmaRenderMs = 8, prevSmoothedHeroP = -1, prevSolarForShadow = curSolarHourRef.current, lastMorphBarPct = -1;
     const startMs = performance.now();
@@ -556,7 +578,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       getWeather: () => weatherRef.current, getMorph: () => blueprintMorphRef.current, getQualityCfg: () => qualityCfgRef.current,
       getCyclesLightmapStatus: () => cyclesLightmapRef.current?.getStatus() ?? null,
       getCounters: () => ({
-        pausedByViewport: isPausedByViewport(), rafRunning: rafId !== 0, rafTickCount, renderedFrames, shadowBakes, dprResizeCount,
+        pausedByViewport: isPausedByViewport(), rafRunning: Boolean(demandLoop?.isRunning()), rafTickCount, renderedFrames, shadowBakes, dprResizeCount,
         lastFrameShadowPasses, ewmaRenderMs, breathingActive: breathingActiveRef.current, breathingYielded: breathingPermYieldedRef.current,
         directorCameraLocked: directorLockedRef.current, activeCinemaPreset: cinemaCameraPresetRef.current ?? 'overview',
         isSoftwareRenderer: isSoftwareRendererRef.current, precompileMs: precompileMsRef.current,
@@ -564,22 +586,31 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         warmingUp: morphWarmupActiveRef.current, sceneBuildCount: sceneBuildCountRef.current, builtPlanIds: builtPlanIdsRef.current,
         tailGlbDeferredCount: tailGlbDeferredCountRef.current, tailGlbQueueLength: tailGlbRevealQueueRef.current.length,
         morphFrameDeltas: morphFrameDeltasRef.current, camAnimActive: camAnimRef.current.active, heroUserOrbit: heroUserOrbitRef.current,
+        demandRender: demandRenderRef.current, demandSleeping: Boolean(demandLoop?.isSleeping()),
+        demandWakeCount: demandLoop?.getWakeCount() ?? 0, demandSleepCount: demandLoop?.getSleepCount() ?? 0,
       }),
     });
-    if (typeof window !== 'undefined') {
+    onRegisterPerfProbeRef.current?.(perfProbe);
+    if (typeof window !== 'undefined' && !onRegisterPerfProbeRef.current) {
       (window as unknown as Record<string, unknown>).__EEVEE_PERF__ = perfProbe;
       (window as unknown as Record<string, unknown>).__TWIN3D_PERF__ = perfProbe;
     }
 
     let skippedForStandbyOrWarmup = false;
 
-    const animate = () => {
-      if (disposed || document.hidden || isPausedByViewport()) { rafId = 0; return; }
-      rafId = requestAnimationFrame(animate);
+    const animateFrame = (): boolean => {
+      if (disposed || document.hidden || isPausedByViewport()) return false;
       rafTickCount += 1;
 
       const now = performance.now(), q = qualityCfgRef.current, curState = stateRef.current;
-      if (curState.standby || morphWarmupActiveRef.current) { skippedForStandbyOrWarmup = true; return; }
+      const isDemand = demandRenderRef.current;
+      if (curState.standby || morphWarmupActiveRef.current) {
+        skippedForStandbyOrWarmup = true;
+        return evaluateDemandRenderContinuation(demandState, {
+          demandRender: isDemand, isInteractiveActive: false, openingsAnimating: false, vehiclesAnimating: false,
+          lightmapBlending: false, controlsMoved: false, hasAlert: false, standbyOrWarmup: true, renderedFrames,
+        }).shouldScheduleNextRaf;
+      }
       if (skippedForStandbyOrWarmup) { prevRenderMs = now; skippedForStandbyOrWarmup = false; }
 
       const morph = blueprintMorphRef.current;
@@ -594,8 +625,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         : 1;
       const translucentMoving = Math.abs(targetTranslucentFactor - curTranslucentFactorRef.current) > 0.004;
       const heroFxAllowed = !isHeroScrub || smoothedHeroProgressRef.current >= 0.72;
-      const weatherAnimating = heroFxAllowed && curState.weather !== 'clear';
-      const hasActiveSmartFx = heroFxAllowed && (
+      const weatherAnimating = !isDemand && heroFxAllowed && curState.weather !== 'clear';
+      const hasActiveSmartFx = !isDemand && heroFxAllowed && (
         staticSmartFxActiveRef.current ||
         (hasActiveCameraRef.current && (isHeroScrub ? smoothedHeroProgressRef.current >= 0.72 : viewDimensionRef.current === '3d')) ||
         openingsAnimating || vehiclesAnimating || Boolean(builtRef.current?.hasSwimmingPool)
@@ -607,7 +638,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
 
       const hasGlbFadeIn = glbFadeInsRef.current.length > 0 || tailGlbRevealQueueRef.current.length > 0;
-      const canBreathNight = curState.theme === 'night' && !directorLockedRef.current && !breathingPermYieldedRef.current && !camAnimRef.current.active && !morphActiveNow && !isPointerDragging && !curState.focusPointMm && (!isHeroScrub ? viewDimensionRef.current === '3d' : smoothedHeroProgressRef.current >= 0.99 && !heroUserOrbitRef.current);
+      const canBreathNight = !isDemand && curState.theme === 'night' && !directorLockedRef.current && !breathingPermYieldedRef.current && !camAnimRef.current.active && !morphActiveNow && !isPointerDragging && !curState.focusPointMm && (!isHeroScrub ? viewDimensionRef.current === '3d' : smoothedHeroProgressRef.current >= 0.99 && !heroUserOrbitRef.current);
 
       const tourRuntime = firstPersonTourRef.current;
       const isTourActive = Boolean(tourRuntime?.isActive());
@@ -617,9 +648,16 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const isAmbientFxActive = weatherAnimating || hasActiveSmartFx || hasAlert || canBreathNight;
 
       if (!isInteractiveActive) {
-        if (isAmbientFxActive) { if (isSoftwareRendererRef.current && now - prevRenderMs < 33) return; }
-        else if (q.idleFps <= 0) return;
-        else if (q.idleFps < 60 && now - prevRenderMs < 1000 / q.idleFps) return;
+        if (isDemand && !openingsAnimating && !vehiclesAnimating && !hasAlert && renderedFrames > 0) {
+          const decision = evaluateDemandRenderContinuation(demandState, {
+            demandRender: true, isInteractiveActive: false, openingsAnimating: false, vehiclesAnimating: false,
+            lightmapBlending: false, controlsMoved: false, hasAlert: false, standbyOrWarmup: false, renderedFrames,
+          });
+          if (!decision.shouldScheduleNextRaf) return false;
+        }
+        if (isAmbientFxActive) { if (isSoftwareRendererRef.current && now - prevRenderMs < 33) return true; }
+        else if (q.idleFps <= 0) return !isDemand;
+        else if (q.idleFps < 60 && now - prevRenderMs < 1000 / q.idleFps) return true;
       }
 
       needsRenderRef.current = false;
@@ -798,6 +836,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         built.setSettledBatchEnabled?.(shouldEnableSettledBatch(settledBatchInput));
       }
 
+      let controlsMoved = false;
       const shouldBreathNow = canBreathNight && !isMorphRunning && activeViewMode === '3d' && !camAnimRef.current.active && !heroUserOrbitRef.current;
       breathingActiveRef.current = shouldBreathNow;
       if (shouldBreathNow) {
@@ -809,7 +848,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       } else if (!directorLockedRef.current && (!isHeroScrub || isHeroFreeExplore)) {
         prevOrbitCamPos.copy(camera.position); prevOrbitTarget.copy(controls.target);
         controls.update();
-        if (prevOrbitCamPos.distanceToSquared(camera.position) > 1e-6 || prevOrbitTarget.distanceToSquared(controls.target) > 1e-6) needsRenderRef.current = true;
+        if (prevOrbitCamPos.distanceToSquared(camera.position) > 1e-6 || prevOrbitTarget.distanceToSquared(controls.target) > 1e-6) {
+          controlsMoved = true;
+          needsRenderRef.current = true;
+        }
       }
 
       if (built && curState.wallMode === 'cutaway') {
@@ -914,6 +956,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         if (carFx) { carFx.root.visible = allowLateFx; if (allowLateFx) carFx.update(effectiveSmartState, dt, elapsed); }
       } else syncBuiltLive(curState.smartState);
 
+      let lightmapBlending = false;
       const lmCtrl = cyclesLightmapRef.current;
       if (lmCtrl) {
         lmUpdateInput.dtSec = dt;
@@ -921,6 +964,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         lmUpdateInput.theme = curState.theme;
         lmUpdateInput.smartState = effectiveSmartStateForLm;
         if (lmCtrl.update(lmUpdateInput)) {
+          lightmapBlending = true;
           needsRenderRef.current = true;
         }
         built?.architecturalPolish.setCyclesLightmapBlend?.(lmCtrl.uniforms.uLmBlend.value);
@@ -972,11 +1016,41 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         annotationsInput.isOrbitDragging = isOrbitDraggingRef.current;
         annotationsOverlay.update(annotationsInput);
       }
+
+      const nextActiveNow =
+        isTourPlaying || morphActiveNow || heroScrubMoving || camAnimRef.current.active ||
+        solarMoving || translucentMoving || isPointerDragging ||
+        interactionFx.getHoverActive() || interactionFx.getSelectedActive() || interactionFx.getActivePulseCount() > 0 ||
+        glbFadeInsRef.current.length > 0 || tailGlbRevealQueueRef.current.length > 0 ||
+        now < activeBurstUntilRef.current || needsRenderRef.current;
+
+      return evaluateDemandRenderContinuation(demandState, {
+        demandRender: isDemand,
+        isInteractiveActive: nextActiveNow,
+        openingsAnimating,
+        vehiclesAnimating,
+        lightmapBlending,
+        controlsMoved,
+        hasAlert,
+        standbyOrWarmup: false,
+        renderedFrames,
+      }).shouldScheduleNextRaf;
     };
 
-    const pauseLoop = () => { if (rafId) { cancelAnimationFrame(rafId); rafId = 0; } };
-    const resumeLoop = () => { if (disposed || document.hidden || isPausedByViewport()) return; prevRenderMs = performance.now(); markNeedsRender(600); if (!rafId) animate(); };
-    pauseRafRef.current = pauseLoop; resumeRafRef.current = resumeLoop;
+    demandLoop = createDemandRenderLoop({
+      canRun: () => !disposed && !document.hidden && !isPausedByViewport(),
+      onFrame: animateFrame,
+      onSleepStateChange: (sleeping) => onDemandSleepChangeRef.current?.(sleeping),
+    });
+
+    const pauseLoop = () => { demandLoop?.pause(); };
+    const wakeDemandLoop = () => {
+      if (disposed || document.hidden || isPausedByViewport()) return;
+      if (demandLoop?.isSleeping()) prevRenderMs = performance.now();
+      demandLoop?.wake();
+    };
+    const resumeLoop = () => { if (disposed || document.hidden || isPausedByViewport()) return; prevRenderMs = performance.now(); markNeedsRender(resolveDemandBurstMs(demandRenderRef.current, 600, 350)); demandLoop?.wake(); };
+    pauseRafRef.current = pauseLoop; resumeRafRef.current = resumeLoop; wakeDemandRafRef.current = wakeDemandLoop;
 
     const onVisibilityChange = () => { if (!disposed) { if (document.hidden || isPausedByViewport()) pauseLoop(); else resumeLoop(); } };
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -992,10 +1066,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       containerObserver.observe(container);
     }
 
-    if (!isPausedByViewport()) animate();
+    if (!isPausedByViewport()) demandLoop.wake();
 
     return () => {
-      disposed = true; pauseLoop(); pauseRafRef.current = null; resumeRafRef.current = null;
+      disposed = true; demandLoop?.dispose(); demandLoop = null;
+      pauseRafRef.current = null; resumeRafRef.current = null; wakeDemandRafRef.current = null;
+      onRegisterPerfProbeRef.current?.(null);
       clearTimerRef(deferredInitTimerRef); clearTimerRef(morphWarmupTimerRef);
       clearTimerRef(deferredPrecompileTimerRef); clearTimerRef(standbyEnvWarmupTimerRef);
       morphWarmupActiveRef.current = false; tailGlbRevealQueueRef.current = []; glbFadeInsRef.current = []; ensureDeferredReadyRef.current = null;
@@ -1029,6 +1105,16 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     viewportActiveRef.current = viewportActive;
     if (!viewportActive) pauseRafRef.current?.(); else resumeRafRef.current?.();
   }, [viewportActive]);
+
+  const prevDemandRenderPropRef = useRef(demandRender);
+  useEffect(() => {
+    const prev = prevDemandRenderPropRef.current;
+    prevDemandRenderPropRef.current = demandRender;
+    if (prev && !demandRender) {
+      markNeedsRender(400);
+      resumeRafRef.current?.();
+    }
+  }, [demandRender, markNeedsRender]);
 
   useEffect(() => {
     const nextQ = resolveRenderQuality(qualityProfile, embedHero, { embedMode });
@@ -1343,7 +1429,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     firstPersonActiveRef.current = false; setFpRadarVisible(false);
     if (firstPersonTourRef.current) firstPersonTourRef.current.setCompiled(compiled); else firstPersonTourRef.current = new FirstPersonTourRuntime(compiled);
     disposeSubsystemRef(scene, blueprintMorphRef); disposeSubsystemRef(scene, pedestalRef);
-    if (materials.cyclesLightmapUniforms) {
+    if (materials.cyclesLightmapUniforms && !disableRemoteGlbsRef.current) {
       cyclesLightmapRef.current = createCyclesLightmapController(compiled, materials.cyclesLightmapUniforms, {
         onLoaded: () => markNeedsRender(900),
       });
@@ -1420,6 +1506,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         }
         const built = buildThreeFloorPlan(compiled, materials, {
           skipEdges: !stateRef.current.showEdges, skipCutGroup: stateRef.current.wallMode === 'full',
+          ...(disableRemoteGlbsRef.current ? { glbOverrides: {}, mepGlbOverrides: {}, skipOpeningGlbs: true } : {}),
           onGlbProgress: (snap) => {
             if (compiledGenRef.current !== myGen) return;
             if (snap.done) {

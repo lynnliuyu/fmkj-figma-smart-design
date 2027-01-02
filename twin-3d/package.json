@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:ha-card": "vite build --config vite.ha-card.config.ts",
+    "sync:ha-card": "pnpm run build:ha-card && node scripts/sync-ha-card.mjs",
+    "verify:ha-card": "node scripts/sync-ha-card.mjs --check",
     "preview": "vite preview",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit",

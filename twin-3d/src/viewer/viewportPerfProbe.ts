@@ -27,6 +27,7 @@ export interface PerfProbeRuntimeDeps {
     precompileMs: number | null; precompileCount: number; precompileCountDuringMorph: number; warmingUp: boolean;
     sceneBuildCount: number; builtPlanIds: string[]; tailGlbDeferredCount: number; tailGlbQueueLength: number;
     morphFrameDeltas: number[]; camAnimActive: boolean; heroUserOrbit: boolean;
+    demandRender?: boolean; demandSleeping?: boolean; demandWakeCount?: number; demandSleepCount?: number;
   };
 }
 
@@ -40,6 +41,8 @@ export function createViewportPerfProbe(deps: PerfProbeRuntimeDeps) {
       geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length ?? 0,
       loadedGlbCount: Math.max(built?.getLoadedGlbCount() ?? 0, getLoadedGlbCount()),
       pausedByViewport: c.pausedByViewport, rafRunning: c.rafRunning, rafTickCount: c.rafTickCount,
+      demandRender: Boolean(c.demandRender), demandSleeping: Boolean(c.demandSleeping),
+      demandWakeCount: c.demandWakeCount ?? 0, demandSleepCount: c.demandSleepCount ?? 0,
       breathingActive: c.breathingActive, breathingYielded: c.breathingYielded, directorCameraLocked: c.directorCameraLocked,
       controlsEnabled: controls.enabled, activeCinemaPreset: c.activeCinemaPreset,
       dpr: Number(renderer.getPixelRatio().toFixed(2)), configuredMaxDpr: deps.getQualityCfg().maxDpr, configuredIdleFps: deps.getQualityCfg().idleFps,

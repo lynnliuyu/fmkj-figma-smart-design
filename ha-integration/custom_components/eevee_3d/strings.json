@@ -1,0 +1,59 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configure Eevee 3D Smart Home",
+        "description": "Choose how to load your Eevee 3D floorplan and entity bindings.",
+        "menu_options": {
+          "online_sync": "Connect via Eevee Sync URL & Code",
+          "offline_import": "Import Offline Snapshot JSON"
+        }
+      },
+      "online_sync": {
+        "title": "Connect to Eevee Sync Endpoint",
+        "description": "Enter the Sync URL and Sync Code copied from Eevee /smart-home.",
+        "data": {
+          "sync_url": "Eevee Sync URL",
+          "sync_code": "Sync Code",
+          "allow_local_network": "Allow self-hosted LAN HTTP/IP",
+          "panel_title": "Sidebar Panel Title",
+          "demand_render": "On-Demand Render (0% Idle GPU)",
+          "theme": "Default 3D Lighting Theme"
+        }
+      },
+      "offline_import": {
+        "title": "Import Offline Snapshot JSON",
+        "description": "Paste the exported Eevee snapshot JSON for fully offline local rendering.",
+        "data": {
+          "snapshot_json": "Eevee Snapshot JSON",
+          "panel_title": "Sidebar Panel Title",
+          "demand_render": "On-Demand Render (0% Idle GPU)",
+          "theme": "Default 3D Lighting Theme"
+        }
+      }
+    },
+    "error": {
+      "unsafe_url": "Sync URL blocked for security (HTTPS public URL required unless LAN mode is enabled; loopback and metadata IPs are always blocked).",
+      "invalid_auth": "Sync code rejected by Eevee (401/403).",
+      "invalid_snapshot": "Snapshot JSON is invalid or unsupported.",
+      "cannot_connect": "Unable to reach the Eevee sync endpoint.",
+      "unknown": "Unexpected error occurred."
+    },
+    "abort": {
+      "already_configured": "This Eevee project is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Eevee 3D Options",
+        "data": {
+          "panel_title": "Sidebar Panel Title",
+          "demand_render": "On-Demand Render (0% Idle GPU)",
+          "theme": "Default 3D Lighting Theme",
+          "scan_interval": "Auto-sync Interval (minutes)"
+        }
+      }
+    }
+  }
+}
