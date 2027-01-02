@@ -98,7 +98,22 @@ async function withAuthenticatedHaWs<T>(opts: {
 
   const createSocket = opts.createWebSocket ?? defaultCreateWebSocket
   const timeoutMs = opts.timeoutMs ?? 8000
-  const ws = createSocket(normalized.wsUrl)
+  let ws: MinimalHaWebSocket
+  try {
+    ws = createSocket(normalized.wsUrl)
+  } catch (error) {
+    const errName = error instanceof Error ? error.name : ''
+    if (errName === 'SecurityError' || /mixed|insecure|security/i.test(String(error))) {
+      throw new Error(
+        '当前 HTTPS 页面无法直连明文 ws:// 地址，请改用 wss:// 或在 Eevee 桌面客户端中操作',
+        { cause: error },
+      )
+    }
+    throw new Error(
+      error instanceof Error && error.message ? error.message : '无法建立 HA WebSocket 连接',
+      { cause: error },
+    )
+  }
 
   let nextId = 1
   let closed = false
@@ -139,7 +154,11 @@ async function withAuthenticatedHaWs<T>(opts: {
     const type = typeof msg.type === 'string' ? msg.type : ''
 
     if (type === 'auth_required') {
-      sendSafeWsMessage(ws, { type: 'auth', access_token: token })
+      try {
+        sendSafeWsMessage(ws, { type: 'auth', access_token: token })
+      } catch (error) {
+        rejectAll(error instanceof Error ? error : new Error('发送 HA 鉴权消息失败'))
+      }
       return
     }
     if (type === 'auth_ok') {

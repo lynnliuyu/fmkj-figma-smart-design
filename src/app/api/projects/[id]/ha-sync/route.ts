@@ -6,6 +6,7 @@ import {
   verifyHaSyncToken,
 } from '@/lib/ha-sync-server'
 import { getPayloadClient } from '@/lib/payload'
+import { consumeRateLimit } from '@/lib/rate-limit'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
 
 const SYNC_HEADERS = {
@@ -15,8 +16,18 @@ const SYNC_HEADERS = {
 
 const QUERY_TOKEN_KEYS = ['token', 'access_token', 'sync_token', 'ha_token', 'api_key']
 
-function syncFail(status: number, error: string) {
-  return Response.json({ ok: false, error }, { status, headers: SYNC_HEADERS })
+function readClientIp(request: Request): string {
+  const fwd = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+  if (fwd) return fwd.slice(0, 64)
+  const real = request.headers.get('x-real-ip')?.trim()
+  return real ? real.slice(0, 64) : 'unknown'
+}
+
+function syncFail(status: number, error: string, extraHeaders?: Record<string, string>) {
+  return Response.json(
+    { ok: false, error },
+    { status, headers: { ...SYNC_HEADERS, ...extraHeaders } },
+  )
 }
 
 /**
@@ -25,6 +36,7 @@ function syncFail(status: number, error: string) {
  * 安全红线：
  * - 仅接受请求头 `Authorization: Bearer <syncToken>` 或 `x-eevee-sync-token`，
  *   严禁 URL `?token=` 传参；
+ * - 按 IP + 项目 ID 限流防暴力枚举；
  * - 恒定时间校验 `haSyncConfig.tokenHash`（SHA-256），撤销或禁用后立刻返 401；
  * - `floorplan` 严格走 `redactForShare: true`，零成本/手机号/备注/令牌摘要泄露。
  */
@@ -34,10 +46,23 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     return syncFail(401, '禁止通过 URL 参数传递同步令牌，请改用 Authorization: Bearer 请求头')
   }
 
+  const { id } = await params
+  const ip = readClientIp(request)
+  const projRate = consumeRateLimit(`ha-sync:${ip}:${id}`, 60, 60_000)
+  if (!projRate.ok) {
+    return syncFail(429, '同步请求过于频繁，请稍后重试', {
+      'Retry-After': String(projRate.retryAfterSeconds),
+    })
+  }
+  const ipRate = consumeRateLimit(`ha-sync-ip:${ip}`, 180, 60_000)
+  if (!ipRate.ok) {
+    return syncFail(429, '同步请求过于频繁，请稍后重试', {
+      'Retry-After': String(ipRate.retryAfterSeconds),
+    })
+  }
+
   const rawToken = readHaSyncTokenFromHeaders(request)
   if (!rawToken) return syncFail(401, '缺少同步令牌')
-
-  const { id } = await params
   const payload = await getPayloadClient()
   const project = await payload
     .findByID({

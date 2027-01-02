@@ -52,6 +52,9 @@ const FORBIDDEN_HA_CREDENTIAL_KEYS = new Set([
   'ha_token',
   'longlivedtoken',
   'long_lived_token',
+  'longlivedaccesstoken',
+  'long_lived_access_token',
+  'llat',
   'refreshtoken',
   'refresh_token',
   'secret',
@@ -168,6 +171,8 @@ function clampText(value: unknown, fallback = ''): string {
   return trimmed.slice(0, MAX_LABEL_LEN)
 }
 
+const FORBIDDEN_POINT_ID_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 /** 严格校验与规范化绑定数组：限制数量、验证 entityId/domain、防止跨项目伪造 pointId。 */
 export function sanitizeHaBindings(
   raw: unknown,
@@ -186,7 +191,7 @@ export function sanitizeHaBindings(
     if (!isRecord(entry)) return { ok: false, error: `第 ${i + 1} 条绑定格式无效` }
 
     const pointId = typeof entry.pointId === 'string' ? entry.pointId.trim() : ''
-    if (!pointId || pointId.length > 120) {
+    if (!pointId || pointId.length > 120 || FORBIDDEN_POINT_ID_KEYS.has(pointId)) {
       return { ok: false, error: `第 ${i + 1} 条绑定的 pointId 无效` }
     }
     if (seenPoints.has(pointId)) {

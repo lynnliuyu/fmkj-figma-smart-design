@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   lastUpdateData: null as Record<string, unknown> | null,
   twinPayload: null as Record<string, unknown> | null,
   assembleRedactArg: null as boolean | null,
+  throwOnLock: null as Error | null,
 }))
 
 vi.mock('@/lib/app-auth', () => ({
@@ -19,9 +20,10 @@ vi.mock('@/lib/same-origin', () => ({
 }))
 
 vi.mock('@/lib/project-lock', () => ({
-  withProjectLock: vi.fn(async (_payload: unknown, _id: string, fn: (req: unknown) => unknown) =>
-    fn({ transactionID: 'tx-mock' }),
-  ),
+  withProjectLock: vi.fn(async (_payload: unknown, _id: string, fn: (req: unknown) => unknown) => {
+    if (state.throwOnLock) throw state.throwOnLock
+    return fn({ transactionID: 'tx-mock' })
+  }),
 }))
 
 vi.mock('@/lib/payload', () => ({
@@ -98,6 +100,7 @@ describe('/api/projects/[id]/ha-bindings & /ha-sync 安全与契约', () => {
     state.user = { id: 'owner-1', collection: 'users' }
     state.lastUpdateData = null
     state.assembleRedactArg = null
+    state.throwOnLock = null
     state.projectDoc = {
       id: 'proj-1',
       name: '示例家',
@@ -271,5 +274,22 @@ describe('/api/projects/[id]/ha-bindings & /ha-sync 安全与契约', () => {
       { params: Promise.resolve({ id: 'proj-1' }) },
     )
     expect(revokedSync.status).toBe(401)
+  })
+
+  it('数据库/内部 5xx 异常严格脱敏，绝不透传 SQL 或原始异常消息', async () => {
+    state.throwOnLock = new Error('SELECT * FROM projects WHERE ha_sync_config = SECRET_SQL_999')
+    const res = await putBindings(
+      new Request('http://127.0.0.1/api/projects/proj-1/ha-bindings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ syncAction: 'rotate' }),
+      }),
+      { params: Promise.resolve({ id: 'proj-1' }) },
+    )
+    expect(res.status).toBe(500)
+    const body = await res.text()
+    expect(body).not.toContain('SELECT')
+    expect(body).not.toContain('SECRET_SQL_999')
+    expect(body).toContain('保存 HA 绑定失败')
   })
 })

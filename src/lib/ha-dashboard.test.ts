@@ -140,6 +140,9 @@ describe('hasForbiddenHaCredentialKeys（严禁 HA 长期令牌入库）', () =>
     expect(hasForbiddenHaCredentialKeys({ bindings: [{ haToken: 'abc' }] })).toBe(true)
     expect(hasForbiddenHaCredentialKeys({ secret: 'xyz' })).toBe(true)
     expect(hasForbiddenHaCredentialKeys({ Authorization: 'Bearer x' })).toBe(true)
+    expect(hasForbiddenHaCredentialKeys({ llat: 'eyJ...' })).toBe(true)
+    expect(hasForbiddenHaCredentialKeys({ longLivedAccessToken: 'eyJ...' })).toBe(true)
+    expect(hasForbiddenHaCredentialKeys({ long_lived_access_token: 'eyJ...' })).toBe(true)
     expect(
       hasForbiddenHaCredentialKeys({ bindings: [{ pointId: 'p1', entityId: 'light.a' }] }),
     ).toBe(false)
@@ -178,6 +181,8 @@ describe('sanitizeHaBindings', () => {
       })
     }
 
+    expect(sanitizeHaBindings([{ pointId: '__proto__', entityId: 'light.x' }]).ok).toBe(false)
+    expect(sanitizeHaBindings([{ pointId: 'constructor', entityId: 'light.x' }]).ok).toBe(false)
     expect(sanitizeHaBindings([{ pointId: 'pt-other', entityId: 'light.x' }], allowed).ok).toBe(
       false,
     )
@@ -521,5 +526,18 @@ describe('Mock HA WebSocket 协议（零 call_service 红线）', () => {
     })
     expect(r3.ok).toBe(false)
     if (!r3.ok) expect(r3.error).toContain('鉴权失败')
+
+    const rMixed = await pushEeveeDashboardToHa({
+      baseUrl: 'http://127.0.0.1:8123',
+      token: 'mock-token',
+      dashboardConfig: config,
+      createWebSocket: () => {
+        const err = new Error('Insecure WebSocket connection blocked')
+        err.name = 'SecurityError'
+        throw err
+      },
+    })
+    expect(rMixed.ok).toBe(false)
+    if (!rMixed.ok) expect(rMixed.error).toContain('HTTPS')
   })
 })

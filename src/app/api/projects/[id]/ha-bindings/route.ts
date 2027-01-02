@@ -18,7 +18,7 @@ import {
 } from '@/lib/ha-sync-server'
 import { getPayloadClient } from '@/lib/payload'
 import { canManageProject, type CollaboratorItem } from '@/lib/project-access'
-import { ARCHIVED_MESSAGE } from '@/lib/project-guards'
+import { ARCHIVED_MESSAGE, readableError } from '@/lib/project-guards'
 import { withProjectLock } from '@/lib/project-lock'
 import { hasAnyTwin3dShell } from '@/lib/twin3d-store'
 
@@ -258,8 +258,16 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       mirroredToTwin3d: result.mirroredToTwin3d,
     })
   } catch (error: unknown) {
-    const status = (error as { status?: number })?.status ?? 500
-    const message = error instanceof Error && error.message ? error.message : '保存 HA 绑定失败'
-    return failNoStore(status, message)
+    const rawStatus = (error as { status?: unknown } | null)?.status
+    const status =
+      typeof rawStatus === 'number' &&
+      Number.isInteger(rawStatus) &&
+      rawStatus >= 400 &&
+      rawStatus <= 599
+        ? rawStatus
+        : 500
+    const safeMessage =
+      status >= 500 ? '保存 HA 绑定失败' : readableError(error, '保存 HA 绑定失败')
+    return failNoStore(status, safeMessage)
   }
 }

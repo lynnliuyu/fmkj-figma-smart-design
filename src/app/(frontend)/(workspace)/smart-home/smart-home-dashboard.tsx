@@ -18,6 +18,10 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import {
+  Twin3dFramelessStage,
+  useTwin3dFramelessState,
+} from '@/components/twin-3d/Twin3dFramelessChrome'
+import {
   Twin3dIframeViewport,
   type Twin3dIframeHandle,
 } from '@/components/twin-3d/Twin3dIframeViewport'
@@ -97,6 +101,7 @@ export function SmartHomeDashboard({ projects }: { projects: readonly SmartHomeP
   const [issuedSyncToken, setIssuedSyncToken] = useState<string | null>(null)
 
   const twinRef = useRef<Twin3dIframeHandle>(null)
+  const frameless = useTwin3dFramelessState(twinRef)
   const selectedProject = projects.find((p) => p.id === selectedProjectId) ?? null
 
   // 探测桌面客户端 HA 桥（仅只读拉取状态）
@@ -451,18 +456,32 @@ export function SmartHomeDashboard({ projects }: { projects: readonly SmartHomeP
             </div>
           ) : mergedTwinPayload ? (
             <div className="relative flex min-h-0 flex-1 overflow-hidden">
-              <Twin3dIframeViewport
-                ref={twinRef}
-                mode="share"
-                interactive
-                readonly={false}
-                hud={isFullscreen ? 'frameless' : 'default'}
-                payload={mergedTwinPayload}
-                shareTitle={selectedProject?.name}
-                onReady={pushStatesToTwin}
-                className="flex-1 rounded-none border-0"
-                iframeClassName="h-full w-full border-0 lg:h-full"
-              />
+              <Twin3dFramelessStage
+                controller={frameless}
+                density="card"
+                dataSlot="smart-home-stage-3d"
+                className="min-h-0 flex-1"
+              >
+                <Twin3dIframeViewport
+                  ref={twinRef}
+                  mode="design"
+                  hud="frameless"
+                  intro={false}
+                  initialViewMode="3d"
+                  initialTheme="night"
+                  payload={mergedTwinPayload}
+                  shareTitle={selectedProject?.name}
+                  onReady={() => {
+                    frameless.handleReady()
+                    pushStatesToTwin()
+                  }}
+                  onViewModeChanged={frameless.handleViewModeChanged}
+                  onSmartPanelStateChange={frameless.handleSmartPanelStateChange}
+                  onFirstPersonTourStateChange={frameless.handleFirstPersonTourStateChange}
+                  className="h-full w-full rounded-none border-0 bg-transparent"
+                  iframeClassName="block h-full w-full border-0 lg:h-full"
+                />
+              </Twin3dFramelessStage>
               <div className="pointer-events-none absolute bottom-4 left-4 z-10 flex flex-wrap items-center gap-2">
                 <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-background/90 px-3 py-1.5 text-xs text-foreground shadow-sm ring-1 ring-border backdrop-blur">
                   <span>已绑定 {boundCount} 项</span>
