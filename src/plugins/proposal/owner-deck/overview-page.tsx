@@ -345,18 +345,18 @@ export function OwnerOverviewPlanPage({
     >
       <div
         data-slot="owner-overview-stage"
-        className="grid min-h-0 flex-1 grid-cols-[720px_minmax(0,1fr)] gap-[64px] overflow-hidden"
+        className="grid min-h-0 flex-1 grid-cols-[740px_minmax(0,1fr)] gap-[58px] overflow-hidden"
       >
-        {/* 左 55%：冷调雪花石膏 `#f6f7f8` 画廊展板 + 大画幅 2D 平面图 + 单行 1–4 大系统色标图例 */}
+        {/* 左 56%：冷调雪花石膏 `#f6f7f8` 画廊展板 + A4 加高大画幅 2D 平面图 + 单行 1–4 大系统色标图例 */}
         <div className="flex min-h-0 min-w-0 flex-col">
-          <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#f6f7f8] p-[20px]">
+          <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#f6f7f8] p-[24px]">
             <OwnerPlanSvg
               sheet={s.sheet}
               points={s.points}
               areas={s.areas}
-              width={680}
-              height={608}
-              markerSizePx={s.points.length > 56 ? 20 : s.points.length > 36 ? 22 : 25}
+              width={692}
+              height={784}
+              markerSizePx={s.points.length > 56 ? 21 : s.points.length > 36 ? 23 : 26}
               idPrefix={`owner-overview-${s.sheet.id}`}
               galleryTone
               colorByPoint={colorByPoint}
@@ -366,7 +366,7 @@ export function OwnerOverviewPlanPage({
           {systems.length > 0 ? (
             <div
               data-slot="owner-overview-legend"
-              className="flex h-[32px] shrink-0 flex-nowrap items-center justify-between gap-[16px] overflow-hidden pt-[14px]"
+              className="flex h-[36px] shrink-0 flex-nowrap items-center justify-between gap-[16px] overflow-hidden pt-[14px]"
             >
               <div className="flex min-w-0 flex-nowrap items-center gap-[20px] overflow-hidden whitespace-nowrap">
                 {systems.map((sys) => (
@@ -393,14 +393,14 @@ export function OwnerOverviewPlanPage({
           ) : null}
         </div>
 
-        {/* 右 45%：纯白画廊 Keynote 叙事区（无配图、无 SKU 流水账、无边框盒） */}
+        {/* 右 44%：纯白画廊 Keynote 叙事区（无配图、无 SKU 流水账、无边框盒） */}
         <div
           data-slot="owner-overview-architecture"
-          className="flex min-h-0 min-w-0 flex-col justify-center gap-[36px] pr-[8px]"
+          className="flex min-h-0 min-w-0 flex-col justify-center gap-[44px] pr-[8px]"
         >
-          <div className="space-y-[16px]">
+          <div className="space-y-[18px]">
             <p className="text-[11.5px] font-normal tracking-[0.18em] text-[#2c3d39]">{eyebrow}</p>
-            <h2 className="doc-display text-[38px] leading-[1.2] font-light tracking-[-0.025em] text-[#141414]">
+            <h2 className="doc-display text-[40px] leading-[1.2] font-light tracking-[-0.025em] text-[#141414]">
               {headlineLine1}
               {headlineLine2 ? (
                 <>
@@ -409,7 +409,7 @@ export function OwnerOverviewPlanPage({
                 </>
               ) : null}
             </h2>
-            <p className="max-w-[520px] text-[14.5px] leading-[1.68] font-light text-[#5a5f66]">
+            <p className="max-w-[520px] text-[15px] leading-[1.68] font-light text-[#5a5f66]">
               {leadCopy}
             </p>
           </div>
@@ -423,7 +423,7 @@ export function OwnerOverviewPlanPage({
                 <article
                   key={sys.key}
                   data-overview-system={sys.key}
-                  className="space-y-[6px] border-b border-[#e6e8eb] py-[20px]"
+                  className="space-y-[8px] border-b border-[#e6e8eb] py-[26px]"
                 >
                   <div className="flex items-baseline justify-between gap-[16px]">
                     <div className="flex min-w-0 items-center gap-[10px]">
@@ -432,7 +432,7 @@ export function OwnerOverviewPlanPage({
                         className="inline-block size-[9px] shrink-0 rounded-full"
                         style={{ backgroundColor: sys.color }}
                       />
-                      <h3 className="truncate text-[18px] font-normal tracking-[-0.01em] text-[#141414]">
+                      <h3 className="truncate text-[19px] font-normal tracking-[-0.01em] text-[#141414]">
                         {sys.title}
                       </h3>
                     </div>
@@ -440,7 +440,7 @@ export function OwnerOverviewPlanPage({
                       {sys.count} 处
                     </span>
                   </div>
-                  <p className="pl-[19px] text-[13.5px] leading-[1.58] font-light text-[#5a5f66]">
+                  <p className="pl-[19px] text-[14px] leading-[1.6] font-light text-[#5a5f66]">
                     {sys.summary}
                   </p>
                 </article>

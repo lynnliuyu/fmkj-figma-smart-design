@@ -5,11 +5,11 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const SLIDE_W = 1440
-const SLIDE_H = 810
+const SLIDE_H = 1018
 
 /**
- * 全屏 16:9 「幻灯片演示」叠加层（Issue #898）：
- * - 按视口尺寸等比居中缩放 1440×810 画册，零变形、零折行、零截断；
+ * 全屏 A4 横版「幻灯片演示」叠加层（Issue #898 / #910）：
+ * - 按视口尺寸等比居中缩放 1440×1018 画册，零变形、零折行、零截断；
  * - 支持 `←` / `→` / `Space` / `PageUp` / `PageDown` / `Home` / `End` 翻页及 `ESC` 退出；
  * - 关闭时不挂载子树，零额外 DOM 与 ID 重复负担，且始终 `print:hidden` 不干扰打印导出。
  */
@@ -120,7 +120,7 @@ export function ProposalSlideshowOverlay({
       data-slot="proposal-slideshow-overlay"
       className="fixed inset-0 z-50 overflow-hidden bg-[#eceef0] outline-none select-none print:hidden"
     >
-      {/* 居中 16:9 等比画布 */}
+      {/* 居中 A4 横版等比画布 */}
       {stageTransform ? (
         <div
           data-slot="proposal-slideshow-stage"

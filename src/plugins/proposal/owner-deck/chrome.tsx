@@ -1,8 +1,8 @@
 /* eslint-disable @next/next/no-img-element -- 方案书导出 PDF 与打印须使用同源 <img> 确保完整内嵌 */
 /**
- * 现代画廊 × Apple Keynote 16:9 业主画册基础组件（Issue #898）：
+ * 现代画廊 × Apple Keynote 标准 A4 横版业主画册基础组件（Issue #898 / #910）：
  * - 画廊纯白 `#ffffff` · 冷调雪花石膏展板 `#f6f7f8` · 深石墨 `#141414` · 副文 `#5a5f66` · 静谧注脚 `#8c929a` · 极细发丝线 `#e6e8eb` · 矿石松绿 `#2c3d39`；
- * - 固定 1440×810（精确 16:9）宽屏幻灯片比例，兼顾连续滚读、全屏「幻灯片演示」与 16:9 横向无白边 PDF 输出。
+ * - 固定 1440×1018（精确 A4 横版 297mm×210mm 比例）画册尺寸，兼顾连续滚读、全屏「幻灯片演示」与无白边 A4 横向 PDF 输出。
  */
 import { legendGroups } from '@/components/plan-legend'
 import { PointMarker } from '@/components/point-marker'
@@ -14,9 +14,9 @@ import { pad } from '../deck/model'
 import { switchGangBadge } from './label-utils'
 import type { OwnerDeckModel, OwnerDeckPoint } from './model'
 
-/** 精确 16:9 宽屏打印尺寸（15in × 8.4375in = 1440px × 810px @ 96dpi，零缩放误差、零白边） */
+/** 标准 A4 横版打印尺寸（297mm × 210mm，匹配 1440×1018 画册比例，满铺零白边） */
 export function DeckWidescreenPrintStyle() {
-  return <style>{'@media print { @page { size: 15in 8.4375in; margin: 0; } }'}</style>
+  return <style>{'@media print { @page { size: 297mm 210mm; margin: 0; } }'}</style>
 }
 
 export function OwnerSlide({
@@ -44,11 +44,11 @@ export function OwnerSlide({
     <section
       id={anchorId}
       data-export-page="slide"
-      data-export-height="810"
+      data-export-height="1018"
       data-figma-frame={name}
       data-owner-slide={anchorId ?? `page-${pad(no)}`}
       className={cn(
-        'relative mx-auto flex h-[810px] w-[1440px] shrink-0 scroll-mt-24 flex-col overflow-hidden bg-[#ffffff] text-[#141414] antialiased shadow-[0_1px_2px_rgba(20,20,20,0.04),0_24px_60px_-28px_rgba(20,20,20,0.14)] ring-1 ring-[#e6e8eb] md:scroll-mt-16 print:scroll-mt-0 print:shadow-none print:ring-0 print:[zoom:1]',
+        'relative mx-auto flex h-[1018px] w-[1440px] shrink-0 scroll-mt-24 flex-col overflow-hidden bg-[#ffffff] text-[#141414] antialiased shadow-[0_1px_2px_rgba(20,20,20,0.04),0_24px_60px_-28px_rgba(20,20,20,0.14)] ring-1 ring-[#e6e8eb] md:scroll-mt-16 print:scroll-mt-0 print:shadow-none print:ring-0 print:[zoom:1]',
         no >= total ? 'break-after-auto' : 'break-after-page',
         !cover && 'px-[64px] pt-[46px] pb-[60px]',
         className,
