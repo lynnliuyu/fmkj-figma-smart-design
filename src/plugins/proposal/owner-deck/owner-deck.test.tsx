@@ -141,13 +141,13 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
     expect(pages).toHaveLength(8)
     const fullHtml = pages.join('\n')
 
-    // 标准 A4 横版（1440×1018）画廊封面 + 全屋总图展板 + 灯光日夜大画幅实景 + Wi-Fi 无摄像机诚实说明
+    // 4:3 精装画册（1440×1080）画廊封面 + 全屋总图展板 + 灯光日夜大画幅实景 + Wi-Fi 无摄像机诚实说明
     expect(fullHtml).toContain('EEVEE · 繁梦全屋智能')
     expect(fullHtml).toContain('data-export-page="slide"')
-    expect(fullHtml).toContain('data-export-height="1018"')
-    expect(fullHtml).toContain('h-[1018px]')
-    expect(fullHtml).toContain('h-[216px] w-[384px]')
-    expect(fullHtml).toContain('h-[240px] w-[426px]')
+    expect(fullHtml).toContain('data-export-height="1080"')
+    expect(fullHtml).toContain('h-[1080px]')
+    expect(fullHtml).toContain('h-[270px] w-[480px]')
+    expect(fullHtml).toContain('h-[315px] w-[560px]')
     expect(fullHtml).toContain('data-slot="owner-subsystem-stats"')
     expect(fullHtml).toContain(PROPOSAL_SCENES.livingDay)
     expect(fullHtml).toContain(PROPOSAL_SCENES.movieNight)
@@ -799,11 +799,11 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
       ).length,
     ).toBeGreaterThan(0)
 
-    // 5) 封面 16:9 零裁切主图（1280×720，零框、零贴片、零叠字渐变）+ 无门锁时诚实展示项目名
+    // 5) 封面 16:9 零裁切主图（1312×738，零框、零贴片、零叠字渐变）+ 无门锁时诚实展示项目名
     const coverHtml = renderOwnerDeck(gwOnlyDoc)[0]!
     expect(coverHtml).toContain('data-slot="owner-cover-bleed-photo"')
-    expect(coverHtml).toContain('h-[720px]')
-    expect(coverHtml).toContain('w-[1280px]')
+    expect(coverHtml).toContain('h-[738px]')
+    expect(coverHtml).toContain('w-[1312px]')
     expect(coverHtml).not.toContain('bg-gradient-to-t')
     expect(coverHtml).not.toContain('bg-gradient-to-b')
     expect(coverHtml).not.toContain('推门那一秒')
@@ -896,14 +896,15 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
   })
 })
 
-describe('Issue #910 · 标准 A4 横版（1440×1018）打印尺寸与大画幅分系统实景带', () => {
-  it('DeckWidescreenPrintStyle 输出精确 297mm×210mm 零边距打印样式', () => {
+describe('Issue #910 / #912 · 4:3 精装画册（1440×1080）打印尺寸与超大画幅分系统实景带', () => {
+  it('DeckWidescreenPrintStyle 输出精确 15in×11.25in（1440×1080 @ 96dpi）零边距打印样式', () => {
     const styleHtml = renderToStaticMarkup(createElement(DeckWidescreenPrintStyle))
-    expect(styleHtml).toContain('@page { size: 297mm 210mm; margin: 0; }')
+    expect(styleHtml).toContain('@page { size: 15in 11.25in; margin: 0; }')
+    expect(styleHtml).not.toContain('297mm 210mm')
     expect(styleHtml).not.toContain('15in 8.4375in')
   })
 
-  it('分系统专图双图/单图均位于底部大画幅实景带（宽>=384/426px）且保留统计栏与诚实说明', () => {
+  it('分系统专图双图/单图均位于底部超大画幅实景带（480×270 / 560×315）且保留统计栏与诚实说明', () => {
     const d = docs({
       points: [
         pt('p1 switch-2 K01 10 10 a1'),
@@ -919,12 +920,13 @@ describe('Issue #910 · 标准 A4 横版（1440×1018）打印尺寸与大画幅
     expect(lightingHtml).toContain('data-slot="owner-subsystem-stats"')
     expect(lightingHtml).toContain('4000K 日间')
     expect(lightingHtml).toContain('2700K 夜间')
-    expect(lightingHtml).toContain('h-[216px] w-[384px]')
+    expect(lightingHtml).toContain('h-[270px] w-[480px]')
+    expect(lightingHtml).toContain('w-[306px]')
     expect(lightingHtml).toContain('场景体验与要点')
     expect(lightingHtml).toContain('data-slot="owner-subsystem-tips"')
 
     expect(wifiHtml).toContain('data-slot="owner-subsystem-stats"')
-    expect(wifiHtml).toContain('h-[240px] w-[426px]')
+    expect(wifiHtml).toContain('h-[315px] w-[560px]')
     expect(wifiHtml).toContain('本方案未配摄像机')
     expect(wifiHtml).toContain('data-slot="owner-subsystem-tips"')
   })

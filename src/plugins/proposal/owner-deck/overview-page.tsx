@@ -355,7 +355,7 @@ export function OwnerOverviewPlanPage({
               points={s.points}
               areas={s.areas}
               width={692}
-              height={784}
+              height={848}
               markerSizePx={s.points.length > 56 ? 21 : s.points.length > 36 ? 23 : 26}
               idPrefix={`owner-overview-${s.sheet.id}`}
               galleryTone
@@ -423,7 +423,7 @@ export function OwnerOverviewPlanPage({
                 <article
                   key={sys.key}
                   data-overview-system={sys.key}
-                  className="space-y-[8px] border-b border-[#e6e8eb] py-[26px]"
+                  className="space-y-[8px] border-b border-[#e6e8eb] py-[28px]"
                 >
                   <div className="flex items-baseline justify-between gap-[16px]">
                     <div className="flex min-w-0 items-center gap-[10px]">

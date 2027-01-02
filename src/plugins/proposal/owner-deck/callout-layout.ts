@@ -30,13 +30,13 @@ export type SubsystemCalloutStageGeometry = {
 
 export const DEFAULT_CALLOUT_STAGE: SubsystemCalloutStageGeometry = {
   stageW: 1312,
-  stageH: 520,
+  stageH: 500,
   colW: 292,
   gutterW: 54,
   planW: 620,
-  planH: 488,
+  planH: 472,
   planLeft: 346,
-  planTop: 16,
+  planTop: 14,
 }
 
 export type PlacedCalloutItem = {

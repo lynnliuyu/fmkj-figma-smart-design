@@ -66,21 +66,21 @@ export function OwnerSummaryBudgetPage({
       no={no}
       total={total}
       name="全案预算与开工交代"
-      className="px-[64px] pt-[58px] pb-[66px]"
+      className="px-[64px] pt-[64px] pb-[72px]"
     >
       <div
         data-slot="owner-summary-budget-page"
         className="flex min-h-0 flex-1 flex-col overflow-hidden"
       >
         {/* 顶部：超大轻字重总价 + 右侧事实说明 */}
-        <div className="flex shrink-0 items-end justify-between gap-[40px] pb-[32px]">
+        <div className="flex shrink-0 items-end justify-between gap-[40px] pb-[36px]">
           <div className="space-y-[12px]">
             <p className="text-[11.5px] font-normal tracking-[0.16em] text-[#2c3d39]">{eyebrow}</p>
             <p
               data-slot="owner-summary-total"
               className={cn(
                 amountFont(ctx),
-                'text-[96px] leading-[0.9] font-extralight tracking-[-0.04em] text-[#141414] tabular-nums',
+                'text-[100px] leading-[0.9] font-extralight tracking-[-0.04em] text-[#141414] tabular-nums',
               )}
             >
               {model.allPendingZero ? '待定价' : yuanShort(totalPriced)}
@@ -107,7 +107,7 @@ export function OwnerSummaryBudgetPage({
         <div
           role="img"
           aria-label="预算构成色带"
-          className="mb-[44px] flex h-[8px] w-full shrink-0 gap-[4px] bg-transparent"
+          className="mb-[50px] flex h-[8px] w-full shrink-0 gap-[4px] bg-transparent"
         >
           {budgetBuckets.length > 0 ? (
             budgetBuckets.map((b, idx) => (
@@ -142,7 +142,7 @@ export function OwnerSummaryBudgetPage({
                       key={b.key}
                       data-budget-bucket={b.key}
                       className={cn(
-                        'grid grid-cols-[136px_minmax(0,1fr)_58px_108px] items-center gap-[12px] border-b border-[#e6e8eb] py-[22px]',
+                        'grid grid-cols-[136px_minmax(0,1fr)_58px_108px] items-center gap-[12px] border-b border-[#e6e8eb] py-[24px]',
                         idx === 0 && 'border-t border-[#e6e8eb]',
                       )}
                     >
@@ -194,7 +194,7 @@ export function OwnerSummaryBudgetPage({
             <aside
               aria-label={checklistHeading}
               data-slot="owner-top-four-checklist"
-              className="flex min-h-0 flex-col justify-between overflow-hidden bg-[#f6f7f8] px-[38px] py-[34px]"
+              className="flex min-h-0 flex-col justify-between overflow-hidden bg-[#f6f7f8] px-[40px] py-[38px]"
             >
               <div className="shrink-0 space-y-[8px] pb-[18px]">
                 <h3 className="text-[25px] font-light tracking-[-0.015em] text-[#141414]">
@@ -230,7 +230,7 @@ export function OwnerSummaryBudgetPage({
             <aside
               aria-label="底层保障"
               data-slot="owner-principles-grid"
-              className="flex min-h-0 flex-col justify-between overflow-hidden bg-[#f6f7f8] px-[38px] py-[34px]"
+              className="flex min-h-0 flex-col justify-between overflow-hidden bg-[#f6f7f8] px-[40px] py-[38px]"
             >
               <div className="shrink-0 space-y-[8px] pb-[18px]">
                 <h3 className="text-[25px] font-light tracking-[-0.015em] text-[#141414]">

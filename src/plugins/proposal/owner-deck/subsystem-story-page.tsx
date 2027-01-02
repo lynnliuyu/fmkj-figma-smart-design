@@ -1,11 +1,11 @@
 /* eslint-disable @next/next/no-img-element -- 方案书导出 PDF 与打印须使用同源 <img> 确保完整内嵌 */
 /**
- * 动态 2D 分系统专图 + 画廊极简左右正交外引线 + 大画幅底部实景带（Issue #898 / #904 / #910）：
+ * 动态 2D 分系统专图 + 画廊极简左右正交外引线 + 超大画幅底部实景带（Issue #898 / #904 / #910 / #912）：
  * - 顶部清爽编辑栏（矿石松绿眉标 + 大标题 + 1 句空间导语 + 右侧克制大号核心统计数字）；
- * - 中部冷调雪花石膏 `#f6f7f8` 展板：居中 2D 炭墨分系统专图（620×488）+ R=8px 零交叉正交折线 + 左右极简三要素图注；
- * - 底部全新宽幅 16:9 高清实景带（双图各 384×216 / 单图 426×240，零裁切，面积放大 8×+）+ 体验亮点与工长要点；
+ * - 中部冷调雪花石膏 `#f6f7f8` 展板：居中 2D 炭墨分系统专图（620×472）+ R=8px 零交叉正交折线 + 左右极简三要素图注；
+ * - 底部宽幅 16:9 高清实景带（双图各 480×270 / 单图 560×315，零裁切，让实景大图成为下半屏主角）+ 紧凑体验要点与工长要点；
  * - 严禁出现「去京东买」网页按钮、「展开其余 X 项」折叠按钮、内部 SKU 编号与厚重圆角阴影卡片；
- * - 严守标准 A4 横版 1440×1018（297mm×210mm）画册比例与横版 PDF 零溢出。
+ * - 严守 4:3 精装画册 1440×1080 比例与无白边 PDF 零溢出。
  */
 import { cn } from '@/lib/utils'
 
@@ -225,10 +225,10 @@ export function OwnerSubsystemStoryPage({
     >
       <div
         data-slot={`owner-subsystem-${section.key}`}
-        className="flex min-h-0 flex-1 flex-col gap-[14px] overflow-hidden"
+        className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-hidden"
       >
         {/* 第一段：顶部清爽标题栏 + 右侧克制大号核心统计数字 */}
-        <div className="flex h-[104px] shrink-0 items-end justify-between gap-[40px] border-b border-[#e6e8eb] pb-[14px]">
+        <div className="flex h-[100px] shrink-0 items-end justify-between gap-[40px] border-b border-[#e6e8eb] pb-[12px]">
           <div className="flex min-w-0 flex-1 flex-col justify-end space-y-[6px]">
             <p className="text-[11px] font-normal tracking-[0.16em] text-[#2c3d39]">
               {editorial.eyebrow}
@@ -349,10 +349,10 @@ export function OwnerSubsystemStoryPage({
           ))}
         </div>
 
-        {/* 第三段：底部大画幅 16:9 实景带（双图各 384×216 / 单图 426×240，零裁切）+ 体验亮点与工长要点 */}
-        <div className="flex min-h-0 flex-1 items-stretch border-t border-[#e6e8eb] pt-[16px]">
+        {/* 第三段：底部超大画幅 16:9 实景带（双图各 480×270 / 单图 560×315，零裁切）+ 紧凑体验要点与工长要点 */}
+        <div className="flex min-h-0 flex-1 items-center border-t border-[#e6e8eb] pt-[14px]">
           {dualPhotos ? (
-            <div className="flex min-h-0 w-full items-stretch gap-[32px]">
+            <div className="flex w-full items-center gap-[28px]">
               <div
                 data-slot="owner-subsystem-photos"
                 className="flex shrink-0 items-start gap-[18px]"
@@ -367,9 +367,9 @@ export function OwnerSubsystemStoryPage({
                   return (
                     <figure
                       key={`${photo.src}-${photo.badge}`}
-                      className="flex w-[384px] shrink-0 flex-col"
+                      className="flex w-[480px] shrink-0 flex-col"
                     >
-                      <div className="aspect-[16/9] h-[216px] w-[384px] overflow-hidden bg-[#e8eaec]">
+                      <div className="aspect-[16/9] h-[270px] w-[480px] overflow-hidden bg-[#e8eaec]">
                         <img
                           src={photo.src}
                           alt={photo.alt}
@@ -379,7 +379,7 @@ export function OwnerSubsystemStoryPage({
                         />
                       </div>
                       <figcaption
-                        className="truncate pt-[8px] text-[11px] leading-[14px] font-light text-[#5a5f66]"
+                        className="truncate pt-[8px] text-[11.5px] leading-[16px] font-light text-[#5a5f66]"
                         title={photo.caption}
                       >
                         <span className="font-normal text-[#141414]">{lightingTag}</span>
@@ -393,16 +393,16 @@ export function OwnerSubsystemStoryPage({
                 })}
               </div>
 
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col justify-between py-[4px]">
-                <div className="space-y-[10px]">
+              <div className="flex h-[294px] w-[306px] shrink-0 flex-col justify-between">
+                <div className="space-y-[12px]">
                   <p className="text-[11px] font-normal tracking-[0.16em] text-[#2c3d39]">
                     场景体验与要点
                   </p>
-                  <ul className="space-y-[8px]">
+                  <ul className="space-y-[10px]">
                     {storyBullets.map((line) => (
                       <li
                         key={line}
-                        className="flex items-start gap-[10px] text-[13.5px] leading-[1.52] font-light text-[#3a3f46]"
+                        className="flex items-start gap-[9px] text-[13px] leading-[1.52] font-light text-[#3a3f46]"
                       >
                         <span
                           aria-hidden
@@ -416,7 +416,7 @@ export function OwnerSubsystemStoryPage({
 
                 <p
                   data-slot="owner-subsystem-tips"
-                  className="line-clamp-3 border-t border-[#e6e8eb] pt-[12px] text-[11.5px] leading-[1.55] font-light text-[#8c929a]"
+                  className="line-clamp-4 border-t border-[#e6e8eb] pt-[12px] text-[11px] leading-[1.55] font-light text-[#8c929a]"
                   title={compactTip}
                 >
                   <span className="mr-[6px] font-normal text-[#5a5f66]">施工预留</span>
@@ -425,9 +425,9 @@ export function OwnerSubsystemStoryPage({
               </div>
             </div>
           ) : singlePhoto ? (
-            <div data-slot="owner-subsystem-photos" className="flex min-h-0 w-full items-stretch">
-              <figure className="flex min-h-0 w-full items-center gap-[36px]">
-                <div className="aspect-[16/9] h-[240px] w-[426px] shrink-0 overflow-hidden bg-[#e8eaec]">
+            <div data-slot="owner-subsystem-photos" className="flex w-full items-center">
+              <figure className="flex w-full items-center gap-[40px]">
+                <div className="aspect-[16/9] h-[315px] w-[560px] shrink-0 overflow-hidden bg-[#e8eaec]">
                   <img
                     src={singlePhoto.src}
                     alt={singlePhoto.alt}
@@ -436,19 +436,19 @@ export function OwnerSubsystemStoryPage({
                     className="size-full object-cover object-center"
                   />
                 </div>
-                <figcaption className="flex min-h-0 min-w-0 flex-1 flex-col justify-between self-stretch py-[8px]">
-                  <div className="space-y-[10px]">
-                    <p className="text-[11px] font-normal tracking-[0.16em] text-[#2c3d39]">
+                <figcaption className="flex h-[315px] min-w-0 flex-1 flex-col justify-between py-[6px]">
+                  <div className="space-y-[12px]">
+                    <p className="text-[11.5px] font-normal tracking-[0.16em] text-[#2c3d39]">
                       {singlePhoto.badge}
                     </p>
-                    <p className="text-[19px] leading-[1.35] font-light tracking-[-0.01em] text-[#141414]">
+                    <p className="text-[21px] leading-[1.35] font-light tracking-[-0.01em] text-[#141414]">
                       {singlePhoto.caption}
                     </p>
-                    <ul className="space-y-[6px] pt-[2px]">
+                    <ul className="space-y-[8px] pt-[4px]">
                       {storyBullets.map((line) => (
                         <li
                           key={line}
-                          className="flex items-start gap-[10px] text-[13.5px] leading-[1.5] font-light text-[#5a5f66]"
+                          className="flex items-start gap-[10px] text-[14px] leading-[1.52] font-light text-[#5a5f66]"
                         >
                           <span
                             aria-hidden
@@ -461,7 +461,7 @@ export function OwnerSubsystemStoryPage({
                   </div>
                   <p
                     data-slot="owner-subsystem-tips"
-                    className="line-clamp-2 border-t border-[#e6e8eb] pt-[12px] text-[11.5px] leading-[1.55] font-light text-[#8c929a]"
+                    className="line-clamp-3 border-t border-[#e6e8eb] pt-[14px] text-[12px] leading-[1.55] font-light text-[#8c929a]"
                     title={compactTip}
                   >
                     <span className="mr-[6px] font-normal text-[#5a5f66]">施工预留</span>
