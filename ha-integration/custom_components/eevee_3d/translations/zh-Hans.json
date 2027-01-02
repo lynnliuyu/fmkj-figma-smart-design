@@ -1,0 +1,59 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "配置 Eevee 3D 全屋智能",
+        "description": "选择从 Eevee 在线同步，或直接导入本地离线快照 JSON。",
+        "menu_options": {
+          "online_sync": "在线同步（输入 Eevee 同步地址与同步码）",
+          "offline_import": "离线导入（粘贴 Eevee 导出快照 JSON）"
+        }
+      },
+      "online_sync": {
+        "title": "连接 Eevee 同步地址",
+        "description": "在 Eevee「智能家居」页面复制同步 URL 与同步码填入下方，完成后自动注册左侧栏 3D 面板与卡片。",
+        "data": {
+          "sync_url": "Eevee 同步地址 (URL)",
+          "sync_code": "同步码",
+          "allow_local_network": "允许自托管局域网地址 (HTTP / 内网 IP)",
+          "panel_title": "左侧栏面板名称",
+          "demand_render": "按需渲染模式（静置 0% GPU）",
+          "theme": "默认 3D 光影主题"
+        }
+      },
+      "offline_import": {
+        "title": "导入离线快照 JSON",
+        "description": "粘贴从 Eevee 导出的 JSON 快照，全程本地运行不依赖外网。",
+        "data": {
+          "snapshot_json": "Eevee 快照 JSON",
+          "panel_title": "左侧栏面板名称",
+          "demand_render": "按需渲染模式（静置 0% GPU）",
+          "theme": "默认 3D 光影主题"
+        }
+      }
+    },
+    "error": {
+      "unsafe_url": "同步地址未通过安全校验（默认仅允许公网 HTTPS，始终拦截本机回环与元数据地址）。",
+      "invalid_auth": "同步码无效或已过期，请回到 Eevee 重新生成。",
+      "invalid_snapshot": "快照 JSON 格式无效或版本不受支持。",
+      "cannot_connect": "无法连接到 Eevee 同步地址，请检查网络或地址拼写。",
+      "unknown": "发生未知错误，请稍后重试。"
+    },
+    "abort": {
+      "already_configured": "该 Eevee 项目已添加，无需重复配置。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Eevee 3D 集成选项",
+        "data": {
+          "panel_title": "左侧栏面板名称",
+          "demand_render": "按需渲染模式（静置 0% GPU）",
+          "theme": "默认 3D 光影主题",
+          "scan_interval": "自动同步周期（分钟）"
+        }
+      }
+    }
+  }
+}

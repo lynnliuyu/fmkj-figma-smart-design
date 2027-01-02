@@ -1,0 +1,12 @@
+{
+  "domain": "eevee_3d",
+  "name": "Eevee 3D 全屋智能",
+  "codeowners": ["@lynnliuyu"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "panel_custom"],
+  "documentation": "https://github.com/lynnliuyu/fmkj-figma-smart-design/tree/main/ha-integration",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/lynnliuyu/fmkj-figma-smart-design/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}

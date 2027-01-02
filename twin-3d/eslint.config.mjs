@@ -8,7 +8,7 @@ import tseslint from 'typescript-eslint'
  */
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'node_modules/**', 'public/**', 'vite.config.ts'],
+    ignores: ['dist/**', 'dist-ha-card/**', 'node_modules/**', 'public/**', 'vite.config.ts', 'vite.ha-card.config.ts', 'scripts/**'],
   },
   {
     linterOptions: {

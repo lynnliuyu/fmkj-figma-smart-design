@@ -1,0 +1,10 @@
+sync_now:
+  name: 立即同步 Eevee 3D 快照
+  description: 立即从 Eevee 拉取最新户型与设备实体绑定快照并刷新 Home Assistant 本地缓存。
+  fields:
+    entry_id:
+      name: 集成条目 ID（选填）
+      description: 指定仅刷新某一个 Eevee 3D 集成实例；留空则刷新全部已配置的实例。
+      required: false
+      selector:
+        text:
