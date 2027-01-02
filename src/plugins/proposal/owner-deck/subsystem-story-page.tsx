@@ -17,12 +17,13 @@ import {
 } from './callout-layout'
 import { OwnerChapterHeader, OwnerProductBadge, OwnerSlide } from './chrome'
 import { cleanOwnerProductName, ownerSubsystemAnchor } from './label-utils'
-import type {
-  OwnerDeckModel,
-  OwnerDeckPoint,
-  OwnerSubsystemKey,
-  OwnerSubsystemSection,
-  OwnerSubsystemSheet,
+import {
+  safeOwnerProductImageUrl,
+  type OwnerDeckModel,
+  type OwnerDeckPoint,
+  type OwnerSubsystemKey,
+  type OwnerSubsystemSection,
+  type OwnerSubsystemSheet,
 } from './model'
 import { OwnerPlanSvg } from './plan-svg'
 import {
@@ -155,7 +156,7 @@ function GalleryCalloutEntry({ item }: { item: PlacedCalloutItem }) {
           </span>
         ) : (
           <OwnerProductBadge
-            imageUrl={item.imageUrl}
+            imageUrl={item.pending ? null : safeOwnerProductImageUrl(item.imageUrl)}
             deviceType={item.deviceType}
             alt={item.displayName}
             sizeClass="size-[40px]"

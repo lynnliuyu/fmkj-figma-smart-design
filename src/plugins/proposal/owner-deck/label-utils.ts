@@ -30,13 +30,14 @@ export function stripInternalSkuTokens(raw: string): string {
   return tidyPunctuation(raw.replace(INTERNAL_SKU_TOKEN_RE, ' '))
 }
 
-/** 去掉常见爬虫/电商营销【...】括号标签与内部 SKU 编码，但绝不把名称洗空。 */
+/** 去掉常见爬虫/电商营销【...】括号标签与内部 SKU 编码；若剥离后为空则返回空串，绝不还原内部 SKU。 */
 function stripScraperBrackets(raw: string): string {
   const withoutSku = stripInternalSkuTokens(raw)
+  if (!withoutSku) return ''
   const withoutFullwidth = tidyPunctuation(withoutSku.replace(/【[^】]*】/g, ' '))
   if (withoutFullwidth.length >= 2) return withoutFullwidth
   const unwrapped = tidyPunctuation(withoutSku.replace(/[【】]/g, ' '))
-  return unwrapped || withoutSku || tidyPunctuation(raw)
+  return unwrapped || withoutSku
 }
 
 function escapeRegExp(s: string): string {
@@ -84,8 +85,11 @@ export function cleanOwnerProductName({
   const preferred = shortName?.trim() || ''
   const cleanedRaw = stripInternalSkuTokens(rawTitle)
   const base = preferred ? stripScraperBrackets(preferred) : stripScraperBrackets(rawTitle)
-  const displayName = dedupeLeadingBrandText(base, brand)
-  return { displayName: displayName || cleanedRaw || rawTitle, rawTitle }
+  const displayName = base ? dedupeLeadingBrandText(base, brand) : ''
+  if (!displayName && !cleanedRaw) {
+    return { displayName: '待选型', rawTitle: '待选型' }
+  }
+  return { displayName: displayName || cleanedRaw, rawTitle: cleanedRaw || rawTitle }
 }
 
 export const OWNER_ROOMS_PER_PAGE = 4

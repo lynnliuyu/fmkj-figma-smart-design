@@ -64,6 +64,19 @@ function assertCleanCalloutLayout(items: readonly PlacedCalloutItem[]) {
     }
   }
   const checkMonotonic = (sideItems: readonly PlacedCalloutItem[]) => {
+    for (let i = 0; i < sideItems.length; i += 1) {
+      expect(sideItems[i]!.anchorX).toBeGreaterThanOrEqual(DEFAULT_CALLOUT_STAGE.planLeft)
+      expect(sideItems[i]!.anchorX).toBeLessThanOrEqual(
+        DEFAULT_CALLOUT_STAGE.planLeft + DEFAULT_CALLOUT_STAGE.planW,
+      )
+      expect(sideItems[i]!.anchorY).toBeGreaterThanOrEqual(DEFAULT_CALLOUT_STAGE.planTop)
+      expect(sideItems[i]!.anchorY).toBeLessThanOrEqual(
+        DEFAULT_CALLOUT_STAGE.planTop + DEFAULT_CALLOUT_STAGE.planH,
+      )
+      for (let j = i + 1; j < sideItems.length; j += 1) {
+        expect(Math.abs(sideItems[i]!.elbowX - sideItems[j]!.elbowX)).toBeGreaterThanOrEqual(1)
+      }
+    }
     for (let i = 1; i < sideItems.length; i += 1) {
       expect(sideItems[i]!.anchorY).toBeGreaterThanOrEqual(sideItems[i - 1]!.anchorY)
       expect(sideItems[i]!.targetY).toBeGreaterThan(sideItems[i - 1]!.targetY)
@@ -95,6 +108,114 @@ describe('Issue #904 · 分系统 2D 专图画廊外引线', () => {
         brand: '小米',
       }).displayName,
     ).toBe('小米 智能水浸传感器')
+
+    // 纯 SKU 剥离后为空时严禁还原原 SKU
+    expect(cleanOwnerProductName({ name: 'YEELIGHT-SCRAPED-007' }).displayName).toBe('待选型')
+    expect(cleanOwnerProductName({ name: 'XLSX-CLEAN-012' }).rawTitle).not.toContain('XLSX-CLEAN')
+    // 真实型号名原样保留
+    expect(
+      cleanOwnerProductName({ name: 'Aqara 智能窗帘电机 H1', brand: 'Aqara' }).displayName,
+    ).toBe('Aqara 智能窗帘电机 H1')
+  })
+
+  it('0/1 点位、同坐标与越界坐标安全钳位；待选型置空实拍图并拦截外链图片', () => {
+    const sheet = docs().sheets[0]!
+    expect(computeSubsystemCalloutLayout({ sheet, points: [], deviceRows: [] }).all).toHaveLength(0)
+
+    const pOne = {
+      ...pt('p1 smart-lock D1 50 50 a1'),
+      no: 1,
+      room: '玄关',
+      typeName: '智能门锁',
+      ref: null,
+      imageUrl: '/api/media/file/should-hide.png',
+    } as unknown as OwnerDeckPoint
+    const pOut = {
+      ...pt('p2 ceiling-ap N1 -20 140 a1'),
+      no: 2,
+      room: '阳台',
+      typeName: '吸顶AP',
+      ref: 'ref-ap',
+      imageUrl: 'https://evil.example/tracker.png',
+    } as unknown as OwnerDeckPoint
+
+    const single = computeSubsystemCalloutLayout({
+      sheet,
+      points: [pOne, pOut],
+      deviceRows: [
+        {
+          key: 'smart-lock\0unlinked',
+          deviceType: 'smart-lock',
+          typeName: '智能门锁',
+          modelLabel: '待选型',
+          brand: '小米',
+          imageUrl: '/api/media/file/should-hide.png',
+          count: 1,
+          unit: '把',
+          codesLabel: 'D1',
+          roomsLabel: '玄关',
+          pending: true,
+          productId: null,
+          hasJdLink: false,
+          hasTaobaoUrl: false,
+          hasTaobaoTpwd: false,
+          ref: null,
+        },
+        {
+          key: 'ceiling-ap\0ref-ap',
+          deviceType: 'ceiling-ap',
+          typeName: '吸顶AP',
+          modelLabel: '华为坤灵 AP362E',
+          brand: '华为',
+          imageUrl: 'https://evil.example/tracker.png',
+          count: 1,
+          unit: '台',
+          codesLabel: 'N1',
+          roomsLabel: '阳台',
+          pending: false,
+          productId: 'prod-ap',
+          hasJdLink: false,
+          hasTaobaoUrl: false,
+          hasTaobaoTpwd: false,
+          ref: 'ref-ap',
+        },
+      ],
+    })
+    assertCleanCalloutLayout(single.all)
+    const lockItem = single.all.find((x) => x.deviceType === 'smart-lock')
+    const apItem = single.all.find((x) => x.deviceType === 'ceiling-ap')
+    expect(lockItem?.imageUrl).toBeNull()
+    expect(apItem?.imageUrl).toBeNull()
+
+    // 同坐标双点位仍分配互不相同的 elbowX
+    const dupPts = [0, 1].map((idx) => ({
+      ...pt(`d${idx} downlight L${idx + 1} 30 30 a1`),
+      no: idx + 1,
+      room: '客厅',
+      typeName: `灯${idx + 1}`,
+      ref: `r${idx}`,
+      imageUrl: '/api/media/file/dl.png',
+    })) as unknown as OwnerDeckPoint[]
+    const dupRows: OwnerDeviceSummaryRow[] = dupPts.map((p, idx) => ({
+      key: `${p.deviceType}\0${p.ref}`,
+      deviceType: p.deviceType,
+      typeName: `灯${idx + 1}`,
+      modelLabel: `灯具型号 ${idx + 1}`,
+      brand: 'Yeelight',
+      imageUrl: '/api/media/file/dl.png',
+      count: 1,
+      unit: '盏',
+      codesLabel: p.code,
+      roomsLabel: '客厅',
+      pending: false,
+      productId: `pd-${idx}`,
+      hasJdLink: false,
+      hasTaobaoUrl: false,
+      hasTaobaoTpwd: false,
+      ref: p.ref,
+    }))
+    const dupLayout = computeSubsystemCalloutLayout({ sheet, points: dupPts, deviceRows: dupRows })
+    assertCleanCalloutLayout(dupLayout.all)
   })
 
   it('超过 12 类高密度分组自动合并余项且零重叠、正交引线、点数守恒', () => {

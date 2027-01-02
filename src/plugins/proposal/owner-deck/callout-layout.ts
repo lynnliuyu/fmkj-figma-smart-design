@@ -12,7 +12,7 @@ import type { AreaInfo, SheetInfo } from '@/lib/point-scene'
 import type { DeckPoint } from '../deck/model'
 import { contentCrop, sheetCanvasSize } from '../deck/parts'
 import { cleanOwnerProductName } from './label-utils'
-import type { OwnerDeckPoint, OwnerDeviceSummaryRow } from './model'
+import { safeOwnerProductImageUrl, type OwnerDeckPoint, type OwnerDeviceSummaryRow } from './model'
 
 export const MAX_SUBSYSTEM_CALLOUTS_PER_SIDE = 6
 export const MAX_SUBSYSTEM_CALLOUT_TOTAL = MAX_SUBSYSTEM_CALLOUTS_PER_SIDE * 2
@@ -114,6 +114,9 @@ function round1(n: number): number {
   return Math.round(n * 10) / 10
 }
 
+const clamp = (value: number, min: number, max: number): number =>
+  Math.max(min, Math.min(max, value))
+
 function buildDisplayLabel(row: OwnerDeviceSummaryRow): string {
   const isPending = row.pending || !row.modelLabel || row.modelLabel === '待选型'
   if (isPending) return `${row.typeName}（待选型）`
@@ -132,15 +135,20 @@ function computeSideSlots(
 ): PlacedCalloutItem[] {
   if (items.length === 0) return []
 
-  // 每个分组取最靠外侧的真实点位作为引线锚点，视觉上引线最短、最贴近外缘
+  const planRight = geom.planLeft + geom.planW
+  const planBottom = geom.planTop + geom.planH
+
+  // 每个分组取最靠外侧的真实点位作为引线锚点，并钳位至 2D 图框边界内
   const withAnchor = items.map((item) => {
     const sorted = [...item.coords].sort((a, b) =>
       side === 'left' ? a.x - b.x || a.y - b.y : b.x - a.x || a.y - b.y,
     )
-    const fallbackX = side === 'left' ? geom.planLeft + 36 : geom.planLeft + geom.planW - 36
+    const fallbackX = side === 'left' ? geom.planLeft + 36 : planRight - 36
     const fallbackY = geom.planTop + geom.planH / 2
-    const anchor = sorted[0] ?? { x: fallbackX, y: fallbackY }
-    return { item, anchorX: anchor.x, anchorY: anchor.y }
+    const rawAnchor = sorted[0] ?? { x: fallbackX, y: fallbackY }
+    const anchorX = clamp(rawAnchor.x, geom.planLeft, planRight)
+    const anchorY = clamp(rawAnchor.y, geom.planTop, planBottom)
+    return { item, anchorX, anchorY }
   })
 
   // 严格按锚点 Y 坐标单调升序排列，防止同侧引线交叉打架
@@ -157,19 +165,29 @@ function computeSideSlots(
   const totalBlockH = n * boxHeight + (n - 1) * gap
   const startTop = Math.round((geom.stageH - totalBlockH) / 2)
 
-  // 留白通道内按垂直距中程度分配错层正交拐点 X（避开两条垂直干线重合）
+  // 按 dy = targetY - anchorY 为每条引线分配严格互不相同的通道 rank（0..n-1）：
+  // - dy >= 0（向下折线）按 idx 升序从外向内（offset 小 → 大），杜绝 T 字结与横竖交叉；
+  // - dy < 0（向上折线）按 idx 升序从内向外（offset 大 → 小），杜绝 T 字结与横竖交叉。
+  const entries = withAnchor.map((entry, idx) => {
+    const boxTop = startTop + idx * (boxHeight + gap)
+    const targetY = boxTop + boxHeight / 2
+    return { ...entry, idx, boxTop, targetY, dy: targetY - entry.anchorY }
+  })
+  const downEntries = entries.filter((e) => e.dy >= 0)
+  const upEntries = entries.filter((e) => e.dy < 0)
+  const laneRankByIdx = new Map<number, number>()
+  downEntries.forEach((e, i) => laneRankByIdx.set(e.idx, i))
+  upEntries.forEach((e, i) => laneRankByIdx.set(e.idx, n - 1 - i))
+
   const edgeX = side === 'left' ? geom.colW : geom.stageW - geom.colW
-  const gutterPad = 12
+  const gutterPad = 8
   const minGutterOffset = gutterPad
   const maxGutterOffset = Math.max(gutterPad + 6, geom.gutterW - gutterPad)
 
-  return withAnchor.map(({ item, anchorX, anchorY }, idx) => {
-    const boxTop = startTop + idx * (boxHeight + gap)
-    const targetY = boxTop + boxHeight / 2
-    const laneFrac = n <= 1 ? 0.5 : idx / (n - 1)
-    // 顶部/底部走靠外侧通道，中部走靠内侧通道，层次如瑞士建筑图版般规整
-    const wave = 1 - Math.abs(laneFrac * 2 - 1)
-    const offset = minGutterOffset + (1 - wave) * (maxGutterOffset - minGutterOffset)
+  return entries.map(({ item, anchorX, anchorY, idx, boxTop, targetY }) => {
+    const rank = laneRankByIdx.get(idx) ?? idx
+    const frac = n <= 1 ? 0.5 : rank / (n - 1)
+    const offset = minGutterOffset + frac * (maxGutterOffset - minGutterOffset)
     const elbowX = side === 'left' ? edgeX + offset : edgeX - offset
     const targetX = edgeX
 
@@ -255,16 +273,17 @@ export function computeSubsystemCalloutLayout({
     const coords = coordsByKey.get(row.key) ?? coordsByType.get(row.deviceType) ?? []
     const meanX =
       coords.length > 0 ? coords.reduce((acc, c) => acc + c.x, 0) / coords.length : centerX
+    const isPending = row.pending || !row.modelLabel || row.modelLabel === '待选型'
     return {
       key: row.key,
       deviceType: row.deviceType,
       typeName: row.typeName || deviceTypeOf(row.deviceType)?.name || '智能设备',
       displayName: buildDisplayLabel(row),
-      imageUrl: row.imageUrl,
+      imageUrl: isPending ? null : safeOwnerProductImageUrl(row.imageUrl),
       count: row.count,
       unit: row.unit || '个',
       color: categoryOfType(row.deviceType)?.color ?? '#5a5f66',
-      pending: row.pending,
+      pending: isPending,
       isOverflowSummary: false,
       coords,
       meanX,
