@@ -215,6 +215,7 @@ export function OwnerPlanSvg({
   showRoomLabels,
   allPointsForCrop,
   galleryTone = false,
+  colorByPoint,
 }: {
   sheet: SheetInfo
   points: readonly OwnerPlanPoint[]
@@ -233,6 +234,8 @@ export function OwnerPlanSvg({
   allPointsForCrop?: readonly DeckPoint[]
   /** 现代画廊淡冷灰展板色调（#F6F7F8 衬底 + 降饱和 CAD 底图，衬托点位与编号） */
   galleryTone?: boolean
+  /** 可选：按点位 ID 覆盖外环色彩（用于 P02 全屋总览按大系统色标统一降噪） */
+  colorByPoint?: Readonly<Record<string, string>>
 }) {
   const { sw, sh } = sheetCanvasSize(sheet)
   const cropPoints = (allPointsForCrop ?? points) as DeckPoint[]
@@ -295,7 +298,7 @@ export function OwnerPlanSvg({
     const cx = p.rx * sw
     const cy = p.ry * sh
     const productImage = safeOwnerProductImageUrl(p.imageUrl)
-    const catColor = categoryOfType(p.deviceType)?.color ?? '#475569'
+    const catColor = colorByPoint?.[p.id] ?? categoryOfType(p.deviceType)?.color ?? '#475569'
     const clipId = productImage ? `${safePrefix}-pt-clip-${idx}` : null
     const gang = switchGangBadge(p.deviceType)
     return [{ p, cx, cy, productImage, catColor, clipId, gang }]
