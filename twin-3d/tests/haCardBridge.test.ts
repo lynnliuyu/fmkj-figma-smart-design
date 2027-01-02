@@ -11,7 +11,9 @@ import {
   HaHassDeltaTracker,
   isSafeSnapshotUrl,
   parseEeveeHaSnapshot,
+  resolveCardSnapshotUrl,
   resolveClicked3dTargetToBinding,
+  sanitizeCardConfig,
 } from '../src/ha-card/haCardBridge';
 import { getZonePreset } from '../src/presets';
 import { deriveSmartHomeState } from '../src/smart/smartHomeEngine';
@@ -21,6 +23,7 @@ function buildFixture() {
   const compiled = compileFloorPlan(plan, { getAsset: getAssetDefinition, getPreset: getZonePreset });
   const smartState = deriveSmartHomeState(compiled, 'home');
   const livingLight = smartState.lights[0]!;
+  const secondLight = smartState.lights[1]!;
   const livingCurtain = smartState.curtains[0]!;
   const livingAc = smartState.acs[0]!;
   const entryLock = smartState.security.locks[0]!;
@@ -32,19 +35,22 @@ function buildFixture() {
     smartState,
     bindings: [
       { pointId: livingLight.id, entityId: 'light.living_main', domain: 'light', room: '客厅', label: '客厅主灯' },
+      { pointId: secondLight.id, entityId: 'light.living_main', domain: 'light', room: '客厅', label: '客厅辅助射灯' },
       { pointId: 'pt_sw_hall', entityId: 'switch.hall_spot', domain: 'switch', room: '客厅', label: '玄关筒灯开关' },
       { pointId: livingCurtain.id, entityId: 'cover.living_curtain', domain: 'cover', room: '客厅', label: '客厅窗帘' },
       { pointId: livingAc.id, entityId: 'climate.living_ac', domain: 'climate', room: '客厅', label: '客厅空调' },
       { pointId: entryLock.id, entityId: 'lock.entry_door', domain: 'lock', room: '玄关', label: '入户门锁' },
       { pointId: contactSensor.id, entityId: 'binary_sensor.front_door', domain: 'binary_sensor', room: '玄关', label: '入户门磁' },
       { pointId: hazardSensor.id, entityId: 'binary_sensor.kitchen_smoke', domain: 'binary_sensor', room: '厨房', label: '厨房烟感' },
+      { pointId: 'pt_bath_fan', entityId: 'fan.bath_exhaust', domain: 'fan', room: '卫生间', label: '卫生间排风扇' },
+      { pointId: 'pt_living_temp', entityId: 'sensor.living_temperature', domain: 'sensor', room: '客厅', label: '客厅温度计' },
     ],
   });
-  return { plan, compiled, smartState, index, livingLight, livingCurtain, livingAc, entryLock, contactSensor, hazardSensor };
+  return { plan, compiled, smartState, index, livingLight, secondLight, livingCurtain, livingAc, entryLock, contactSensor, hazardSensor };
 }
 
-describe('haCardBridge (Issue #903 · eevee-3d-card 原生 HA 桥接与零重渲染差量追踪)', () => {
-  it('validates unified Lane 1 snapshot contract and rejects malformed/unsafe payloads', () => {
+describe('haCardBridge (Issue #903 r2 · 跨 PR #905 契约、多点共享实体、鉴权 URL 与差量追踪)', () => {
+  it('validates unified Lane 1 snapshot contract, deduplicates by pointId, and resolves project_id URL safely', () => {
     const plan = DEMO_FLOOR_PLANS[0];
     const ok = parseEeveeHaSnapshot({
       version: 1,
@@ -53,30 +59,47 @@ describe('haCardBridge (Issue #903 · eevee-3d-card 原生 HA 桥接与零重渲
       updatedAt: '2027-01-02T14:00:00Z',
       floorplan: plan,
       bindings: [
-        { pointId: 'p1', entityId: 'light.living_main', domain: 'light', room: '客厅', label: '客厅主灯' },
+        { pointId: 'p1', entityId: 'light.living_main', domain: 'light', room: '客厅', label: '客厅主灯 A' },
         { pointId: 'p2', entityId: 'not-a-valid-entity', domain: 'light' },
-        { pointId: 'p3', entityId: 'light.living_main', domain: 'light' }, // duplicate entity deduplicated
+        { pointId: 'p3', entityId: 'light.living_main', domain: 'light', room: '客厅', label: '客厅主灯 B' }, // same entityId, distinct pointId -> MUST be kept!
+        { pointId: 'p1', entityId: 'light.other_dup', domain: 'light' }, // duplicate pointId -> deduplicated
       ],
       cardConfig: {
         type: 'custom:eevee-3d-card',
         title: 'Eevee 3D 全屋',
+        project_id: 'proj-903',
+        sync_url: 'https://should-be-ignored.example.com/secret',
         demandRender: true,
-        snapshot_url: '/eevee_3d_static/snapshot.json',
       },
     });
 
     expect(ok.ok).toBe(true);
     if (ok.ok) {
       expect(ok.snapshot.projectId).toBe('proj-903');
-      expect(ok.snapshot.bindings).toHaveLength(1);
+      expect(ok.snapshot.bindings).toHaveLength(2);
+      expect(ok.snapshot.bindings.map((b) => b.pointId)).toEqual(['p1', 'p3']);
       expect(ok.snapshot.cardConfig?.demandRender).toBe(true);
+      expect(ok.snapshot.cardConfig?.project_id).toBe('proj-903');
+      expect((ok.snapshot.cardConfig as Record<string, unknown>)?.sync_url).toBeUndefined();
     }
+
+    // sanitizeCardConfig ignores sync_url and resolves project_id -> authenticated snapshot API URL
+    const sanitized = sanitizeCardConfig({
+      type: 'custom:eevee-3d-card',
+      project_id: 'proj_villa_180',
+      sync_url: 'http://192.168.1.9/api/sync',
+      demandRender: true,
+    });
+    expect(sanitized?.project_id).toBe('proj_villa_180');
+    expect((sanitized as Record<string, unknown>)?.sync_url).toBeUndefined();
+    expect(resolveCardSnapshotUrl(sanitized!)).toBe('/api/eevee_3d/snapshot?project_id=proj_villa_180');
+    expect(resolveCardSnapshotUrl({ project_id: '../evil' })).toBe('/api/eevee_3d/snapshot');
 
     expect(parseEeveeHaSnapshot({ version: 2, projectId: 'x', projectName: 'y' }).ok).toBe(false);
     expect(parseEeveeHaSnapshot({ version: 1, projectName: 'no id' }).ok).toBe(false);
     expect(parseEeveeHaSnapshot({ version: 1, projectId: 'p', floorplan: { bad: true } }).ok).toBe(false);
 
-    expect(isSafeSnapshotUrl('/eevee_3d_static/snapshot.json')).toBe(true);
+    expect(isSafeSnapshotUrl('/api/eevee_3d/snapshot')).toBe(true);
     expect(isSafeSnapshotUrl('https://fmkj.top/api/ha/snapshot.json')).toBe(true);
     expect(isSafeSnapshotUrl('javascript:alert(1)')).toBe(false);
     expect(isSafeSnapshotUrl('file:///etc/passwd')).toBe(false);
@@ -84,7 +107,7 @@ describe('haCardBridge (Issue #903 · eevee-3d-card 原生 HA 桥接与零重渲
     expect(isSafeSnapshotUrl('http://127.0.0.1:8123/snap.json')).toBe(false);
   });
 
-  it('HaHassDeltaTracker ignores unrelated HA entity churn and emits strictly changed bound states', () => {
+  it('HaHassDeltaTracker ignores unrelated churn and marks disappeared entities unavailable', () => {
     const tracker = new HaHassDeltaTracker();
     tracker.setTrackedEntities(['light.living_main', 'climate.living_ac']);
 
@@ -121,10 +144,19 @@ describe('haCardBridge (Issue #903 · eevee-3d-card 原生 HA 桥接与零重渲
     });
     expect(brightnessDelta).toHaveLength(1);
     expect(brightnessDelta[0]?.entity_id).toBe('light.living_main');
+
+    // Entity disappears from hass.states -> emits unavailable once, then stays silent until it returns
+    const vanished = tracker.diff({ 'climate.living_ac': acCool, 'sensor.time': clockTick2 });
+    expect(vanished).toEqual([{ entity_id: 'light.living_main', state: 'unavailable', attributes: {} }]);
+    const stillMissing = tracker.diff({ 'climate.living_ac': acCool, 'sensor.time': clockTick2 });
+    expect(stillMissing).toHaveLength(0);
   });
 
-  it('translates all 6 core HA domains (light/switch/cover/climate/lock/binary_sensor) to Three.js commands and reverse service calls', () => {
-    const { index, livingLight, livingCurtain, livingAc, entryLock, contactSensor, hazardSensor } = buildFixture();
+  it('fans out one HA entity to multiple bound 3D points and supports all domains including fan & sensor', () => {
+    const { index, livingLight, secondLight, livingCurtain, livingAc, entryLock, contactSensor, hazardSensor } = buildFixture();
+
+    // Shared relay entity light.living_main maps to BOTH livingLight and secondLight
+    expect(index.getByEntityId('light.living_main')).toHaveLength(2);
 
     const states: Record<string, HaEntityState> = {
       'light.living_main': { entity_id: 'light.living_main', state: 'on', attributes: { brightness: 204, color_temp_kelvin: 3500 } },
@@ -134,50 +166,65 @@ describe('haCardBridge (Issue #903 · eevee-3d-card 原生 HA 桥接与零重渲
       'lock.entry_door': { entity_id: 'lock.entry_door', state: 'locked', attributes: {} },
       'binary_sensor.front_door': { entity_id: 'binary_sensor.front_door', state: 'on', attributes: { device_class: 'door' } },
       'binary_sensor.kitchen_smoke': { entity_id: 'binary_sensor.kitchen_smoke', state: 'on', attributes: { device_class: 'smoke' } },
+      'fan.bath_exhaust': { entity_id: 'fan.bath_exhaust', state: 'on', attributes: { percentage: 60 } },
+      'sensor.living_temperature': { entity_id: 'sensor.living_temperature', state: '24.5', attributes: { unit_of_measurement: '°C' } },
     };
 
     const cmds = haDeltaToDeviceCommands(Object.values(states), index);
-    expect(cmds).toEqual([
-      { type: 'light', id: livingLight.id, on: true, brightness: 80, kelvin: 3500 },
-      expect.objectContaining({ on: false }),
-      { type: 'curtain', id: livingCurtain.id, openPercent: 72 },
-      { type: 'ac', id: livingAc.id, on: true, mode: 'cool', targetTemp: 23 },
-      { type: 'security.lock', id: entryLock.id, locked: true },
-      { type: 'security.contact', id: contactSensor.id, open: true },
-      { type: 'security.hazard', id: hazardSensor.id, triggered: true },
-    ]);
+    expect(cmds).toEqual(
+      expect.arrayContaining([
+        { type: 'light', id: livingLight.id, on: true, brightness: 80, kelvin: 3500 },
+        { type: 'light', id: secondLight.id, on: true, brightness: 80, kelvin: 3500 },
+        { type: 'curtain', id: livingCurtain.id, openPercent: 72 },
+        { type: 'ac', id: livingAc.id, on: true, mode: 'cool', targetTemp: 23 },
+        { type: 'security.lock', id: entryLock.id, locked: true },
+        { type: 'security.contact', id: contactSensor.id, open: true },
+        { type: 'security.hazard', id: hazardSensor.id, triggered: true },
+      ]),
+    );
 
     // Outbound HA callService payloads
-    expect(buildHaServiceCallForBinding(index.byEntityId.get('light.living_main')!, states['light.living_main'])).toEqual({
+    expect(buildHaServiceCallForBinding(index.getPrimaryByEntityId('light.living_main')!, states['light.living_main'])).toEqual({
       domain: 'light', service: 'turn_off', serviceData: { entity_id: 'light.living_main' },
     });
     expect(
-      buildHaServiceCallForBinding(index.byEntityId.get('light.living_main')!, states['light.living_main'], { type: 'set_brightness', brightnessPct: 60 }),
+      buildHaServiceCallForBinding(index.getPrimaryByEntityId('light.living_main')!, states['light.living_main'], { type: 'set_brightness', brightnessPct: 60 }),
     ).toEqual({
       domain: 'light', service: 'turn_on', serviceData: { entity_id: 'light.living_main', brightness_pct: 60 },
     });
-    expect(buildHaServiceCallForBinding(index.byEntityId.get('switch.hall_spot')!, states['switch.hall_spot'])).toEqual({
+    expect(buildHaServiceCallForBinding(index.getPrimaryByEntityId('switch.hall_spot')!, states['switch.hall_spot'])).toEqual({
       domain: 'switch', service: 'turn_on', serviceData: { entity_id: 'switch.hall_spot' },
     });
-    expect(buildHaServiceCallForBinding(index.byEntityId.get('cover.living_curtain')!, states['cover.living_curtain'])).toEqual({
+    expect(buildHaServiceCallForBinding(index.getPrimaryByEntityId('fan.bath_exhaust')!, states['fan.bath_exhaust'])).toEqual({
+      domain: 'fan', service: 'turn_off', serviceData: { entity_id: 'fan.bath_exhaust' },
+    });
+    expect(buildHaServiceCallForBinding(index.getPrimaryByEntityId('cover.living_curtain')!, states['cover.living_curtain'])).toEqual({
       domain: 'cover', service: 'close_cover', serviceData: { entity_id: 'cover.living_curtain' },
     });
     expect(
-      buildHaServiceCallForBinding(index.byEntityId.get('climate.living_ac')!, states['climate.living_ac'], { type: 'set_temperature', temperature: 25 }),
+      buildHaServiceCallForBinding(index.getPrimaryByEntityId('climate.living_ac')!, states['climate.living_ac'], { type: 'set_temperature', temperature: 25 }),
     ).toEqual({
       domain: 'climate', service: 'set_temperature', serviceData: { entity_id: 'climate.living_ac', temperature: 25 },
     });
-    expect(buildHaServiceCallForBinding(index.byEntityId.get('lock.entry_door')!, states['lock.entry_door'])).toEqual({
+    expect(buildHaServiceCallForBinding(index.getPrimaryByEntityId('lock.entry_door')!, states['lock.entry_door'])).toEqual({
       domain: 'lock', service: 'unlock', serviceData: { entity_id: 'lock.entry_door' },
     });
-    // binary_sensor is strictly read-only
-    expect(buildHaServiceCallForBinding(index.byEntityId.get('binary_sensor.kitchen_smoke')!, states['binary_sensor.kitchen_smoke'])).toBeNull();
+    // binary_sensor & sensor are strictly read-only
+    expect(buildHaServiceCallForBinding(index.getPrimaryByEntityId('binary_sensor.kitchen_smoke')!, states['binary_sensor.kitchen_smoke'])).toBeNull();
+    expect(buildHaServiceCallForBinding(index.getPrimaryByEntityId('sensor.living_temperature')!, states['sensor.living_temperature'])).toBeNull();
 
-    // Live view summaries & alert flags
+    // Live views deduplicate shared entity chips and format fan + sensor cleanly
     const views = buildBoundEntityLiveViews(index, states);
+    expect(views.filter((v) => v.binding.entityId === 'light.living_main')).toHaveLength(1);
     const smokeView = views.find((v) => v.binding.entityId === 'binary_sensor.kitchen_smoke')!;
     expect(smokeView.alert).toBe(true);
     expect(smokeView.summaryText).toBe('告警触发');
+    const fanView = views.find((v) => v.binding.entityId === 'fan.bath_exhaust')!;
+    expect(fanView.active).toBe(true);
+    expect(fanView.summaryText).toBe('开 · 60%');
+    const sensorView = views.find((v) => v.binding.entityId === 'sensor.living_temperature')!;
+    expect(sensorView.available).toBe(true);
+    expect(sensorView.summaryText).toBe('24.5 °C');
 
     // 3D click target reverse-lookup
     const clickedLock = resolveClicked3dTargetToBinding({

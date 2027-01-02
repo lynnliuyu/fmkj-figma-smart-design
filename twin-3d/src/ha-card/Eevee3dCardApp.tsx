@@ -126,7 +126,7 @@ export const Eevee3dCardApp: React.FC<Eevee3dCardAppProps> = ({
       });
       if (!binding) return;
       setSelectedEntityId(binding.entityId);
-      if (binding.domain === 'light' || binding.domain === 'switch' || binding.domain === 'cover') {
+      if (binding.domain === 'light' || binding.domain === 'switch' || binding.domain === 'cover' || binding.domain === 'fan') {
         void dispatchAction(binding, { type: 'toggle' });
       }
     },
@@ -145,7 +145,7 @@ export const Eevee3dCardApp: React.FC<Eevee3dCardAppProps> = ({
       });
       if (!binding) return;
       setSelectedEntityId(binding.entityId);
-      if (binding.domain === 'light' || binding.domain === 'switch' || binding.domain === 'cover') {
+      if (binding.domain === 'light' || binding.domain === 'switch' || binding.domain === 'cover' || binding.domain === 'fan') {
         void dispatchAction(binding, { type: 'toggle' });
       }
     },
@@ -345,14 +345,16 @@ export const Eevee3dCardApp: React.FC<Eevee3dCardAppProps> = ({
             </>
           )}
 
-          {selectedView.binding.domain === 'switch' && (
+          {(selectedView.binding.domain === 'switch' || selectedView.binding.domain === 'fan') && (
             <button
               type="button"
               className={`eevee-ha-pop-primary${selectedView.active ? ' is-secondary' : ''}`}
               data-action="popover-toggle"
               onClick={() => void dispatchAction(selectedView.binding, { type: 'toggle' })}
             >
-              {selectedView.active ? '关闭开关' : '开启开关'}
+              {selectedView.binding.domain === 'fan'
+                ? selectedView.active ? '关闭风扇' : '开启风扇'
+                : selectedView.active ? '关闭开关' : '开启开关'}
             </button>
           )}
 
@@ -470,7 +472,7 @@ export const Eevee3dCardApp: React.FC<Eevee3dCardAppProps> = ({
                 data-entity-id={v.binding.entityId}
                 onClick={() => {
                   setSelectedEntityId(v.binding.entityId);
-                  if (v.binding.domain === 'light' || v.binding.domain === 'switch' || v.binding.domain === 'cover') {
+                  if (v.binding.domain === 'light' || v.binding.domain === 'switch' || v.binding.domain === 'cover' || v.binding.domain === 'fan') {
                     void dispatchAction(v.binding, { type: 'toggle' });
                   }
                 }}

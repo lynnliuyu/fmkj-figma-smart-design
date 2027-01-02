@@ -20,9 +20,12 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 const isFin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const lowerStr = (v: unknown): string => (typeof v === 'string' ? v.trim().toLowerCase() : '');
 
+export const DEFAULT_AUTHENTICATED_SNAPSHOT_URL = '/api/eevee_3d/snapshot';
+
 const VALID_THEMES = new Set<StudioTheme>(['night', 'mist', 'sunny', 'sunset']);
 const VALID_WALL_MODES = new Set<WallDisplayMode>(['full', 'low', 'cutaway']);
 const ENTITY_ID_RE = /^[a-z0-9_]+\.[a-z0-9_]+$/i;
+const SAFE_PROJECT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
 
 const CONTACT_CLASSES = new Set(['door', 'window', 'opening', 'garage_door']);
 const PRESENCE_CLASSES = new Set(['occupancy', 'motion', 'presence', 'moving']);
@@ -38,7 +41,7 @@ const HA_CLIMATE_MODES: Record<string, { on: boolean; mode?: AcMode }> = {
   dry: { on: true, mode: 'cool' },
 };
 
-/** 仅允许同源相对路径（如 `/eevee_3d_static/snapshot.json`）或 HTTPS URL，拦截 `javascript:` / `file:` / 协议相对路径。 */
+/** 仅允许同源相对路径（如 `/api/eevee_3d/snapshot`）或 HTTPS URL，拦截 `javascript:` / `file:` / 协议相对路径。 */
 export function isSafeSnapshotUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed || /[\r\n\0]/.test(trimmed)) return false;
@@ -49,6 +52,12 @@ export function isSafeSnapshotUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function isSafeProjectId(projectId: string): boolean {
+  const trimmed = projectId.trim();
+  if (!trimmed || trimmed.includes('..')) return false;
+  return SAFE_PROJECT_ID_RE.test(trimmed);
 }
 
 export function isProjectTwinPayload(v: unknown): v is EeveeProjectTwinPayload {
@@ -71,13 +80,25 @@ export function isFloorPlanSpec(v: unknown): v is FloorPlanSpec {
   );
 }
 
-function sanitizeCardConfig(raw: unknown): EeveeHaCardConfig | undefined {
+/**
+ * 清洗并白名单化 Lovelace 卡片配置：
+ * - 接受 `project_id`（与 #905 推送契约对齐）；
+ * - 出于安全边界主动忽略 `sync_url`（避免前端直接携带同步源地址）；
+ * - 校验 `snapshot_url` / `theme` / `wallMode` / `height` / `entities`。
+ */
+export function sanitizeCardConfig(raw: unknown): EeveeHaCardConfig | undefined {
   if (!isRecord(raw)) return undefined;
   const out: EeveeHaCardConfig = {};
   if (typeof raw.type === 'string') out.type = raw.type;
   if (typeof raw.title === 'string') out.title = raw.title.trim().slice(0, 80);
+  if (typeof raw.project_id === 'string' && isSafeProjectId(raw.project_id)) {
+    out.project_id = raw.project_id.trim();
+  }
   if (typeof raw.snapshot_url === 'string' && isSafeSnapshotUrl(raw.snapshot_url)) {
     out.snapshot_url = raw.snapshot_url.trim();
+  }
+  if (raw.snapshot !== undefined && isRecord(raw.snapshot)) {
+    out.snapshot = raw.snapshot as unknown as EeveeHaSnapshot;
   }
   if (typeof raw.demandRender === 'boolean') out.demandRender = raw.demandRender;
   if (typeof raw.theme === 'string' && VALID_THEMES.has(raw.theme as StudioTheme)) {
@@ -106,7 +127,23 @@ function sanitizeCardConfig(raw: unknown): EeveeHaCardConfig | undefined {
   return out;
 }
 
-/** 轻量纯 TS 解析并校验与 Lane 1 (#902) 对齐的同步快照 JSON（不引入 zod）。 */
+/**
+ * 解析卡片实际应拉取的快照 URL：
+ * - 若显式提供 `snapshot_url`（且安全），直接使用；
+ * - 否则若提供 `project_id`，自动拼接 `/api/eevee_3d/snapshot?project_id=...`；
+ * - 否则回落至 `/api/eevee_3d/snapshot`。
+ */
+export function resolveCardSnapshotUrl(config: EeveeHaCardConfig): string {
+  if (config.snapshot_url && isSafeSnapshotUrl(config.snapshot_url)) {
+    return config.snapshot_url.trim();
+  }
+  if (config.project_id && isSafeProjectId(config.project_id)) {
+    return `${DEFAULT_AUTHENTICATED_SNAPSHOT_URL}?project_id=${encodeURIComponent(config.project_id.trim())}`;
+  }
+  return DEFAULT_AUTHENTICATED_SNAPSHOT_URL;
+}
+
+/** 轻量纯 TS 解析并校验与 Lane 1 (#902 / #905) 对齐的同步快照 JSON（不引入 zod；按 pointId 去重）。 */
 export function parseEeveeHaSnapshot(raw: unknown): { ok: true; snapshot: EeveeHaSnapshot } | { ok: false; error: string } {
   if (!isRecord(raw)) return { ok: false, error: '快照格式无效：根对象必须为 JSON Object' };
   const version = raw.version ?? 1;
@@ -127,16 +164,17 @@ export function parseEeveeHaSnapshot(raw: unknown): { ok: true; snapshot: EeveeH
     }
   }
 
+  // 与 #905 对齐：按 pointId 去重，允许多个 3D 灯点/回路绑定到同一 HA 实体（如共享继电器）
   const bindings: EeveeHaBindingItem[] = [];
   if (Array.isArray(raw.bindings)) {
-    const seenEntity = new Set<string>();
+    const seenPoint = new Set<string>();
     for (const item of raw.bindings) {
       if (!isRecord(item)) continue;
       const pointId = typeof item.pointId === 'string' ? item.pointId.trim() : '';
       const entityId = typeof item.entityId === 'string' ? item.entityId.trim() : '';
       if (!pointId || !ENTITY_ID_RE.test(entityId)) continue;
-      if (seenEntity.has(entityId)) continue;
-      seenEntity.add(entityId);
+      if (seenPoint.has(pointId)) continue;
+      seenPoint.add(pointId);
       const dot = entityId.indexOf('.');
       const domain = (typeof item.domain === 'string' && item.domain.trim() ? item.domain.trim() : entityId.slice(0, dot)).toLowerCase();
       bindings.push({
@@ -165,7 +203,8 @@ export function parseEeveeHaSnapshot(raw: unknown): { ok: true; snapshot: EeveeH
 
 export class HaBindingIndex {
   readonly list: ResolvedHaBinding[];
-  readonly byEntityId = new Map<string, ResolvedHaBinding>();
+  /** 单实体可映射到多个 3D 点位（例如多盏射灯共享一个 HA 灯光/继电器实体） */
+  readonly byEntityId = new Map<string, ResolvedHaBinding[]>();
   readonly byPointId = new Map<string, ResolvedHaBinding>();
   readonly byTwinEntityId = new Map<string, ResolvedHaBinding>();
   readonly byItemId = new Map<string, ResolvedHaBinding>();
@@ -173,7 +212,10 @@ export class HaBindingIndex {
   constructor(resolved: ResolvedHaBinding[]) {
     this.list = resolved;
     for (const item of resolved) {
-      this.byEntityId.set(item.entityId, item);
+      const group = this.byEntityId.get(item.entityId);
+      if (group) group.push(item);
+      else this.byEntityId.set(item.entityId, [item]);
+
       this.byPointId.set(item.pointId, item);
       if (!this.byTwinEntityId.has(item.twinEntityId)) {
         this.byTwinEntityId.set(item.twinEntityId, item);
@@ -182,6 +224,14 @@ export class HaBindingIndex {
         this.byItemId.set(item.itemId, item);
       }
     }
+  }
+
+  getByEntityId(entityId: string): readonly ResolvedHaBinding[] {
+    return this.byEntityId.get(entityId) ?? [];
+  }
+
+  getPrimaryByEntityId(entityId: string): ResolvedHaBinding | undefined {
+    return this.byEntityId.get(entityId)?.[0];
   }
 
   exportRegistryMap(): Record<string, string> {
@@ -251,14 +301,15 @@ function matchByRoomAndDomain(
     const s = pickUnused(smartState.lightStrips);
     if (s) return { twinEntityId: s.id, twinKind: 'light_strip', roomId: s.roomId, itemId: s.itemId };
   }
-  if (domain === 'switch') {
+  if (domain === 'switch' || domain === 'fan') {
     if (entityId.includes('ev_charger')) {
       const ev = pickUnused(smartState.evChargers);
       if (ev) return { twinEntityId: ev.id, twinKind: 'ev_charger', roomId: ev.roomId, itemId: ev.itemId };
     }
+    const app = pickUnused(smartState.appliances);
+    if (domain === 'fan' && app) return { twinEntityId: app.id, twinKind: 'appliance', roomId: app.roomId, itemId: app.itemId };
     const l = pickUnused(smartState.lights);
     if (l) return { twinEntityId: l.id, twinKind: 'light', roomId: l.roomId };
-    const app = pickUnused(smartState.appliances);
     if (app) return { twinEntityId: app.id, twinKind: 'appliance', roomId: app.roomId, itemId: app.itemId };
     const s = pickUnused(smartState.lightStrips);
     if (s) return { twinEntityId: s.id, twinKind: 'light_strip', roomId: s.roomId, itemId: s.itemId };
@@ -390,7 +441,8 @@ export function buildHaBindingIndex(params: {
 /**
  * 零多余重渲染差量追踪器：
  * Home Assistant 每秒可能多次推送 `hass` 引用（因全屋其它传感器刷新）。
- * 本追踪器只做 O(K) 检查已绑定实体的引用相等与核心属性签名，未变化时直接返回空数组，0 Three.js 工作、0 RAF 唤醒。
+ * - 对无关实体：0 工作、0 RAF 唤醒；
+ * - 对先前在线但后续从 `hass.states` 消失的实体：主动发出 `unavailable` 差量，使卡片即时置为离线。
  */
 export class HaHassDeltaTracker {
   private lastObjRef = new Map<string, HaEntityState>();
@@ -407,6 +459,9 @@ export class HaHassDeltaTracker {
         this.lastSig.delete(k);
       }
     }
+    for (const k of [...this.lastSig.keys()]) {
+      if (!keep.has(k)) this.lastSig.delete(k);
+    }
   }
 
   reset(): void {
@@ -419,7 +474,15 @@ export class HaHassDeltaTracker {
     const changed: HaEntityState[] = [];
     for (const id of this.trackedIds) {
       const cur = states[id];
-      if (!cur || typeof cur.state !== 'string') continue;
+      if (!cur || typeof cur.state !== 'string') {
+        // 先前在线实体突然从 hass.states 消失 -> 发出 unavailable 差量让 UI 及时置离线
+        if (this.lastSig.has(id) && this.lastSig.get(id) !== '__MISSING__') {
+          this.lastObjRef.delete(id);
+          this.lastSig.set(id, '__MISSING__');
+          changed.push({ entity_id: id, state: 'unavailable', attributes: {} });
+        }
+        continue;
+      }
       if (this.lastObjRef.get(id) === cur) continue;
       const sig = buildEntitySignature(cur);
       this.lastObjRef.set(id, cur);
@@ -444,6 +507,8 @@ function buildEntitySignature(e: HaEntityState): string {
     a.current_humidity ?? '',
     a.hvac_action ?? '',
     a.device_class ?? '',
+    a.percentage ?? '',
+    a.unit_of_measurement ?? '',
   ].join('|');
 }
 
@@ -457,114 +522,117 @@ function resolveLightKelvin(attrs: Record<string, unknown>): number | undefined 
   return undefined;
 }
 
-/** 将差量变化的 HA 实体状态翻译为直达 Three.js `FloorPlanStudioEngine` 的设备指令。 */
+/** 将差量变化的 HA 实体状态翻译为直达 Three.js `FloorPlanStudioEngine` 的设备指令（单实体同步驱动所有绑定点位）。 */
 export function haDeltaToDeviceCommands(
   changedStates: readonly HaEntityState[],
   index: HaBindingIndex,
 ): EeveeDeviceCommand[] {
   const commands: EeveeDeviceCommand[] = [];
   for (const entity of changedStates) {
-    const binding = index.byEntityId.get(entity.entity_id);
-    if (!binding) continue;
+    const bindings = index.byEntityId.get(entity.entity_id);
+    if (!bindings || bindings.length === 0) continue;
     const state = entity.state.trim().toLowerCase();
     const attrs = entity.attributes ?? {};
     const unavailable = state === 'unavailable' || state === 'unknown';
     if (unavailable) continue;
 
-    const id = binding.twinEntityId;
-    switch (binding.domain) {
-      case 'light': {
-        if (state !== 'on' && state !== 'off') break;
-        const on = state === 'on';
-        const brightness = isFin(attrs.brightness) ? clamp(Math.round((attrs.brightness / 255) * 100), 0, 100) : undefined;
-        const kelvin = resolveLightKelvin(attrs);
-        if (binding.twinKind === 'baseboard') {
-          commands.push({ type: 'baseboard', on, ...(brightness !== undefined ? { brightness } : {}) });
-        } else if (binding.twinKind === 'light_strip') {
-          commands.push({ type: 'light_strip', id, on, ...(brightness !== undefined ? { brightness } : {}), ...(kelvin !== undefined ? { kelvin } : {}) });
-        } else {
-          commands.push({ type: 'light', id, on, ...(brightness !== undefined ? { brightness } : {}), ...(kelvin !== undefined ? { kelvin } : {}) });
+    for (const binding of bindings) {
+      const id = binding.twinEntityId;
+      switch (binding.domain) {
+        case 'light': {
+          if (state !== 'on' && state !== 'off') break;
+          const on = state === 'on';
+          const brightness = isFin(attrs.brightness) ? clamp(Math.round((attrs.brightness / 255) * 100), 0, 100) : undefined;
+          const kelvin = resolveLightKelvin(attrs);
+          if (binding.twinKind === 'baseboard') {
+            commands.push({ type: 'baseboard', on, ...(brightness !== undefined ? { brightness } : {}) });
+          } else if (binding.twinKind === 'light_strip') {
+            commands.push({ type: 'light_strip', id, on, ...(brightness !== undefined ? { brightness } : {}), ...(kelvin !== undefined ? { kelvin } : {}) });
+          } else {
+            commands.push({ type: 'light', id, on, ...(brightness !== undefined ? { brightness } : {}), ...(kelvin !== undefined ? { kelvin } : {}) });
+          }
+          break;
         }
-        break;
-      }
-      case 'switch': {
-        if (state !== 'on' && state !== 'off') break;
-        const on = state === 'on';
-        if (binding.twinKind === 'ev_charger') {
-          commands.push({ type: 'ev_charger', id, charging: on });
-        } else if (binding.twinKind === 'appliance') {
-          commands.push({ type: 'appliance', id, on });
-        } else if (binding.twinKind === 'light_strip') {
-          commands.push({ type: 'light_strip', id, on });
-        } else {
-          commands.push({ type: 'light', id, on });
+        case 'switch':
+        case 'fan': {
+          if (state !== 'on' && state !== 'off') break;
+          const on = state === 'on';
+          if (binding.twinKind === 'ev_charger') {
+            commands.push({ type: 'ev_charger', id, charging: on });
+          } else if (binding.twinKind === 'appliance') {
+            commands.push({ type: 'appliance', id, on });
+          } else if (binding.twinKind === 'light_strip') {
+            commands.push({ type: 'light_strip', id, on });
+          } else if (binding.twinKind === 'light') {
+            commands.push({ type: 'light', id, on });
+          }
+          break;
         }
-        break;
-      }
-      case 'cover': {
-        const openPercent = isFin(attrs.current_position)
-          ? clamp(Math.round(attrs.current_position), 0, 100)
-          : state === 'open' || state === 'opening'
-            ? 100
-            : state === 'closed' || state === 'closing'
-              ? 0
-              : undefined;
-        if (openPercent === undefined) break;
-        const isGarage = binding.twinKind === 'garage_door' || lowerStr(attrs.device_class) === 'garage';
-        commands.push({ type: isGarage ? 'garage_door' : 'curtain', id, openPercent });
-        break;
-      }
-      case 'climate': {
-        const mapped = HA_CLIMATE_MODES[state];
-        if (!mapped) break;
-        const targetTemp = isFin(attrs.temperature) ? clamp(attrs.temperature, 16, 30) : undefined;
-        if (binding.twinKind === 'floor_heating') {
-          commands.push({ type: 'floor_heating', id, on: mapped.on, ...(targetTemp !== undefined ? { targetTemp } : {}) });
-        } else {
-          commands.push({
-            type: 'ac',
-            id,
-            on: mapped.on,
-            ...(mapped.mode !== undefined ? { mode: mapped.mode } : {}),
-            ...(targetTemp !== undefined ? { targetTemp } : {}),
-          });
+        case 'cover': {
+          const openPercent = isFin(attrs.current_position)
+            ? clamp(Math.round(attrs.current_position), 0, 100)
+            : state === 'open' || state === 'opening'
+              ? 100
+              : state === 'closed' || state === 'closing'
+                ? 0
+                : undefined;
+          if (openPercent === undefined) break;
+          const isGarage = binding.twinKind === 'garage_door' || lowerStr(attrs.device_class) === 'garage';
+          commands.push({ type: isGarage ? 'garage_door' : 'curtain', id, openPercent });
+          break;
         }
-        break;
-      }
-      case 'lock': {
-        if (!/^(?:un)?lock(?:ed|ing)$/.test(state)) break;
-        commands.push({ type: 'security.lock', id, locked: state === 'locked' || state === 'locking' });
-        break;
-      }
-      case 'binary_sensor': {
-        if (state !== 'on' && state !== 'off') break;
-        const active = state === 'on';
-        const cls = lowerStr(attrs.device_class);
-        if (binding.twinKind === 'hazard' || HAZARD_CLASSES.has(cls)) {
-          commands.push({ type: 'security.hazard', id, triggered: active });
-        } else if (binding.twinKind === 'contact' || CONTACT_CLASSES.has(cls)) {
-          commands.push({ type: 'security.contact', id, open: active });
-        } else if (binding.twinKind === 'presence' || PRESENCE_CLASSES.has(cls)) {
-          commands.push({ type: 'security.presence', id, occupied: active });
+        case 'climate': {
+          const mapped = HA_CLIMATE_MODES[state];
+          if (!mapped) break;
+          const targetTemp = isFin(attrs.temperature) ? clamp(attrs.temperature, 16, 30) : undefined;
+          if (binding.twinKind === 'floor_heating') {
+            commands.push({ type: 'floor_heating', id, on: mapped.on, ...(targetTemp !== undefined ? { targetTemp } : {}) });
+          } else {
+            commands.push({
+              type: 'ac',
+              id,
+              on: mapped.on,
+              ...(mapped.mode !== undefined ? { mode: mapped.mode } : {}),
+              ...(targetTemp !== undefined ? { targetTemp } : {}),
+            });
+          }
+          break;
         }
-        break;
+        case 'lock': {
+          if (!/^(?:un)?lock(?:ed|ing)$/.test(state)) break;
+          commands.push({ type: 'security.lock', id, locked: state === 'locked' || state === 'locking' });
+          break;
+        }
+        case 'binary_sensor': {
+          if (state !== 'on' && state !== 'off') break;
+          const active = state === 'on';
+          const cls = lowerStr(attrs.device_class);
+          if (binding.twinKind === 'hazard' || HAZARD_CLASSES.has(cls)) {
+            commands.push({ type: 'security.hazard', id, triggered: active });
+          } else if (binding.twinKind === 'contact' || CONTACT_CLASSES.has(cls)) {
+            commands.push({ type: 'security.contact', id, open: active });
+          } else if (binding.twinKind === 'presence' || PRESENCE_CLASSES.has(cls)) {
+            commands.push({ type: 'security.presence', id, occupied: active });
+          }
+          break;
+        }
+        case 'media_player': {
+          commands.push({ type: 'tv', id, on: !['off', 'standby'].includes(state) });
+          break;
+        }
+        case 'camera': {
+          commands.push({ type: 'security.camera', id, on: state !== 'off' });
+          break;
+        }
+        case 'alarm_control_panel': {
+          if (state === 'armed_away') commands.push({ type: 'security.arm', armMode: 'away_armed' });
+          else if (state === 'armed_home' || state === 'armed_night') commands.push({ type: 'security.arm', armMode: 'home_armed' });
+          else if (state === 'disarmed') commands.push({ type: 'security.arm', armMode: 'disarmed' });
+          break;
+        }
+        default:
+          break;
       }
-      case 'media_player': {
-        commands.push({ type: 'tv', id, on: !['off', 'standby'].includes(state) });
-        break;
-      }
-      case 'camera': {
-        commands.push({ type: 'security.camera', id, on: state !== 'off' });
-        break;
-      }
-      case 'alarm_control_panel': {
-        if (state === 'armed_away') commands.push({ type: 'security.arm', armMode: 'away_armed' });
-        else if (state === 'armed_home' || state === 'armed_night') commands.push({ type: 'security.arm', armMode: 'home_armed' });
-        else if (state === 'disarmed') commands.push({ type: 'security.arm', armMode: 'disarmed' });
-        break;
-      }
-      default:
-        break;
     }
   }
   return commands;
@@ -607,6 +675,9 @@ export function buildHaServiceCallForBinding(
     }
     case 'switch': {
       return { domain: 'switch', service: state === 'on' ? 'turn_off' : 'turn_on', serviceData: { entity_id } };
+    }
+    case 'fan': {
+      return { domain: 'fan', service: state === 'on' ? 'turn_off' : 'turn_on', serviceData: { entity_id } };
     }
     case 'cover': {
       if (action.type === 'set_position') {
@@ -708,7 +779,9 @@ export function resolveClicked3dTargetToBinding(params: {
                 ? 'binary_sensor'
                 : /tv/.test(aid)
                   ? 'media_player'
-                  : null;
+                  : /fan|ventilator|purifier/.test(aid)
+                    ? 'fan'
+                    : null;
       if (preferredDomain) {
         const match = index.list.find(
           (b) => b.roomId === roomId && (b.domain === preferredDomain || (preferredDomain === 'light' && b.domain === 'switch')),
@@ -720,14 +793,18 @@ export function resolveClicked3dTargetToBinding(params: {
   return null;
 }
 
-/** 构造用于 HUD 胶囊与控制浮窗的实时实体视图摘要。 */
+/** 构造用于 HUD 胶囊与控制浮窗的实时实体视图摘要（按唯一 entityId 去重，避免多点共享实体重复胶囊）。 */
 export function buildBoundEntityLiveViews(
   index: HaBindingIndex,
   states: Record<string, HaEntityState | undefined> | undefined,
 ): BoundEntityLiveView[] {
-  return index.list.map((binding) => {
-    const raw = states?.[binding.entityId];
+  const views: BoundEntityLiveView[] = [];
+  for (const [entityId, group] of index.byEntityId.entries()) {
+    const binding = group[0];
+    if (!binding) continue;
+    const raw = states?.[entityId];
     const state = (raw?.state ?? 'unknown').trim().toLowerCase();
+    const rawDisplayState = (raw?.state ?? '').trim();
     const attrs = raw?.attributes ?? {};
     const available = Boolean(raw) && state !== 'unavailable' && state !== 'unknown';
     const brightnessPct = isFin(attrs.brightness) ? clamp(Math.round((attrs.brightness / 255) * 100), 0, 100) : undefined;
@@ -735,11 +812,15 @@ export function buildBoundEntityLiveViews(
     const positionPct = isFin(attrs.current_position) ? clamp(Math.round(attrs.current_position), 0, 100) : undefined;
     const targetTempC = isFin(attrs.temperature) ? attrs.temperature : undefined;
     const currentTempC = isFin(attrs.current_temperature) ? attrs.current_temperature : undefined;
+    const percentage = isFin(attrs.percentage) ? clamp(Math.round(attrs.percentage), 0, 100) : undefined;
+    const unit = typeof attrs.unit_of_measurement === 'string' && attrs.unit_of_measurement.trim()
+      ? attrs.unit_of_measurement.trim()
+      : undefined;
     const deviceClass = lowerStr(attrs.device_class) || undefined;
 
     let active = false;
     let alert = false;
-    let summaryText = available ? state : '离线';
+    let summaryText = available ? rawDisplayState || state : '离线';
 
     if (available) {
       if (binding.domain === 'light') {
@@ -748,6 +829,12 @@ export function buildBoundEntityLiveViews(
       } else if (binding.domain === 'switch') {
         active = state === 'on';
         summaryText = active ? '已开启' : '已关闭';
+      } else if (binding.domain === 'fan') {
+        active = state === 'on';
+        summaryText = active ? (percentage !== undefined ? `开 · ${percentage}%` : '已开启') : '已关闭';
+      } else if (binding.domain === 'sensor') {
+        active = true;
+        summaryText = unit ? `${rawDisplayState} ${unit}` : rawDisplayState || state;
       } else if (binding.domain === 'cover') {
         const pos = positionPct ?? (state === 'open' ? 100 : 0);
         active = pos > 5;
@@ -776,7 +863,7 @@ export function buildBoundEntityLiveViews(
       }
     }
 
-    return {
+    views.push({
       binding,
       state,
       available,
@@ -790,6 +877,9 @@ export function buildBoundEntityLiveViews(
       currentTempC,
       hvacMode: binding.domain === 'climate' ? state : undefined,
       deviceClass,
-    };
-  });
+      percentage,
+      unit,
+    });
+  }
+  return views;
 }

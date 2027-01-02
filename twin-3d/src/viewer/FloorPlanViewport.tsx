@@ -1106,6 +1106,16 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     if (!viewportActive) pauseRafRef.current?.(); else resumeRafRef.current?.();
   }, [viewportActive]);
 
+  const prevDemandRenderPropRef = useRef(demandRender);
+  useEffect(() => {
+    const prev = prevDemandRenderPropRef.current;
+    prevDemandRenderPropRef.current = demandRender;
+    if (prev && !demandRender) {
+      markNeedsRender(400);
+      resumeRafRef.current?.();
+    }
+  }, [demandRender, markNeedsRender]);
+
   useEffect(() => {
     const nextQ = resolveRenderQuality(qualityProfile, embedHero, { embedMode });
     qualityCfgRef.current = nextQ;

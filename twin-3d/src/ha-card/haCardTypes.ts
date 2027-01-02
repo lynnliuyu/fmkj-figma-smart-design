@@ -2,7 +2,7 @@ import type { FloorPlanSpec, StudioTheme, WallDisplayMode } from '../core/types'
 import type { HaEntityState } from '../eevee/homeAssistantAdapter';
 import type { EeveeProjectTwinPayload } from '../eevee/pointMapCompiler';
 
-/** 与 Lane 1 (#902) 对齐的单个点位 ↔ Home Assistant 实体绑定项 */
+/** 与 Lane 1 (#902 / #905) 对齐的单个点位 ↔ Home Assistant 实体绑定项 */
 export interface EeveeHaBindingItem {
   pointId: string;
   entityId: string;
@@ -11,11 +11,14 @@ export interface EeveeHaBindingItem {
   label?: string;
 }
 
-/** Lovelace 卡片配置（兼容 getStubConfig、YAML 与可视化编辑器） */
+/** Lovelace 卡片配置（兼容 getStubConfig、YAML、可视化编辑器与 #905 推送配置） */
 export interface EeveeHaCardConfig {
   type?: string;
   title?: string;
+  project_id?: string;
   snapshot_url?: string;
+  /** 兼容 #905 推送配置中可能附带的字段（卡片侧出于安全策略忽略，仅由后端集成使用） */
+  sync_url?: string;
   snapshot?: EeveeHaSnapshot;
   demandRender?: boolean;
   theme?: StudioTheme;
@@ -27,7 +30,7 @@ export interface EeveeHaCardConfig {
   entities?: Record<string, string>;
 }
 
-/** 与 Lane 1 (#902) 对齐的统一同步快照契约（version: 1） */
+/** 与 Lane 1 (#902 / #905) 对齐的统一同步快照契约（version: 1） */
 export interface EeveeHaSnapshot {
   version: 1;
   projectId: string;
@@ -47,6 +50,7 @@ export interface HomeAssistantLike {
     serviceData?: Record<string, unknown>,
     target?: { entity_id?: string | string[] },
   ) => Promise<unknown> | unknown;
+  fetchWithAuth?: (path: string, init?: RequestInit) => Promise<Response>;
   language?: string;
   themes?: { darkMode?: boolean };
 }
@@ -102,4 +106,6 @@ export interface BoundEntityLiveView {
   currentTempC?: number;
   hvacMode?: string;
   deviceClass?: string;
+  percentage?: number;
+  unit?: string;
 }

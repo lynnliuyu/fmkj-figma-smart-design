@@ -7,13 +7,13 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-# Ensure `custom_components.eevee_3d` resolves when running pytest from repo root or ha-integration/
 INTEGRATION_ROOT = Path(__file__).resolve().parent.parent
 if str(INTEGRATION_ROOT) not in sys.path:
     sys.path.insert(0, str(INTEGRATION_ROOT))
@@ -35,7 +35,7 @@ def make_sample_snapshot(
     project_name: str = "110㎡ 三室两厅精装",
     bindings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Return a valid Lane 1 (#902) / Lane 2 (#903) version=1 sync snapshot."""
+    """Return a valid Lane 1 (#902 / #905) / Lane 2 (#903) version=1 sync snapshot."""
     return {
         "version": 1,
         "projectId": project_id,
@@ -78,22 +78,52 @@ def make_sample_snapshot(
     }
 
 
+class FakeStreamReader:
+    """Emulates aiohttp.StreamReader.iter_chunked() and tracks chunk reads for anti-OOM testing."""
+
+    def __init__(self, body: bytes | None = None, *, chunks: list[bytes] | None = None) -> None:
+        self._body = body
+        self._chunks = chunks
+        self.chunks_consumed = 0
+
+    async def iter_chunked(self, n: int) -> AsyncIterator[bytes]:
+        if self._chunks is not None:
+            for ch in self._chunks:
+                self.chunks_consumed += 1
+                yield ch
+            return
+        data = self._body or b""
+        for i in range(0, len(data), n):
+            self.chunks_consumed += 1
+            yield data[i : i + n]
+
+
 class FakeResponse:
-    """Async context manager emulating aiohttp.ClientResponse."""
+    """Async context manager emulating aiohttp.ClientResponse with streaming `.content`."""
 
     def __init__(
         self,
         *,
         status: int = 200,
         body: bytes | dict[str, Any] = b"{}",
+        chunks: list[bytes] | None = None,
         headers: dict[str, str] | None = None,
     ) -> None:
         self.status = status
-        if isinstance(body, dict):
+        if chunks is not None:
+            self._body = b""
+            self.content = FakeStreamReader(chunks=chunks)
+        elif isinstance(body, dict):
             self._body = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            self.content = FakeStreamReader(body=self._body)
         else:
             self._body = body
+            self.content = FakeStreamReader(body=self._body)
         self.headers = dict(headers or {})
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
 
     async def __aenter__(self) -> FakeResponse:
         return self
@@ -159,6 +189,7 @@ class FakeLovelaceResources:
 class FakeHttp:
     def __init__(self) -> None:
         self.static_paths: list[dict[str, Any]] = []
+        self.views: list[Any] = []
 
     async def async_register_static_paths(self, configs: list[Any]) -> None:
         for cfg in configs:
@@ -173,12 +204,23 @@ class FakeHttp:
                     }
                 )
 
+    def register_view(self, view: Any) -> None:
+        self.views.append(view)
+
+
+class FakeAuth:
+    def __init__(self, users: dict[str, Any] | None = None) -> None:
+        self._users = dict(users or {})
+
+    async def async_get_user(self, user_id: str) -> Any:
+        return self._users.get(user_id)
+
 
 class FakeServices:
     def __init__(self) -> None:
         self.handlers: dict[tuple[str, str], Any] = {}
 
-    def async_register(self, domain: str, service: str, handler: Any) -> None:
+    def async_register(self, domain: str, service: str, handler: Any, schema: Any = None) -> None:
         self.handlers[(domain, service)] = handler
 
     def async_remove(self, domain: str, service: str) -> None:
@@ -187,9 +229,17 @@ class FakeServices:
     def has_service(self, domain: str, service: str) -> bool:
         return (domain, service) in self.handlers
 
-    async def async_call(self, domain: str, service: str, data: dict[str, Any] | None = None) -> None:
+    async def async_call(
+        self,
+        domain: str,
+        service: str,
+        data: dict[str, Any] | None = None,
+        *,
+        user_id: str | None = None,
+    ) -> None:
         handler = self.handlers[(domain, service)]
-        await handler(SimpleNamespace(data=data or {}))
+        context = SimpleNamespace(user_id=user_id) if user_id is not None else SimpleNamespace(user_id=None)
+        await handler(SimpleNamespace(data=data or {}, context=context))
 
 
 class FakePanelCustomModule:
@@ -236,6 +286,12 @@ class FakeHass:
         self.data: dict[str, Any] = {}
         self.http = FakeHttp()
         self.services = FakeServices()
+        self.auth = FakeAuth(
+            {
+                "admin_1": SimpleNamespace(id="admin_1", is_admin=True),
+                "guest_1": SimpleNamespace(id="guest_1", is_admin=False),
+            }
+        )
         self.reloaded_entries: list[str] = []
         self.config = SimpleNamespace(path=lambda *parts: str(self._config_dir.joinpath(*parts)))
         self.config_entries = SimpleNamespace(async_reload=self._async_reload)

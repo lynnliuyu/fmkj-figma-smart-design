@@ -46,10 +46,10 @@ try:
     import voluptuous as vol
     from homeassistant import config_entries
     from homeassistant.core import callback
-    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+    from homeassistant.helpers import selector as ha_selector
 except ImportError:  # pragma: no cover - allows pure Python unit tests without HA installed
     vol = None
-    async_get_clientsession = None
+    ha_selector = None
 
     def callback(func: Any) -> Any:  # type: ignore[misc]
         return func
@@ -122,6 +122,14 @@ except ImportError:  # pragma: no cover - allows pure Python unit tests without 
     config_entries = _ConfigEntriesModule()  # type: ignore[assignment]
 
 
+def _password_field_validator() -> Any:
+    if ha_selector is not None and hasattr(ha_selector, "TextSelector"):
+        return ha_selector.TextSelector(
+            ha_selector.TextSelectorConfig(type=ha_selector.TextSelectorType.PASSWORD)
+        )
+    return str
+
+
 def _build_online_schema(defaults: dict[str, Any] | None = None) -> Any:
     d = defaults or {}
     if vol is None:
@@ -136,7 +144,7 @@ def _build_online_schema(defaults: dict[str, Any] | None = None) -> Any:
     return vol.Schema(
         {
             vol.Required(CONF_SYNC_URL, default=d.get(CONF_SYNC_URL, "")): str,
-            vol.Optional(CONF_SYNC_CODE, default=d.get(CONF_SYNC_CODE, "")): str,
+            vol.Optional(CONF_SYNC_CODE, default=d.get(CONF_SYNC_CODE, "")): _password_field_validator(),
             vol.Optional(CONF_ALLOW_LOCAL_NETWORK, default=bool(d.get(CONF_ALLOW_LOCAL_NETWORK, False))): bool,
             vol.Optional(CONF_PANEL_TITLE, default=d.get(CONF_PANEL_TITLE, DEFAULT_PANEL_TITLE)): str,
             vol.Optional(CONF_DEMAND_RENDER, default=bool(d.get(CONF_DEMAND_RENDER, DEFAULT_DEMAND_RENDER))): bool,
@@ -187,7 +195,7 @@ class Eevee3DConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_online_sync(self, user_input: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Validate Eevee sync URL + sync code, test snapshot fetch, and create entry."""
+        """Validate Eevee sync URL + sync code using IP-pinned SSRF-safe fetch and create entry."""
         errors: dict[str, str] = {}
         if user_input is not None:
             sync_url = str(user_input.get(CONF_SYNC_URL) or "").strip()
@@ -196,8 +204,6 @@ class Eevee3DConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             domain_data = self.hass.data.get(DOMAIN, {}) if self.hass is not None else {}
             session = domain_data.get("_test_session")
-            if session is None and async_get_clientsession is not None and self.hass is not None:
-                session = async_get_clientsession(self.hass)
             resolve_dns = bool(domain_data.get("_resolve_dns", True))
             resolver = domain_data.get("_test_resolver")
 

@@ -9,6 +9,7 @@ import {
   buildBoundEntityLiveViews,
   buildHaBindingIndex,
   buildHaServiceCallForBinding,
+  DEFAULT_AUTHENTICATED_SNAPSHOT_URL,
   haDeltaToDeviceCommands,
   HaBindingIndex,
   HaHassDeltaTracker,
@@ -16,6 +17,8 @@ import {
   isProjectTwinPayload,
   isSafeSnapshotUrl,
   parseEeveeHaSnapshot,
+  resolveCardSnapshotUrl,
+  sanitizeCardConfig,
   type HaCardControlAction,
 } from './haCardBridge';
 import { EEVEE_3D_CARD_SHADOW_CSS } from './haCardStyles';
@@ -29,7 +32,7 @@ import type {
 
 export const EEVEE_3D_CARD_TAG = 'eevee-3d-card';
 export const EEVEE_3D_CARD_EDITOR_TAG = 'eevee-3d-card-editor';
-export const DEFAULT_SNAPSHOT_URL = '/eevee_3d_cache/snapshot.json';
+export const DEFAULT_SNAPSHOT_URL = DEFAULT_AUTHENTICATED_SNAPSHOT_URL;
 
 const CACHE_KEY_PREFIX = 'eevee_3d_card_snapshot_v1:';
 const DEFAULT_STUB_CONFIG: EeveeHaCardConfig = {
@@ -81,9 +84,9 @@ function writeCachedSnapshot(cacheKey: string, snapshot: EeveeHaSnapshot): void 
 
 /**
  * 原生 Home Assistant Lovelace 自定义 3D 卡片（Web Component `<eevee-3d-card>`）。
- * - 原生接收 HA `set hass(hass)`，通过 `HaHassDeltaTracker` 按绑定实体差量直驱 Three.js 场景；
- * - 无关实体变化时 0 React 重渲染、0 Three.js 工作、0 RAF 唤醒；
- * - 默认开启 `demandRender: true`（静置 0% GPU），支持本地快照缓存、离线兜底与响应式缩放。
+ * - 原生接收 HA `set hass(hass)`，通过 `this._hass.fetchWithAuth` 拉取受保护的 `/api/eevee_3d/snapshot`；
+ * - 通过 `HaHassDeltaTracker` 按绑定实体差量直驱 Three.js 场景，无关实体变化时 0 React 重渲染、0 RAF 唤醒；
+ * - 默认开启 `demandRender: true`（静置 0% GPU），支持 `project_id` 多项目隔离与本地缓存兜底。
  */
 export class Eevee3dCardElement extends HTMLElement {
   private _config: EeveeHaCardConfig = { ...DEFAULT_STUB_CONFIG };
@@ -96,6 +99,7 @@ export class Eevee3dCardElement extends HTMLElement {
   private _syncing = false;
   private _statusMessage: string | null = null;
   private _loadedSnapshotUrl: string | null = null;
+  private _needsAuthRetryUrl: string | null = null;
   private _shadow: ShadowRoot;
   private _mountEl: HTMLDivElement;
   private _reactRoot: Root | null = null;
@@ -129,6 +133,7 @@ export class Eevee3dCardElement extends HTMLElement {
     return {
       schema: [
         { name: 'title', selector: { text: {} } },
+        { name: 'project_id', selector: { text: {} } },
         { name: 'snapshot_url', selector: { text: {} } },
         { name: 'demandRender', selector: { boolean: {} } },
         {
@@ -176,16 +181,21 @@ export class Eevee3dCardElement extends HTMLElement {
   }
 
   setConfig(config: EeveeHaCardConfig): void {
-    if (!config || typeof config !== 'object') {
+    if (!config || typeof config !== 'object' || Array.isArray(config)) {
       throw new Error('eevee-3d-card: 配置对象无效');
     }
-    const merged: EeveeHaCardConfig = {
-      ...DEFAULT_STUB_CONFIG,
-      ...config,
-    };
-    if (merged.snapshot_url && !isSafeSnapshotUrl(merged.snapshot_url)) {
+    const rawSnapshotUrl = (config as Record<string, unknown>).snapshot_url;
+    if (typeof rawSnapshotUrl === 'string' && rawSnapshotUrl.trim() && !isSafeSnapshotUrl(rawSnapshotUrl)) {
       throw new Error('eevee-3d-card: snapshot_url 仅支持同源相对路径或 HTTPS 地址');
     }
+
+    const sanitized = sanitizeCardConfig(config) ?? {};
+    const resolvedUrl = resolveCardSnapshotUrl(sanitized);
+    const merged: EeveeHaCardConfig = {
+      ...DEFAULT_STUB_CONFIG,
+      ...sanitized,
+      snapshot_url: resolvedUrl,
+    };
     this._config = merged;
     this.ensureEngine();
 
@@ -211,9 +221,17 @@ export class Eevee3dCardElement extends HTMLElement {
   }
 
   set hass(hass: HomeAssistantLike) {
+    const prevHasAuth = Boolean(this._hass?.fetchWithAuth);
     this._hass = hass;
     this._hassUpdateCount += 1;
     if (!this._engine) return;
+
+    // 若 connectedCallback 先于 set hass 触发且受鉴权接口返回 401，收到 hass.fetchWithAuth 后立即自动重试
+    if (!prevHasAuth && hass?.fetchWithAuth && this._needsAuthRetryUrl && this.isConnected) {
+      const retryUrl = this._needsAuthRetryUrl;
+      this._needsAuthRetryUrl = null;
+      void this.fetchSnapshotFromUrl(retryUrl);
+    }
 
     const changed = this._deltaTracker.diff(hass?.states);
     if (changed.length === 0) return;
@@ -274,7 +292,7 @@ export class Eevee3dCardElement extends HTMLElement {
 
   /** 供测试直接触发某一绑定实体的交互（与点击 3D 设备 / 胶囊一致） */
   async triggerBoundEntity(entityId: string, action: HaCardControlAction = { type: 'toggle' }): Promise<boolean> {
-    const binding = this._bindingIndex.byEntityId.get(entityId);
+    const binding = this._bindingIndex.getPrimaryByEntityId(entityId);
     if (!binding) return false;
     this._selectBindingFn?.(entityId);
     await this.invokeHaService(binding, action);
@@ -370,12 +388,22 @@ export class Eevee3dCardElement extends HTMLElement {
 
     try {
       const fetchUrl = forceBust ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}` : url;
-      const resp = await fetch(fetchUrl, { signal: controller.signal, cache: 'no-store' });
+      const isRelativePath = fetchUrl.startsWith('/') && !fetchUrl.startsWith('//');
+      const resp =
+        isRelativePath && this._hass?.fetchWithAuth
+          ? await this._hass.fetchWithAuth(fetchUrl, { signal: controller.signal, cache: 'no-store' })
+          : await fetch(fetchUrl, { signal: controller.signal, cache: 'no-store' });
+
+      if (resp.status === 401 && isRelativePath && !this._hass?.fetchWithAuth) {
+        this._needsAuthRetryUrl = url;
+        return;
+      }
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const json: unknown = await resp.json();
       const parsed = parseEeveeHaSnapshot(json);
       if (!parsed.ok) throw new Error(parsed.error);
       this._loadedSnapshotUrl = url;
+      this._needsAuthRetryUrl = null;
       writeCachedSnapshot(CACHE_KEY_PREFIX + url, parsed.snapshot);
       this.applySnapshot(parsed.snapshot);
     } catch (err) {
@@ -402,7 +430,7 @@ export class Eevee3dCardElement extends HTMLElement {
         try {
           await this._hass.callService('eevee_3d', 'sync_now', {});
         } catch {
-          // 仅卡片独立使用未装后端集成时直接回退拉取 snapshot_url
+          // 仅卡片独立使用未装后端集成或非管理员时直接回退拉取 snapshot_url
         }
       }
       if (this._config.snapshot_url) {
@@ -465,7 +493,7 @@ export class Eevee3dCardEditorElement extends HTMLElement {
   }
 
   setConfig(config: EeveeHaCardConfig): void {
-    this._config = { ...DEFAULT_STUB_CONFIG, ...config };
+    this._config = { ...DEFAULT_STUB_CONFIG, ...(sanitizeCardConfig(config) ?? {}) };
     this.render();
   }
 
@@ -492,7 +520,7 @@ export class Eevee3dCardEditorElement extends HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'ed';
 
-    const mkText = (label: string, key: 'title' | 'snapshot_url') => {
+    const mkText = (label: string, key: 'title' | 'project_id' | 'snapshot_url') => {
       const el = document.createElement('label');
       el.textContent = label;
       const input = document.createElement('input');
@@ -516,6 +544,7 @@ export class Eevee3dCardEditorElement extends HTMLElement {
 
     wrap.append(
       mkText('卡片标题', 'title'),
+      mkText('项目 ID（可选，多项目隔离）', 'project_id'),
       mkText('同步快照地址（snapshot_url）', 'snapshot_url'),
       mkBool('按需渲染（静置 0% GPU）', 'demandRender'),
       mkBool('显示顶部工具栏', 'show_header'),

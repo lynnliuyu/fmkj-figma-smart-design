@@ -1,15 +1,14 @@
-"""Unit tests for Eevee 3D coordinator: online fetch, redirects, offline fallback, zero secret logging."""
+"""Unit tests for Eevee 3D coordinator: IP pinning, streaming 10 MiB cap, redirects, multi-project cache, zero secret logs."""
 
 from __future__ import annotations
 
 import json
 import logging
 from pathlib import Path
-from typing import Any
 
 import pytest
 
-from conftest import FakeResponse, FakeSession, FakeHass, make_sample_snapshot, public_dns_resolver
+from conftest import FakeHass, FakeResponse, FakeSession, make_sample_snapshot, public_dns_resolver
 from custom_components.eevee_3d.const import (
     CONF_MODE,
     CONF_SNAPSHOT_JSON,
@@ -23,11 +22,24 @@ from custom_components.eevee_3d.const import (
 from custom_components.eevee_3d.coordinator import (
     Eevee3DCoordinator,
     EeveeSyncAuthError,
-    EeveeSyncConnectionError,
+    PinnedIpResolver,
     UpdateFailed,
     async_fetch_eevee_snapshot,
 )
 from custom_components.eevee_3d.security import InvalidSnapshotError, UnsafeUrlError
+
+
+@pytest.mark.asyncio
+async def test_pinned_ip_resolver_returns_validated_ip_and_blocks_other_hosts() -> None:
+    resolver = PinnedIpResolver("eevee.example.com", ["93.184.216.34"])
+    records = await resolver.resolve("eevee.example.com", 443)
+    assert len(records) == 1
+    assert records[0]["host"] == "93.184.216.34"
+    assert records[0]["hostname"] == "eevee.example.com"
+    assert records[0]["port"] == 443
+
+    with pytest.raises(UnsafeUrlError):
+        await resolver.resolve("evil.rebind.example.com", 443)
 
 
 @pytest.mark.asyncio
@@ -44,6 +56,7 @@ async def test_fetch_snapshot_success_and_headers() -> None:
     assert len(result["bindings"]) == 3
     assert session.calls[0]["allow_redirects"] is False
     assert session.calls[0]["headers"]["X-Eevee-Sync-Code"] == "SECRET-CODE-1234"
+    assert session.calls[0]["headers"]["X-Eevee-Sync-Token"] == "SECRET-CODE-1234"
     assert session.calls[0]["headers"]["Authorization"] == "Bearer SECRET-CODE-1234"
 
 
@@ -86,6 +99,26 @@ async def test_fetch_snapshot_strips_auth_headers_on_cross_origin_redirect() -> 
     assert "Authorization" in session.calls[0]["headers"]
     assert "Authorization" not in session.calls[1]["headers"]
     assert "X-Eevee-Sync-Code" not in session.calls[1]["headers"]
+    assert "X-Eevee-Sync-Token" not in session.calls[1]["headers"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_snapshot_aborts_streaming_chunked_response_over_10mib_without_oom() -> None:
+    # 300 chunks * 64 KiB = 19.2 MiB with NO Content-Length header -> must abort at ~161 chunks (10 MiB)
+    chunk_64k = b"A" * 65536
+    stream_resp = FakeResponse(status=200, chunks=[chunk_64k] * 300, headers={})
+    session = FakeSession(lambda url, headers: stream_resp)
+
+    with pytest.raises(InvalidSnapshotError):
+        await async_fetch_eevee_snapshot(
+            session,
+            "https://eevee.example.com/api/ha/snapshot",
+            resolver=public_dns_resolver(),
+        )
+
+    assert stream_resp.closed is True
+    assert stream_resp.content.chunks_consumed <= (MAX_SNAPSHOT_BYTES // 65536) + 2
+    assert stream_resp.content.chunks_consumed < 200
 
 
 @pytest.mark.asyncio
@@ -115,11 +148,11 @@ async def test_fetch_snapshot_rejects_oversized_content_length_and_auth_401() ->
 
 
 @pytest.mark.asyncio
-async def test_coordinator_writes_cache_and_falls_back_when_offline(
+async def test_coordinator_writes_per_project_cache_and_falls_back_when_offline(
     fake_hass: FakeHass,
     tmp_path: Path,
 ) -> None:
-    snap = make_sample_snapshot()
+    snap = make_sample_snapshot(project_id="proj_villa_180")
     online = True
 
     def _handler(url: str, headers: dict[str, str]) -> FakeResponse:
@@ -142,14 +175,13 @@ async def test_coordinator_writes_cache_and_falls_back_when_offline(
 
     await coord.async_config_entry_first_refresh()
     assert coord.data is not None
-    assert coord.data["projectId"] == "proj_demo_110"
-    cache_file = tmp_path / "cache" / SNAPSHOT_FILENAME
-    assert cache_file.exists()
+    assert coord.data["projectId"] == "proj_villa_180"
+    assert (tmp_path / "cache" / "snapshot_proj_villa_180.json").exists()
+    assert (tmp_path / "cache" / SNAPSHOT_FILENAME).exists()
 
-    # Now simulate Eevee cloud offline -> must seamlessly fall back to local cache
     online = False
     fallback = await coord.async_sync_now()
-    assert fallback["projectId"] == "proj_demo_110"
+    assert fallback["projectId"] == "proj_villa_180"
 
 
 @pytest.mark.asyncio
@@ -202,4 +234,5 @@ async def test_coordinator_offline_import_mode_writes_local_cache(fake_hass: Fak
     await coord.async_config_entry_first_refresh()
     assert coord.data is not None
     assert coord.data["projectId"] == "proj_offline_01"
+    assert (tmp_path / "offline_cache" / "snapshot_proj_offline_01.json").exists()
     assert (tmp_path / "offline_cache" / SNAPSHOT_FILENAME).exists()

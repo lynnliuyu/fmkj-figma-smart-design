@@ -65,15 +65,19 @@ class Eevee3dPanelElement extends HTMLElement {
       this._card = card;
     }
     const cfg = (this._panel && this._panel.config) || {};
-    this._card.setConfig({
+    const cardConfig = {
       type: 'custom:eevee-3d-card',
       title: cfg.title || '🏡 Eevee 3D 全屋',
-      snapshot_url: cfg.snapshot_url || '/eevee_3d_cache/snapshot.json',
+      snapshot_url: cfg.snapshot_url || '/api/eevee_3d/snapshot',
       demandRender: cfg.demandRender !== false,
       theme: cfg.theme || 'night',
       wallMode: cfg.wallMode || 'cutaway',
       disable_remote_glbs: true,
-    });
+    };
+    if (cfg.project_id) {
+      cardConfig.project_id = cfg.project_id;
+    }
+    this._card.setConfig(cardConfig);
     if (this._hass) {
       this._card.hass = this._hass;
     }

@@ -32,9 +32,9 @@
    - **在线同步**：填入从 Eevee「智能家居」页面复制的 **同步地址 (URL)** 与 **同步码**；
    - **离线导入**：直接粘贴从 Eevee 导出的快照 JSON（全程本地运行不依赖外网）。
 3. 提交后自动完成：
-   - 拉取并校验快照，写入本地缓存 `/eevee_3d_cache/snapshot.json`；
+   - 拉取并校验快照，写入本地受保护缓存并通过需鉴权的 `/api/eevee_3d/snapshot` 接口提供（`requires_auth = True`，未登录不可访问）；
    - 注册前端静态资源 `/eevee_3d_static/eevee-3d-card.js`；
-   - 在左侧栏注册 **🏡 Eevee 3D 全屋** 面板。
+   - 在左侧栏注册 **🏡 Eevee 3D 全屋** 面板（路由 `eevee-3d-panel`，不与 Lovelace `eevee-3d` 仪表盘冲突）。
 
 ---
 
@@ -45,7 +45,8 @@
 ```yaml
 type: custom:eevee-3d-card
 title: Eevee 3D 全屋
-snapshot_url: /eevee_3d_cache/snapshot.json
+project_id: your_project_id
+snapshot_url: /api/eevee_3d/snapshot
 demandRender: true
 theme: night
 wallMode: cutaway

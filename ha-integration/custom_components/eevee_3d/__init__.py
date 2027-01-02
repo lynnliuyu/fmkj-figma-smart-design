@@ -6,6 +6,7 @@ import logging
 from typing import Any
 
 from .const import (
+    CONF_PROJECT_ID,
     CONF_SCAN_INTERVAL,
     DATA_COORDINATORS,
     DATA_SERVICE_REGISTERED,
@@ -22,6 +23,29 @@ from .panel import (
 
 _LOGGER = logging.getLogger(__name__)
 
+try:
+    import voluptuous as vol
+    from homeassistant.exceptions import Unauthorized
+except ImportError:  # pragma: no cover - allows pure-Python unit testing without HA installed
+    vol = None
+
+    class Unauthorized(PermissionError):  # type: ignore[no-redef]
+        """Fallback Unauthorized error when homeassistant is not installed."""
+
+
+async def _ensure_admin_caller(hass: Any, call: Any) -> None:
+    """Reject non-admin UI calls to eevee_3d.sync_now while allowing system/automation calls without user_id."""
+    context = getattr(call, "context", None)
+    user_id = getattr(context, "user_id", None) if context is not None else None
+    if not user_id:
+        return
+    auth = getattr(hass, "auth", None)
+    if auth is None or not hasattr(auth, "async_get_user"):
+        return
+    user = await auth.async_get_user(user_id)
+    if user is None or not getattr(user, "is_admin", False):
+        raise Unauthorized("Admin privileges are required to trigger eevee_3d.sync_now")
+
 
 async def async_setup(hass: Any, _config: dict[str, Any]) -> bool:
     """Set up domain storage (GUI Config Flow handles all user configuration)."""
@@ -36,6 +60,7 @@ async def _async_register_services(hass: Any) -> None:
         return
 
     async def handle_sync_now(call: Any) -> None:
+        await _ensure_admin_caller(hass, call)
         target_entry_id = None
         if hasattr(call, "data") and isinstance(call.data, dict):
             target_entry_id = call.data.get("entry_id")
@@ -44,13 +69,20 @@ async def _async_register_services(hass: Any) -> None:
         if target_entry_id:
             coord = coordinators.get(str(target_entry_id))
             if coord is not None:
-                await coord.async_sync_now()
+                await coord.async_sync_now(enforce_rate_limit=True)
             return
 
         for coord in list(coordinators.values()):
-            await coord.async_sync_now()
+            await coord.async_sync_now(enforce_rate_limit=True)
 
-    hass.services.async_register(DOMAIN, SERVICE_SYNC_NOW, handle_sync_now)
+    schema = vol.Schema({vol.Optional("entry_id"): str}) if vol is not None else None
+    if schema is not None:
+        try:
+            hass.services.async_register(DOMAIN, SERVICE_SYNC_NOW, handle_sync_now, schema=schema)
+        except TypeError:
+            hass.services.async_register(DOMAIN, SERVICE_SYNC_NOW, handle_sync_now)
+    else:
+        hass.services.async_register(DOMAIN, SERVICE_SYNC_NOW, handle_sync_now)
     domain_data[DATA_SERVICE_REGISTERED] = True
 
 
@@ -84,6 +116,9 @@ async def async_setup_entry(hass: Any, entry: Any) -> bool:
         scan_interval_minutes=scan_minutes,
     )
     await coordinator.async_config_entry_first_refresh()
+
+    if coordinator.project_id and not merged_config.get(CONF_PROJECT_ID):
+        merged_config[CONF_PROJECT_ID] = coordinator.project_id
 
     coordinators[entry.entry_id] = coordinator
     await async_register_static_assets(hass, cache_dir=coordinator.cache_dir)
