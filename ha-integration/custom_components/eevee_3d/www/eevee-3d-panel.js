@@ -1,4 +1,4 @@
-import './eevee-3d-card.js';
+import "./eevee-3d-card.js";
 
 /**
  * Native Home Assistant custom sidebar panel host (`<eevee-3d-panel>`).
@@ -11,7 +11,7 @@ class Eevee3dPanelElement extends HTMLElement {
     this._hass = null;
     this._panel = null;
     this._card = null;
-    this.attachShadow({ mode: 'open' });
+    this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `
       <style>
         :host {
@@ -59,8 +59,8 @@ class Eevee3dPanelElement extends HTMLElement {
   _ensureCard() {
     if (!this.isConnected) return;
     if (!this._card) {
-      const card = document.createElement('eevee-3d-card');
-      card.setAttribute('data-panel-mode', 'true');
+      const card = document.createElement("eevee-3d-card");
+      card.setAttribute("data-panel-mode", "true");
       // 注入 hass 在 appendChild / setConfig 之前，确保首次快照请求直接走 hass.fetchWithAuth（零首屏 401 竞态）
       if (this._hass) {
         card.hass = this._hass;
@@ -72,12 +72,12 @@ class Eevee3dPanelElement extends HTMLElement {
     }
     const cfg = (this._panel && this._panel.config) || {};
     const cardConfig = {
-      type: 'custom:eevee-3d-card',
-      title: cfg.title || '🏡 Eevee 3D 全屋',
-      snapshot_url: cfg.snapshot_url || '/api/eevee_3d/snapshot',
+      type: "custom:eevee-3d-card",
+      title: cfg.title || "🏡 Eevee 3D 全屋",
+      snapshot_url: cfg.snapshot_url || "/api/eevee_3d/snapshot",
       demandRender: cfg.demandRender !== false,
-      theme: cfg.theme || 'night',
-      wallMode: cfg.wallMode || 'cutaway',
+      theme: cfg.theme || "night",
+      wallMode: cfg.wallMode || "cutaway",
       disable_remote_glbs: true,
     };
     if (cfg.project_id) {
@@ -90,6 +90,6 @@ class Eevee3dPanelElement extends HTMLElement {
   }
 }
 
-if (!customElements.get('eevee-3d-panel')) {
-  customElements.define('eevee-3d-panel', Eevee3dPanelElement);
+if (!customElements.get("eevee-3d-panel")) {
+  customElements.define("eevee-3d-panel", Eevee3dPanelElement);
 }

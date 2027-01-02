@@ -1,0 +1,3 @@
+{
+  "ignorePatterns": ["custom_components/eevee_3d/www/eevee-3d-card.js"]
+}
