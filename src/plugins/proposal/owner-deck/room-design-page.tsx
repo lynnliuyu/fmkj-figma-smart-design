@@ -60,13 +60,13 @@ export function OwnerRoomDesignPage({
       no={no}
       total={total}
       name={`空间实景画报${partSuffix}`}
-      className={isQuad ? 'px-[64px] pt-[46px] pb-[60px]' : undefined}
+      className={isQuad ? 'px-[64px] pt-[44px] pb-[56px]' : undefined}
     >
       {isQuad ? (
         <div
           data-slot="owner-room-design-page"
           data-room-cards={rooms.length}
-          className="mx-auto grid min-h-0 w-full max-w-[1260px] flex-1 grid-cols-2 grid-rows-2 content-center gap-x-[48px] gap-y-[36px] overflow-hidden"
+          className="mx-auto grid min-h-0 w-full flex-1 grid-cols-2 grid-rows-2 content-center gap-x-[48px] gap-y-[40px] overflow-hidden"
         >
           {rooms.map((room) => {
             const src = pick(room)
@@ -110,7 +110,7 @@ export function OwnerRoomDesignPage({
           className={cn(
             'grid min-h-0 flex-1 items-center overflow-hidden',
             isSingle
-              ? 'mx-auto w-full max-w-[1160px] grid-cols-1'
+              ? 'mx-auto w-full max-w-[1200px] grid-cols-1'
               : isPair
                 ? 'grid-cols-2 gap-[48px]'
                 : 'grid-cols-3 gap-[32px]',

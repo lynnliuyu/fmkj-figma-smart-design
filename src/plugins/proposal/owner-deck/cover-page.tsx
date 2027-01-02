@@ -1,8 +1,8 @@
 /* eslint-disable @next/next/no-img-element -- 方案书导出 PDF 与打印须使用同源 <img> 确保完整内嵌 */
 /**
- * Slide 01 · 现代画廊 × Apple Keynote 标准 A4 横版封面（Issue #898 / #910）：
+ * Slide 01 · 现代画廊 × Apple Keynote 4:3 精装封面（Issue #898 / #910 / #912）：
  * - 纯白画廊纸面上方极轻眉标（零渐变遮罩、零贴片）；
- * - 中央大画幅精确 16:9（1280×720，0.0% 裁损）入户玄关实景，吸顶传感器、筒灯、门锁与客厅 100% 完整入画；
+ * - 中央大画幅精确 16:9（1312×738，0.0% 裁损）入户玄关实景，与页面左右边距严丝合缝对齐；
  * - 下方纯白极简金句（无门锁时诚实回退光环境/项目名）+ 覆盖空间点位与透明参考预算。
  */
 import { cn } from '@/lib/utils'
@@ -77,7 +77,7 @@ export function OwnerCoverPage({
       total={total}
       name="01 封面与方案总览"
       cover
-      className="justify-between px-[64px] pt-[38px] pb-[52px]"
+      className="justify-between px-[64px] pt-[46px] pb-[60px]"
     >
       {/* 纯白顶部极轻眉标（零压图、零渐变遮罩） */}
       <header className="flex h-[22px] w-full shrink-0 items-center justify-between gap-[24px] text-[11.5px] font-normal tracking-[0.22em] text-[#5a5f66]">
@@ -85,22 +85,22 @@ export function OwnerCoverPage({
         <span className="truncate text-[#8c929a]">{rightEditionLabel}</span>
       </header>
 
-      {/* 中央大画幅精确 16:9（1280×720，0.0% 裁损）：冷雾雪花石膏满宽展带衬托 */}
+      {/* 中央大画幅精确 16:9（1312×738，0.0% 裁损）：与左右 64px 边距精准对齐 */}
       <div
         data-slot="owner-cover-bleed-photo"
-        className="-mx-[64px] flex h-[720px] shrink-0 items-center justify-center bg-[#f6f7f8]"
+        className="-mx-[64px] flex h-[738px] shrink-0 items-center justify-center bg-[#f6f7f8]"
       >
         <img
           src={PROPOSAL_SCENES.entry}
           alt="推门入户玄关实景"
           loading="eager"
           decoding="sync"
-          className="aspect-[16/9] h-[720px] w-[1280px] object-cover object-center"
+          className="aspect-[16/9] h-[738px] w-[1312px] object-cover object-center"
         />
       </div>
 
       {/* 下方纯白极简金句 + 空间点位 + 参考预算 */}
-      <div className="flex h-[132px] w-full shrink-0 items-end justify-between gap-[40px] bg-[#ffffff] pt-[20px]">
+      <div className="flex h-[136px] w-full shrink-0 items-end justify-between gap-[40px] bg-[#ffffff] pt-[20px]">
         <div className="min-w-0 flex-1 space-y-[14px]">
           <h1 className="doc-display truncate text-[48px] leading-[1.1] font-light tracking-[-0.025em] text-[#141414]">
             {headline}
