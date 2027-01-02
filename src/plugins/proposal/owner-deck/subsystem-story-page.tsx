@@ -1,10 +1,11 @@
 /* eslint-disable @next/next/no-img-element -- 方案书导出 PDF 与打印须使用同源 <img> 确保完整内嵌 */
 /**
- * 动态 2D 分系统专图 + 画廊极简左右正交外引线商品实图图注（Issue #898 / #904）：
- * - 顶部精炼编辑栏（矿石松绿眉标 + 大标题 + 1 行大白话 + 锐角实景对照图，零压字）；
- * - 中央冷调雪花石膏 `#f6f7f8` 展板：居中 2D 分系统专图（620×488）+ 纯数学确定性 SVG 正交折线 + 左右极简三要素图注（商品实图 + 清洗商品名 + ×N）；
+ * 动态 2D 分系统专图 + 画廊极简左右正交外引线 + 大画幅底部实景带（Issue #898 / #904 / #910）：
+ * - 顶部清爽编辑栏（矿石松绿眉标 + 大标题 + 1 句空间导语 + 右侧克制大号核心统计数字）；
+ * - 中部冷调雪花石膏 `#f6f7f8` 展板：居中 2D 炭墨分系统专图（620×488）+ R=8px 零交叉正交折线 + 左右极简三要素图注；
+ * - 底部全新宽幅 16:9 高清实景带（双图各 384×216 / 单图 426×240，零裁切，面积放大 8×+）+ 体验亮点与工长要点；
  * - 严禁出现「去京东买」网页按钮、「展开其余 X 项」折叠按钮、内部 SKU 编号与厚重圆角阴影卡片；
- * - 底部静谧大号数量 + 1 行轻注，严守 1440×810（16:9）画册比例与横版 PDF 零溢出。
+ * - 严守标准 A4 横版 1440×1018（297mm×210mm）画册比例与横版 PDF 零溢出。
  */
 import { cn } from '@/lib/utils'
 
@@ -42,7 +43,6 @@ function buildSubsystemEditorial(
   section: OwnerSubsystemSection,
   sheetPoints: readonly OwnerDeckPoint[],
   roomCount: number,
-  allProjectPoints: readonly OwnerDeckPoint[],
 ): { eyebrow: string; headline: string; body: string } {
   const hasNet = hasType(sheetPoints, 'ac-router', 'ap-node', 'ceiling-ap', 'network-panel')
   const hasCam = hasType(sheetPoints, 'camera')
@@ -56,15 +56,14 @@ function buildSubsystemEditorial(
   const hasVrf = hasType(sheetPoints, 'vrf-controller')
   const hasSwitch = hasType(sheetPoints, 'switch-1', 'switch-2', 'switch-3', 'switch-4')
   const hasStrip = hasType(sheetPoints, 'light-strip')
-  const bullets = buildSubsystemStoryBullets(key, sheetPoints, allProjectPoints)
 
   if (key === 'switch-lighting') {
     return {
       eyebrow: '光环境与墙面交互',
       headline: hasStrip ? '白天自然通透，夜晚柔光不刺眼。' : '分区清晰布光，按墙切换同样顺手。',
       body: hasSwitch
-        ? `本层 ${sheetPoints.length} 处照明与开关精准落在 ${roomCount} 个空间。${bullets.join('')}`
-        : `本层 ${sheetPoints.length} 处照明点位分布于 ${roomCount} 个空间。${bullets.join('')}`,
+        ? `本层 ${sheetPoints.length} 处照明与开关精准落位于 ${roomCount} 个空间。`
+        : `本层 ${sheetPoints.length} 处照明点位分布于 ${roomCount} 个空间。`,
     }
   }
 
@@ -73,20 +72,20 @@ function buildSubsystemEditorial(
       return {
         eyebrow: '隐形组网与安防看护',
         headline: '信号藏进吊顶，动线随时看得见。',
-        body: `本层 ${sheetPoints.length} 处网络与看护点位覆盖 ${roomCount} 个空间。${bullets.join('')}`,
+        body: `本层 ${sheetPoints.length} 处网络与看护点位覆盖 ${roomCount} 个空间。`,
       }
     }
     if (hasNet) {
       return {
         eyebrow: '全屋无线网络覆盖',
         headline: '信号藏进吊顶，每个角落满格漫游。',
-        body: `本层 ${sheetPoints.length} 处网络点位覆盖 ${roomCount} 个空间。${bullets.join('')}`,
+        body: `本层 ${sheetPoints.length} 处网络点位覆盖 ${roomCount} 个空间。`,
       }
     }
     return {
       eyebrow: '安防看护视角',
       headline: '关键动线安静守护，居家随时可遮挡。',
-      body: `本层 ${sheetPoints.length} 处看护点位覆盖 ${roomCount} 个空间。${bullets.join('')}`,
+      body: `本层 ${sheetPoints.length} 处看护点位覆盖 ${roomCount} 个空间。`,
     }
   }
 
@@ -101,7 +100,7 @@ function buildSubsystemEditorial(
     return {
       eyebrow,
       headline,
-      body: `本层 ${sheetPoints.length} 处传感与执行点位分布于 ${roomCount} 个空间。${bullets.join('')}`,
+      body: `本层 ${sheetPoints.length} 处传感与执行点位分布于 ${roomCount} 个空间。`,
     }
   }
 
@@ -116,7 +115,7 @@ function buildSubsystemEditorial(
   return {
     eyebrow: section.shortTitle,
     headline,
-    body: `本层 ${sheetPoints.length} 处中枢与拓展点位统筹 ${roomCount} 个空间协作。${bullets.join('')}`,
+    body: `本层 ${sheetPoints.length} 处中枢与拓展点位统筹 ${roomCount} 个空间协作。`,
   }
 }
 
@@ -199,15 +198,11 @@ export function OwnerSubsystemStoryPage({
 }) {
   const floorSuffix = section.sheets.length > 1 ? ` · ${s.floorName}` : ''
   const photos = pickSubsystemPhotos(section.key, s.points, allProjectPoints)
-  const editorial = buildSubsystemEditorial(
-    section.key,
-    section,
-    s.points,
-    s.roomGroups.length,
-    allProjectPoints,
-  )
+  const editorial = buildSubsystemEditorial(section.key, section, s.points, s.roomGroups.length)
+  const storyBullets = buildSubsystemStoryBullets(section.key, s.points, allProjectPoints)
   const compactTip = buildSubsystemCompactTip(section.key, s.points)
   const dualPhotos = photos.length >= 2
+  const singlePhoto = photos[0]
 
   const layout = computeSubsystemCalloutLayout({
     sheet: s.sheet,
@@ -230,70 +225,44 @@ export function OwnerSubsystemStoryPage({
     >
       <div
         data-slot={`owner-subsystem-${section.key}`}
-        className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-hidden"
+        className="flex min-h-0 flex-1 flex-col gap-[14px] overflow-hidden"
       >
-        {/* 顶部精炼编辑栏：矿石松绿眉标 + 大标题 + 1 行大白话 + 右侧锐角实景对照（零压字） */}
-        <div className="flex h-[112px] shrink-0 items-center justify-between gap-[36px] border-b border-[#e6e8eb] pb-[14px]">
-          <div className="flex min-w-0 flex-1 flex-col justify-center space-y-[6px]">
+        {/* 第一段：顶部清爽标题栏 + 右侧克制大号核心统计数字 */}
+        <div className="flex h-[104px] shrink-0 items-end justify-between gap-[40px] border-b border-[#e6e8eb] pb-[14px]">
+          <div className="flex min-w-0 flex-1 flex-col justify-end space-y-[6px]">
             <p className="text-[11px] font-normal tracking-[0.16em] text-[#2c3d39]">
               {editorial.eyebrow}
               {floorSuffix}
             </p>
-            <h2 className="doc-display truncate text-[28px] leading-[1.14] font-light tracking-[-0.02em] text-[#141414]">
+            <h2 className="doc-display truncate text-[30px] leading-[1.12] font-light tracking-[-0.02em] text-[#141414]">
               {editorial.headline}
             </h2>
-            <p className="line-clamp-2 max-w-[820px] text-[12px] font-light leading-[1.45] text-[#5a5f66]">
+            <p className="truncate text-[12.5px] font-light leading-[1.4] text-[#5a5f66]">
               {editorial.body}
             </p>
           </div>
 
           <div
-            data-slot="owner-subsystem-photos"
-            className={cn('flex shrink-0 items-start', dualPhotos ? 'gap-[10px]' : 'gap-0')}
+            data-slot="owner-subsystem-stats"
+            className="flex shrink-0 flex-col items-end justify-end gap-[6px] pb-[1px]"
           >
-            {photos.slice(0, 2).map((photo, idx) => {
-              const lightingTag =
-                section.key === 'switch-lighting' && idx === 0
-                  ? '4000K 日间'
-                  : section.key === 'switch-lighting' && idx === 1
-                    ? '2700K 夜间'
-                    : null
-              const captionText = lightingTag ?? (dualPhotos ? photo.badge : photo.caption)
-              return (
-                <figure
-                  key={`${photo.src}-${photo.badge}`}
-                  className="flex shrink-0 flex-col items-end space-y-[4px]"
-                >
-                  <div
-                    className={cn(
-                      'overflow-hidden bg-[#e8eaec]',
-                      dualPhotos ? 'h-[76px] w-[132px]' : 'h-[80px] w-[152px]',
-                    )}
-                  >
-                    <img
-                      src={photo.src}
-                      alt={photo.alt}
-                      loading="eager"
-                      decoding="sync"
-                      className="size-full object-cover object-center"
-                    />
-                  </div>
-                  <figcaption
-                    className={cn(
-                      'truncate text-[10px] font-light leading-none text-[#8c929a]',
-                      dualPhotos ? 'w-[132px] text-center' : 'max-w-[260px] text-right',
-                    )}
-                    title={photo.caption}
-                  >
-                    {captionText}
-                  </figcaption>
-                </figure>
-              )
-            })}
+            <div className="flex items-baseline gap-[28px]">
+              {s.stats.slice(0, 3).map((st) => (
+                <div key={st.label} className="flex items-baseline gap-[7px]">
+                  <strong className="doc-latin text-[26px] leading-none font-light tracking-[-0.015em] text-[#141414] tabular-nums">
+                    {st.count} 处
+                  </strong>
+                  <span className="text-[11.5px] font-light text-[#5a5f66]">{st.label}</span>
+                </div>
+              ))}
+            </div>
+            <span className="doc-latin text-[11px] font-light tracking-[0.06em] text-[#8c929a] tabular-nums">
+              {s.roomGroups.length} 个空间 · {s.points.length} 处点位
+            </span>
           </div>
         </div>
 
-        {/* 中央画廊展板：居中 2D 分系统平面图 + 纯数学确定性 SVG 正交折线 + 左右三要素图注 */}
+        {/* 第二段：居中炭墨 2D 分系统平面图 + R=8px 零交叉正交折线 + 左右三要素图注 */}
         <div
           data-slot="owner-callout-stage"
           className="relative mx-auto shrink-0 overflow-hidden bg-[#f6f7f8]"
@@ -380,28 +349,128 @@ export function OwnerSubsystemStoryPage({
           ))}
         </div>
 
-        {/* 底部静谧数字统计栏 */}
-        <div className="flex h-[44px] shrink-0 items-center justify-between gap-[24px] border-t border-[#e6e8eb] pt-[12px]">
-          <div className="flex shrink-0 items-baseline gap-[34px]">
-            {s.stats.slice(0, 3).map((st) => (
-              <div key={st.label} className="flex items-baseline gap-[8px]">
-                <strong className="doc-latin text-[22px] leading-none font-light text-[#141414] tabular-nums">
-                  {st.count} 处
-                </strong>
-                <span className="text-[11.5px] font-light text-[#5a5f66]">{st.label}</span>
+        {/* 第三段：底部大画幅 16:9 实景带（双图各 384×216 / 单图 426×240，零裁切）+ 体验亮点与工长要点 */}
+        <div className="flex min-h-0 flex-1 items-stretch border-t border-[#e6e8eb] pt-[16px]">
+          {dualPhotos ? (
+            <div className="flex min-h-0 w-full items-stretch gap-[32px]">
+              <div
+                data-slot="owner-subsystem-photos"
+                className="flex shrink-0 items-start gap-[18px]"
+              >
+                {photos.slice(0, 2).map((photo, idx) => {
+                  const lightingTag =
+                    section.key === 'switch-lighting' && idx === 0
+                      ? '4000K 日间'
+                      : section.key === 'switch-lighting' && idx === 1
+                        ? '2700K 夜间'
+                        : photo.badge
+                  return (
+                    <figure
+                      key={`${photo.src}-${photo.badge}`}
+                      className="flex w-[384px] shrink-0 flex-col"
+                    >
+                      <div className="aspect-[16/9] h-[216px] w-[384px] overflow-hidden bg-[#e8eaec]">
+                        <img
+                          src={photo.src}
+                          alt={photo.alt}
+                          loading="eager"
+                          decoding="sync"
+                          className="size-full object-cover object-center"
+                        />
+                      </div>
+                      <figcaption
+                        className="truncate pt-[8px] text-[11px] leading-[14px] font-light text-[#5a5f66]"
+                        title={photo.caption}
+                      >
+                        <span className="font-normal text-[#141414]">{lightingTag}</span>
+                        <span className="mx-[6px] text-[#cbd0d6]" aria-hidden>
+                          ·
+                        </span>
+                        <span>{photo.caption}</span>
+                      </figcaption>
+                    </figure>
+                  )
+                })}
               </div>
-            ))}
-            <span className="doc-latin text-[11px] font-light text-[#8c929a] tabular-nums">
-              {s.roomGroups.length} 个空间 · {s.points.length} 处点位
-            </span>
-          </div>
-          <p
-            data-slot="owner-subsystem-tips"
-            className="max-w-[580px] truncate text-right text-[10.5px] font-light text-[#8c929a]"
-            title={compactTip}
-          >
-            {compactTip}
-          </p>
+
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col justify-between py-[4px]">
+                <div className="space-y-[10px]">
+                  <p className="text-[11px] font-normal tracking-[0.16em] text-[#2c3d39]">
+                    场景体验与要点
+                  </p>
+                  <ul className="space-y-[8px]">
+                    {storyBullets.map((line) => (
+                      <li
+                        key={line}
+                        className="flex items-start gap-[10px] text-[13.5px] leading-[1.52] font-light text-[#3a3f46]"
+                      >
+                        <span
+                          aria-hidden
+                          className="mt-[8px] size-[4px] shrink-0 rounded-full bg-[#2c3d39]"
+                        />
+                        <span>{line}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <p
+                  data-slot="owner-subsystem-tips"
+                  className="line-clamp-3 border-t border-[#e6e8eb] pt-[12px] text-[11.5px] leading-[1.55] font-light text-[#8c929a]"
+                  title={compactTip}
+                >
+                  <span className="mr-[6px] font-normal text-[#5a5f66]">施工预留</span>
+                  {compactTip}
+                </p>
+              </div>
+            </div>
+          ) : singlePhoto ? (
+            <div data-slot="owner-subsystem-photos" className="flex min-h-0 w-full items-stretch">
+              <figure className="flex min-h-0 w-full items-center gap-[36px]">
+                <div className="aspect-[16/9] h-[240px] w-[426px] shrink-0 overflow-hidden bg-[#e8eaec]">
+                  <img
+                    src={singlePhoto.src}
+                    alt={singlePhoto.alt}
+                    loading="eager"
+                    decoding="sync"
+                    className="size-full object-cover object-center"
+                  />
+                </div>
+                <figcaption className="flex min-h-0 min-w-0 flex-1 flex-col justify-between self-stretch py-[8px]">
+                  <div className="space-y-[10px]">
+                    <p className="text-[11px] font-normal tracking-[0.16em] text-[#2c3d39]">
+                      {singlePhoto.badge}
+                    </p>
+                    <p className="text-[19px] leading-[1.35] font-light tracking-[-0.01em] text-[#141414]">
+                      {singlePhoto.caption}
+                    </p>
+                    <ul className="space-y-[6px] pt-[2px]">
+                      {storyBullets.map((line) => (
+                        <li
+                          key={line}
+                          className="flex items-start gap-[10px] text-[13.5px] leading-[1.5] font-light text-[#5a5f66]"
+                        >
+                          <span
+                            aria-hidden
+                            className="mt-[8px] size-[4px] shrink-0 rounded-full bg-[#2c3d39]"
+                          />
+                          <span>{line}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <p
+                    data-slot="owner-subsystem-tips"
+                    className="line-clamp-2 border-t border-[#e6e8eb] pt-[12px] text-[11.5px] leading-[1.55] font-light text-[#8c929a]"
+                    title={compactTip}
+                  >
+                    <span className="mr-[6px] font-normal text-[#5a5f66]">施工预留</span>
+                    {compactTip}
+                  </p>
+                </figcaption>
+              </figure>
+            </div>
+          ) : null}
         </div>
       </div>
     </OwnerSlide>

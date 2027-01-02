@@ -60,13 +60,13 @@ export function OwnerRoomDesignPage({
       no={no}
       total={total}
       name={`空间实景画报${partSuffix}`}
-      className={isQuad ? 'px-[64px] pt-[36px] pb-[52px]' : undefined}
+      className={isQuad ? 'px-[64px] pt-[46px] pb-[60px]' : undefined}
     >
       {isQuad ? (
         <div
           data-slot="owner-room-design-page"
           data-room-cards={rooms.length}
-          className="mx-auto grid min-h-0 w-full max-w-[1064px] flex-1 grid-cols-2 grid-rows-2 content-center gap-x-[64px] gap-y-[26px] overflow-hidden"
+          className="mx-auto grid min-h-0 w-full max-w-[1260px] flex-1 grid-cols-2 grid-rows-2 content-center gap-x-[48px] gap-y-[36px] overflow-hidden"
         >
           {rooms.map((room) => {
             const src = pick(room)
@@ -86,16 +86,16 @@ export function OwnerRoomDesignPage({
                     className="size-full object-cover object-center"
                   />
                 </div>
-                <figcaption className="shrink-0 space-y-[3px] pt-[10px]">
+                <figcaption className="shrink-0 space-y-[4px] pt-[12px]">
                   <div className="flex items-baseline justify-between gap-[14px]">
-                    <h3 className="shrink-0 text-[18px] leading-tight font-light tracking-[-0.01em] text-[#141414]">
+                    <h3 className="shrink-0 text-[20px] leading-tight font-light tracking-[-0.01em] text-[#141414]">
                       {roomTitle(room)}
                     </h3>
-                    <span className="truncate text-right text-[12.5px] font-light text-[#5a5f66]">
+                    <span className="truncate text-right text-[13px] font-light text-[#5a5f66]">
                       {roomProse(room)}
                     </span>
                   </div>
-                  <p className="truncate text-[10.5px] font-light text-[#8c929a]">
+                  <p className="truncate text-[11px] font-light text-[#8c929a]">
                     {roomDeviceSummary(room) || '—'}
                   </p>
                 </figcaption>
@@ -110,9 +110,9 @@ export function OwnerRoomDesignPage({
           className={cn(
             'grid min-h-0 flex-1 items-center overflow-hidden',
             isSingle
-              ? 'mx-auto w-full max-w-[920px] grid-cols-1'
+              ? 'mx-auto w-full max-w-[1160px] grid-cols-1'
               : isPair
-                ? 'grid-cols-2 gap-[44px]'
+                ? 'grid-cols-2 gap-[48px]'
                 : 'grid-cols-3 gap-[32px]',
           )}
         >
@@ -134,24 +134,24 @@ export function OwnerRoomDesignPage({
                     className="size-full object-cover object-center"
                   />
                 </div>
-                <figcaption className="space-y-[6px] pt-[16px]">
+                <figcaption className="space-y-[8px] pt-[18px]">
                   <div className="flex items-baseline justify-between gap-[12px]">
                     <h3
                       className={cn(
                         'truncate font-light tracking-[-0.01em] text-[#141414]',
-                        isSingle ? 'text-[26px]' : isPair ? 'text-[21px]' : 'text-[18px]',
+                        isSingle ? 'text-[30px]' : isPair ? 'text-[24px]' : 'text-[20px]',
                       )}
                     >
                       {roomTitle(room)}
                     </h3>
-                    <span className="doc-latin shrink-0 text-[11px] font-light text-[#8c929a] tabular-nums">
+                    <span className="doc-latin shrink-0 text-[11.5px] font-light text-[#8c929a] tabular-nums">
                       {room.totalPoints} 处
                     </span>
                   </div>
-                  <p className="line-clamp-2 text-[13.5px] leading-[1.58] font-light text-[#5a5f66]">
+                  <p className="line-clamp-2 text-[14px] leading-[1.6] font-light text-[#5a5f66]">
                     {roomProse(room)}
                   </p>
-                  <p className="truncate border-t border-[#e6e8eb] pt-[8px] text-[10.5px] font-light text-[#8c929a]">
+                  <p className="truncate border-t border-[#e6e8eb] pt-[10px] text-[11px] font-light text-[#8c929a]">
                     {roomDeviceSummary(room) || '—'}
                   </p>
                 </figcaption>

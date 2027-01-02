@@ -34,7 +34,12 @@ import * as fx from '@/test-utils/ui-fixtures'
 import { DECK_THEMES } from '../deck'
 import type { DeckPoint } from '../deck/model'
 import { sheetCanvasSize } from '../deck/parts'
-import { OWNER_ROOMS_PER_PAGE, ownerDeckChapters, ownerDeckPages } from './index'
+import {
+  DeckWidescreenPrintStyle,
+  OWNER_ROOMS_PER_PAGE,
+  ownerDeckChapters,
+  ownerDeckPages,
+} from './index'
 import { cleanOwnerProductName, switchGangBadge } from './label-utils'
 import { buildOwnerDeckModel, safeOwnerProductImageUrl, type OwnerDeckPoint } from './model'
 import { buildOverviewSystems } from './overview-page'
@@ -136,11 +141,14 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
     expect(pages).toHaveLength(8)
     const fullHtml = pages.join('\n')
 
-    // 方向 C 16:9 画廊封面 + 全屋总图展板 + 灯光日夜对比 + Wi-Fi 无摄像机诚实说明
+    // 标准 A4 横版（1440×1018）画廊封面 + 全屋总图展板 + 灯光日夜大画幅实景 + Wi-Fi 无摄像机诚实说明
     expect(fullHtml).toContain('EEVEE · 繁梦全屋智能')
     expect(fullHtml).toContain('data-export-page="slide"')
-    expect(fullHtml).toContain('data-export-height="810"')
-    expect(fullHtml).toContain('h-[810px]')
+    expect(fullHtml).toContain('data-export-height="1018"')
+    expect(fullHtml).toContain('h-[1018px]')
+    expect(fullHtml).toContain('h-[216px] w-[384px]')
+    expect(fullHtml).toContain('h-[240px] w-[426px]')
+    expect(fullHtml).toContain('data-slot="owner-subsystem-stats"')
     expect(fullHtml).toContain(PROPOSAL_SCENES.livingDay)
     expect(fullHtml).toContain(PROPOSAL_SCENES.movieNight)
     expect(fullHtml).toContain(PROPOSAL_SCENES.entry)
@@ -791,11 +799,11 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
       ).length,
     ).toBeGreaterThan(0)
 
-    // 5) 封面 16:9 零裁切主图（1008×567，零框、零贴片、零叠字渐变）+ 无门锁时诚实展示项目名
+    // 5) 封面 16:9 零裁切主图（1280×720，零框、零贴片、零叠字渐变）+ 无门锁时诚实展示项目名
     const coverHtml = renderOwnerDeck(gwOnlyDoc)[0]!
     expect(coverHtml).toContain('data-slot="owner-cover-bleed-photo"')
-    expect(coverHtml).toContain('h-[567px]')
-    expect(coverHtml).toContain('w-[1008px]')
+    expect(coverHtml).toContain('h-[720px]')
+    expect(coverHtml).toContain('w-[1280px]')
     expect(coverHtml).not.toContain('bg-gradient-to-t')
     expect(coverHtml).not.toContain('bg-gradient-to-b')
     expect(coverHtml).not.toContain('推门那一秒')
@@ -885,6 +893,40 @@ describe('Issue #892 · 图文并茂旗舰方案书验收', () => {
     expect(camOnlyModel.subsystems.find((s) => s.key === 'wifi-security')!.subtitle).not.toContain(
       '与门铃',
     )
+  })
+})
+
+describe('Issue #910 · 标准 A4 横版（1440×1018）打印尺寸与大画幅分系统实景带', () => {
+  it('DeckWidescreenPrintStyle 输出精确 297mm×210mm 零边距打印样式', () => {
+    const styleHtml = renderToStaticMarkup(createElement(DeckWidescreenPrintStyle))
+    expect(styleHtml).toContain('@page { size: 297mm 210mm; margin: 0; }')
+    expect(styleHtml).not.toContain('15in 8.4375in')
+  })
+
+  it('分系统专图双图/单图均位于底部大画幅实景带（宽>=384/426px）且保留统计栏与诚实说明', () => {
+    const d = docs({
+      points: [
+        pt('p1 switch-2 K01 10 10 a1'),
+        pt('p2 downlight L01 20 20 a1'),
+        pt('p3 light-strip LS01 30 30 a1'),
+        pt('p4 ceiling-ap N01 40 40 a1'),
+      ],
+    })
+    const pages = renderOwnerDeck(d)
+    const lightingHtml = pages[2]!
+    const wifiHtml = pages[3]!
+
+    expect(lightingHtml).toContain('data-slot="owner-subsystem-stats"')
+    expect(lightingHtml).toContain('4000K 日间')
+    expect(lightingHtml).toContain('2700K 夜间')
+    expect(lightingHtml).toContain('h-[216px] w-[384px]')
+    expect(lightingHtml).toContain('场景体验与要点')
+    expect(lightingHtml).toContain('data-slot="owner-subsystem-tips"')
+
+    expect(wifiHtml).toContain('data-slot="owner-subsystem-stats"')
+    expect(wifiHtml).toContain('h-[240px] w-[426px]')
+    expect(wifiHtml).toContain('本方案未配摄像机')
+    expect(wifiHtml).toContain('data-slot="owner-subsystem-tips"')
   })
 })
 

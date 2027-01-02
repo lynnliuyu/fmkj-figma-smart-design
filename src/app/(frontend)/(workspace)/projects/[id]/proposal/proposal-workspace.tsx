@@ -398,7 +398,7 @@ export function ProposalWorkspace({
         onCopyLink={() => void handleCopyDownloadUrl()}
       />
 
-      {/* 全屏 16:9 幻灯片演示模式 */}
+      {/* 全屏 A4 横版幻灯片演示模式 */}
       {slideshowSlides && slideshowSlides.length > 0 ? (
         <ProposalSlideshowOverlay
           isOpen={slideshowOpen}

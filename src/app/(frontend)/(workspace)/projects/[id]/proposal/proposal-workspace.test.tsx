@@ -173,7 +173,7 @@ describe('Issue #783 / #861 · 单模板极简方案页 + 4 步主导航 + 历�
     dom.unmount()
   })
 
-  it('点击「幻灯片演示」打开全屏 16:9 翻页叠加层，支持 ←/→ 翻页、ESC 退出、零重复 ID 与焦点恢复 (#898)', async () => {
+  it('点击「幻灯片演示」打开全屏 A4 横版翻页叠加层，支持 ←/→ 翻页、ESC 退出、零重复 ID 与焦点恢复 (#898 / #910)', async () => {
     const dom = createDomHarness()
     dom.render(
       <ProposalWorkspace
