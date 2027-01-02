@@ -1012,4 +1012,88 @@ describe('Issue #900 · P02 全屋架构总览「一页只说好一件事」', (
     expect(p2NetHub).not.toContain('空调')
     expect(p2NetHub).not.toContain('中控屏')
   })
+
+  it('PR #901 r2 回归：4 处真数据边界分支 + 无灯光跨系统断言 + 0 点空层', () => {
+    // 1) 门锁 + 烟感（无水浸、无窗帘）：严禁虚报「漏水」
+    const lockSmoke = buildOverviewSystems([
+      asOwnerPt('lk1 smart-lock D1 10 10 a1', '玄关', '门锁', 1),
+      asOwnerPt('sm1 smoke-sensor S1 20 20 a1', '厨房', '烟感', 2),
+    ])[0]!
+    expect(lockSmoke.summary).toContain('烟雾')
+    expect(lockSmoke.summary).not.toContain('漏水')
+    expect(lockSmoke.summary).not.toContain('水浸')
+
+    // 1b) 门锁 + 门窗传感（无烟感、无水浸）
+    const lockContact = buildOverviewSystems([
+      asOwnerPt('lk1 smart-lock D1 10 10 a1', '玄关', '门锁', 1),
+      asOwnerPt('ct1 contact-sensor C1 20 20 a1', '阳台', '门窗', 2),
+    ])[0]!
+    expect(lockContact.summary).toContain('门窗开合')
+    expect(lockContact.summary).not.toContain('漏水')
+    expect(lockContact.summary).not.toContain('烟雾')
+
+    // 2) 仅灯带（无主灯、无开关）：严禁写「主灯与灯带」
+    const stripOnly = buildOverviewSystems([
+      asOwnerPt('ls1 light-strip LS1 10 10 a1', '客厅', '灯带', 1),
+    ])[0]!
+    expect(stripOnly.summary).not.toContain('主灯')
+    expect(stripOnly.summary).toContain('灯带')
+
+    // 3) 墙面中控 + 拓展 / 空调（无网关）：图例不得写「中枢」；3 项拼接用「 · 」
+    const panelOther = buildOverviewSystems([
+      asOwnerPt('tp1 touch-panel TP1 10 10 a1', '客厅', '中控屏', 1),
+      asOwnerPt('so1 socket SO1 20 20 a1', '书房', '插座', 2),
+    ])[0]!
+    expect(panelOther.legendLabel).toBe('中控拓展')
+    expect(panelOther.title).toBe('墙面中控与拓展')
+    const panelVrf = buildOverviewSystems([
+      asOwnerPt('tp1 touch-panel TP1 10 10 a1', '客厅', '中控屏', 1),
+      asOwnerPt('vr1 vrf-controller VR1 20 20 a1', '客厅', '空调', 2),
+    ])[0]!
+    expect(panelVrf.legendLabel).toBe('中控空调')
+    const panelAllThree = buildOverviewSystems([
+      asOwnerPt('tp1 touch-panel TP1 10 10 a1', '客厅', '中控屏', 1),
+      asOwnerPt('vr1 vrf-controller VR1 20 20 a1', '客厅', '空调', 2),
+      asOwnerPt('sk1 speaker SK1 30 30 a1', '客厅', '音箱', 3),
+    ])[0]!
+    expect(panelAllThree.title).toBe('墙面中控 · 空调 · 语音')
+
+    // 4) 仅网络面板（无无线 AP/AC）：严禁出「Wi-Fi」「满格漫游」
+    const wiredOnly = buildOverviewSystems([
+      asOwnerPt('np1 network-panel NP1 10 10 a1', '客厅', '网络面板', 1),
+    ])[0]!
+    expect(wiredOnly.title).toBe('全屋有线网络')
+    expect(wiredOnly.legendLabel).toBe('有线网络')
+    expect(wiredOnly.summary).not.toContain('Wi-Fi')
+    expect(wiredOnly.summary).not.toContain('漫游')
+    expect(wiredOnly.summary).not.toContain('吊顶')
+
+    const wiredAndCam = buildOverviewSystems([
+      asOwnerPt('np1 network-panel NP1 10 10 a1', '客厅', '网络面板', 1),
+      asOwnerPt('cm1 camera CM1 20 20 a1', '玄关', '摄像机', 2),
+    ])[0]!
+    expect(wiredAndCam.title).toBe('有线网络与看护')
+    expect(wiredAndCam.summary).not.toContain('漫游')
+
+    // 5) 无智能灯光时的跨系统断言（门锁+窗帘 / 人感 / 音箱）
+    const lockCurtainNoLight = buildOverviewSystems([
+      asOwnerPt('lk1 smart-lock D1 10 10 a1', '玄关', '门锁', 1),
+      asOwnerPt('cu1 curtain-track CU1 20 20 a1', '客厅', '窗帘', 2),
+    ])[0]!
+    expect(lockCurtainNoLight.summary).not.toContain('迎宾灯')
+    const motionNoLight = buildOverviewSystems([
+      asOwnerPt('mo1 motion-sensor M1 10 10 a1', '过道', '人感', 1),
+    ])[0]!
+    expect(motionNoLight.summary).not.toContain('灯亮')
+    const speakerNoLight = buildOverviewSystems([
+      asOwnerPt('sk1 speaker SK1 10 10 a1', '客厅', '音箱', 1),
+    ])[0]!
+    expect(speakerNoLight.summary).not.toContain('灯光')
+
+    // 6) 0 点空层
+    expect(buildOverviewSystems([])).toEqual([])
+    const emptyOverview = renderOwnerDeck(docs({ points: [] }))[1]!
+    expect(emptyOverview).toContain('本层尚未布置设备点位。')
+    expect(emptyOverview).not.toContain('data-overview-system=')
+  })
 })

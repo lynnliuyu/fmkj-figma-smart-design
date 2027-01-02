@@ -6,8 +6,6 @@
  * - 右侧 44% 纯白画廊叙事区（彻底砍掉无关客厅图与 22 行微缩 SKU 流水账，型号清单收拢于报价页）：
  *   轻眉标 + 大字主标题 + 简练导语 + 1–4 条发丝线分隔的「系统级大白话总览」。
  */
-import { cn } from '@/lib/utils'
-
 import { OwnerSlide } from './chrome'
 import { OWNER_ANCHORS } from './label-utils'
 import {
@@ -47,7 +45,7 @@ const MAIN_LIGHT_TYPES = new Set([
   'other-light',
 ])
 const SWITCH_TYPES = new Set(['switch-1', 'switch-2', 'switch-3', 'switch-4'])
-const NET_TYPES = new Set(['ac-router', 'ap-node', 'ceiling-ap', 'network-panel'])
+const WIRELESS_NET_TYPES = new Set(['ac-router', 'ap-node', 'ceiling-ap'])
 const HUB_SET = new Set(['gateway', 'touch-panel', 'speaker', 'vrf-controller'])
 
 const hasAny = (points: readonly OwnerDeckPoint[], set: ReadonlySet<string>): boolean =>
@@ -74,6 +72,7 @@ export function buildOverviewSystems(points: readonly OwnerDeckPoint[]): Overvie
     if (list) list.push(p)
     else buckets.set(key, [p])
   }
+  const hasAnyLight = hasAny(points, MAIN_LIGHT_TYPES) || hasType(points, 'light-strip')
 
   const items: OverviewSystemItem[] = []
   for (const def of OWNER_SUBSYSTEM_DEFS) {
@@ -100,9 +99,12 @@ export function buildOverviewSystems(points: readonly OwnerDeckPoint[]): Overvie
       } else if (!hasSwitch) {
         title = '全屋光环境'
         legendLabel = '全屋灯光'
-        summary = hasStrip
-          ? '主灯与灯带分层布局，日常通透夜晚护眼。'
-          : '按动线分区布光，营造舒适居家光环境。'
+        summary =
+          hasMain && hasStrip
+            ? '主灯与灯带分层布局，日常通透夜晚护眼。'
+            : hasStrip
+              ? '氛围灯带柔和补光，夜晚起居护眼舒适。'
+              : '按动线分区布光，营造舒适居家光环境。'
       }
       items.push({
         key: def.key,
@@ -116,16 +118,25 @@ export function buildOverviewSystems(points: readonly OwnerDeckPoint[]): Overvie
     }
 
     if (def.key === 'wifi-security') {
-      const hasNet = hasAny(pts, NET_TYPES)
+      const hasWireless = hasAny(pts, WIRELESS_NET_TYPES)
+      const hasWiredPanel = hasType(pts, 'network-panel')
       const hasCam = hasType(pts, 'camera')
       let title = '全屋网络与看护'
       let legendLabel = '网络看护'
       let summary = '信号藏顶满格漫游，关键动线随时安心。'
-      if (hasNet && !hasCam) {
+      if (!hasWireless && hasWiredPanel && hasCam) {
+        title = '有线网络与看护'
+        legendLabel = '网络看护'
+        summary = '有线网口稳定联网，关键动线随时安心。'
+      } else if (hasWireless && !hasCam) {
         title = '全屋 Wi-Fi 网络'
         legendLabel = '全屋 Wi-Fi'
         summary = '信号藏进吊顶，每个房间都能满格漫游。'
-      } else if (!hasNet && hasCam) {
+      } else if (!hasWireless && hasWiredPanel && !hasCam) {
+        title = '全屋有线网络'
+        legendLabel = '有线网络'
+        summary = '各空间预留有线网口，稳定承载高速联网。'
+      } else if (!hasWireless && !hasWiredPanel && hasCam) {
         title = '安防看护'
         legendLabel = '安防看护'
         summary = '关键动线安静守护，居家随时可隐私遮挡。'
@@ -167,20 +178,29 @@ export function buildOverviewSystems(points: readonly OwnerDeckPoint[]): Overvie
             ? parts.join(' · ')
             : '传感与居家守护'
       const legendLabel = parts.length > 0 ? parts.slice(0, 3).join('') : '传感守护'
+      const safetyPhrase = [
+        hasSmoke ? '烟雾' : '',
+        hasWater ? '水浸' : '',
+        hasContact ? '门窗开合' : '',
+      ]
+        .filter(Boolean)
+        .join('与')
 
       let summary = '实时感知室内环境状态，住起来更省心。'
       if (hasEntry && hasSafety && hasCurtain) {
         summary = '归家有迎宾，风险早预警，窗帘随作息开合。'
       } else if (hasEntry && hasCurtain) {
         summary = hasLock
-          ? '开门即亮迎宾灯，窗帘随日出日落自动开合。'
+          ? hasAnyLight
+            ? '开门即亮迎宾灯，窗帘随日出日落自动开合。'
+            : '智能门锁守护入户，窗帘随作息自动开合。'
           : '访客到门及时知晓，窗帘随作息自动开合。'
       } else if (hasSafety && hasCurtain) {
         summary = '异常风险早提醒，窗帘按作息自动开合。'
       } else if (hasEntry && hasSafety) {
         summary = hasLock
-          ? '门锁守护入户，漏水烟雾等异常及时提醒。'
-          : '门外访客及时推手机，室内异常安静盯防。'
+          ? `门锁守护入户，${safetyPhrase}异常及时提醒。`
+          : `门外访客及时推手机，${safetyPhrase}异常安静盯防。`
       } else if (hasSafety) {
         summary =
           hasSmoke && hasWater
@@ -191,9 +211,13 @@ export function buildOverviewSystems(points: readonly OwnerDeckPoint[]): Overvie
                 ? '水路旁贴地盯防渗漏，有异常立刻推手机。'
                 : '门窗开合实时提醒，离家出门更踏实。'
       } else if (hasMotion && hasCurtain) {
-        summary = '人来灯亮久留不误关，窗帘按作息自动开合。'
+        summary = hasAnyLight
+          ? '人来灯亮久留不误关，窗帘按作息自动开合。'
+          : '感知居家有人活动，窗帘按作息自动开合。'
       } else if (hasMotion) {
-        summary = '人来灯亮、久留不误关，起夜柔和不刺眼。'
+        summary = hasAnyLight
+          ? '人来灯亮、久留不误关，起夜柔和不刺眼。'
+          : '精准感知空间有人活动，离开后自动联动节能。'
       } else if (hasCurtain) {
         summary = '晨起自动拉开迎光，入夜安静合拢遮光。'
       } else if (hasLock) {
@@ -228,13 +252,15 @@ export function buildOverviewSystems(points: readonly OwnerDeckPoint[]): Overvie
     if (hasSpeaker) parts.push('语音')
     if (hasOther) parts.push('拓展')
 
-    const title = parts.length > 0 ? parts.join('与') : '中枢与拓展'
+    const title =
+      parts.length === 0 ? '中枢与拓展' : parts.length <= 2 ? parts.join('与') : parts.join(' · ')
+    const corePrefix = hasGateway ? '中枢' : '中控'
     const legendLabel =
       hasGateway || hasPanel
         ? hasOther
-          ? '中枢拓展'
+          ? `${corePrefix}拓展`
           : hasVrf
-            ? '中枢空调'
+            ? `${corePrefix}空调`
             : hasPanel && hasGateway
               ? '中枢中控'
               : hasPanel
@@ -262,7 +288,9 @@ export function buildOverviewSystems(points: readonly OwnerDeckPoint[]): Overvie
     } else if (hasVrf) {
       summary = '提前调好室内温度，离家一键节能关闭。'
     } else if (hasSpeaker) {
-      summary = '动口轻唤一声，轻松控制灯光与日常场景。'
+      summary = hasAnyLight
+        ? '动口轻唤一声，轻松控制灯光与日常场景。'
+        : '动口轻唤一声，轻松联动本层日常场景。'
     }
 
     items.push({
